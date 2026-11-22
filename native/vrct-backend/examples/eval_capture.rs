@@ -13,7 +13,7 @@ use vrct_audio::vad::{
     FRAME_SAMPLES,
 };
 use vrct_audio::EnergyDetector;
-use vrct_backend::compute::best_compute_type;
+use vrct_ct2::best_compute_type;
 use vrct_ocr::silero::SileroVad;
 use vrct_whisper::{TranscribeOptions, WhisperModel};
 
@@ -677,7 +677,7 @@ fn main() -> Result<()> {
         &args.whisper,
         &args.device,
         0,
-        &best_compute_type(&args.device, 0),
+        best_compute_type(&args.device, 0, ""),
     )?;
     let warm = wav_path(&args.data, &args.langs[0], ids[0]);
     transcribe(

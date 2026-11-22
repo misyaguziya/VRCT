@@ -14,8 +14,8 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 
 | 場所 | 中身 |
 |---|---|
-| `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA）と辞書・モデルの版と SHA-256。Python 版が使っていたのと同じ wheel から取り出す |
-| `xtask/` | `cargo xtask fetch-native [--cuda]`: 上の DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
+| `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA・ROCm）と辞書・モデルの版と SHA-256 |
+| `xtask/` | `cargo xtask fetch-native [--cuda \| --amd]` で DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
 | `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |
 | `vrct-whisper/` | faster-whisper 1.1.1 の `transcribe`（VRCT が通る経路）。メル特徴量は numpy と同じ計算 |
@@ -33,13 +33,24 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 cd native
 cargo xtask fetch-native          # CPU 版の分
 cargo xtask fetch-native --cuda   # cuBLAS / cuDNN も (約 1.3 GB のダウンロード)
+cargo xtask fetch-native --amd    # ROCm 版 CT2 と AMD 公式の BLAS・カーネルも
+
+# AMD 版を組み立てる（exe は全版共通）
+cargo build --release -p vrct-backend
+cargo xtask stage-sidecar --out target\sidecar-stage-amd --release --amd
 ```
+
+AMD 版は CPU 版の `_internal/` に `ct2-rocm/` を加える。中身は `ctranslate2.dll`、`hipblas.dll`、`rocsolver.dll`、`rocblas.dll`、`libhipblaslt.dll` と、DLL からの位置を保った `rocblas/library/`・`hipblaslt/library/`（RDNA3・3.5・4 用）。ライセンスは `_internal/licenses/ctranslate2-rocm/` と `_internal/licenses/rocm-libraries/` に置く。`--amd` と `--cuda` はどちらか一方を指定する。
+
+サイドカーは起動直後に自身の環境変数 `AMD_COMGR_CACHE` を `0` にする。`ct2-rocm/ctranslate2.dll` があれば、System32 の HIP ランタイム（Adrenalin ドライバ）を確認して ROCm 版 CT2 を読み込む。失敗した場合は理由を `process.log` に記録し、共通の `_internal/ctranslate2.dll` で CPU を使う。
+
+ROCm 版 CT2 を読み込むと、`ROCBLAS_TENSILE_LIBPATH` と `HIPBLASLT_TENSILE_LIBPATH` をそれぞれ exe からの相対パス `_internal\ct2-rocm\rocblas\library` と `_internal\ct2-rocm\hipblaslt\library` に設定する。両方に対応するカーネルがある Radeon だけを元の HIP デバイス番号で表示する。各 GPU の gfx 名と採否は `process.log` に記録し、該当する GPU がなければ CPU を使う。
 
 版を上げるときは `third_party.toml` の `version` / `wheel` / `sha256`（PyPI の JSON の `digests.sha256`）を書き換え、取り直してビルドし、回帰テストを流す。
 
 ## 推論の照合（P1）
 
-Python 版が出した基準（`testdata/`）と、Rust 版の出力が完全に一致するかを見る（Python は使わない）。重み・辞書・モデルは環境変数で場所を渡す（無ければそのテストは「SKIPPED」と出して飛ばす）。
+VRCT 自身の処理（翻訳のトークン化・ターゲット接頭辞・デコード、Whisper の抑制トークン・メル特徴量など）は、Python 版の基準（`testdata/`）と照合する。CT2 の翻訳結果と文字起こし結果は、各クレートの `tests/*-ct2-<ver>/` にある Rust 版の基準と照合する。重み・辞書・モデルは環境変数で場所を渡す（無ければそのテストは「SKIPPED」と出して飛ばす）。
 
 ```powershell
 cd native
@@ -51,7 +62,8 @@ cargo test --release -p vrct-whisper -p vrct-ocr -p vrct-backend -- --nocapture
 ```
 
 - `VRCT_TEST_CUDA=1` で `*-cuda.json` も比べる。cuBLAS / cuDNN（`fetch-native --cuda`）を PATH に入れておく。
-- 基準を足す・作り直すときは、Python 版が残っているコミット（上）を別の worktree に出し、そこの `reference/export_*.py` を使う。音声は `reference/make_audio_corpus.ps1` で作る（声は PC で違うので、作り直したら基準も作り直す）。
+- CT2 を更新したら、まず旧版の基準でテストを実行して差分を読む。出力を確認したら、両テストの `CT2` を `third_party.toml` の版に合わせ、`VRCT_TEST_ACCEPT=1` で再実行して基準を保存する（保存した回は失敗として終わる。Python 版の基準との差があると保存しない）。その後は変数を外して照合する。
+- Python 版の基準を足す・作り直すときは、Python 版が残っているコミット（上）を別の worktree に出し、そこの `reference/export_*.py` を使う。音声は `reference/make_audio_corpus.ps1` で作る（声は PC で違うので、作り直したら基準も作り直す）。
 - 数値の一致は AVX2 / FMA を持つ x64 CPU が前提（numpy・OpenBLAS が CPU で計算方法を変えるため）。
 
 ## 外部 API・ファイルの照合（P2）

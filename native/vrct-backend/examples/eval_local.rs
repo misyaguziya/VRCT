@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Instant;
-use vrct_backend::compute::best_compute_type;
+use vrct_ct2::best_compute_type;
 use vrct_backend::translate::ctranslate2::Ct2Translator;
 use vrct_whisper::{TranscribeOptions, WhisperModel};
 
@@ -87,7 +87,7 @@ fn main() -> Result<()> {
         ["asr", dir, device, input, out] => {
             let items: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(input)?)?;
             let t = Instant::now();
-            let model = WhisperModel::new(Path::new(dir), device, 0, &best_compute_type(device, 0))?;
+            let model = WhisperModel::new(Path::new(dir), device, 0, best_compute_type(device, 0, ""))?;
             let load_ms = ms(t);
             let results = run(&items, |item| transcribe(&model, &read_wav(&str_of(item, "wav")?)?, &str_of(item, "language")?));
             (load_ms, results, out.to_string())
@@ -95,7 +95,7 @@ fn main() -> Result<()> {
         ["mt", root, weight_type, device, input, out] => {
             let items: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(input)?)?;
             let t = Instant::now();
-            let translator = Ct2Translator::load(Path::new(root), weight_type, device, 0, &best_compute_type(device, 0))?;
+            let translator = Ct2Translator::load(Path::new(root), weight_type, device, 0, best_compute_type(device, 0, ""))?;
             let load_ms = ms(t);
             let results = run(&items, |item| {
                 translator.translate(&str_of(item, "text")?, &str_of(item, "source")?, &str_of(item, "target")?)

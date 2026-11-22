@@ -438,7 +438,6 @@ fn background(app: &App, label: &'static str, job: fn(&App) -> Result<()>) {
 
 /// Controller.init: `escalate` runs when the UI stops feeding the watchdog
 pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
-    logs::PROCESS.clear();
     ipc::log("Start Initialization");
     let started = Instant::now();
     // _bootstrapModel: the overlay's callbacks tell their state at once
@@ -548,7 +547,7 @@ fn init_servers(app: &App) -> Result<()> {
 /// at once; a getter that fails gives null
 pub fn update_config_settings(app: &App) {
     let mut settings = Map::new();
-    for (endpoint, route) in routes::routes() {
+    for (endpoint, route) in routes::all_routes() {
         if !endpoint.starts_with("/get/data/") || endpoint == "/get/data/available_releases" {
             continue;
         }
