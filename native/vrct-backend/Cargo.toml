@@ -73,6 +73,7 @@ sentencepiece = "0.14"
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.6.10" }
 
 [dev-dependencies]
+rubato = { version = "5.1.0", default-features = false }
 base64 = "0.22"
 # Python writes floats with repr(); read back bit for bit
 serde_json = { version = "1", features = ["float_roundtrip"] }
