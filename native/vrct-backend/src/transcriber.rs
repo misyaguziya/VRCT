@@ -326,7 +326,12 @@ impl Transcriber {
         }
         let timeout = Duration::from_secs_f64(self.phrase_timeout.max(0.0));
         while let Some(phrase) = recorder.take_phrase() {
-            if self.last_spoken.is_some_and(|last| phrase.at.saturating_duration_since(last) > timeout) {
+            // The pause is from the end of the last speech to the start of this one, not between
+            // deliveries: a piece cut at the record timeout arrives that long after the last, so
+            // speech going on would otherwise be split at every piece. The quiet the pieces keep
+            // around the speech counts as pause.
+            let (voice_start, voice_end) = phrase.voice.unwrap_or((phrase.at, phrase.at));
+            if self.last_spoken.is_some_and(|last| voice_start.saturating_duration_since(last) > timeout) {
                 if !unsent {
                     self.last_sample.clear();
                     self.phrase_started = None;
@@ -336,7 +341,7 @@ impl Transcriber {
             }
             self.phrase_started.get_or_insert(phrase.at);
             self.last_sample.extend_from_slice(&phrase.pcm);
-            self.last_spoken = Some(phrase.at);
+            self.last_spoken = Some(voice_end);
             unsent = true;
             if self.buffered_seconds() >= MAX_PHRASE_DURATION_SECONDS {
                 finalize!();
@@ -350,7 +355,9 @@ impl Transcriber {
                 return Ok(true);
             }
         }
-        if !self.last_sample.is_empty() && self.last_spoken.is_some_and(|last| last.elapsed() > timeout) {
+        // not while the next piece is being recorded or waits: that is speech, not a pause
+        if !self.last_sample.is_empty() && self.last_spoken.is_some_and(|last| last.elapsed() > timeout)
+            && !recorder.is_recording() && !recorder.has_phrase() {
             if !unsent {
                 self.last_sample.clear();
                 self.phrase_started = None;

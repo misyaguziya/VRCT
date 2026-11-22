@@ -37,6 +37,8 @@ pub struct Phrase {
     pub pcm: Vec<u8>,
     pub at: Instant,
     pub reason: Option<&'static str>,
+    /// energy: when the speech in it starts and ends (the loud chunks; the phrase has quiet around them)
+    pub voice: Option<(Instant, Instant)>,
 }
 
 pub enum Segmenting {
@@ -64,6 +66,8 @@ struct Shared {
     /// VRChat's mute: the audio is still read (for the meter) but dropped
     paused: AtomicBool,
     stopped: AtomicBool,
+    /// energy: a phrase is being recorded (speech heard, not yet delivered)
+    recording: AtomicBool,
     error: Mutex<Option<Failure>>,
 }
 
@@ -78,7 +82,7 @@ impl Shared {
     }
 
     /// putDroppingOldestOnFull
-    fn deliver(&self, pcm: Vec<u8>, reason: Option<&'static str>, log: &dyn Fn(String)) {
+    fn deliver(&self, pcm: Vec<u8>, reason: Option<&'static str>, voice: Option<(Instant, Instant)>, log: &dyn Fn(String)) {
         if !self.keep_phrases {
             return;
         }
@@ -87,7 +91,7 @@ impl Shared {
             q.pop_front();
             log("audio_queue is full; dropped the oldest queued chunk to keep up".into());
         }
-        q.push_back(Phrase { pcm, at: Instant::now(), reason });
+        q.push_back(Phrase { pcm, at: Instant::now(), reason, voice });
     }
 
     /// _set_device_error: the first failure while not stopping
@@ -146,6 +150,7 @@ impl Recorder {
             phrases: Mutex::new(VecDeque::new()),
             keep_phrases,
             paused: AtomicBool::new(false),
+            recording: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             error: Mutex::new(None),
         });
@@ -178,6 +183,11 @@ impl Recorder {
 
     pub fn has_phrase(&self) -> bool {
         !self.shared.phrases.lock().unwrap().is_empty()
+    }
+
+    /// Energy only: speech is being recorded into a phrase not delivered yet (always false for VAD)
+    pub fn is_recording(&self) -> bool {
+        self.shared.recording.load(Ordering::SeqCst)
     }
 
     pub fn clear_phrases(&self) {
@@ -258,7 +268,15 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
                  log: &dyn Fn(String)) {
     let started = Instant::now();
     let now = || started.elapsed().as_secs_f64();
+    // the loud chunks of the phrase being recorded: its first and its last
+    let mut voice: Option<(Instant, Instant)> = None;
     while !shared.stopped.load(Ordering::SeqCst) {
+        let recording = !detector.waiting();
+        shared.recording.store(recording, Ordering::SeqCst);
+        if !recording {
+            // a phrase too short to keep went back to waiting: its loud chunks are not speech
+            voice = None;
+        }
         if shared.paused() {
             // muted: the phrase being cut goes; what is read only moves the meter
             detector.cancel();
@@ -276,7 +294,8 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
         };
         if action != "READ" {
             if let Some(audio) = audio.filter(|_| !shared.stopped.load(Ordering::SeqCst)) {
-                shared.deliver(audio, None, log);
+                let at = Instant::now();
+                shared.deliver(audio, None, Some(voice.take().unwrap_or((at, at))), log);
             }
             if action == "EOF" || !shared.boundary() {
                 break;
@@ -306,8 +325,13 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
         if shared.paused() {
             continue;
         }
+        let threshold = detector.energy_threshold();
         match detector.push(&raw, now()) {
             Ok(energy) => {
+                if f64::from(energy) > threshold {
+                    let at = Instant::now();
+                    voice = Some((voice.map_or(at, |v| v.0), at));
+                }
                 if let Some(f) = &on_energy {
                     f(energy);
                 }
@@ -320,6 +344,7 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
     }
     // an unfinished phrase is not sent when stopping
     detector.cancel();
+    shared.recording.store(false, Ordering::SeqCst);
 }
 
 fn listen_vad(shared: &Shared, capture: &Capture, mut vad: VadRecognizer<Silero>, record_timeout: f64,
@@ -371,7 +396,7 @@ fn listen_vad(shared: &Shared, capture: &Capture, mut vad: VadRecognizer<Silero>
         };
         let any = !segments.is_empty();
         for segment in segments {
-            shared.deliver(segment.audio, Some(segment.reason.as_str()), log);
+            shared.deliver(segment.audio, Some(segment.reason.as_str()), None, log);
         }
         if any {
             if !shared.boundary() {
@@ -384,7 +409,7 @@ fn listen_vad(shared: &Shared, capture: &Capture, mut vad: VadRecognizer<Silero>
         return;
     }
     match vad.flush() {
-        Ok(Some(segment)) => shared.deliver(segment.audio, Some(segment.reason.as_str()), log),
+        Ok(Some(segment)) => shared.deliver(segment.audio, Some(segment.reason.as_str()), None, log),
         Ok(None) => {}
         Err(e) => vad_error(&e),
     }
