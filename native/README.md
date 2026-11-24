@@ -77,6 +77,16 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 - 基準の作り直しは P1 と同じく、Python 版が残っているコミットの `reference/export_*.py` で（記録の仕組みは `reference/http_capture.py`）。記録に秘密を残さない: `export_weights.py` は `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` で動かし、鍵は偽物を使う。
 
+## テレメトリー
+
+有効な場合に Aptabase へ送るイベントは次の3種類。状態は `config.json` と同じ場所の `telemetry_state.json` に保存する。
+
+- `app_started` は1日1回。設定から翻訳と文字起こしの計算デバイス（`device`、`transcription_device` は cpu / nvidia / amd）、選択タブの `translation_engine`、`transcription_engine`、`ui_language`、いずれかの VR オーバーレイが有効か（`vr_overlay` は on / off）を送る。
+- `session_summary` は正常終了時に集計を保存し、次の有効な起動時に1回送る。mic / speaker / ocr / chat ごとの処理件数（`*_count`）、1件以上の訳が得られた件数（`*_translated`）、翻訳時間（`*_translate_ms_p50`）、mic / speaker の認識時間（`*_asr_ms_p50`）に、初期化時間 `startup_ms` と利用時間 `session_minutes` を加える。中央値は各系列の直近500件を使い、サンプルがない項目は省く。
+- `error` は `error_code` ごとに1日1回。前回の異常終了は `UNCLEAN_EXIT`（`/run/shutdown` を通らない終了: クラッシュのほか、kill や `/run/shutdown` を呼ばない閉じ方も含む）、初期化失敗は `INIT_FAILED`、panic は `PANIC`。panic の発生位置が分かる場合だけ、`location` にソースのファイル名と行番号を入れる。
+
+無効化すると未送信のキューとセッション集計を破棄する。メッセージ本文、音声、フルパス、ユーザー名、機器のモデル名、IP アドレスをイベントに含めない。
+
 ## 契約テスト
 
 Rust 版をいつもの UI と同じく stdin / stdout だけで動かし、確認済みの応答 `vrct-contract/baseline.json` と比べる

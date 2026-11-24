@@ -440,9 +440,10 @@ fn background(app: &App, label: &'static str, job: fn(&App) -> Result<()>) {
 pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     ipc::log("Start Initialization");
     let started = Instant::now();
+    app.model.watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
+    features::telemetry_init(app, app.config.get_bool("ENABLE_TELEMETRY"));
     // _bootstrapModel: the overlay's callbacks tell their state at once
     super::overlay::push_initial_state(app)?;
-    app.model.watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
 
     let online = connected_network(app);
     app.run(200, "connected_network", json!(online))?;
@@ -498,13 +499,9 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     ipc::log("Revalidate Selected Models");
     app.config.revalidate_selected_models();
 
-    ipc::log("Telemetry Init");
-    if app.config.get_bool("ENABLE_TELEMETRY") {
-        features::telemetry_init(app, true);
-    }
-
     ipc::log("Update settings");
     update_config_settings(app);
+    app.model.telemetry.record_startup(started.elapsed());
     ipc::log(format!("End Initialization ({:.2}s)", started.elapsed().as_secs_f64()));
     Ok(())
 }
@@ -585,6 +582,8 @@ fn stop_service(app: &App, label: &str, stop: fn(&App)) {
 /// Controller.shutdown (/run/shutdown, and before the process ends): the audio, the services,
 /// config.json saved, telemetry sent. The UI ends the process 2 s after /run/shutdown.
 pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
+    // The UI's grace period can expire during service teardown. Save usage and start flushing now.
+    let telemetry = app.model.telemetry.begin_shutdown();
     // VRChat's typing indicator is not left on
     super::keyboard::indicator_off(app);
     // the weight downloads stop at their next chunk (their .part files are kept; not waited for)
@@ -600,7 +599,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     if let Err(e) = app.config.save_to_file() {
         logs::error("save config", &e);
     }
-    app.model.telemetry.shutdown();
+    telemetry.wait();
     Ok(ipc::Reply::ok(true))
 }
 

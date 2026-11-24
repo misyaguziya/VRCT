@@ -451,10 +451,39 @@ pub fn set_disable_logger_feature(app: &App, _: Data) -> Result<Reply> {
     current(app, "LOGGER_FEATURE")
 }
 
+fn telemetry_start_props(app: &App) -> Value {
+    let vendor = |name| {
+        let selected = app.config.get(name);
+        match (selected["device"].as_str(), selected["vendor"].as_str()) {
+            (Some("cuda"), Some("amd")) => "amd",
+            (Some("cuda"), Some("nvidia")) => "nvidia",
+            _ => "cpu",
+        }
+    };
+    let tab = app.config.get_str("SELECTED_TAB_NO");
+    let category = |selected: &Value, list| {
+        let allowed = app.config.get(list);
+        allowed.as_array().and_then(|items| items.iter().find(|item| *item == selected))
+            .cloned().unwrap_or_else(|| json!("unknown"))
+    };
+    let engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
+    let overlay = ["OVERLAY_SMALL_LOG", "OVERLAY_LARGE_LOG", "OVERLAY_VR_PANEL"]
+        .iter().any(|key| app.config.get_bool(key));
+    json!({
+        "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
+        "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
+        "translation_engine": category(&engines[tab], "SELECTABLE_TRANSLATION_ENGINE_LIST"),
+        "transcription_engine": category(&app.config.get("SELECTED_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "ui_language": category(&app.config.get("UI_LANGUAGE"), "SELECTABLE_UI_LANGUAGE_LIST"),
+        "vr_overlay": if overlay { "on" } else { "off" },
+    })
+}
+
 /// telemetryInit: the state is kept beside config.json
 pub fn telemetry_init(app: &App, enabled: bool) {
     let path = app.config.env().path_local.join("telemetry_state.json");
-    app.model.telemetry.init(enabled, &app.config.get_str("VERSION"), Some(&path));
+    let props = if enabled { telemetry_start_props(app) } else { Value::Null };
+    app.model.telemetry.init(enabled, &app.config.get_str("VERSION"), Some(&path), props);
 }
 
 pub fn set_enable_telemetry(app: &App, _: Data) -> Result<Reply> {
@@ -468,7 +497,7 @@ pub fn set_enable_telemetry(app: &App, _: Data) -> Result<Reply> {
 pub fn set_disable_telemetry(app: &App, _: Data) -> Result<Reply> {
     if app.config.get_bool("ENABLE_TELEMETRY") {
         app.config.set("ENABLE_TELEMETRY", json!(false))?;
-        app.model.telemetry.shutdown();
+        telemetry_init(app, false);
     }
     current(app, "ENABLE_TELEMETRY")
 }
@@ -525,6 +554,8 @@ fn run_update(app: &App, edition: &'static str, endpoint: &'static str, data: Da
         let launch = |args: &[String], cwd: &std::path::Path| {
             match std::process::Command::new(cwd.join(&args[0])).args(&args[1..]).current_dir(cwd).spawn() {
                 Ok(_) => {
+                    // a clean exit for telemetry (saves the summary, clears the running flag)
+                    let _ = app.model.telemetry.begin_shutdown();
                     platform::terminate_parent();
                     std::process::exit(0);
                 }
@@ -814,6 +845,25 @@ pub fn set_hf_endpoint(app: &App, data: Data) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telemetry_uses_only_selected_categories() {
+        let app = super::super::test_app(9);
+        let defaults = telemetry_start_props(&app);
+        assert_eq!(defaults["device"], "cpu");
+        assert_eq!(defaults["vr_overlay"], "off");
+        app.config.set("SELECTED_TAB_NO", json!("2")).unwrap();
+        app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"CTranslate2", "2":"DeepL_API", "3":"CTranslate2"})).unwrap();
+        app.config.set("UI_LANGUAGE", json!("ja")).unwrap();
+        app.config.set("OVERLAY_VR_PANEL", json!(true)).unwrap();
+        for (key, vendor) in [("SELECTED_TRANSLATION_COMPUTE_DEVICE", "amd"), ("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE", "nvidia")] {
+            app.config.put(key, json!({"device":"cuda", "vendor":vendor, "device_name":"private model"}));
+        }
+        assert_eq!(telemetry_start_props(&app), json!({"device":"amd", "transcription_device":"nvidia",
+            "translation_engine":"DeepL_API", "transcription_engine":"Google", "ui_language":"ja", "vr_overlay":"on"}));
+        app.config.put("SELECTED_TRANSLATION_ENGINES", json!({"2":"private text"}));
+        assert_eq!(telemetry_start_props(&app)["translation_engine"], "unknown");
+    }
 
     #[test]
     fn a_model_already_downloading_or_unknown_is_not_started() {

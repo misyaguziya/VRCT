@@ -149,6 +149,14 @@ fn main() -> Result<()> {
     let http = net::Http::new()?;
     let model = Model::new(http, app::Resources { dir: resources }, transcription_lang, &config)?;
     let app = App::new(config, model);
+    let me = app.me();
+    let log_panic = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log_panic(info);
+        if let Some(app) = me.upgrade() {
+            app.model.telemetry.track_panic(info.location().map(|loc| (loc.file(), loc.line())));
+        }
+    }));
     app::register_error_hook(&app);
 
     let dispatcher = Dispatcher::new(app.clone(), routes::all_routes());
@@ -178,6 +186,8 @@ fn main() -> Result<()> {
     if let Err(e) = init::init(&app, escalate) {
         logs::error("init", &format!("{e:#}"));
         ipc::log(format!("Initialization failed: {e:#}"));
+        app.model.telemetry.track_error("INIT_FAILED");
+        app.model.telemetry.shutdown();
         std::process::exit(1);
     }
     dispatcher.set_initialized();
