@@ -137,7 +137,7 @@ fn build_ct2() {
         "4.9.0 adapter link",
     );
     // No CT2/dependency DLL is copied here: packaging is explicit and isolated from the app.
-    let profile = out.ancestors().nth(3).expect("Cargo profile directory");
+    let profile = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(|p| p.parent()).expect("Cargo profile directory");
     for dir in [profile.to_path_buf(), profile.join("deps")] {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(&adapter, dir.join("vrct_ct2_49_adapter.dll")).unwrap();
@@ -290,7 +290,7 @@ fn build_whisper() {
             )),
         "whisper adapter link",
     );
-    let profile = out.ancestors().nth(3).expect("Cargo profile directory");
+    let profile = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(|p| p.parent()).expect("Cargo profile directory");
     for dir in [profile.to_path_buf(), profile.join("deps")] {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(&adapter, dir.join("vrct_whisper_184_adapter.dll")).unwrap();
