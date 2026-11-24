@@ -24,7 +24,7 @@ fn tokens(v: &Value) -> Vec<Token> {
 fn save(image: &Image, name: &str) {
     let Some(dir) = std::env::var_os("VRCT_OVERLAY_IMAGES") else { return };
     let mut ppm = format!("P6 {} {} 255\n", image.width, image.height).into_bytes();
-    for p in image.data.chunks_exact(4) {
+    for p in image.data.as_chunks::<4>().0 {
         ppm.extend(p[..3].iter().map(|&c| (c as u32 * p[3] as u32 / 255) as u8));
     }
     std::fs::write(Path::new(&dir).join(format!("{name}.ppm")), ppm).unwrap();

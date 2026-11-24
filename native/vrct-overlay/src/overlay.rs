@@ -899,12 +899,12 @@ impl<'s> Run<'s> {
             w.launcher_reset_requested = false;
             w.launcher_reset_keep_hand = false;
         }
-        for i in 0..w.sizes.len() {
+        for (i, size) in w.sizes.iter().enumerate() {
             let handle = self.vr.overlay.create_overlay(&format!("VRCT{i}"), &format!("VRCT{i}"))?;
             self.handles.push(handle);
             self.textures.push(None);
             self.pending.push(false);
-            match w.sizes[i].region {
+            match size.region {
                 // shown by apply_vr_windows once the VR view was captured (no blank board on the wrist)
                 Some(region) => {
                     self.hidden.insert(region);

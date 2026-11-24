@@ -42,7 +42,7 @@ fn read_wav(path: &str) -> Result<Vec<f32>> {
     if (field(0, 2), field(2, 2), field(4, 4), field(14, 2)) != (1, 1, 16000, 16) {
         bail!("{path}: not 16 kHz mono 16 bit PCM");
     }
-    Ok(data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect())
+    Ok(data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect())
 }
 
 fn ms(t: Instant) -> f64 {

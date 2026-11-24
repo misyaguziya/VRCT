@@ -61,7 +61,7 @@ fn vad_matches_python() {
             .flat_map(|c| wav_data(&native().join(format!("testdata/whisper/audio/{}.wav", c.as_str().unwrap()))))
             .collect();
         let up = audioop::ratecv(&mono, 2, 1, 16000, 48000, None, 1, 0).unwrap().0;
-        let stereo: Vec<u8> = up.chunks_exact(2).flat_map(|s| [s[0], s[1], s[0], s[1]]).collect();
+        let stereo: Vec<u8> = up.as_chunks::<2>().0.iter().flat_map(|s| [s[0], s[1], s[0], s[1]]).collect();
         let probs = Arc::new(Mutex::new(vec![]));
         let silero = Recording { vad: SileroVad::new(&assets).unwrap(), probs: probs.clone() };
         let max = run["max_speech_frames"].as_u64().map(|m| m as usize);

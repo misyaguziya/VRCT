@@ -109,7 +109,7 @@ impl Transcriber {
         if !self.speaker || channels == 1 {
             return Ok(raw.clone());
         }
-        if raw.len() % (2 * channels) != 0 {
+        if !raw.len().is_multiple_of(2 * channels) {
             return Err("invalid speaker PCM frame".into());
         }
         if channels == 2 {
@@ -139,7 +139,7 @@ impl Transcriber {
                 Ok((text, confidence, false))
             }
             Engine::Whisper(model) => {
-                let audio: Vec<f32> = at_16k()?.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+                let audio: Vec<f32> = at_16k()?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
                 let wanted = code("Whisper")?;
                 let options = TranscribeOptions {
                     language: force.then(|| wanted.clone()),

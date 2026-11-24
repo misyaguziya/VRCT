@@ -196,8 +196,8 @@ impl FeatureExtractor {
         // Same filters/power as vrct-whisper, with scalar accumulation to avoid
         // requiring numpy's OpenBLAS DLL. Rounding is not bit-identical to numpy.
         let mut mel = vec![0f32; self.n_mels * frames];
-        for (m, filter) in self.filters.chunks_exact(N_FREQ).enumerate() {
-            for (t, spectrum) in power.chunks_exact(N_FREQ).enumerate() {
+        for (m, filter) in self.filters.as_chunks::<N_FREQ>().0.iter().enumerate() {
+            for (t, spectrum) in power.as_chunks::<N_FREQ>().0.iter().enumerate() {
                 mel[m * frames + t] = filter.iter().zip(spectrum).map(|(a, b)| a * b).sum();
             }
         }

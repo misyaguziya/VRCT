@@ -125,7 +125,7 @@ fn bytes(samples: &[i16]) -> Vec<u8> {
 }
 
 fn floats(raw: &[u8]) -> Vec<f32> {
-    raw.chunks_exact(2)
+    raw.as_chunks::<2>().0.iter()
         .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
         .collect()
 }
@@ -614,7 +614,7 @@ fn read_wav(path: &str) -> Result<Vec<f32>> {
         bail!("{path}: not 16 kHz mono 16 bit PCM");
     }
     Ok(data
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
         .collect())
 }

@@ -34,7 +34,7 @@ fn to_bgr(raw: &[u8], width: usize, pitch: usize, bgra: bool) -> Vec<u8> {
     let height = raw.len() / pitch;
     let mut out = vec![0u8; width * height * 3];
     for (row, dst) in raw.chunks_exact(pitch).zip(out.chunks_exact_mut(width * 3)) {
-        let pixels = row[..width * 4].chunks_exact(4).zip(dst.chunks_exact_mut(3));
+        let pixels = row[..width * 4].as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<3>().0);
         if bgra {
             pixels.for_each(|(p, o)| o.copy_from_slice(&p[..3]));
         } else {

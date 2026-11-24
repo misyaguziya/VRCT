@@ -91,6 +91,8 @@ async fn serve(listener: std::net::TcpListener, token: Option<String>, tx: broad
 
 async fn client(stream: tokio::net::TcpStream, token: Option<String>, tx: broadcast::Sender<String>,
                 mut stop: watch::Receiver<bool>) {
+    // the Err type is fixed by tungstenite's accept_hdr callback
+    #[allow(clippy::result_large_err)]
     let check = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
         match &token {
             Some(t) if query_token(request.uri().query()).as_ref() != Some(t) => Err(http::Response::builder()

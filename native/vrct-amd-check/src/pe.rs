@@ -84,7 +84,7 @@ pub fn parse(data: &[u8]) -> Result<Imports> {
             bytes(data, address, length)?;
             return Ok(address);
         }
-        for section in sections.chunks_exact(40) {
+        for section in sections.as_chunks::<40>().0 {
             let va = u32_at(section, 12)? as usize;
             let raw_size = u32_at(section, 16)? as usize;
             let raw = u32_at(section, 20)? as usize;
