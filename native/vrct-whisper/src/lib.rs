@@ -1,6 +1,6 @@
 //! faster-whisper 1.1.1's `WhisperModel(...)` and `transcribe(...)` on the path VRCT uses
-//! (LocalWhisperProvider): temperature 0 only, no VAD filter, no word timestamps, no initial prompt,
-//! prefix or hotwords, clip_timestamps "0". The loop, the prompts, the suppressed tokens and the
+//! (LocalWhisperProvider): temperature 0 only, no VAD filter, no word timestamps, no prefix or
+//! hotwords, clip_timestamps "0"; an initial prompt as a string only. The loop, the prompts, the suppressed tokens and the
 //! language detection follow transcribe.py / tokenizer.py line by line.
 pub mod mel;
 
@@ -40,6 +40,7 @@ pub struct TranscribeOptions {
     pub no_speech_threshold: Option<f64>,
     pub condition_on_previous_text: bool,
     pub without_timestamps: bool,
+    pub initial_prompt: Option<String>,
 }
 
 impl Default for TranscribeOptions {
@@ -55,6 +56,7 @@ impl Default for TranscribeOptions {
             no_speech_threshold: Some(0.6),
             condition_on_previous_text: true,
             without_timestamps: false,
+            initial_prompt: None,
         }
     }
 }
@@ -207,7 +209,11 @@ impl WhisperModel {
         let content_frames = features.frames - 1;
         let mut segments = vec![];
         let mut seek = 0;
-        let mut all_tokens: Vec<usize> = vec![];
+        // initial_prompt: tokenizer.encode(" " + initial_prompt.strip()) starts all_tokens
+        let mut all_tokens: Vec<usize> = match &o.initial_prompt {
+            Some(p) => self.encode_text(&format!(" {}", p.trim_matches(py_isspace)))?,
+            None => vec![],
+        };
         let mut prompt_reset_since = 0;
         // clip_timestamps "0": one clip, [0, content_frames)
         while seek < content_frames {

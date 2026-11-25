@@ -451,10 +451,12 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
             continue;
         }
         let x = kind.x();
+        let hints = app.config.get("TRANSCRIPTION_HINT_WORDS");
+        let hint_words: Vec<_> = hints.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let result = transcriber.transcribe_queue(&recorder, &app.model.transcription_lang, &candidates(&app, kind),
                                                   float(&app, &format!("{x}_AVG_LOGPROB")), float(&app, &format!("{x}_NO_SPEECH_PROB")),
                                                   int(&app, &format!("{x}_NO_REPEAT_NGRAM_SIZE")).max(0) as usize,
-                                                  &|l| ipc::log(l));
+                                                  &hint_words, &|l| ipc::log(l));
         if let Err(failure) = result {
             pipeline_error(&app, kind, generation, gate, failure);
             break;

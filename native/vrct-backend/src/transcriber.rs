@@ -68,6 +68,13 @@ pub struct Transcriber {
 /// What a candidate language gave: (text, confidence, no need to try the others)
 type Heard = (String, f64, bool);
 
+/// TRANSCRIPTION_HINT_WORDS as Whisper's initial prompt, joined the way the language writes lists
+fn whisper_initial_prompt(words: &[&str], language: &str) -> Option<String> {
+    let separator = if matches!(language, "ja" | "zh" | "yue") { "、" } else { ", " };
+    let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
+    (!words.is_empty()).then(|| words.join(separator))
+}
+
 impl Transcriber {
     #[allow(clippy::too_many_arguments)]
     pub fn new(label: &'static str, speaker: bool, recorder: &Recorder, phrase_timeout: f64, max_phrases: usize, vad: bool,
@@ -120,7 +127,7 @@ impl Transcriber {
     /// One candidate language
     #[allow(clippy::too_many_arguments)]
     fn transcribe_one(&mut self, languages: &Languages, pcm: &[u8], language: &str, country: &str, avg_logprob: f64,
-                      no_speech_prob: f64, no_repeat_ngram_size: usize, force: bool) -> Result<Heard, AsrError> {
+                      no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str], force: bool) -> Result<Heard, AsrError> {
         let at_16k = || audioop::convert(pcm, self.sample_rate, 2, 16000, 2).map_err(String::from);
         let code = |engine: &str| languages.code(language, country, engine).map(String::from)
             .ok_or_else(|| format!("KeyError: {language}/{country}/{engine}"));
@@ -141,6 +148,7 @@ impl Transcriber {
                 let wanted = code("Whisper")?;
                 let options = TranscribeOptions {
                     language: force.then(|| wanted.clone()),
+                    initial_prompt: whisper_initial_prompt(hint_words, &wanted),
                     log_prob_threshold: Some(avg_logprob),
                     no_speech_threshold: Some(no_speech_prob),
                     without_timestamps: true,
@@ -167,8 +175,10 @@ impl Transcriber {
     /// _finalizeAndTranscribe: Err is the ASR failure that stops the session (an engine failed and
     /// nothing was heard). A send that failed only for transient reasons is skipped instead,
     /// until MAX_TRANSIENT_FAILURES phrases in a row had one.
+    #[allow(clippy::too_many_arguments)]
     fn finalize_and_transcribe(&mut self, languages: &Languages, candidates: &[(String, String)], avg_logprob: f64,
-                               no_speech_prob: f64, no_repeat_ngram_size: usize, log: &dyn Fn(String)) -> Result<bool, Failure> {
+                               no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
+                               log: &dyn Fn(String)) -> Result<bool, Failure> {
         if !matches!(self.engine, Engine::Whisper(_)) {
             self.last_recognition_error = false;
         }
@@ -186,7 +196,7 @@ impl Transcriber {
                 let force = candidates.len() == 1;
                 for (language, country) in candidates {
                     let t = Instant::now();
-                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, no_repeat_ngram_size, force) {
+                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, force) {
                         Err(e) => {
                             let e = match e {
                                 AsrError::Transient(e) => e,
@@ -255,14 +265,14 @@ impl Transcriber {
     /// after a pause or the duration limit. Returns true when something was sent.
     #[allow(clippy::too_many_arguments)]
     pub fn transcribe_queue(&mut self, recorder: &Recorder, languages: &Languages, candidates: &[(String, String)],
-                            avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize,
+                            avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
                             log: &dyn Fn(String)) -> Result<bool, Failure> {
         let mut transcribed = false;
         let kind = if self.speaker { "speaker" } else { "mic" };
         macro_rules! send_current {
             () => {{
                 !self.last_sample.is_empty()
-                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, log)?
+                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, log)?
             }};
         }
         macro_rules! finalize {
@@ -368,6 +378,19 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    #[test]
+    fn whisper_hint_words_use_the_candidate_language_separator() {
+        let words = ["A", "B"];
+        for language in ["ja", "zh", "yue"] {
+            assert_eq!(whisper_initial_prompt(&words, language).as_deref(), Some("A、B"));
+        }
+        assert_eq!(whisper_initial_prompt(&words, "en").as_deref(), Some("A, B"));
+        assert_eq!(whisper_initial_prompt(&[], "ja"), None);
+        // blank words are not hints
+        assert_eq!(whisper_initial_prompt(&["", " "], "ja"), None);
+        assert_eq!(whisper_initial_prompt(&["", " A "], "en").as_deref(), Some("A"));
+    }
+
     /// A server answering the requests with `statuses` in order (200 has Google's "nothing heard")
     fn server(statuses: &[u16]) -> String {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -412,7 +435,7 @@ mod tests {
         let candidates: Vec<(String, String)> = candidates.iter()
             .map(|l| (l.to_string(), if *l == "Japanese" { "Japan" } else { "United States" }.to_string())).collect();
         let lines = RefCell::new(vec![]);
-        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, 0, &|l| lines.borrow_mut().push(l));
+        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, 0, &[], &|l| lines.borrow_mut().push(l));
         (result, lines.into_inner())
     }
 
@@ -515,7 +538,7 @@ mod tests {
         // a failure on this PC (a candidate language the engine does not have)
         let mut t = google(&server(&[]));
         let languages = Languages::new(serde_json::json!({}));
-        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, 0, &|_| ()), STOPPED);
+        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, 0, &[], &|_| ()), STOPPED);
     }
 
     #[test]

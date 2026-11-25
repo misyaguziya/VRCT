@@ -427,7 +427,7 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
                                    "translation": {"prefix": "str", "separator": "str", "suffix": "str"}, "translation_first": "bool"});
             dict_structure(v, &structure).then(|| v.clone())
         }
-        "MIC_WORD_FILTER" => {
+        "MIC_WORD_FILTER" | "TRANSCRIPTION_HINT_WORDS" => {
             let mut seen = Vec::<&str>::new();
             for s in v.as_array()?.iter().filter_map(Value::as_str) {
                 if !seen.contains(&s) {
@@ -823,8 +823,10 @@ mod tests {
         assert_eq!(c.get("OVERLAY_LARGE_LOG_SETTINGS")["locked"], json!(true));
         c.set("OVERLAY_LARGE_LOG_SETTINGS", with(json!("yes"))).unwrap();
         assert_eq!(c.get("OVERLAY_LARGE_LOG_SETTINGS")["locked"], json!(true));
-        assert_eq!(c.set("MIC_WORD_FILTER", json!(["a", 1, "a", "b"])), Ok(()));
-        assert_eq!(c.get("MIC_WORD_FILTER"), json!(["a", "b"]));
+        for name in ["MIC_WORD_FILTER", "TRANSCRIPTION_HINT_WORDS"] {
+            assert_eq!(c.set(name, json!(["a", 1, "a", "b"])), Ok(()));
+            assert_eq!(c.get(name), json!(["a", "b"]));
+        }
         // the Rust backend's devices: PortAudio hosts move to WASAPI, an MME name cut at 31 characters
         c.set("SELECTED_MIC_HOST", json!("MME")).unwrap();
         assert_eq!(c.get("SELECTED_MIC_HOST"), json!("Windows WASAPI"));

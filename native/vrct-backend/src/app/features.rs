@@ -426,6 +426,11 @@ pub fn set_mic_word_filter(app: &App, data: Data) -> Result<Reply> {
     current(app, "MIC_WORD_FILTER")
 }
 
+pub fn set_transcription_hint_words(app: &App, data: Data) -> Result<Reply> {
+    app.config.set("TRANSCRIPTION_HINT_WORDS", json!(unique(&data_or_null(data))?))?;
+    current(app, "TRANSCRIPTION_HINT_WORDS")
+}
+
 /// startLogger: logs/<start time>.log
 pub fn start_logger(app: &App) -> Result<()> {
     let dir = app.config.env().path_local.join("logs");

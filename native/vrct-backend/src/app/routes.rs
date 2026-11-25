@@ -4,16 +4,21 @@ use super::handlers as h;
 use super::App;
 use crate::ipc::{Handler, Route};
 
+fn r(during_init: bool, handler: Handler<App>) -> Route<App> {
+    Route { during_init, handler, ordered: false }
+}
+
 /// Runtime routes include Rust-only endpoints in addition to the Python reference below.
 pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     let mut all = routes();
-    all.push(("/run/update_amd_software", Route { during_init: true, handler: h::update_amd_software, ordered: false }));
-    all.push(("/get/data/installed_edition", Route { during_init: true, handler: h::get_installed_edition, ordered: false }));
+    all.push(("/run/update_amd_software", r(true, h::update_amd_software)));
+    all.push(("/get/data/installed_edition", r(true, h::get_installed_edition)));
+    all.push(("/get/data/transcription_hint_words", r(true, h::get_transcription_hint_words)));
+    all.push(("/set/data/transcription_hint_words", r(true, h::set_transcription_hint_words)));
     all
 }
 
 pub fn routes() -> Vec<(&'static str, Route<App>)> {
-    let r = |during_init: bool, handler: Handler<App>| Route { during_init, handler, ordered: false };
     // the VR keyboard's input: in the order typed (keys, candidates, the language it composes in)
     let o = |handler: Handler<App>| Route { during_init: true, handler, ordered: true };
     vec![

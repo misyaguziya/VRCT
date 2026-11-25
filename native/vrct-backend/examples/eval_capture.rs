@@ -31,7 +31,7 @@ const VARIANTS: [&str; 9] = [
     "vad-new-1000",
     "vad-new-800-ratecv",
 ];
-const USAGE: &str = "eval_capture --data DIR --silero DIR --whisper DIR --device cuda|cpu --langs ja,en --n 30 --seed 1 --out FILE [--variants NAME,...] [--dump-wav DIR]";
+const USAGE: &str = "eval_capture --data DIR --silero DIR --whisper DIR --device cuda|cpu --langs ja,en --n 30 --seed 1 --out FILE [--variants NAME,...] [--dump-wav DIR] [--prompt FILE]";
 
 struct Args {
     data: PathBuf,
@@ -44,6 +44,8 @@ struct Args {
     out: PathBuf,
     dump: Option<PathBuf>,
     variants: Vec<String>,
+    /// --prompt FILE: {"ja": "...", "en": "..."}, Whisper's initial prompt per language
+    prompt: Option<Value>,
 }
 
 fn list(s: &str, allowed: &[&str]) -> Result<Vec<String>> {
@@ -77,6 +79,7 @@ fn args() -> Result<Args> {
                     | "--out"
                     | "--variants"
                     | "--dump-wav"
+                    | "--prompt"
             ),
             "{USAGE}"
         );
@@ -115,6 +118,9 @@ fn args() -> Result<Args> {
         out: required("--out")?,
         dump: flags.get("--dump-wav").map(PathBuf::from),
         variants: list(&value("--variants", &VARIANTS.join(",")), &VARIANTS)?,
+        prompt: flags.get("--prompt")
+            .map(|p| -> Result<Value> { Ok(serde_json::from_slice(&std::fs::read(p).with_context(|| p.clone())?)?) })
+            .transpose()?,
     })
 }
 
@@ -640,12 +646,13 @@ fn read_wav(path: &str) -> Result<(Vec<f32>, usize)> {
 }
 
 /// transcriber.rs の Engine::Whisper と同じオプションと区間の除き方 (言語は指定する)
-fn transcribe(model: &WhisperModel, audio: &[f32], language: &str) -> Result<String> {
+fn transcribe(model: &WhisperModel, audio: &[f32], language: &str, prompt: Option<&str>) -> Result<String> {
     let options = TranscribeOptions {
         language: Some(language.to_string()),
         log_prob_threshold: Some(AVG_LOGPROB),
         no_speech_threshold: Some(NO_SPEECH_PROB),
         without_timestamps: true,
+        initial_prompt: prompt.map(String::from),
         ..Default::default()
     };
     let (segments, _) = model.transcribe(audio, &options)?;
@@ -697,7 +704,7 @@ fn main() -> Result<()> {
     let warm = wav_path(&args.data, &args.langs[0], ids[0]);
     let (warm, rate) = read_wav(warm.to_str().context("invalid warmup path")?)?;
     let warm = if rate == MIC { resample_clip(&mut sinc(1.0 / RATIO as f64)?, &warm)? } else { warm };
-    transcribe(&whisper, &warm, &args.langs[0])?;
+    transcribe(&whisper, &warm, &args.langs[0], None)?;
 
     let mut streams = BTreeMap::new();
     let mut runs = Vec::new();
@@ -738,7 +745,7 @@ fn main() -> Result<()> {
             for phrase in phrases {
                 let audio = whisper_audio(variant, &phrase.pcm, &mut down)?;
                 let start = Instant::now();
-                let text = transcribe(&whisper, &audio, lang)?;
+                let text = transcribe(&whisper, &audio, lang, args.prompt.as_ref().and_then(|p| p[lang.as_str()].as_str()))?;
                 let asr_ms = start.elapsed().as_secs_f64() * 1000.0;
                 results.push(
                     json!({"start":seconds(phrase.start), "end":seconds(phrase.end),
