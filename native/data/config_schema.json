@@ -1061,7 +1061,7 @@
    "serialize": true,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": false
+   "default": true
   },
   {
    "name": "SPEAKER_ENABLE_VAD",
@@ -1074,7 +1074,7 @@
    "serialize": true,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": false
+   "default": true
   },
   {
    "name": "AUTH_KEYS",

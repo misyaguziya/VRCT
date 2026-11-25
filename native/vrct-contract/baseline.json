@@ -4777,7 +4777,7 @@
     },
     "/get/data/mic_avg_logprob": -0.8,
     "/get/data/mic_no_speech_prob": 0.6,
-    "/get/data/mic_vad_filter": false,
+    "/get/data/mic_vad_filter": true,
     "/get/data/mic_word_filter": [],
     "/get/data/auto_speaker_select": true,
     "/get/data/selected_speaker_device": "",
@@ -4788,7 +4788,7 @@
     "/get/data/speaker_max_phrases": 10,
     "/get/data/speaker_avg_logprob": -0.8,
     "/get/data/speaker_no_speech_prob": 0.6,
-    "/get/data/speaker_vad_filter": false,
+    "/get/data/speaker_vad_filter": true,
     "/get/data/selectable_whisper_weight_type_dict": {
       "tiny": false,
       "base": false,
