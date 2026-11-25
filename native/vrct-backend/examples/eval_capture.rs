@@ -244,11 +244,14 @@ fn build_stream(args: &Args, refs: &Value, ids: &[&str], lang: &str) -> Result<(
     for &id in ids {
         gap(&mut mix, &mut events, &mut rng);
         let path = wav_path(&args.data, lang, id);
-        let mut audio = read_wav(path.to_str().context("invalid WAV path")?)?;
+        let (mut audio, rate) = read_wav(path.to_str().context("invalid WAV path")?)?;
         ensure!(!audio.is_empty(), "empty WAV: {}", path.display());
+        // 20 ms windows of the clip, and that many mic samples each
+        let window = rate / 50;
+        let step = MIC / 50;
         // FLEURS levels range from -60 to -18 dBFS RMS. A talker at a mic: the clip's loudest
         // 20 ms windows (90th percentile) at -20 dBFS, varied by -8..+2 dB, never clipping.
-        let mut windows: Vec<f32> = audio.chunks(320)
+        let mut windows: Vec<f32> = audio.chunks(window)
             .map(|w| (w.iter().map(|s| s * s).sum::<f32>() / w.len() as f32).sqrt()).collect();
         windows.sort_by(f32::total_cmp);
         let level = windows[windows.len() * 9 / 10].max(1e-6);
@@ -257,17 +260,21 @@ fn build_stream(args: &Args, refs: &Value, ids: &[&str], lang: &str) -> Result<(
         let gain = (target / level).min(0.9 / peak);
         audio.iter_mut().for_each(|s| *s *= gain);
         let start = mix.len();
-        mix.extend(resample_clip(&mut up, &audio)?);
+        if rate == MIC {
+            mix.extend_from_slice(&audio);
+        } else {
+            mix.extend(resample_clip(&mut up, &audio)?);
+        }
         let text = refs["text"][lang][id]
             .as_str()
             .with_context(|| format!("missing {lang}/{id} reference"))?;
         // FLEURS clips carry silence and room noise around the speech: the speech is the 20 ms
         // windows less than 25 dB below the clip's level (latency is measured from its end)
         let floor = level * gain * 0.056;
-        let loud: Vec<usize> = audio.chunks(320).enumerate()
+        let loud: Vec<usize> = audio.chunks(window).enumerate()
             .filter(|(_, w)| (w.iter().map(|s| s * s).sum::<f32>() / w.len() as f32).sqrt() > floor)
             .map(|(i, _)| i).collect();
-        let speech = |i: usize| seconds(start + i * 320 * RATIO);
+        let speech = |i: usize| seconds(start + i * step);
         let (speech_start, speech_end) = match (loud.first(), loud.last()) {
             (Some(&a), Some(&b)) => (speech(a), speech(b + 1).min(seconds(mix.len()))),
             _ => (seconds(start), seconds(mix.len())),
@@ -594,7 +601,8 @@ const AVG_LOGPROB: f64 = -0.8;
 const NO_SPEECH_PROB: f64 = 0.6;
 
 /// The samples of a 16 kHz mono 16 bit PCM WAVE file, as LocalWhisperProvider converts them
-fn read_wav(path: &str) -> Result<Vec<f32>> {
+/// A clip at 16 kHz (FLEURS) or 48 kHz (JSUT, VCTK: the mic's own rate, nothing upsampled)
+fn read_wav(path: &str) -> Result<(Vec<f32>, usize)> {
     let bytes = std::fs::read(path).with_context(|| path.to_string())?;
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         bail!("{path}: not a WAVE file");
@@ -620,14 +628,15 @@ fn read_wav(path: &str) -> Result<Vec<f32>> {
             .rev()
             .fold(0u32, |v, b| v << 8 | u32::from(*b))
     };
-    // PCM, 1 channel, 16000 Hz, 16 bit
-    if (field(0, 2), field(2, 2), field(4, 4), field(14, 2)) != (1, 1, 16000, 16) {
-        bail!("{path}: not 16 kHz mono 16 bit PCM");
+    // PCM, 1 channel, 16000 or 48000 Hz, 16 bit
+    let rate = field(4, 4) as usize;
+    if (field(0, 2), field(2, 2), field(14, 2)) != (1, 1, 16) || !matches!(rate, ASR | MIC) {
+        bail!("{path}: not 16 or 48 kHz mono 16 bit PCM");
     }
-    Ok(data
+    Ok((data
         .as_chunks::<2>().0.iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
-        .collect())
+        .collect(), rate))
 }
 
 /// transcriber.rs の Engine::Whisper と同じオプションと区間の除き方 (言語は指定する)
@@ -686,11 +695,9 @@ fn main() -> Result<()> {
         best_compute_type(&args.device, 0, ""),
     )?;
     let warm = wav_path(&args.data, &args.langs[0], ids[0]);
-    transcribe(
-        &whisper,
-        &read_wav(warm.to_str().context("invalid warmup path")?)?,
-        &args.langs[0],
-    )?;
+    let (warm, rate) = read_wav(warm.to_str().context("invalid warmup path")?)?;
+    let warm = if rate == MIC { resample_clip(&mut sinc(1.0 / RATIO as f64)?, &warm)? } else { warm };
+    transcribe(&whisper, &warm, &args.langs[0])?;
 
     let mut streams = BTreeMap::new();
     let mut runs = Vec::new();
