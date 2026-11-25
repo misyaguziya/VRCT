@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vrct_audio::devices::Capture;
-use vrct_audio::vad::{FrameProbability, VadRecognizer, VadSegmenter, FRAME_DURATION_MS};
+use vrct_audio::vad::{FrameProbability, VadRecognizer, VadSegmenter};
 use vrct_audio::EnergyDetector;
 use vrct_ocr::silero::SileroVad;
 
@@ -17,7 +17,7 @@ const CHUNK: usize = 1024;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(8);
 /// _AUDIO_QUEUE_MAXSIZE: phrases kept for the transcriber (the oldest goes)
 const QUEUE_MAX: usize = 20;
-const MAX_SPEECH_DURATION_MS: f64 = 7000.0;
+const MAX_SPEECH_DURATION_MS: usize = 10_000;
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 /// A read waits at most this long, so a mute or a stop is seen at once
 const READ_POLL: Duration = Duration::from_millis(100);
@@ -165,9 +165,8 @@ impl Recorder {
             }
             Segmenting::Vad { silero } => {
                 let vad = SileroVad::new(&silero).map_err(|e| e.to_string())?;
-                let max_frames = ((MAX_SPEECH_DURATION_MS / FRAME_DURATION_MS).round() as usize).max(1);
                 let segment_log = log.clone();
-                let segmenter = VadSegmenter::new(Silero(vad), Some(max_frames))
+                let segmenter = VadSegmenter::new(Silero(vad), MAX_SPEECH_DURATION_MS)
                     .with_log(&label, Box::new(move |line| segment_log(line)));
                 let recognizer = VadRecognizer::new(rate, 2, channels as usize, segmenter);
                 (16000, 1, Box::new(move || listen_vad(&s, &c, recognizer, record_timeout, on_energy, &*log)))

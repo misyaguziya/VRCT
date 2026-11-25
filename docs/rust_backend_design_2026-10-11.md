@@ -8,7 +8,7 @@ Python バックエンド（約 3 万行）を Rust に置き換えるための�
 |---|---|
 | 目的 | 速さではなく、バックエンド全体を Rust にすること |
 | 置き場所 | Rust の sidecar（`VRCT-sidecar.exe`）。今の IPC 契約（stdin/stdout の 1 行 JSON、base64 の `data`、status、エンドポイント名）を保ち、UI は変えない |
-| 結果の一致 | 推論（Whisper・翻訳・VAD・YOLOX・OCR）は今の Python と数値まで一致させる。PoC で全て達成済み |
+| 結果の一致 | 推論（Whisper・翻訳・VAD・YOLOX・OCR）は今の Python と数値まで一致させる。PoC で全て達成済み（VAD の区切り方は 2026-11-25 に speech.cpp 風へ変えたので、一致するのは Silero の確率だけ。`docs/p5_capture_eval_2026-11-22.md`） |
 | CTranslate2 | Python の wheel の `ctranslate2.dll` を自作の C の受け口から呼ぶ。版の更新は DLL とヘッダーを差し替え、回帰テストを流す（§7） |
 | CUDA | 対応する。CUDA Toolkit は不要（cuBLAS / cuDNN の DLL を同梱） |
 | OCR | RapidOCR 3.9.2 の前後処理を自前で移植済み（Apache-2.0 の表示あり） |

@@ -10,8 +10,6 @@ use vrct_audio::audioop;
 use vrct_whisper::{TranscribeOptions, WhisperModel};
 
 const MAX_PHRASE_DURATION_SECONDS: f64 = 15.0;
-const VAD_PRE_PAD_MS: f64 = 300.0;
-const VAD_POST_PAD_MS: f64 = 500.0;
 /// Phrases skipped in a row for a transient failure before the session stops as for any other
 const MAX_TRANSIENT_FAILURES: u32 = 5;
 
@@ -253,36 +251,18 @@ impl Transcriber {
         Ok(true)
     }
 
-    /// transcribeAudioQueue: the queued phrases gathered and sent as the phrase grows, every engine
-    /// as Python's Google (real time first, the user's choice; Python's develop sends the other
-    /// engines once per complete phrase): each time the queue empties, and once more when the
-    /// phrase completes (a pause of phrase_timeout, 15 s of speech, VAD's natural end) if the last
-    /// part was not sent yet. True when something was sent.
-    // `unsent` is read in the energy path only (the macros set it in both)
-    #[allow(unused_assignments, clippy::too_many_arguments)]
+    /// Send each complete VAD region once. Energy phrases are sent as they grow and finalized
+    /// after a pause or the duration limit. Returns true when something was sent.
+    #[allow(clippy::too_many_arguments)]
     pub fn transcribe_queue(&mut self, recorder: &Recorder, languages: &Languages, candidates: &[(String, String)],
                             avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize,
                             log: &dyn Fn(String)) -> Result<bool, Failure> {
         let mut transcribed = false;
-        let mut unsent = false;
         let kind = if self.speaker { "speaker" } else { "mic" };
         macro_rules! send_current {
             () => {{
-                if self.last_sample.is_empty() {
-                    false
-                } else {
-                    let original = self.last_sample.clone();
-                    if self.vad {
-                        let per_ms = self.sample_rate as f64 * 2.0 / 1000.0;
-                        let mut padded = vec![0u8; (per_ms * VAD_PRE_PAD_MS) as usize];
-                        padded.extend_from_slice(&original);
-                        padded.extend(std::iter::repeat_n(0u8, (per_ms * VAD_POST_PAD_MS) as usize));
-                        self.last_sample = padded;
-                    }
-                    let result = self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, log);
-                    self.last_sample = original;
-                    result?
-                }
+                !self.last_sample.is_empty()
+                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, log)?
             }};
         }
         macro_rules! finalize {
@@ -292,31 +272,16 @@ impl Transcriber {
                 }
                 self.last_sample.clear();
                 self.phrase_started = None;
-                unsent = false;
             }};
         }
         if self.vad {
             while let Some(phrase) = recorder.take_phrase() {
-                self.phrase_started.get_or_insert(phrase.at);
-                self.last_sample.extend_from_slice(&phrase.pcm);
-                self.last_spoken = Some(phrase.at);
+                self.phrase_started = Some(phrase.at);
+                self.last_sample = phrase.pcm;
                 let seconds = self.buffered_seconds();
                 let reason = phrase.reason.unwrap_or("None");
-                let bytes = self.last_sample.len();
-                if reason != "max_duration" {
-                    log(format!("[VAD-merge][{kind}] finalize reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                    finalize!();
-                } else if seconds >= MAX_PHRASE_DURATION_SECONDS {
-                    log(format!("[VAD-merge][{kind}] safety-net finalize reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                    finalize!();
-                } else if !recorder.has_phrase() {
-                    log(format!("[VAD-merge][{kind}] interim-send ({}) reason={reason:?} accumulated={seconds:.2}s bytes={bytes}", self.engine.name()));
-                    if send_current!() {
-                        transcribed = true;
-                    }
-                } else {
-                    log(format!("[VAD-merge][{kind}] accumulate reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                }
+                log(format!("[VAD][{kind}] finalize reason={reason} seconds={seconds:.2}"));
+                finalize!();
                 if transcribed {
                     return Ok(true);
                 }
@@ -324,6 +289,7 @@ impl Transcriber {
             std::thread::sleep(Duration::from_millis(10));
             return Ok(false);
         }
+        let mut unsent = false;
         let timeout = Duration::from_secs_f64(self.phrase_timeout.max(0.0));
         while let Some(phrase) = recorder.take_phrase() {
             // The pause is from the end of the last speech to the start of this one, not between
@@ -345,6 +311,7 @@ impl Transcriber {
             unsent = true;
             if self.buffered_seconds() >= MAX_PHRASE_DURATION_SECONDS {
                 finalize!();
+                unsent = false;
             } else if !recorder.has_phrase() {
                 if send_current!() {
                     transcribed = true;

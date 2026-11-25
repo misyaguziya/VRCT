@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use vrct_audio::audioop;
 use vrct_audio::vad::{
-    EndReason, FrameProbability, SpeechSegment, VadRecognizer, VadSegmenter, FRAME_DURATION_MS,
-    FRAME_SAMPLES,
+    FrameProbability, SpeechSegment, VadRecognizer, VadSegmenter, FRAME_SAMPLES,
 };
 use vrct_audio::EnergyDetector;
 use vrct_ct2::best_compute_type;
@@ -21,13 +20,16 @@ const MIC: usize = 48_000;
 const ASR: usize = 16_000;
 const RATIO: usize = MIC / ASR;
 const CHUNK: usize = 1024;
-const VARIANTS: [&str; 6] = [
+const VARIANTS: [&str; 9] = [
     "energy-ratecv",
     "energy-fixed",
     "energy-sinc",
     "vad-current-ratecv",
     "vad-current-sinc",
     "vad-new-sinc",
+    "vad-new-800",
+    "vad-new-1000",
+    "vad-new-800-ratecv",
 ];
 const USAGE: &str = "eval_capture --data DIR --silero DIR --whisper DIR --device cuda|cpu --langs ja,en --n 30 --seed 1 --out FILE [--variants NAME,...] [--dump-wav DIR]";
 
@@ -329,6 +331,20 @@ impl SincStream {
         Ok(Self { pcm, blocks })
     }
 
+    /// The same blocks through the app's converter (audioop.ratecv, as Pcm16MonoNormalizer)
+    fn ratecv(mic: &[i16]) -> Result<Self> {
+        let (mut pcm, mut blocks, mut state, mut read) = (Vec::new(), Vec::new(), None, 0);
+        for chunk in mic.chunks(CHUNK) {
+            let (out, next) = audioop::ratecv(&bytes(chunk), 2, 1, MIC as u32, ASR as u32, state.as_ref(), 1, 0)
+                .map_err(anyhow::Error::msg)?;
+            state = Some(next);
+            pcm.extend(out.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+            read += chunk.len();
+            blocks.push((pcm.len(), read));
+        }
+        Ok(Self { pcm, blocks })
+    }
+
     fn available_at(&self, end: usize) -> usize {
         self.blocks[self.blocks.partition_point(|&(out, _)| out < end)].1
     }
@@ -433,50 +449,42 @@ impl FrameProbability for Silero {
 }
 
 fn current_vad(mic: &[i16], resampled: Option<&SincStream>, silero: &Path) -> Result<Vec<Phrase>> {
-    let max_frames = (7000.0 / FRAME_DURATION_MS).round() as usize;
     let model = SileroVad::new(silero).map_err(anyhow::Error::from_boxed)?;
-    let segmenter = VadSegmenter::new(Silero(model), Some(max_frames));
+    let segmenter = VadSegmenter::new(Silero(model), 10_000);
     let rate = if resampled.is_some() { ASR } else { MIC };
     let mut vad = VadRecognizer::new(rate as u32, 2, 1, segmenter);
     let mut phrases = Vec::new();
-    let mut pending = Phrase::default();
-    let mut merge = |seg: SpeechSegment, end16: usize, read: usize| {
-        let start = (end16 - seg.audio.len() / 2) * RATIO;
-        let end = (end16 * RATIO).min(mic.len());
-        pending.append(start, end, read, seg.audio);
-        if seg.reason != EndReason::MaxDuration || pending.pcm.len() >= 15 * ASR * 2 {
-            phrases.push(std::mem::take(&mut pending));
-        }
+    let mut record = |seg: SpeechSegment, read: usize| {
+        let end = seg.start_sample + seg.audio.len() / 2;
+        phrases.push(Phrase {
+            start: seg.start_sample * RATIO,
+            end: (end * RATIO).min(mic.len()),
+            decided_at: read,
+            pcm: seg.audio,
+        });
     };
 
-    let mut process = |chunk: &[i16], produced: usize, read: usize| -> Result<()> {
-        // Each device read produces fewer than 512 samples at 16 kHz.
-        let end16 = produced / FRAME_SAMPLES * FRAME_SAMPLES;
+    let mut process = |chunk: &[i16], read: usize| -> Result<()> {
         for seg in vad.process(&bytes(chunk)).map_err(anyhow::Error::msg)? {
-            merge(seg, end16, read);
+            record(seg, read);
         }
         Ok(())
     };
     if let Some(stream) = resampled {
         let mut prev = 0;
         for &(out, read) in &stream.blocks {
-            process(&stream.pcm[prev..out], out, read)?;
+            process(&stream.pcm[prev..out], read)?;
             prev = out;
         }
     } else {
         let mut read = 0;
         for chunk in mic.chunks(CHUNK) {
             read += chunk.len();
-            process(chunk, read.div_ceil(RATIO), read)?;
+            process(chunk, read)?;
         }
     }
     if let Some(seg) = vad.flush().map_err(anyhow::Error::msg)? {
-        let end16 = mic.len().div_ceil(RATIO).next_multiple_of(FRAME_SAMPLES);
-        merge(seg, end16, mic.len());
-    }
-    if !pending.pcm.is_empty() {
-        pending.decided_at = mic.len();
-        phrases.push(pending);
+        record(seg, mic.len());
     }
     Ok(phrases)
 }
@@ -489,6 +497,8 @@ struct Regions {
     silences: Vec<std::ops::Range<usize>>,
     // (unpadded start, unpadded end, observed through), all at 16 kHz
     finished: Vec<(usize, usize, usize)>,
+    // the silence that ends a region (speech.cpp: 500 ms)
+    end_silence: usize,
 }
 
 impl Regions {
@@ -508,7 +518,7 @@ impl Regions {
         const MIN_SPLIT_SILENCE: usize = 98 * ASR / 1000;
         if prob < 0.35 {
             let low = *self.low.get_or_insert(at);
-            if end - low >= ASR / 2 {
+            if end - low >= self.end_silence {
                 self.emit(start, low, end);
                 self.start = None;
                 self.low = None;
@@ -546,9 +556,9 @@ impl Regions {
     }
 }
 
-fn new_vad(stream: &SincStream, mic_len: usize, silero: &Path) -> Result<Vec<Phrase>> {
+fn new_vad(stream: &SincStream, mic_len: usize, silero: &Path, end_silence_ms: usize) -> Result<Vec<Phrase>> {
     let mut vad = SileroVad::new(silero).map_err(anyhow::Error::from_boxed)?;
-    let mut regions = Regions::default();
+    let mut regions = Regions { end_silence: end_silence_ms * ASR / 1000, ..Regions::default() };
     for (i, samples) in stream.pcm.chunks(FRAME_SAMPLES).enumerate() {
         let mut frame = [0.0; FRAME_SAMPLES];
         for (dst, &s) in frame.iter_mut().zip(samples) {
@@ -567,7 +577,8 @@ fn new_vad(stream: &SincStream, mic_len: usize, silero: &Path) -> Result<Vec<Phr
         .into_iter()
         .map(|(start, end, observed)| {
             let start = start.saturating_sub(pad);
-            let end = (end + pad).min(stream.pcm.len());
+            // only what has been heard when the region ends, as the app's segmenter
+            let end = (end + pad).min(observed);
             Phrase {
                 start: start * RATIO,
                 end: (end * RATIO).min(mic_len),
@@ -645,13 +656,8 @@ fn whisper_audio(variant: &str, pcm: &[u8], down: &mut Async<f32>) -> Result<Vec
             .into_iter()
             .map(|s| f32::from(quantize(s)) / 32768.0)
             .collect()),
-        "vad-current-ratecv" | "vad-current-sinc" => {
-            let mut audio = vec![0.0; 300 * ASR / 1000];
-            audio.extend(floats(pcm));
-            audio.resize(audio.len() + 500 * ASR / 1000, 0.0);
-            Ok(audio)
-        }
-        "vad-new-sinc" => Ok(floats(pcm)),
+        "vad-current-ratecv" | "vad-current-sinc" | "vad-new-sinc" | "vad-new-800" | "vad-new-1000"
+        | "vad-new-800-ratecv" => Ok(floats(pcm)),
         _ => bail!("unknown variant {variant}"),
     }
 }
@@ -702,19 +708,22 @@ fn main() -> Result<()> {
         let needs_sinc = args
             .variants
             .iter()
-            .any(|v| matches!(v.as_str(), "vad-current-sinc" | "vad-new-sinc"));
+            .any(|v| matches!(v.as_str(), "vad-current-sinc" | "vad-new-sinc" | "vad-new-800" | "vad-new-1000"));
         let normalized = needs_sinc.then(|| SincStream::new(&mic)).transpose()?;
         for variant in &args.variants {
             let phrases = match variant.as_str() {
                 "energy-ratecv" | "energy-sinc" => energy(&mic, false)?,
                 "energy-fixed" => energy(&mic, true)?,
+                // "current": the app's segmenter (since 2026-11-25 the speech.cpp-like one, 800 ms)
                 "vad-current-ratecv" => current_vad(&mic, None, &args.silero)?,
                 "vad-current-sinc" => current_vad(&mic, normalized.as_ref(), &args.silero)?,
-                "vad-new-sinc" => new_vad(
+                "vad-new-sinc" | "vad-new-800" | "vad-new-1000" => new_vad(
                     normalized.as_ref().context("missing sinc stream")?,
                     mic.len(),
                     &args.silero,
+                    match variant.as_str() { "vad-new-800" => 800, "vad-new-1000" => 1000, _ => 500 },
                 )?,
+                "vad-new-800-ratecv" => new_vad(&SincStream::ratecv(&mic)?, mic.len(), &args.silero, 800)?,
                 _ => bail!("unknown variant {variant}"),
             };
             eprintln!("{lang}/{variant}: {} final phrases", phrases.len());
