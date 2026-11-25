@@ -104,17 +104,53 @@ impl Dedup {
     }
 }
 
+/// Japanese / Chinese, written without spaces between words
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
+        | '\u{FF00}'..='\u{FFEF}')
+}
+
 /// _mergeWords: the lines top to bottom; a line ending a sentence is a line break, otherwise a
-/// wrap (a space around Latin letters, nothing between Japanese / Chinese)
+/// wrap (a space around Latin letters, nothing between Japanese / Chinese).
+/// Rust only: RapidOCR can give one row as several boxes (Cyrillic, Korean). A box starting above the
+/// middle of the row's first box, and beside (not above or below) every box of the row, belongs to
+/// that row; a row reads left to right, its boxes joined by a space except between Japanese / Chinese.
+/// The "beside" test keeps the rows of a tilted bubble apart (their boxes are tall and overlap).
 pub fn merge_lines(lines: &[Line]) -> String {
     let mut lines: Vec<&Line> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
     if lines.is_empty() {
         return String::new();
     }
-    lines.sort_by(|a, b| a.top.partial_cmp(&b.top).unwrap_or(std::cmp::Ordering::Equal));
-    let mut merged = lines[0].text.trim().to_string();
-    for pair in lines.windows(2) {
-        let (previous, text) = (pair[0].text.trim(), pair[1].text.trim());
+    lines.sort_by(|a, b| a.top.total_cmp(&b.top));
+    // beside: their horizontal overlap is at most 30 % of the narrower box
+    let beside = |a: &Line, b: &Line| {
+        a.right.min(b.right) - a.left.max(b.left) <= 0.3 * (a.right - a.left).min(b.right - b.left)
+    };
+    // ponytail: greedy, a box is checked against the last row only; a row reads left to right even for
+    // Arabic (right to left: sort its rows by right, descending, if Arabic bubbles split into boxes)
+    let mut rows: Vec<Vec<&Line>> = vec![];
+    for line in lines {
+        match rows.last_mut() {
+            Some(row) if line.top < row[0].top + (row[0].bottom - row[0].top) / 2.0
+                && row.iter().all(|other| beside(line, other)) => row.push(line),
+            _ => rows.push(vec![line]),
+        }
+    }
+    let rows: Vec<String> = rows.into_iter().map(|mut row| {
+        row.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let mut text = row[0].text.trim().to_string();
+        for line in &row[1..] {
+            let next = line.text.trim();
+            if !(text.chars().last().is_some_and(is_cjk) && next.chars().next().is_some_and(is_cjk)) {
+                text.push(' ');
+            }
+            text.push_str(next);
+        }
+        text
+    }).collect();
+    let mut merged = rows[0].clone();
+    for pair in rows.windows(2) {
+        let (previous, text) = (pair[0].as_str(), pair[1].as_str());
         if previous.ends_with(SENTENCE_END_CHARS) {
             merged.push('\n');
         } else if previous.chars().last().is_some_and(is_latin) || text.chars().next().is_some_and(is_latin) {
@@ -385,8 +421,35 @@ pub fn models(resources: &Path) -> Models {
 mod tests {
     use super::*;
 
+    /// A box 8 high at the left edge
     fn line(text: &str, top: f64) -> Line {
-        Line { text: text.into(), confidence: 1.0, left: 0.0, right: 0.0, top }
+        boxed(text, 0.0, top)
+    }
+
+    fn boxed(text: &str, left: f64, top: f64) -> Line {
+        Line { text: text.into(), confidence: 1.0, left, right: left + 10.0, top, bottom: top + 8.0 }
+    }
+
+    #[test]
+    fn the_boxes_of_one_row_read_left_to_right() {
+        // one row in three boxes, the right one detected a little higher
+        let row = [boxed("встречаемся?", 40.0, 1.0), boxed("Где", 0.0, 2.0), boxed("мы", 20.0, 0.0)];
+        assert_eq!(merge_lines(&row), "Где мы встречаемся?");
+        // two rows of two boxes each; the rows join as before (a line break after a sentence)
+        let rows = [boxed("there.", 30.0, 1.0), boxed("Hi", 0.0, 0.0), boxed("you?", 30.0, 12.0), boxed("How are", 0.0, 11.0)];
+        assert_eq!(merge_lines(&rows), "Hi there.\nHow are you?");
+        // Japanese / Chinese boxes of one row join without a space
+        assert_eq!(merge_lines(&[boxed("戻ります", 30.0, 1.0), boxed("あと３分で", 0.0, 0.0)]), "あと３分で戻ります");
+        // a box starting below the middle of the row is the next row
+        assert_eq!(merge_lines(&[boxed("second", 0.0, 4.0), boxed("first", 50.0, 0.0)]), "first second");
+        // a tilted bubble: the second row starts above the middle of the first but lies under it
+        let tilted = [boxed("first row", 0.0, 0.0), boxed("second row", 2.0, 3.0)];
+        assert_eq!(merge_lines(&tilted), "first row second row");
+        // beside one box of the row but under another: the next row
+        let partly = [boxed("a", 0.0, 0.0), boxed("b", 20.0, 0.0), Line { left: 4.0, right: 26.0, ..boxed("c", 0.0, 1.0) }];
+        assert_eq!(merge_lines(&partly), "a b c");
+        // Hangul boxes of one row are words: a space between them
+        assert_eq!(merge_lines(&[boxed("기다려", 30.0, 0.0), boxed("잠깐만", 0.0, 1.0)]), "잠깐만 기다려");
     }
 
     #[test]

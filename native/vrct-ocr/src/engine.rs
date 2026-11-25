@@ -67,6 +67,9 @@ pub struct Line {
     pub left: f64,
     pub right: f64,
     pub top: f64,
+    /// Rust only (not in the Python reference's output): where the box ends, to find the boxes of one row
+    #[serde(skip)]
+    pub bottom: f64,
 }
 
 /// readtext_bgr(reader, crop, min_confidence): stripped, non-empty lines at or above the confidence,
@@ -95,6 +98,7 @@ pub fn readtext_bgr(reader: &mut RapidOcr, crop: &Img, min_confidence: f64) -> R
             left: xs.iter().cloned().fold(f64::INFINITY, f64::min),
             right: xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
             top: ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            bottom: ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
         });
     }
     Ok(out)
