@@ -552,8 +552,22 @@ speech.cpp では、Qwen3-ASR に `--prompt "名前, 用語"` を「背景とし
 - FLEURS の名前を含む 12 文と含まない 18 文で、15 個の名前をヒントに指定した。正しく認識できた名前は、日本語ではヒントなしの 11/15 から「、」区切りで 15/15（`, ` で 14/15）、英語では 10/15 から `, ` 区切りで 13/15（「、」で 12/15）に増えた。名前を含まない文の誤り率はほぼ横ばいだった（日本語 5.01% → 4.42–4.89%、英語 3.15% → 3.15–3.41%）。これらの文にヒント語は混入せず、発話間の無音は VAD が止めた。
 - 非音声が VAD を通り抜けた場合を調べるため、無音・雑音・ハム音・クリック音・息を直接 Whisper に渡した。英語では 5 種類とも「Chandra Shekhar」と出力され、すべて `avg_logprob` のしきい値を通った（ヒントなしでは `" you"`、3 種類が通過）。日本語でも名前は出たが、`avg_logprob` で除外された。ヒント語だけの発話を捨てるとフレンドの名前だけを呼んだときにも消えるため、追加の除外処理は設けていない。この副作用は [UI 引き継ぎ](ui_handoff_transcription_hint_words.md) に記載した。
 - VRChat と GPU を共有し、ヒントの有無を交互に切り替えて 20 回計測した。処理時間の中央値はヒントなしで 2011 ms、ありで 1724 ms で、遅延の増加は見られなかった。
-- 別途、large-v3-turbo はデジタル無音でも `no_speech_prob` が 0.00 になることを確認した。このモデルで除外に効くのは `avg_logprob` だけ。ヒントの有無によらず起き、Python 版も同じモデルと処理なので、今回の変更が原因ではない（Python 版では確かめていない）。
+- 別途、large-v3-turbo はデジタル無音でも `no_speech_prob` が 0.00 になる。モデルの性質で、VRCT の不具合ではない（下の「large-v3-turbo の no_speech_prob」）。
 - マイクとスピーカーで共有する設定 `TRANSCRIPTION_HINT_WORDS`（既定 `[]`）を `/get/data/transcription_hint_words` と `/set/data/transcription_hint_words` で読み書きする。ローカル Whisper でのみ、候補言語に応じた区切りで語を連結して初期プロンプトに渡す。
+
+#### large-v3-turbo の no_speech_prob（2026-11-25）
+
+同じ処理で、無音・白色雑音（-40 dBFS）・声を流した（言語は英語に固定、CPU と CUDA で同じ傾向）。
+
+| モデル | 無音 | 雑音 | 声 |
+|---|---|---|---|
+| base | 0.75〜0.77 | 0.82〜0.85 | 0.04 |
+| large-v3-turbo (int8) | 1.2×10⁻¹⁰ | 8×10⁻¹¹ | 1.3×10⁻¹² |
+
+- VRCT の計算は正しい。base では期待どおりの値で、turbo でも語彙の `<|nospeech|>`（50363）を見ている。
+- turbo の値は無音で声の約 100 倍と向きは合っているが、桁が小さく、しきい値 0.6 には届かない。デコーダーを 32 層から 4 層に減らした追加学習で、このトークンを出す力が失われたとみられる。本家にも同じ報告がある（[openai/whisper #2363](https://github.com/openai/whisper/discussions/2363)）。
+- 影響: turbo では `MIC_NO_SPEECH_PROB` / `SPEAKER_NO_SPEECH_PROB` が効かず、区間を捨てるのは `avg_logprob` だけ。Python 版も同じモデル・同じ計算なので前から同じはず（Python 版では確かめていない）。
+- 対応しない。無音の区間は既定の VAD で Whisper に渡らない。UI の担当には [引き継ぎ](ui_handoff_transcription_hint_words.md) で伝えた。
 
 #### P5-2 音声の取得と区切り
 
