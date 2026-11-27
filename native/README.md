@@ -79,6 +79,8 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 ## テレメトリー
 
+送る項目と送らないもの、PostHog 側の設定の一覧は [docs/telemetry.md](../docs/telemetry.md)。
+
 有効な場合に PostHog（US クラウド、`posthog` クレート）へ送るイベントは次の3種類。状態は `config.json` と同じ場所の `telemetry_state.json` に保存する。
 
 - `app_started` は起動ごと。利用回数はその件数で、利用人数は ID を使わずに次の印で数える: `first_run`（状態ファイルがまだ無い: 初回のほか、状態ファイルを消した場合や、ずっと無効だった人が有効にした場合も含む）、`first_today`・`first_this_week`・`first_this_month`（その日・ISO 週・月で最初の起動。`telemetry_state.json` の `last_app_started_date` / `_week` / `_month` と比べる）。同じプロセスでテレメトリーを OFF から ON に戻したときも1件送る。v3.6.x は週・月の欄を保存しないので、v3.6.x と交互に使うと週・月の印が立ち直る。設定からは次を送る。
@@ -95,7 +97,7 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 無効化すると未送信のキューとセッション集計を破棄する。メッセージ本文、音声、フルパス、ユーザー名、機器のモデル名、IP アドレスをイベントに含めない。
 
-匿名の送り方: `distinct_id` はセッションごとの乱数（1時間操作がないと作り直す）、`process_person_profile: false` で個人プロファイルを作らない。GeoIP は有効（2026-11-27 ユーザー決定。PostHog が送信元 IP から国・都市を付ける）。SDK が付けるのは `$os`・`$os_version`（例: Windows / 10.0.26300）と `$lib`・`$lib_version*` だけ（テストで完全一致を確認）。PostHog が再送を求めたイベントと、通信・5xx で失敗したバッチは同じ uuid で再送し、401・402・400 は捨てる。送信元の IP はクライアントからは消せないので、PostHog のプロジェクト設定「Discard client IP data」を必ず有効にする。鍵は `phc_` で始まるプロジェクトキーをビルド時に `VRCT_TELEMETRY_APP_KEY` で埋め込み、鍵のないビルドは何も送らない。
+匿名の送り方: `distinct_id` はセッションごとの乱数（1時間操作がないと作り直す）、`process_person_profile: false` で個人プロファイルを作らない。GeoIP は有効で、国だけを残す（2026-11-27 ユーザー決定）。PostHog プロジェクトの変換（Data pipelines → Transformations）で標準の GeoIP を無効にし、国（`$geoip_country_code` / `$geoip_country_name`）だけを付ける自作の変換「GeoIP (country only)」を有効にしている（2026-11-27、テスト送信で国以外の位置情報と `$ip` が残らないことを確認）。この設定はクライアントからは強制できない。SDK が付けるのは `$os`・`$os_version`（例: Windows / 10.0.26300）と `$lib`・`$lib_version*` だけ（テストで完全一致を確認）。PostHog が再送を求めたイベントと、通信・5xx で失敗したバッチは同じ uuid で再送し、401・402・400 は捨てる。送信元の IP はクライアントからは消せないので、PostHog のプロジェクト設定「Discard client IP data」を必ず有効にする。鍵は `phc_` で始まるプロジェクトキーをビルド時に `VRCT_TELEMETRY_APP_KEY` で埋め込み、鍵のないビルドは何も送らない。
 
 ## 契約テスト
 

@@ -3,9 +3,9 @@
 //! The daily dedup fields in telemetry_state.json are shared with v3.6.x (which sent to Aptabase).
 //!
 //! Anonymous by construction: the distinct id is the session id (a random UUID, renewed after an
-//! hour idle) and no person profile is processed. PostHog's GeoIP (country/city from the request IP)
-//! is left on; the IP itself is dropped by the project's "Discard client IP data" setting, which the
-//! client cannot enforce.
+//! hour idle) and no person profile is processed. GeoIP is left on for the country: the project's
+//! "GeoIP (country only)" transformation, which replaces the standard GeoIP, adds nothing finer, and
+//! "Discard client IP data" drops the IP. The client cannot enforce either setting.
 //!
 //! ponytail: reqwest 0.13 (the SDK's) is built without its system-proxy feature; the Windows
 //! system proxy still works because hyper-util is shared with our reqwest 0.12, which enables it.

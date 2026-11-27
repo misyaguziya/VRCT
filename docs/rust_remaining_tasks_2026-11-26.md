@@ -25,10 +25,10 @@ Rust 化（`rust-full-backend`）で、まだ手を付けていない／完了�
 
 ### 1-A. テレメトリーを Aptabase から PostHog へ移す（2026-11-26 追加、ユーザー決定）
 
-**2026-11-27 実装済み**: `posthog` クレートで US クラウドへ送信、GeoIP 有効、実送信で Activity に届くことを確認。
+**2026-11-27 実装済み**: `posthog` クレートで US クラウドへ送信、GeoIP は国だけ（PostHog の自作変換「GeoIP (country only)」、IP は破棄。2026-11-27 設定・確認済み）、実送信で Activity に届くことを確認。
 あわせてイベントを拡張（起動ごとの `app_started` と first_* の印で利用人数、機能・言語・モデル・VRAM 段階、エラー詳細）。
 詳細は `native/README.md` の「テレメトリー」。残りはユーザー作業: GitHub secrets（`TELEMETRY_KEY_STABLE` / `TELEMETRY_KEY_BETA` に同じ `phc_` キー）と
-PostHog の「Discard client IP data」。実機では DXGI 列挙の起動時間への影響を確認する。以下は着手時のメモ。
+（PostHog 側の IP 破棄と国だけの GeoIP は設定済み）。実機では DXGI 列挙の起動時間への影響を確認する。以下は着手時のメモ。
 
 理由: PostHog は月 100 万イベントまで無料。匿名性は設定を正しく行えば運用できるとユーザーが判断した。
 外部サービスの現在の仕様が関係するので、着手前に PostHog の公式ドキュメントで送信 API・匿名化の設定を確かめる。

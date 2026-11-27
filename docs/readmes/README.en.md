@@ -93,7 +93,7 @@ Initial setup, basic functions, and other features are also described.
 
 ## Telemetry
 
-VRCT collects anonymous telemetry data via [PostHog](https://posthog.com) to help improve the app. The collected data includes app starts, session duration, feature usage, languages and models in use, GPU memory class, error types, and approximate location (country and city; the IP address itself is not stored). No personally identifiable information is collected.
+VRCT collects anonymous telemetry data via [PostHog](https://posthog.com) to help improve the app. The collected data includes app starts, session duration, feature usage, languages and models in use, GPU memory class, error types, and country (estimated from the IP address; finer location data and the IP address itself are not stored). No personally identifiable information is collected.
 
 You can opt out of telemetry in the app settings at any time. See the [PostHog Privacy Policy](https://posthog.com/privacy) for more details.
 
