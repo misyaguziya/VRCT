@@ -34,11 +34,6 @@ pub struct Models {
     pub detector: PathBuf,
 }
 
-/// _isLatin: ASCII letters, digits and quotes (a space joins lines around them)
-fn is_latin(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '"' || c == '\''
-}
-
 /// _similar: an edit distance of at most `max_distance` (OCR flips a character or two between frames)
 fn similar(a: &str, b: &str, max_distance: usize) -> bool {
     if a == b {
@@ -104,17 +99,29 @@ impl Dedup {
     }
 }
 
-/// Japanese / Chinese, written without spaces between words
-fn is_cjk(c: char) -> bool {
+/// Scripts written without spaces between words: Japanese / Chinese, Thai, Lao, Myanmar, Khmer
+fn unspaced(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
-        | '\u{FF00}'..='\u{FFEF}')
+        | '\u{FF00}'..='\u{FFEF}' | '\u{0E00}'..='\u{0EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}')
+}
+
+/// Hangul syllables and jamo
+fn is_hangul(c: char) -> bool {
+    matches!(c, '\u{AC00}'..='\u{D7A3}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}')
+}
+
+/// Whether the end of `left` and the start of `right` are both in `script`
+fn both(left: &str, right: &str, script: fn(char) -> bool) -> bool {
+    left.chars().last().is_some_and(script) && right.chars().next().is_some_and(script)
 }
 
 /// _mergeWords: the lines top to bottom; a line ending a sentence is a line break, otherwise a
-/// wrap (a space around Latin letters, nothing between Japanese / Chinese).
+/// wrap: a space, except between scripts written without spaces (Japanese / Chinese, Thai, ...) and
+/// between Hangul (VRChat wraps Korean inside a word). Python put the space only around ASCII
+/// letters, which ran Cyrillic, Devanagari, ... words together at a wrap and after a comma.
 /// Rust only: RapidOCR can give one row as several boxes (Cyrillic, Korean). A box starting above the
 /// middle of the row's first box, and beside (not above or below) every box of the row, belongs to
-/// that row; a row reads left to right, its boxes joined by a space except between Japanese / Chinese.
+/// that row; a row reads left to right, its boxes joined by a space except between unspaced scripts.
 /// The "beside" test keeps the rows of a tilted bubble apart (their boxes are tall and overlap).
 pub fn merge_lines(lines: &[Line]) -> String {
     let mut lines: Vec<&Line> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
@@ -141,7 +148,7 @@ pub fn merge_lines(lines: &[Line]) -> String {
         let mut text = row[0].text.trim().to_string();
         for line in &row[1..] {
             let next = line.text.trim();
-            if !(text.chars().last().is_some_and(is_cjk) && next.chars().next().is_some_and(is_cjk)) {
+            if !both(&text, next, unspaced) {
                 text.push(' ');
             }
             text.push_str(next);
@@ -153,7 +160,7 @@ pub fn merge_lines(lines: &[Line]) -> String {
         let (previous, text) = (pair[0].as_str(), pair[1].as_str());
         if previous.ends_with(SENTENCE_END_CHARS) {
             merged.push('\n');
-        } else if previous.chars().last().is_some_and(is_latin) || text.chars().next().is_some_and(is_latin) {
+        } else if !both(previous, text, unspaced) && !both(previous, text, is_hangul) {
             merged.push(' ');
         }
         merged.push_str(text);
@@ -459,6 +466,21 @@ mod tests {
         assert_eq!(merge_lines(&[line("hello", 0.0), line("world", 10.0)]), "hello world");
         assert_eq!(merge_lines(&[line("world", 10.0), line("hello", 0.0)]), "hello world");
         assert_eq!(merge_lines(&[line("  ", 0.0)]), "");
+    }
+
+    #[test]
+    fn wrapped_rows_keep_word_boundaries() {
+        // Cyrillic / Devanagari words and a comma at a wrap get a space (Python joined them)
+        assert_eq!(merge_lines(&[line("Отсюда видно весь город,", 0.0), line("давайте немного полюбуемся", 10.0),
+                                 line("видом.", 20.0)]), "Отсюда видно весь город, давайте немного полюбуемся видом.");
+        assert_eq!(merge_lines(&[line("यहाँ से पूरा शहर", 0.0), line("रुककर", 10.0)]), "यहाँ से पूरा शहर रुककर");
+        // Hangul to Hangul: VRChat wraps Korean inside a word, so no space; after a comma, a space
+        assert_eq!(merge_lines(&[line("천천히 구경하", 0.0), line("고 싶어요", 10.0)]), "천천히 구경하고 싶어요");
+        assert_eq!(merge_lines(&[line("좋지만,", 0.0), line("잠깐", 10.0)]), "좋지만, 잠깐");
+        // Thai, like Japanese, has no spaces between words
+        assert_eq!(merge_lines(&[line("หลังต้นไม้", 0.0), line("ด้วย", 10.0)]), "หลังต้นไม้ด้วย");
+        // Japanese followed by Latin keeps its space
+        assert_eq!(merge_lines(&[line("行こう", 0.0), line("VRChat", 10.0)]), "行こう VRChat");
     }
 
     #[test]
