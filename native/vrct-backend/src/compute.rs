@@ -7,6 +7,18 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress
 
 const CUBLAS: &str = "cublas64_12.dll";
 
+/// The largest dedicated video memory of the hardware adapters, rounded to whole GiB (telemetry
+/// sends it only as a coarse bucket)
+pub fn max_vram_gib() -> Option<u64> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok())
+        .filter_map(|adapter| unsafe { adapter.GetDesc1() }.ok())
+        .filter(|desc| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+        .map(|desc| (desc.DedicatedVideoMemory as u64 + (1 << 29)) >> 30)
+        .max()
+}
+
 fn load(name: &str) -> Option<windows_sys::Win32::Foundation::HMODULE> {
     let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let module = unsafe { LoadLibraryW(wide.as_ptr()) };

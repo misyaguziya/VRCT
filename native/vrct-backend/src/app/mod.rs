@@ -140,9 +140,9 @@ pub(crate) fn test_server(respond: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'sta
 /// register_error_report_hook(model.telemetryTrackError): every error code goes to telemetry
 pub fn register_error_hook(app: &std::sync::Arc<App>) {
     let me = app.me();
-    errors::register_hook(move |code| {
+    errors::register_hook(move |code, details| {
         if let Some(app) = me.upgrade() {
-            app.model.telemetry.track_error(code);
+            app.model.telemetry.track_error_detail(code, details);
         }
     });
 }

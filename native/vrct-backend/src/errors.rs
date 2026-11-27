@@ -37,7 +37,7 @@ pub fn message(code: &str) -> String {
     table().get(code).map(|m| m.message.clone()).unwrap_or_default()
 }
 
-type Hook = Box<dyn Fn(&str) + Send + Sync>;
+type Hook = Box<dyn Fn(&str, &Value) + Send + Sync>;
 
 fn hooks() -> &'static Mutex<Vec<Hook>> {
     static HOOKS: OnceLock<Mutex<Vec<Hook>>> = OnceLock::new();
@@ -45,14 +45,14 @@ fn hooks() -> &'static Mutex<Vec<Hook>> {
 }
 
 /// register_error_report_hook
-pub fn register_hook(hook: impl Fn(&str) + Send + Sync + 'static) {
+pub fn register_hook(hook: impl Fn(&str, &Value) + Send + Sync + 'static) {
     hooks().lock().unwrap().push(Box::new(hook));
 }
 
-/// report_error_code: the hooks only, no answer
-pub fn report(code: &str) {
+/// report_error_code: the hooks only, no answer (with the answer's details)
+pub fn report(code: &str, details: &Value) {
     for hook in hooks().lock().unwrap().iter() {
-        hook(code);
+        hook(code, details);
     }
 }
 
@@ -71,7 +71,7 @@ pub fn error_response(code: &str, data: Value, details: Option<Value>, custom_me
             "severity": meta.severity,
         }),
     };
-    report(code);
+    report(code, &reply.result["details"]);
     reply
 }
 

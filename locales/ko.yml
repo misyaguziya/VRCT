@@ -401,7 +401,7 @@ config_page:
         telemetry:
             label: "VRCT 개선에 참여"
             desc: "개발자가 \"다들 잘 써 주고 있구나~\" 하고 흐뭇해하며 기능을 개선할 수 있도록 사용 현황 데이터를 보냅니다.\n※ 대화 내용 등 개인 정보는 일절 보내지 않습니다."
-            aptabase_privacy_policy_label: "Aptabase 개인정보 처리방침"
+            aptabase_privacy_policy_label: "PostHog 개인정보 처리방침"
 
     ocr:
         section_title: "VRChat 채팅 읽기"

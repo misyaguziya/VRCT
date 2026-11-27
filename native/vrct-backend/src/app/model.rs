@@ -89,7 +89,7 @@ impl Model {
             watchdog: Arc::default(),
             osc: Osc::new(&config.get_str("OSC_IP_ADDRESS"), config.get("OSC_PORT").as_i64().unwrap_or(9000)),
             servers: Servers::default(),
-            telemetry: Telemetry::new(http.clone(), option_env!("VRCT_TELEMETRY_APP_KEY").map(String::from)),
+            telemetry: Telemetry::new(option_env!("VRCT_TELEMETRY_APP_KEY").map(String::from)),
             keywords: Mutex::default(),
             logger: Mutex::new(None),
             transliterator: Mutex::new(None),

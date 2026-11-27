@@ -1,17 +1,24 @@
-//! Aptabase telemetry: daily startup and error events, plus the previous clean session's summary.
-//! The daily dedup fields in telemetry_state.json are shared with v3.6.x.
+//! PostHog telemetry: a startup event per launch (flagged when it is the first of the day, week,
+//! month or ever), daily error events, and the previous clean session's summary.
+//! The daily dedup fields in telemetry_state.json are shared with v3.6.x (which sent to Aptabase).
 //!
-//! Kept as the Python version sends it: osVersion is "10" (Python 3.11's platform.release() on
-//! Windows 10 and 11). Changed from it: the event timestamp is UTC (the SDK sent local time with a
-//! "Z"), and enabling telemetry while running starts sending (the SDK started only on the first init).
-use crate::net::{Body, Http};
-use reqwest::Method;
+//! Anonymous by construction: the distinct id is the session id (a random UUID, renewed after an
+//! hour idle) and no person profile is processed. PostHog's GeoIP (country/city from the request IP)
+//! is left on; the IP itself is dropped by the project's "Discard client IP data" setting, which the
+//! client cannot enforce.
+//!
+//! ponytail: reqwest 0.13 (the SDK's) is built without its system-proxy feature; the Windows
+//! system proxy still works because hyper-util is shared with our reqwest 0.12, which enables it.
+//! If the two stop sharing hyper-util, enable reqwest 0.13's "system-proxy" here (issue #124).
+use posthog::{ClientOptionsBuilder, Error, Event, EventStatus};
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, Weak};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+/// PostHog US cloud. ponytail: fixed; make it a build-time value if the project ever moves region.
+const HOST: &str = "https://us.i.posthog.com";
 const MAX_BATCH: usize = 25;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(10);
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -59,12 +66,13 @@ fn median(series: &mut VecDeque<u64>) -> Option<f64> {
 struct Session {
     started: Instant,
     kinds: [Usage; KINDS.len()],
+    keyboard: u64,
 }
 
 impl Session {
     fn summary(mut self, startup: Option<Duration>) -> Value {
         let elapsed = self.started.elapsed();
-        let mut props = json!({"session_minutes": elapsed.as_secs() / 60});
+        let mut props = json!({"session_minutes": elapsed.as_secs() / 60, "keyboard_count": self.keyboard});
         // none when the initialization did not finish
         if let Some(startup) = startup {
             props["startup_ms"] = json!(startup.as_millis() as u64);
@@ -86,7 +94,7 @@ impl Session {
 // State files can be edited. Only these numeric fields can cross the wire on the next run.
 fn valid_summary(value: &Value) -> bool {
     value.as_object().is_some_and(|props| !props.is_empty() && props.iter().all(|(key, value)| {
-        if matches!(key.as_str(), "startup_ms" | "session_minutes") { return value.is_u64() }
+        if matches!(key.as_str(), "startup_ms" | "session_minutes" | "keyboard_count") { return value.is_u64() }
         let Some((kind, field)) = key.split_once('_') else { return false };
         match field {
             "count" | "translated" => KINDS.contains(&kind) && value.is_u64(),
@@ -102,11 +110,6 @@ pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// The event's time: UTC, ISO 8601 with microseconds and "Z"
-fn utc_iso_now() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
-}
-
 /// The daily dedup state (models/telemetry/state.py)
 struct State {
     path: Option<PathBuf>,
@@ -119,6 +122,11 @@ impl State {
         let loaded = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
         let loaded = loaded.as_ref().and_then(Value::as_object);
         data.insert("last_app_started_date".into(), loaded.and_then(|o| o.get("last_app_started_date")).cloned().unwrap_or(Value::Null));
+        for key in ["last_app_started_week", "last_app_started_month"] {
+            if let Some(value) = loaded.and_then(|o| o.get(key)).filter(|v| v.is_string()) {
+                data.insert(key.into(), value.clone());
+            }
+        }
         // `loaded.get("errors_sent") or {}`
         let errors = loaded.and_then(|o| o.get("errors_sent")).and_then(Value::as_object).cloned().unwrap_or_default();
         data.insert("errors_sent".into(), Value::Object(errors));
@@ -148,15 +156,32 @@ impl State {
         self.data["errors_sent"].get(today).and_then(Value::as_array).cloned().unwrap_or_default()
     }
 
-    fn should_send_app_started_today(&self) -> bool {
-        self.data["last_app_started_date"] != today()
+    /// Today, this ISO week and this month, as they are stored
+    fn periods() -> [(&'static str, &'static str, String); 3] {
+        let now = chrono::Local::now();
+        [("first_today", "last_app_started_date", today()),
+         ("first_this_week", "last_app_started_week", now.format("%G-W%V").to_string()),
+         ("first_this_month", "last_app_started_month", now.format("%Y-%m").to_string())]
     }
 
-    fn mark_app_started_sent_today(&mut self) {
+    /// Which periods this launch is the first of: users per day / week / month and new users are
+    /// counted from these, with no id that links launches.
+    fn launch_flags(&self) -> Map<String, Value> {
+        let mut flags = Map::new();
+        flags.insert("first_run".into(), json!(self.data["last_app_started_date"].is_null()));
+        for (flag, key, value) in Self::periods() {
+            flags.insert(flag.into(), json!(self.data.get(key) != Some(&json!(value))));
+        }
+        flags
+    }
+
+    fn mark_app_started(&mut self) {
         let today = today();
         let errors = self.errors_today(&today);
         let pruned = if self.data["errors_sent"].get(&today).is_some() { json!({ &today: errors }) } else { json!({}) };
-        self.data.insert("last_app_started_date".into(), json!(today));
+        for (_, key, value) in Self::periods() {
+            self.data.insert(key.into(), json!(value));
+        }
         self.data.insert("errors_sent".into(), pruned);
     }
 
@@ -174,13 +199,23 @@ impl State {
     }
 }
 
+/// A queued event, turned into a PostHog event when its batch is sent. The uuid is fixed here so a
+/// resent event is deduplicated by PostHog.
+struct Pending {
+    uuid: uuid::Uuid,
+    name: String,
+    session: String,
+    at: chrono::DateTime<chrono::Utc>,
+    props: Value,
+}
+
 struct Queue {
-    events: Vec<Value>,
+    events: Vec<Pending>,
     stop: Option<bool>, // Some(flush)
     panic_dirty: bool,
 }
 
-/// The Aptabase client: a thread that sends the queue
+/// The sending thread: our queue (so the panic hook never blocks), sent in batches with posthog
 struct Client {
     shared: Arc<(Mutex<Queue>, Condvar)>,
     done: mpsc::Receiver<()>,
@@ -189,27 +224,31 @@ struct Client {
 }
 
 impl Client {
-    /// None when the key is missing or not an EU / US key (the SDK refused it and nothing was sent)
-    fn start(http: &Http, app_key: Option<&str>, app_version: &str, inner: Weak<Mutex<Inner>>) -> Option<Self> {
-        let key = app_key?.to_string();
-        let parts: Vec<&str> = key.split('-').collect();
-        let host = match (parts.len(), parts.first(), parts.get(1)) {
-            (3, Some(&"A"), Some(&"EU")) => "https://eu.aptabase.com",
-            (3, Some(&"A"), Some(&"US")) => "https://us.aptabase.com",
-            _ => return None,
-        };
-        let url = format!("{host}/api/v0/events");
+    /// None without a PostHog project key (forks and local builds: nothing is sent)
+    fn start(app_key: Option<&str>, host: &str, app_version: &str, inner: Weak<Mutex<Inner>>) -> Option<Self> {
+        let key = app_key.filter(|k| k.starts_with("phc_"))?;
+        let options = ClientOptionsBuilder::default()
+            .api_key(key.to_string())
+            .host(host)
+            .is_server(false)
+            // Retryable failures go back to the front of our queue and are retried on the next flush.
+            .max_capture_attempts(1u32)
+            .request_timeout_seconds(SEND_TIMEOUT.as_secs())
+            .build()
+            .ok()?;
         let shared = Arc::new((Mutex::new(Queue { events: vec![], stop: None, panic_dirty: false }), Condvar::new()));
         let (done_tx, done) = mpsc::channel();
-        let (http, s) = (http.clone(), shared.clone());
+        let s = shared.clone();
         std::thread::Builder::new().name("telemetry".into()).spawn(move || {
+            // ponytail: the SDK also spawns its own (idle) queue thread; we only use its immediate batch send.
+            let posthog = posthog::client(options);
             let (lock, wake) = &*s;
             let mut queue = lock.lock().unwrap();
             let mut next = Instant::now() + FLUSH_INTERVAL;
             loop {
                 if let Some(flush) = queue.stop {
                     if flush {
-                        drop(send_batch(lock, queue, &http, &url, &key));
+                        drop(send_batch(lock, queue, &posthog));
                     }
                     break;
                 }
@@ -228,7 +267,7 @@ impl Client {
                 }
                 let now = Instant::now();
                 if now >= next || queue.events.len() >= MAX_BATCH {
-                    queue = send_batch(lock, queue, &http, &url, &key);
+                    queue = send_batch(lock, queue, &posthog);
                     if now >= next {
                         next = now + FLUSH_INTERVAL;
                     }
@@ -241,24 +280,18 @@ impl Client {
         Some(Self { shared, done, app_version: app_version.into(), session: None })
     }
 
-    fn event(&mut self, name: &str, props: Value) -> Value {
+    fn event(&mut self, name: &str, props: Value) -> Pending {
         let now = Instant::now();
         let session = match self.session.take() {
             Some((id, last)) if now - last <= SESSION_TIMEOUT => id,
-            _ => {
-                let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-                (t.as_secs() * 100_000_000 + (t.subsec_nanos() % 100_000_000) as u64).to_string()
-            }
+            _ => uuid::Uuid::new_v4().to_string(),
         };
         self.session = Some((session.clone(), now));
-        json!({
-            "timestamp": utc_iso_now(),
-            "sessionId": session,
-            "eventName": name,
-            "systemProps": {"locale": "en-US", "osName": "Windows", "osVersion": "10", "deviceModel": "AMD64",
-                            "isDebug": false, "appVersion": self.app_version, "sdkVersion": "aptabase-python@0.1.0"},
-            "props": props,
-        })
+        let mut props = props;
+        if let Value::Object(map) = &mut props {
+            map.insert("$app_version".into(), json!(self.app_version));
+        }
+        Pending { uuid: uuid::Uuid::now_v7(), name: name.into(), session, at: chrono::Utc::now(), props }
     }
 
     fn track(&mut self, name: &str, props: Value) {
@@ -277,21 +310,39 @@ impl Client {
     }
 }
 
-/// Sends up to 25 queued events without holding the lock; on failure they go back to the front
-fn send_batch<'a>(lock: &'a Mutex<Queue>, mut queue: MutexGuard<'a, Queue>, http: &Http, url: &str, key: &str)
+fn to_posthog(p: &Pending) -> Event {
+    let mut event = Event::new(p.name.as_str(), p.session.as_str());
+    event.set_uuid(p.uuid);
+    let _ = event.insert_option("process_person_profile", false);
+    let _ = event.set_timestamp(p.at);
+    for (k, v) in p.props.as_object().into_iter().flatten() {
+        let _ = event.insert_prop(k.as_str(), v);
+    }
+    event
+}
+
+/// Sends up to 25 queued events without holding the lock. Events PostHog asks to retry, and whole
+/// batches that failed for a retryable reason, go back to the front; the rest are done or dropped.
+fn send_batch<'a>(lock: &'a Mutex<Queue>, mut queue: MutexGuard<'a, Queue>, posthog: &posthog::Client)
                   -> MutexGuard<'a, Queue> {
     let n = queue.events.len().min(MAX_BATCH);
-    let batch: Vec<Value> = queue.events.drain(..n).collect();
+    let batch: Vec<Pending> = queue.events.drain(..n).collect();
     if batch.is_empty() {
         return queue;
     }
     drop(queue);
-    let ok = http.send(Method::POST, url, &[("App-Key", key.to_string())], Some(Body::Json(json!(batch))), Some(SEND_TIMEOUT))
-        .is_ok_and(|r| r.status().is_success());
+    let result = posthog.capture_batch_immediate(batch.iter().map(to_posthog).collect(), false);
+    let retry: Vec<Pending> = match result {
+        Ok(summary) => {
+            let results = summary.event_results();
+            batch.into_iter().filter(|p| results.get(&p.uuid).is_some_and(|r| r.result == EventStatus::Retry)).collect()
+        }
+        // Resending cannot fix a bad key, an exhausted quota or a rejected request.
+        Err(Error::Unauthorized | Error::BillingLimitExceeded(_) | Error::BadRequest(_)) => vec![],
+        Err(_) => batch,
+    };
     let mut queue = lock.lock().unwrap();
-    if !ok {
-        queue.events.splice(0..0, batch);
-    }
+    queue.events.splice(0..0, retry);
     queue
 }
 
@@ -305,20 +356,25 @@ struct Inner {
 
 /// models/telemetry.Telemetry
 pub struct Telemetry {
-    http: Http,
+    host: String,
     app_key: Option<String>,
     inner: Arc<Mutex<Inner>>,
 }
 
 impl Telemetry {
-    /// `app_key`: the build's Aptabase key (none in forks and local builds: nothing is sent)
-    pub fn new(http: Http, app_key: Option<String>) -> Self {
-        let inner = Inner { state: State::load(None), client: None, session: None, startup: None };
-        Self { http, app_key, inner: Arc::new(Mutex::new(inner)) }
+    /// `app_key`: the build's PostHog project key (none in forks and local builds: nothing is sent)
+    pub fn new(app_key: Option<String>) -> Self {
+        Self::with_host(app_key, HOST)
     }
 
-    /// Starts sending when enabled (if not sending yet), with "app_started" unless it was sent
-    /// today; when disabled, stops sending and drops what is queued.
+    /// `host`: the PostHog ingestion host (tests point it at a local server)
+    pub fn with_host(app_key: Option<String>, host: &str) -> Self {
+        let inner = Inner { state: State::load(None), client: None, session: None, startup: None };
+        Self { host: host.into(), app_key, inner: Arc::new(Mutex::new(inner)) }
+    }
+
+    /// Starts sending when enabled (if not sending yet), with "app_started" and its first_* flags;
+    /// when disabled, stops sending and drops what is queued.
     pub fn init(&self, enabled: bool, app_version: &str, storage_path: Option<&Path>, started_props: Value) {
         let mut i = self.inner.lock().unwrap();
         if i.session.is_none() {
@@ -340,14 +396,16 @@ impl Telemetry {
         }
         if i.session.is_some() { return }
 
-        i.session = Some(Session { started: Instant::now(), kinds: Default::default() });
-        i.client = Client::start(&self.http, self.app_key.as_deref(), app_version, Arc::downgrade(&self.inner));
-        if i.state.should_send_app_started_today() {
-            if let Some(c) = &mut i.client {
-                c.track("app_started", started_props);
-            }
-            i.state.mark_app_started_sent_today();
+        i.session = Some(Session { started: Instant::now(), kinds: Default::default(), keyboard: 0 });
+        i.client = Client::start(self.app_key.as_deref(), &self.host, app_version, Arc::downgrade(&self.inner));
+        let mut props = started_props;
+        if let Value::Object(map) = &mut props {
+            map.extend(i.state.launch_flags());
         }
+        if let Some(c) = &mut i.client {
+            c.track("app_started", props);
+        }
+        i.state.mark_app_started();
         if let Some(summary) = i.state.data.remove("pending_summary").filter(valid_summary) {
             if let Some(c) = &mut i.client {
                 c.track("session_summary", summary);
@@ -355,7 +413,7 @@ impl Telemetry {
         }
         let previous = i.state.data.insert("running".into(), json!(true));
         if previous == Some(Value::Bool(true)) {
-            i.track_error("UNCLEAN_EXIT");
+            i.track_error("UNCLEAN_EXIT", &Value::Null);
         }
         i.state.save();
     }
@@ -381,6 +439,13 @@ impl Telemetry {
         }
     }
 
+    /// A message the VR keyboard sent (to the chatbox) or pasted
+    pub fn record_keyboard_send(&self) {
+        if let Some(session) = &mut self.inner.lock().unwrap().session {
+            session.keyboard += 1;
+        }
+    }
+
     /// Sends what is queued (when enabled) and stops
     pub fn shutdown(&self) {
         self.begin_shutdown().wait();
@@ -398,8 +463,14 @@ impl Telemetry {
 
     /// "error" with `error_code`, once a day per code (marked before it is sent, also when nothing sends)
     pub fn track_error(&self, error_code: &str) {
+        self.track_error_detail(error_code, &Value::Null);
+    }
+
+    /// As track_error, with the safe fields of `details` (see DETAIL_KEYS); once a day per code and
+    /// detail values
+    pub fn track_error_detail(&self, error_code: &str, details: &Value) {
         let mut i = self.inner.lock().unwrap();
-        if i.track_error(error_code) {
+        if i.track_error(error_code, details) {
             i.state.save();
         }
     }
@@ -428,14 +499,33 @@ impl Telemetry {
     }
 }
 
+/// The error details that may be sent: fixed labels (engine, failure kind, mic/speaker, stage,
+/// model id, download source), never messages or paths. Callers of errors::error_response must
+/// only put fixed labels under these keys: the character check below also passes short English text.
+const DETAIL_KEYS: [&str; 5] = ["engine", "reason", "source", "stage", "weight_type"];
+
+fn safe_details(details: &Value) -> Map<String, Value> {
+    DETAIL_KEYS.iter().filter_map(|key| {
+        let value = details.get(key)?.as_str()?;
+        let label = !value.is_empty() && value.len() <= 40
+            && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-. ".contains(&b));
+        label.then(|| (key.to_string(), json!(value)))
+    }).collect()
+}
+
 impl Inner {
-    fn track_error(&mut self, code: &str) -> bool {
-        if self.session.is_none() || code.is_empty() || !self.state.should_send_error_today(code) {
+    fn track_error(&mut self, code: &str, details: &Value) -> bool {
+        let details = safe_details(details);
+        // the dedup key: the code, then the detail values in DETAIL_KEYS order
+        let key = std::iter::once(code).chain(details.values().filter_map(Value::as_str)).collect::<Vec<_>>().join(":");
+        if self.session.is_none() || code.is_empty() || !self.state.should_send_error_today(&key) {
             return false;
         }
-        self.state.mark_error_sent_today(code);
+        self.state.mark_error_sent_today(&key);
         if let Some(c) = &mut self.client {
-            c.track("error", json!({"error_code": code}));
+            let mut props = details;
+            props.insert("error_code".into(), json!(code));
+            c.track("error", Value::Object(props));
         }
         true
     }
@@ -447,7 +537,7 @@ mod tests {
 
     #[test]
     fn panic_hook_returns_while_either_lock_is_held() {
-        let t = Arc::new(Telemetry::new(Http::redirected("http://127.0.0.1:1").unwrap(), Some("A-EU-test".into())));
+        let t = Arc::new(Telemetry::with_host(Some("phc_test".into()), "http://127.0.0.1:1"));
         t.init(true, "test", None, json!({}));
         let inner = t.inner.lock().unwrap();
         let shared = Arc::clone(&inner.client.as_ref().unwrap().shared);

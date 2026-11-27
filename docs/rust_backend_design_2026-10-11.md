@@ -227,7 +227,7 @@ App
 
 ### 6.11 その他（`platform`）
 
-テレメトリー（Aptabase の HTTP API を直接、イベント名・重複の抑制は同じ。キーは今の CI が secrets から `telemetry_keys.py` を作っているのを、ビルド時の環境変数（`option_env!`）に替える。キーの無いビルドは送らない）、プロセスの確認（VRChat / SteamVR）、優先度、ログ・設定ファイルを開く、ネットワーク確認、計算デバイスの一覧（`ct2_cuda_device_count` と `ct2_supported_compute_types` を受け口に用意済み）と `getBestComputeType` の規則。
+テレメトリー（2026-11-26 に Aptabase から PostHog へ変更。`posthog` クレートの同期送信を使い、キューと送信スレッドは自前、イベント名・重複の抑制は同じ。キーは今の CI が secrets から `telemetry_keys.py` を作っているのを、ビルド時の環境変数（`option_env!`）に替える。キーの無いビルドは送らない）、プロセスの確認（VRChat / SteamVR）、優先度、ログ・設定ファイルを開く、ネットワーク確認、計算デバイスの一覧（`ct2_cuda_device_count` と `ct2_supported_compute_types` を受け口に用意済み）と `getBestComputeType` の規則。
 
 ## 7. ネイティブ依存の固定と更新
 

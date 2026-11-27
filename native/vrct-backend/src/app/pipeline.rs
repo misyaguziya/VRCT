@@ -114,6 +114,26 @@ pub fn load_ctranslate2(app: &App) -> Result<()> {
     Ok(())
 }
 
+/// The kind of a translation failure for telemetry, from the error text.
+/// ponytail: guessed from the text; give the engines a typed error if these labels turn out wrong.
+fn failure_kind(text: &str) -> &'static str {
+    let text = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if has(&["timed out", "timeout"]) {
+        "timeout"
+    } else if has(&["401", "403", "unauthorized", "forbidden", "not authenticated", "api key"]) {
+        "auth"
+    } else if has(&["429", "too many requests", "rate limit", "quota"]) {
+        "rate_limit"
+    } else if has(&["500", "502", "503", "504", "server error", "unavailable", "bad gateway"]) {
+        "server"
+    } else if has(&["dns", "connect", "network", "unreachable"]) {
+        "network"
+    } else {
+        "other"
+    }
+}
+
 /// getTranslate: the engine, else CTranslate2 (retried 2 s while it fails with a model loaded).
 fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &str, message: &str) -> Translation {
     let weight_type = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
@@ -121,6 +141,9 @@ fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &
     let first = app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history);
     if matches!(first, Translation::Text(_)) {
         return first;
+    }
+    if let Translation::Failed(reason) = &first {
+        app.model.telemetry.track_error_detail("TRANSLATION_FAILED", &json!({"engine": engine, "reason": failure_kind(reason)}));
     }
     let mut result = first;
     for _ in 0..20 {
@@ -420,6 +443,15 @@ mod tests {
     use std::net::UdpSocket;
     use std::sync::Arc;
     use vrchat_osc::rosc::{self, OscPacket, OscType};
+
+    #[test]
+    fn translation_failure_kinds() {
+        for (text, kind) in [("Google: operation timed out", "timeout"), ("DeepL: HTTP 403 Forbidden", "auth"),
+                             ("OpenAI: 429 Too Many Requests", "rate_limit"), ("Bing: 503 Service Unavailable", "server"),
+                             ("Papago: error sending request: dns error", "network"), ("no CTranslate2 model", "other")] {
+            assert_eq!(failure_kind(text), kind, "{text}");
+        }
+    }
 
     /// An App whose OSC goes to `osc` (what VRChat would get)
     struct Rig {

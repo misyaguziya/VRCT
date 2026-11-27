@@ -79,13 +79,23 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 ## テレメトリー
 
-有効な場合に Aptabase へ送るイベントは次の3種類。状態は `config.json` と同じ場所の `telemetry_state.json` に保存する。
+有効な場合に PostHog（US クラウド、`posthog` クレート）へ送るイベントは次の3種類。状態は `config.json` と同じ場所の `telemetry_state.json` に保存する。
 
-- `app_started` は1日1回。設定から翻訳と文字起こしの計算デバイス（`device`、`transcription_device` は cpu / nvidia / amd）、選択タブの `translation_engine`、`transcription_engine`、`ui_language`、いずれかの VR オーバーレイが有効か（`vr_overlay` は on / off）を送る。
-- `session_summary` は正常終了時に集計を保存し、次の有効な起動時に1回送る。mic / speaker / ocr / chat ごとの処理件数（`*_count`）、1件以上の訳が得られた件数（`*_translated`）、翻訳時間（`*_translate_ms_p50`）、mic / speaker の認識時間（`*_asr_ms_p50`）に、初期化時間 `startup_ms` と利用時間 `session_minutes` を加える。中央値は各系列の直近500件を使い、サンプルがない項目は省く。
-- `error` は `error_code` ごとに1日1回。前回の異常終了は `UNCLEAN_EXIT`（`/run/shutdown` を通らない終了: クラッシュのほか、kill や `/run/shutdown` を呼ばない閉じ方も含む）、初期化失敗は `INIT_FAILED`、panic は `PANIC`。panic の発生位置が分かる場合だけ、`location` にソースのファイル名と行番号を入れる。
+- `app_started` は起動ごと。利用回数はその件数で、利用人数は ID を使わずに次の印で数える: `first_run`（状態ファイルがまだ無い: 初回のほか、状態ファイルを消した場合や、ずっと無効だった人が有効にした場合も含む）、`first_today`・`first_this_week`・`first_this_month`（その日・ISO 週・月で最初の起動。`telemetry_state.json` の `last_app_started_date` / `_week` / `_month` と比べる）。同じプロセスでテレメトリーを OFF から ON に戻したときも1件送る。v3.6.x は週・月の欄を保存しないので、v3.6.x と交互に使うと週・月の印が立ち直る。設定からは次を送る。
+  - 計算デバイス（`device`、`transcription_device` は cpu / nvidia / amd）、VRAM の段階（`vram` は none / <8 / 8-11 / 12+、GiB 単位に丸めた専用メモリの最大値。内蔵 GPU は none か <8。機種名は送らない）。
+  - 選択タブの `translation_engine`、`transcription_engine`、`ui_language`、翻訳元 `source_language`、有効な翻訳先 `target_languages`（カンマ区切り）、`whisper_weight`、`ctranslate2_weight`。
+  - 機能: `vr_overlay`（on / off）、`overlay_small`・`overlay_large`・`overlay_vr_panel`、`vr_panel_form`（history / multi_line / single_line）、`obs_browser_source`、`websocket_server`、`send_to_vrchat`、`hint_words`（ヒント語があるかだけ。中身は送らない）。
+  - 設定値は短いラベル（英数字・空白・`()-_.`、40 文字まで）だけを送り、それ以外は `unknown` にする。
+- `session_summary` は正常終了時に集計を保存し、次の有効な起動時に1回送る。mic / speaker / ocr / chat ごとの処理件数（`*_count`）、1件以上の訳が得られた件数（`*_translated`）、翻訳時間（`*_translate_ms_p50`）、mic / speaker の認識時間（`*_asr_ms_p50`）に、VR キーボードから送れた・貼り付けた件数 `keyboard_count`（チャットボックスへ送った分は `chat_count` にも入る）、初期化時間 `startup_ms` と利用時間 `session_minutes` を加える。中央値は各系列の直近500件を使い、サンプルがない項目は省く。
+- `error` は `error_code` と詳細の値の組ごとに1日1回。詳細はラベルの `engine`・`reason`・`source`・`stage`・`weight_type` だけを送る（メッセージやパスは送らない）。
+  - エラー応答・エラー push になる全コード（`errors::error_response` を通るもの。モデル取得の失敗は `weight_type`・`reason`・取得元 `source` 付き）。
+  - 文字起こしの停止・失敗（`ASR_ERROR` などの停止コードと、一時的な失敗の `TRANSCRIPTION_RECOGNITION_FAILED`。`source` は mic / speaker、`stage`、`engine`）。
+  - 翻訳エンジンの失敗 `TRANSLATION_FAILED`（`engine` と、エラー文から推定した `reason`: timeout / auth / rate_limit / server / network / other。CTranslate2 への切り替えで訳が出た場合も送る）。
+  - 前回の異常終了は `UNCLEAN_EXIT`（`/run/shutdown` を通らない終了: クラッシュのほか、kill や `/run/shutdown` を呼ばない閉じ方も含む）、初期化失敗は `INIT_FAILED`、panic は `PANIC`。panic の発生位置が分かる場合だけ、`location` にソースのファイル名と行番号を入れる。
 
 無効化すると未送信のキューとセッション集計を破棄する。メッセージ本文、音声、フルパス、ユーザー名、機器のモデル名、IP アドレスをイベントに含めない。
+
+匿名の送り方: `distinct_id` はセッションごとの乱数（1時間操作がないと作り直す）、`process_person_profile: false` で個人プロファイルを作らない。GeoIP は有効（2026-11-27 ユーザー決定。PostHog が送信元 IP から国・都市を付ける）。SDK が付けるのは `$os`・`$os_version`（例: Windows / 10.0.26300）と `$lib`・`$lib_version*` だけ（テストで完全一致を確認）。PostHog が再送を求めたイベントと、通信・5xx で失敗したバッチは同じ uuid で再送し、401・402・400 は捨てる。送信元の IP はクライアントからは消せないので、PostHog のプロジェクト設定「Discard client IP data」を必ず有効にする。鍵は `phc_` で始まるプロジェクトキーをビルド時に `VRCT_TELEMETRY_APP_KEY` で埋め込み、鍵のないビルドは何も送らない。
 
 ## 契約テスト
 

@@ -517,6 +517,13 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         return Ok(());
     }
     if recognition_error {
+        // telemetry: which engine stopped or failed, at which stage (no message text)
+        let (code, stage) = match &event {
+            Event::Failure(f) => (f.code, f.stage),
+            _ => ("TRANSCRIPTION_RECOGNITION_FAILED", "asr"),
+        };
+        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage,
+            "engine": app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE")}));
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;

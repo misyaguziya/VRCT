@@ -71,6 +71,8 @@ sentencepiece = "0.14"
 # SudachiPy 0.6.10 is this crate at the same tag. Its dependencies are pinned in Cargo.lock to the
 # tag's Cargo.lock (unicode-normalization, regex, ...), so the text normalization is the same.
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.6.10" }
+posthog = { version = "1", default-features = false, features = ["tls"] }
+uuid = { version = "1.13", features = ["v4", "v7"] }
 
 [dev-dependencies]
 rubato = { version = "5.1.0", default-features = false }

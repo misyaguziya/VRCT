@@ -456,6 +456,11 @@ pub fn set_disable_logger_feature(app: &App, _: Data) -> Result<Reply> {
     current(app, "LOGGER_FEATURE")
 }
 
+/// The weight download host as a label (telemetry: whether the mirror fails more)
+fn download_source(endpoint: &str) -> &'static str {
+    if endpoint.contains("hf-mirror.com") { "hf-mirror" } else if endpoint.contains("huggingface.co") { "huggingface" } else { "other" }
+}
+
 fn telemetry_start_props(app: &App) -> Value {
     let vendor = |name| {
         let selected = app.config.get(name);
@@ -474,7 +479,43 @@ fn telemetry_start_props(app: &App) -> Value {
     let engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
     let overlay = ["OVERLAY_SMALL_LOG", "OVERLAY_LARGE_LOG", "OVERLAY_VR_PANEL"]
         .iter().any(|key| app.config.get_bool(key));
+    // Config values sent as labels: short names only, never free text
+    let label = |value: &Value| match value.as_str() {
+        Some(s) if !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || " ()-_.".contains(c)) => json!(s),
+        _ => json!("unknown"),
+    };
+    let targets: Vec<String> = app.config.get("SELECTED_TARGET_LANGUAGES")[&tab].as_object().into_iter().flatten()
+        .filter(|(_, v)| v["enable"] == json!(true))
+        .map(|(_, v)| label(&v["language"]).as_str().unwrap_or_default().to_string())
+        .collect();
+    let hint_words = match app.config.get("TRANSCRIPTION_HINT_WORDS") {
+        Value::Array(words) => !words.is_empty(),
+        Value::String(words) => !words.trim().is_empty(),
+        _ => false,
+    };
+    let vram = match crate::compute::max_vram_gib() {
+        None | Some(0) => "none",
+        Some(..=7) => "<8",
+        Some(8..=11) => "8-11",
+        Some(_) => "12+",
+    };
+    let form = app.config.get_str("OVERLAY_VR_PANEL_FORM");
     json!({
+        // A: which features are on at startup (OCR and VR keyboard use: ocr_count / keyboard_count in session_summary)
+        "overlay_small": app.config.get_bool("OVERLAY_SMALL_LOG"),
+        "overlay_large": app.config.get_bool("OVERLAY_LARGE_LOG"),
+        "overlay_vr_panel": app.config.get_bool("OVERLAY_VR_PANEL"),
+        "vr_panel_form": if ["history", "multi_line", "single_line"].contains(&form.as_str()) { form.as_str() } else { "unknown" },
+        "obs_browser_source": app.config.get_bool("OBS_BROWSER_SOURCE"),
+        "websocket_server": app.config.get_bool("WEBSOCKET_SERVER"),
+        "send_to_vrchat": app.config.get_bool("SEND_MESSAGE_TO_VRC"),
+        "hint_words": hint_words,
+        // B: languages, models and the GPU memory class
+        "source_language": label(&app.config.get("SELECTED_YOUR_LANGUAGES")[&tab]["1"]["language"]),
+        "target_languages": targets.join(","),
+        "whisper_weight": label(&app.config.get("WHISPER_WEIGHT_TYPE")),
+        "ctranslate2_weight": label(&app.config.get("CTRANSLATE2_WEIGHT_TYPE")),
+        "vram": vram,
         "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
         "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
         "translation_engine": category(&engines[tab], "SELECTABLE_TRANSLATION_ENGINE_LIST"),
@@ -700,7 +741,7 @@ pub fn download_weight(app: &App, whisper: bool, weight_type: &str, wait: bool) 
         };
         let failed = |reason: Option<&str>| {
             let code = if whisper { "WEIGHT_WHISPER_DOWNLOAD" } else { "WEIGHT_CTRANSLATE2_DOWNLOAD" };
-            let mut details = json!({"weight_type": m.id});
+            let mut details = json!({"weight_type": m.id, "source": download_source(&app.config.get_str("HF_ENDPOINT"))});
             if let Some(reason) = reason {
                 details["reason"] = json!(reason);
             }
@@ -864,8 +905,18 @@ mod tests {
         for (key, vendor) in [("SELECTED_TRANSLATION_COMPUTE_DEVICE", "amd"), ("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE", "nvidia")] {
             app.config.put(key, json!({"device":"cuda", "vendor":vendor, "device_name":"private model"}));
         }
-        assert_eq!(telemetry_start_props(&app), json!({"device":"amd", "transcription_device":"nvidia",
-            "translation_engine":"DeepL_API", "transcription_engine":"Google", "ui_language":"ja", "vr_overlay":"on"}));
+        let props = telemetry_start_props(&app);
+        let expected = json!({"device":"amd", "transcription_device":"nvidia", "translation_engine":"DeepL_API",
+            "transcription_engine":"Google", "ui_language":"ja", "vr_overlay":"on", "overlay_vr_panel": true,
+            "overlay_small": false, "vr_panel_form": "history", "hint_words": false,
+            "source_language": "Japanese", "target_languages": "English"});
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(&props[key], value, "{key}");
+        }
+        assert!(["none", "<8", "8-11", "12+"].contains(&props["vram"].as_str().unwrap()), "{props}");
+        assert!(!props.to_string().contains("private"), "{props}");
+        app.config.set("TRANSCRIPTION_HINT_WORDS", json!(["Alice"])).unwrap();
+        assert_eq!(telemetry_start_props(&app)["hint_words"], true);
         app.config.put("SELECTED_TRANSLATION_ENGINES", json!({"2":"private text"}));
         assert_eq!(telemetry_start_props(&app)["translation_engine"], "unknown");
     }
@@ -993,7 +1044,7 @@ mod tests {
         assert_eq!(error["status"], json!(400));
         assert_eq!(error["result"]["error_code"], json!("WEIGHT_WHISPER_DOWNLOAD"));
         assert_eq!(error["result"]["data"], Value::Null);
-        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "network"}));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "network", "source": "huggingface"}));
         assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 

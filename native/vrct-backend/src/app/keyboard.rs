@@ -502,6 +502,7 @@ fn send(app: &App, text: String, to: &str) -> Result<()> {
     let state = {
         let mut t = typing(app);
         if matches!(sent, Ok(true)) {
+            app.model.telemetry.record_keyboard_send();
             // (what went through VRCT is in the history already: sent())
             t.history.at = None;
         } else {

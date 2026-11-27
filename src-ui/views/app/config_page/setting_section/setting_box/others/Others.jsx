@@ -272,7 +272,7 @@ const TelemetryContainer = () => {
         <CheckboxContainer
             setting_id="telemetry"
             label={t("config_page.others.telemetry.label")}
-            webpage_url="https://aptabase.com/legal/privacy"
+            webpage_url="https://posthog.com/privacy"
             open_webpage_label={t("config_page.others.telemetry.aptabase_privacy_policy_label")}
             desc={t("config_page.others.telemetry.desc")}
             variable={currentTelemetry}
