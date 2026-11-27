@@ -51,9 +51,30 @@ impl OscSender {
         if message.is_empty() {
             return Ok(());
         }
-        let args = vec![OscType::String(message.into()), OscType::Bool(true), OscType::Bool(notification)];
+        let args = vec![OscType::String(chatbox_text(message)), OscType::Bool(true), OscType::Bool(notification)];
         self.socket.send_to(&encode(CHATBOX_INPUT, args), self.target).map(|_| ())
     }
+}
+
+/// VRChat's chatbox neither joins Arabic letters nor lays text out right to left, so Arabic is
+/// sent pre-shaped (presentation forms) and in display order, one paragraph per line.
+/// ponytail: VRChat's own wrapping of a long reversed line puts the end on top; pre-wrap if that bites.
+pub fn chatbox_text(message: &str) -> String {
+    use ar_reshaper::prelude::*;
+    static RESHAPER: std::sync::LazyLock<ArabicReshaper> = std::sync::LazyLock::new(|| {
+        let mut config = ReshaperConfig::default();
+        config.update_ligature(LigatureNames::ARABIC_LIGATURE_ALLAH, false); // one glyph fonts often lack
+        config.to_reshaper()
+    });
+    if !RESHAPER.need_reshape(message) {
+        return message.into();
+    }
+    let shaped = RESHAPER.reshape(message);
+    let lines: Vec<String> = shaped.split('\n').map(|line| {
+        let bidi = unicode_bidi::BidiInfo::new(line, None);
+        bidi.paragraphs.iter().map(|p| bidi.reorder_line(p, p.range.clone())).collect()
+    }).collect();
+    lines.join("\n")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

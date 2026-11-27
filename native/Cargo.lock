@@ -86,6 +86,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "ar-reshaper"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08dae85b57b725df143d5a2eb92c032dd032f062a636826fda1e1a4b21c40c03"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4022,6 +4028,7 @@ name = "vrct-backend"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ar-reshaper",
  "arboard",
  "base64 0.22.1",
  "chrono",
@@ -4043,6 +4050,7 @@ dependencies = [
  "tokenizers",
  "tokio",
  "tokio-tungstenite",
+ "unicode-bidi",
  "uuid",
  "vrchat_osc",
  "vrct-audio",
