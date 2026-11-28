@@ -189,8 +189,28 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI 번역 (로컬)"
-        section_label_external_api: "외부 번역 API"
-        section_label_local_llm: "로컬 LLM / 호환 서버"
+        translation_services:
+            label: "외부 번역 API / 로컬 LLM"
+            desc: "설정을 표시할 서비스를 선택합니다. 번역에 사용할 엔진은 메인 화면에서 선택합니다."
+            connection: "{{service}} 연결"
+            tags:
+                api: "API"
+                local: "이 PC"
+            status:
+                ready: "설정됨"
+                needs_key: "키 필요"
+                needs_connection: "연결 안 됨"
+                connected: "연결됨"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 호환"
 
         ctranslate2_weight_type:
             label: "CTranslate2 모델 종류"

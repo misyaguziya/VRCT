@@ -189,8 +189,28 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI翻訳（ローカル）"
-        section_label_external_api: "外部翻訳API"
-        section_label_local_llm: "ローカルLLM・互換サーバー"
+        translation_services:
+            label: "外部翻訳 API・ローカル LLM"
+            desc: "設定を表示するサービスを選びます。翻訳に使うエンジンはメイン画面で選びます。"
+            connection: "{{service}} の接続"
+            tags:
+                api: "API"
+                local: "この PC"
+            status:
+                ready: "設定済み"
+                needs_key: "キー未設定"
+                needs_connection: "未接続"
+                connected: "接続済み"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 互換"
 
         ctranslate2_weight_type:
             label: "CTranslate2 のモデルタイプ"

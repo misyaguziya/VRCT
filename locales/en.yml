@@ -189,8 +189,28 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI Translation (Local)"
-        section_label_external_api: "External Translation API"
-        section_label_local_llm: "Local LLM & Compatible Server"
+        translation_services:
+            label: "Translation APIs & Local LLMs"
+            desc: "Choose a service to show its settings. The engine used for translation is chosen on the main screen."
+            connection: "{{service}} connection"
+            tags:
+                api: "API"
+                local: "This PC"
+            status:
+                ready: "Ready"
+                needs_key: "Key required"
+                needs_connection: "Not connected"
+                connected: "Connected"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI Compatible"
 
         ctranslate2_weight_type:
             label: "CTranslate2 Model"

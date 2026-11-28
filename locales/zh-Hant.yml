@@ -189,8 +189,28 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI 翻譯 (本地)"
-        section_label_external_api: "外部翻譯 API"
-        section_label_local_llm: "本地 LLM / 相容伺服器"
+        translation_services:
+            label: "外部翻譯 API / 本地 LLM"
+            desc: "選擇要顯示設定的服務。翻譯使用的引擎在主畫面中選擇。"
+            connection: "{{service}} 連線"
+            tags:
+                api: "API"
+                local: "本機"
+            status:
+                ready: "已設定"
+                needs_key: "需要金鑰"
+                needs_connection: "未連線"
+                connected: "已連線"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 相容"
 
         ctranslate2_weight_type:
             label: "選擇離線翻譯模型"

@@ -44,6 +44,19 @@ const PREREQUISITES = {
         parent_id: "select_transcription_engine",
         required_label: "Whisper",
     },
+    // Translation services show one connection panel at a time; land on the cards when the panel is closed.
+    ...Object.fromEntries([
+        ["deepl_auth_key", "DeepL"],
+        ["plamo_auth_key", "PLaMo"], ["select_plamo_model", "PLaMo"],
+        ["gemini_auth_key", "Gemini"], ["select_gemini_model", "Gemini"],
+        ["openai_auth_key", "OpenAI"], ["select_openai_model", "OpenAI"],
+        ["groq_auth_key", "Groq"], ["select_groq_model", "Groq"],
+        ["openrouter_auth_key", "OpenRouter"], ["select_openrouter_model", "OpenRouter"],
+        ["lmstudio_connection_check", "LM Studio"], ["select_lmstudio_model", "LM Studio"],
+        ["ollama_connection_check", "Ollama"], ["select_ollama_model", "Ollama"],
+        ["openai_compatible_url", "OpenAI Compatible"], ["openai_compatible_auth_key", "OpenAI Compatible"],
+        ["select_openai_compatible_model", "OpenAI Compatible"],
+    ].map(([key, required_label]) => [key, { parent_id: "translation_services", required_label }])),
 };
 
 // オブジェクト内のすべての文字列値を再帰的に収集
