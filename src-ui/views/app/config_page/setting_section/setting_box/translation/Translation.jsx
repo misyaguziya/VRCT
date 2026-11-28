@@ -9,7 +9,7 @@ import {
 import styles from "./Translation.module.scss";
 
 import {
-    DownloadModelsContainer,
+    ModelSelectorContainer,
     AuthKeyContainer,
     EntryWithSaveButtonContainer,
     DropdownMenuContainer,
@@ -102,51 +102,17 @@ const LocalLLM_Container = () => {
 
 const CTranslate2WeightType_Box = () => {
     const { t } = useI18n();
-    const {
-        currentCTranslate2WeightTypeStatus,
-        pendingCTranslate2WeightTypeStatus,
-        downloadCTranslate2WeightTypeStatus,
-
-        currentSelectedCTranslate2WeightType,
-        setSelectedCTranslate2WeightType,
-    } = useTranslation();
-
-    const selectFunction = (id) => {
-        setSelectedCTranslate2WeightType(id);
-    };
-
-    const downloadStartFunction = (id) => {
-        pendingCTranslate2WeightTypeStatus(id);
-        downloadCTranslate2WeightTypeStatus(id);
-    };
-
-
-    const c_translate2_weight_types_object = currentCTranslate2WeightTypeStatus.data.map(item => {
-        return {
-            ...item,
-            label: item.id,
-        };
-    });
-
+    const { currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType } = useTranslation();
 
     return (
-        <>
-            <DownloadModelsContainer
-                label={t(
-                    "config_page.translation.ctranslate2_weight_type.label",
-                    {ctranslate2: "CTranslate2"}
-                )}
-                desc={t(
-                    "config_page.translation.ctranslate2_weight_type.desc",
-                    {ctranslate2: "CTranslate2"}
-                )}
-                name="ctranslate2_weight_type"
-                options={c_translate2_weight_types_object}
-                checked_variable={currentSelectedCTranslate2WeightType}
-                selectFunction={selectFunction}
-                downloadStartFunction={downloadStartFunction}
-            />
-        </>
+        <ModelSelectorContainer
+            label={t("config_page.translation.ctranslate2_weight_type.label")}
+            desc={t("config_page.translation.ctranslate2_weight_type.desc")}
+            dropdown_id="ctranslate2_weight_type"
+            weights={currentCTranslate2WeightTypeStatus.data}
+            selected={currentSelectedCTranslate2WeightType}
+            selectFunction={setSelectedCTranslate2WeightType}
+        />
     );
 };
 

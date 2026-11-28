@@ -130,6 +130,7 @@ config_page:
         appearance: "모양"
         translation: "번역"
         transcription: "음성 인식"
+        models: "모델"
         others: "기타"
         hotkeys: "단축키"
         advanced_settings: "고급 설정"
@@ -192,8 +193,8 @@ config_page:
         section_label_local_llm: "로컬 LLM / 호환 서버"
 
         ctranslate2_weight_type:
-            label: "{{ctranslate2}} 모델 종류"
-            desc: "번역 엔진 '{{ctranslate2}}'로 번역할 때 사용할 번역 모델을 선택할 수 있습니다."
+            label: "CTranslate2 모델 종류"
+            desc: "번역 엔진 'CTranslate2'로 번역할 때 사용할 번역 모델을 선택할 수 있습니다."
             small: "일반 모델 ({{capacity}})"
             large: "정밀 모델 ({{capacity}})"
         translation_compute_device:
@@ -331,8 +332,21 @@ config_page:
             desc: "발화가 포함되지 않을 확률(no_speech_prob)의 임계값입니다. 이 확률을 초과한 구간은 무음으로 무시합니다. 0에 가까울수록 무음으로 간주하는 구간이 늘어나 노이즈로 인한 오인식은 줄어들지만, 작은 목소리는 무시되기 쉬워집니다. 1에 가까울수록 작은 목소리도 인식하지만, 무음이나 노이즈로 인한 오인식이 늘어납니다. (기본값: 0.6)"
 
     models:
+        lead: "이 PC에서 실행할 번역 및 음성 인식 모델을 여기서 다운로드하거나 삭제할 수 있습니다. 사용할 모델은 번역 탭이나 음성 인식 탭에서 선택하세요."
+        whisper_models: "음성 인식 모델(Whisper)"
+        ctranslate2_models: "번역 모델(CTranslate2)"
+        in_use: "사용 중"
+        downloaded: "다운로드 완료"
+        not_downloaded: "다운로드 안 함"
+        partially_downloaded: "일부 다운로드됨"
+        downloading: "다운로드 중"
+        downloading_model: "{{model}} 다운로드 중 {{progress}}"
+        download_other: "다른 모델 다운로드 →"
+        no_models: "아직 모델이 없습니다."
+        download_in_models: "모델 탭에서 다운로드"
+        total_size: "이 PC에 설치된 모델의 총용량: {{size}}"
+        select_model: "모델 선택"
         non_commercial: "비상업용"
-        source_hint: "다운로드가 잘 되지 않으면 다운로드 소스를 미러로 바꿀 수 있습니다:"
         resume: "이어서 받기"
         cancel: "취소"
         delete: "삭제"
@@ -343,10 +357,11 @@ config_page:
         error_in_use: "이 모델을 삭제하려면 다른 모델을 선택하거나 다운로드를 취소하세요."
         error_delete: "일부 파일을 삭제할 수 없습니다. 모델을 사용하는 앱을 닫고 필요하면 다시 설치하세요."
         error_request: "요청을 보낼 수 없습니다. 다시 시도하세요."
-        source: "다운로드 출처 (고급)"
-        source_desc: "Hugging Face에 연결할 수 없으면 미러를 사용할 수 있습니다. 어느 출처에서 받든 파일 무결성을 확인합니다."
-        source_url: "다운로드 출처 URL"
-        mirror: "hf-mirror.com 사용"
+        hf_endpoint:
+            label: "다운로드 출처"
+            desc: "Hugging Face에 연결할 수 없으면 미러를 사용할 수 있습니다. 어느 출처에서 받든 파일 무결성을 확인합니다."
+            url: "다운로드 출처 URL"
+            mirror: "hf-mirror.com 사용"
         source_invalid: "HTTPS 호스트 주소를 입력하세요. 포트는 지정할 수 있지만 경로, 인증 정보, 쿼리, 프래그먼트는 포함할 수 없습니다."
 
     vr:

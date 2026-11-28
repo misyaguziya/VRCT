@@ -130,6 +130,7 @@ config_page:
         appearance: "デザイン"
         translation: "翻訳"
         transcription: "音声認識"
+        models: "モデル"
         others: "その他"
         hotkeys: "ホットキー"
         advanced_settings: "高度な設定"
@@ -192,8 +193,8 @@ config_page:
         section_label_local_llm: "ローカルLLM・互換サーバー"
 
         ctranslate2_weight_type:
-            label: "{{ctranslate2}} のモデルタイプ"
-            desc: "翻訳エンジン「{{ctranslate2}}」で翻訳する際に、使用する翻訳モデルを選択できます。"
+            label: "CTranslate2 のモデルタイプ"
+            desc: "翻訳エンジン「CTranslate2」で翻訳する際に、使用する翻訳モデルを選択できます。"
             small: "通常モデル （{{capacity}}）"
             large: "高精度モデル （{{capacity}}）"
         translation_compute_device:
@@ -331,8 +332,21 @@ config_page:
             desc: "発話が含まれていない確率（無音らしさ）のしきい値です。この確率を超えた区間を無音として無視します。0に近いほど無音とみなす区間が増え、ノイズからの誤認識は減りますが、小さな声は無視されやすくなります。1に近いほど小さな声も拾いますが、無音やノイズから誤認識しやすくなります。（初期値: 0.6）"
 
     models:
+        lead: "この PC で動作する翻訳・音声認識モデルは、ここでダウンロード・削除できます。使用するモデルは「翻訳」「音声認識」タブで選びます。"
+        whisper_models: "音声認識モデル（Whisper）"
+        ctranslate2_models: "翻訳モデル（CTranslate2）"
+        in_use: "使用中"
+        downloaded: "ダウンロード済み"
+        not_downloaded: "未ダウンロード"
+        partially_downloaded: "途中まで"
+        downloading: "ダウンロード中"
+        downloading_model: "{{model}} をダウンロード中 {{progress}}"
+        download_other: "ほかのモデルをダウンロード →"
+        no_models: "まだモデルがありません。"
+        download_in_models: "モデルタブでダウンロード"
+        total_size: "この PC のモデルの合計：{{size}}"
+        select_model: "モデルを選択"
         non_commercial: "非商用"
-        source_hint: "ダウンロードがうまくいかないときは、取得元をミラーに変えられます："
         resume: "続きから"
         cancel: "中止"
         delete: "削除"
@@ -343,10 +357,11 @@ config_page:
         error_in_use: "使用中のモデルは削除できません。別のモデルを選ぶか、ダウンロードを中止してください。"
         error_delete: "すべてのファイルを削除できませんでした。使用中のアプリを閉じて、必要に応じて入れ直してください。"
         error_request: "要求を送信できませんでした。もう一度お試しください。"
-        source: "取得元（上級者向け）"
-        source_desc: "Hugging Face に接続できない場合はミラーを使えます。取得したファイルは、どの取得元でも照合されます。"
-        source_url: "取得元の URL"
-        mirror: "hf-mirror.com にする"
+        hf_endpoint:
+            label: "ダウンロード元"
+            desc: "Hugging Face に接続できない場合はミラーを使えます。取得したファイルは、どの取得元でも照合されます。"
+            url: "取得元の URL"
+            mirror: "hf-mirror.com にする"
         source_invalid: "https:// で始まるホスト名を入力してください。ポートは指定できますが、パスや認証情報は含められません。"
 
     vr:

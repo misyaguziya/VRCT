@@ -5,10 +5,6 @@
     align-items: center;
     padding: 2rem;
     gap: 2rem;
-    &.flex_column {
-        flex-direction: column;
-        align-items: stretch; // label sits left above the full-width list (model lists)
-    }
     &:not(.remove_border_bottom) {
         border-bottom: solid 0.1rem var(--dark_800_color);
     }

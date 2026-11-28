@@ -9,7 +9,7 @@ import {
 
 import {
     WordFilterContainer,
-    DownloadModelsContainer,
+    ModelSelectorContainer,
     DropdownMenuContainer,
     SliderContainer,
 } from "../_templates/Templates";
@@ -266,44 +266,17 @@ const HintWordsBox = () => {
 
 const WhisperWeightType_Box = () => {
     const { t } = useI18n();
-    const {
-        currentWhisperWeightTypeStatus,
-        pendingWhisperWeightTypeStatus,
-        downloadWhisperWeightTypeStatus,
-    } = useTranscription();
-    const { currentSelectedWhisperWeightType, setSelectedWhisperWeightType } = useTranscription();
-
-    const selectFunction = (id) => {
-        setSelectedWhisperWeightType(id);
-    };
-
-    const downloadStartFunction = (id) => {
-        pendingWhisperWeightTypeStatus(id);
-        downloadWhisperWeightTypeStatus(id);
-    };
-
-    const whisper_weight_types = currentWhisperWeightTypeStatus.data.map(item => {
-        return {
-            ...item,
-            label: item.id,
-        };
-    });
+    const { currentWhisperWeightTypeStatus, currentSelectedWhisperWeightType, setSelectedWhisperWeightType } = useTranscription();
 
     return (
-        <>
-            <DownloadModelsContainer
-                label={t("config_page.transcription.whisper_weight_type.label")}
-                desc={t(
-                    "config_page.transcription.whisper_weight_type.desc",
-                    { translator: t("main_page.translator") }
-                )}
-                name="whisper_weight_type"
-                options={whisper_weight_types}
-                checked_variable={currentSelectedWhisperWeightType}
-                selectFunction={selectFunction}
-                downloadStartFunction={downloadStartFunction}
-            />
-        </>
+        <ModelSelectorContainer
+            label={t("config_page.transcription.whisper_weight_type.label")}
+            desc={t("config_page.transcription.whisper_weight_type.desc", { translator: t("main_page.translator") })}
+            dropdown_id="whisper_weight_type"
+            weights={currentWhisperWeightTypeStatus.data}
+            selected={currentSelectedWhisperWeightType}
+            selectFunction={setSelectedWhisperWeightType}
+        />
     );
 };
 

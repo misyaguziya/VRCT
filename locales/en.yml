@@ -130,6 +130,7 @@ config_page:
         appearance: "Appearance"
         translation: "Translation"
         transcription: "Transcription"
+        models: "Models"
         others: "Other"
         hotkeys: "Hotkeys"
         advanced_settings: "Advanced"
@@ -192,8 +193,8 @@ config_page:
         section_label_local_llm: "Local LLM & Compatible Server"
 
         ctranslate2_weight_type:
-            label: "{{ctranslate2}} Model"
-            desc: "You can choose the translation model when using the {{ctranslate2}} translation engine."
+            label: "CTranslate2 Model"
+            desc: "You can choose the translation model when using the CTranslate2 translation engine."
             small: "Basic Model ({{capacity}})"
             large: "High Accuracy Model ({{capacity}})"
         translation_compute_device:
@@ -331,8 +332,21 @@ config_page:
             desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence and ignored. Closer to 0 means more segments are treated as silence: fewer hallucinations from noise, but quiet speech is more likely to be ignored. Closer to 1 means quiet speech is picked up, but silence and noise are more likely to be transcribed by mistake. (Default: 0.6)"
 
     models:
+        lead: "Download or delete translation and transcription models that run on this PC. Choose the model to use in the Translation or Transcription tab."
+        whisper_models: "Transcription (Whisper) models"
+        ctranslate2_models: "Translation (CTranslate2) models"
+        in_use: "In use"
+        downloaded: "Downloaded"
+        not_downloaded: "Not downloaded"
+        partially_downloaded: "Partially downloaded"
+        downloading: "Downloading"
+        downloading_model: "Downloading {{model}} {{progress}}"
+        download_other: "Download other models →"
+        no_models: "No models yet."
+        download_in_models: "Download in the Models tab"
+        total_size: "Total size of models on this PC: {{size}}"
+        select_model: "Select a model"
         non_commercial: "Non-commercial"
-        source_hint: "Downloads failing? You can switch the download source to a mirror in"
         resume: "Resume"
         cancel: "Cancel"
         delete: "Delete"
@@ -343,10 +357,11 @@ config_page:
         error_in_use: "Select another model or cancel the download before deleting this model."
         error_delete: "Some files could not be deleted. Close apps using the model and reinstall it if needed."
         error_request: "The request could not be sent. Try again."
-        source: "Download source (advanced)"
-        source_desc: "If Hugging Face is unreachable, you can use a mirror. Files from every source are verified."
-        source_url: "Download source URL"
-        mirror: "Use hf-mirror.com"
+        hf_endpoint:
+            label: "Download source"
+            desc: "If Hugging Face is unreachable, you can use a mirror. Files from every source are verified."
+            url: "Download source URL"
+            mirror: "Use hf-mirror.com"
         source_invalid: "Enter an HTTPS origin with a host and optional port. Omit paths, credentials, queries and fragments."
 
     vr:

@@ -2,11 +2,11 @@ import { useI18n } from "@useI18n";
 import { CircularProgress } from "@common_components";
 import styles from "./_DownloadButton.module.scss";
 
-export const _DownloadButton = ({ option, checked_variable, downloadStartFunction, cancel, remove }) => {
+export const _DownloadButton = ({ option, status, selected, downloadStartFunction, cancel, remove }) => {
     const { t } = useI18n();
-    const { id, status, progress } = option;
+    const { id, progress } = option;
     const busy = option.awaiting_idle || option.is_deleting;
-    const inUse = status?.in_use || checked_variable.data === id;
+    const inUse = status?.in_use || selected.data === id;
 
     const renderContent = () => {
         if (busy) {
@@ -27,7 +27,7 @@ export const _DownloadButton = ({ option, checked_variable, downloadStartFunctio
                         />
                         {progress != null && <p className={styles.progress_label}>{Math.round(progress)}%</p>}
                     </div>
-                    <button className={styles.download_button} onClick={() => cancel(id)}>
+                    <button type="button" className={styles.download_button} onClick={() => cancel(id)}>
                         {t("config_page.models.cancel")}
                     </button>
                 </>
@@ -36,18 +36,14 @@ export const _DownloadButton = ({ option, checked_variable, downloadStartFunctio
 
         return (
             <>
-                {!option.is_downloaded ? (
-                    <button className={`${styles.download_button} ${styles.primary}`} onClick={() => downloadStartFunction(id)}>
+                {!option.is_downloaded && (
+                    <button type="button" className={`${styles.download_button} ${styles.primary}`} onClick={() => downloadStartFunction(id)}>
                         {t(status?.partial ? "config_page.models.resume" : "config_page.common.model_download_button_label")}
                     </button>
-                ) : option.is_default ? (
-                    <span className={styles.default_badge}>{t("common.default_label")}</span>
-                ) : option.update_button && (
-                    <button className={styles.update_button} onClick={() => downloadStartFunction(id)}>Update</button>
                 )}
                 {(option.is_downloaded || status?.partial) && (
                     <span title={inUse ? t("config_page.models.error_in_use") : undefined} tabIndex={inUse ? 0 : undefined}>
-                        <button className={styles.download_button} disabled={!status || inUse || checked_variable.state === "pending"}
+                        <button type="button" className={styles.download_button} disabled={!status || inUse || selected.state === "pending"}
                             onClick={() => remove(id)}>
                             {t("config_page.models.delete")}
                         </button>

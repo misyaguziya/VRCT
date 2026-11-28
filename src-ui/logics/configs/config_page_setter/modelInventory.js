@@ -18,3 +18,12 @@ export const reconcileWeights = (weights, rows) => {
         };
     });
 };
+
+export const getInstalledModelBytes = rows =>
+    rows.reduce((total, row) => total + (row.bytes ?? 0), 0);
+
+export const getModelStatus = (weight, status, selectedId) => {
+    if (weight.is_pending || weight.progress != null) return "downloading";
+    if (weight.is_downloaded) return weight.id === selectedId ? "in_use" : "downloaded";
+    return status?.partial ? "partially_downloaded" : "not_downloaded";
+};

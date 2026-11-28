@@ -94,7 +94,7 @@ export const _DropdownMenu = (props) => {
 
     const getSelectedText = () => {
         if (props.state !== "ok") return;
-        if (props.list[props.selected_id] === undefined) return props.selected_id; // [Fix me]
+        if (props.list[props.selected_id] === undefined) return props.placeholder ?? props.selected_id;
 
         return props.list[props.selected_id];
     };
@@ -128,6 +128,7 @@ export const _DropdownMenu = (props) => {
                                     className={value_button_class_name}
                                     onClick={() => selectValue(key)}
                                     role="option"
+                                    disabled={props.disabled_ids?.includes(key)}
                                     aria-selected={is_selected}
                                 >
                                     <span className={styles.value_text}>{value}</span>

@@ -9,6 +9,7 @@ const VALID_TABS = [
     "appearance",
     "translation",
     "transcription",
+    "models",
     "ocr",
     // "vr",
     "others",
@@ -21,6 +22,7 @@ const TAB_LABEL_KEYS = {
     appearance: "config_page.side_menu_labels.appearance",
     translation: "config_page.side_menu_labels.translation",
     transcription: "config_page.side_menu_labels.transcription",
+    models: "config_page.side_menu_labels.models",
     ocr: "config_page.side_menu_labels.ocr",
     others: "config_page.side_menu_labels.others",
     // vr: "config_page.side_menu_labels.vr",
@@ -82,7 +84,10 @@ export const useConfigSearch = () => {
         for (const tab of VALID_TABS) {
             const curTab = curRes[tab] || {};
             const enTab = enRes[tab] || {};
-            const allKeys = new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
+            // Index the Models sections and footer, which are the navigable settings.
+            const allKeys = tab === "models"
+                ? ["whisper_models", "ctranslate2_models", "total_size", "hf_endpoint"]
+                : new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
 
             for (const key of allKeys) {
                 const curVal = curTab[key];

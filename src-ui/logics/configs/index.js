@@ -1,6 +1,6 @@
 import { createCategoryHook } from "./config_page_setter/ui_config_setter.js";
 
-export { useModels } from "./config_page_setter/useModels";
+export { useModels, useRefreshModelListOnOpen } from "./config_page_setter/useModels";
 export const useAppearance = createCategoryHook("Appearance");
 export const useDevice = createCategoryHook("Device");
 export const useTranslation = createCategoryHook("Translation");

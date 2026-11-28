@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import styles from "./AdvancedSettings.module.scss";
 
 import { useCopyToClipboard, useOpenFolder } from "@logics_common";
 import {
     useAdvancedSettings,
-    useModels,
     useSaveButtonLogic,
 } from "@logics_configs";
 
@@ -14,14 +12,9 @@ import {
     ActionButtonContainer,
     EntryWithSaveButtonContainer,
     ColorEntryWithSaveButtonContainer,
-    TemplatesContainerWrapper,
 } from "../_templates/Templates";
 
-import {
-    EntryWithSaveButton,
-    LabelComponent,
-    SectionLabelComponent,
-} from "../_components";
+import { SectionLabelComponent } from "../_components";
 
 import OpenFolderSvg from "@images/open_folder.svg?react";
 import CopyThinSvg from "@images/copy_thin.svg?react";
@@ -34,38 +27,10 @@ export const AdvancedSettings = () => {
                 <OscIpAddressContainer />
                 <OscPortContainer />
                 <OpenConfigFolderContainer />
-                <ModelSource />
             </div>
             <WebsocketContainer />
             <ObsBrowserSourceContainer />
         </div>
-    );
-};
-
-const ModelSource = () => {
-    const { t } = useI18n();
-    const { source, saveSource } = useModels();
-    const [draft, setDraft] = useState(source.value);
-    useEffect(() => {
-        if (source.state === "ok") setDraft(source.value);
-    }, [source]);
-
-    const busy = source.state === "loading" || source.state === "pending";
-    const label = t("config_page.models.source");
-    return (
-        <TemplatesContainerWrapper setting_id="hf_endpoint" label={label}>
-            <LabelComponent label={label} desc={t("config_page.models.source_desc")} />
-            <div className={styles.source_controls}>
-                <EntryWithSaveButton variable={draft} state={busy ? "pending" : "ok"} label={t("config_page.models.source_url")}
-                    width="100%" onChangeFunction={setDraft} saveFunction={() => saveSource(draft)} />
-                <button className={styles.mirror} disabled={busy} onClick={() => setDraft("https://hf-mirror.com")}>
-                    {t("config_page.models.mirror")}
-                </button>
-                {["source_invalid", "error_request"].includes(source.state) && (
-                    <p className={styles.source_error} role="alert">{t(`config_page.models.${source.state}`)}</p>
-                )}
-            </div>
-        </TemplatesContainerWrapper>
     );
 };
 

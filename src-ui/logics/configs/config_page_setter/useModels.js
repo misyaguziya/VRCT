@@ -1,4 +1,6 @@
 import { atom, useAtom } from "jotai";
+import { useEffect } from "react";
+import { useIsOpenedConfigPage } from "@logics_common";
 import { getStoreHook } from "@store";
 import { useStdoutToPython } from "@useStdoutToPython";
 import { reconcileWeights } from "./modelInventory";
@@ -6,12 +8,23 @@ import { reconcileWeights } from "./modelInventory";
 // These replies do not echo an ID. Serialize each kind so even a bare 423/500
 // releases the right row when requests span multiple models or tab changes.
 const deletePath = "/delete/data/model";
+const listPath = "/get/data/model_list";
 const cancelPath = "/run/cancel_weight_download";
 const queues = { [deletePath]: [], [cancelPath]: [] };
 
 const catalogAtom = atom([]);
 const listAtom = atom([]);
 const sourceAtom = atom({ value: "", state: "loading" });
+
+export const useRefreshModelListOnOpen = () => {
+    const { currentIsOpenedConfigPage } = useIsOpenedConfigPage();
+    const { currentSelectedWhisperWeightType } = getStoreHook("SelectedWhisperWeightType")();
+    const { currentSelectedCTranslate2WeightType } = getStoreHook("SelectedCTranslate2WeightType")();
+    const { asyncStdoutToPython } = useStdoutToPython();
+    useEffect(() => {
+        if (currentIsOpenedConfigPage.data) asyncStdoutToPython(listPath);
+    }, [currentIsOpenedConfigPage.data, currentSelectedWhisperWeightType.data, currentSelectedCTranslate2WeightType.data]);
+};
 
 export const useModels = () => {
     const [catalog, receiveCatalog] = useAtom(catalogAtom);
@@ -23,7 +36,7 @@ export const useModels = () => {
     const { currentCTranslate2WeightTypeStatus, updateCTranslate2WeightTypeStatus } = getStoreHook("CTranslate2WeightTypeStatus")();
     const weights = [...currentWhisperWeightTypeStatus.data, ...currentCTranslate2WeightTypeStatus.data];
 
-    const refresh = () => send("/get/data/model_list");
+    const refresh = () => send(listPath);
     const receiveList = rows => {
         setList(rows);
         updateWhisperWeightTypeStatus(old => reconcileWeights(old.data, rows.filter(m => m.family === "whisper")));
