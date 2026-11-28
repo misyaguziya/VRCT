@@ -385,6 +385,12 @@ config_page:
         source_invalid: "https:// で始まるホスト名を入力してください。ポートは指定できますが、パスや認証情報は含められません。"
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕オーバーレイ（従来）"
+        legacy_note: "VR UI のログ窓でも、一行・複数行の字幕を表示できます。"
+        go_vr_ui: "VR UI の設定へ"
+        section_log_window: "ログ窓"
+        section_controls: "操作"
         subtitle_form:
             panel_required: "VR UI を有効にして SteamVR に接続すると操作できます。"
             title: "ログ窓の表示の形"
@@ -392,7 +398,6 @@ config_page:
             multi_line: "最近の発言を数行表示し、時間が経つと消えます。"
             single_line: "最新の受信発言だけを大きく表示します。"
             note: "VR のログ窓の操作バーでも形を切り替えられます。設定は形ごとに保存されます。"
-            settings: "{{form}}の設定"
             history_font: "原文の大きさです。訳文もこれに合わせて変わります。"
             subtitle_font: "訳文の大きさです。原文と時刻はその約 2/3 です。"
             display_hint: "最後の発言から消え始めるまでの時間です。"
@@ -421,16 +426,18 @@ config_page:
         display_duration: "表示時間"
         fadeout_duration: "フェードアウト時間"
         common_settings: "共通設定"
-        vr_ui_beta: "VR UI（β版機能）"
         tracker: "表示するトラッカーの位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "翻訳後のメッセージのみ表示する"
+            desc: "VR UI のログ窓と、従来の字幕オーバーレイの両方に効きます。"
         vr_panel:
             label: "VR UIを表示する"
             desc: "VRの中に、機能のON/OFFやログ・言語・設定を操作できる手首のランチャーとウィンドウを表示します。字幕のオーバーレイとは別に使えます。"
+            connected: "SteamVR に接続中です。"
+            waiting: "SteamVR の起動を待っています。"
         reset_launcher:
             label: "ランチャーの位置と大きさを初期に戻す"
             desc: "VRの中でランチャーが見つからなくなったときに使います。左手の手首に、初期の位置と大きさで戻ります。"
@@ -442,11 +449,11 @@ config_page:
             not_running: "SteamVR が起動していません"
             not_ready: "VR UI の準備がまだです。VR UI が出てからもう一度押してください"
             failed: "開けませんでした。SteamVR との接続を確認してください"
+
+    others:
         voice_typing_mode:
             label: "音声タイピングモード"
             desc: "文字起こしされたテキストを、アクティブな入力欄へと自動的に貼り付けます。\n※Windows標準のクリップボード機能を利用しています。"
-
-    others:
         section_label_sounds: "サウンド"
         section_label_message_formats: "メッセージフォーマット"
         auto_clear_the_message_box:

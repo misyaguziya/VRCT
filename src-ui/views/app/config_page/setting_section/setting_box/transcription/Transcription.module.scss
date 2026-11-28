@@ -5,7 +5,7 @@
 }
 .engine, .connection { display: grid; gap: 1.2rem; }
 .engine { margin-top: 1.2rem; }
-.warning { color: var(--warning_color); font-size: 1.2rem; line-height: 1.6; }
+.warning { color: var(--warning_color); font-size: 1.2rem; line-height: 1.6; padding: 0 2rem; }
 .action, .setup {
     color: var(--dark_basic_text_color);
     background: var(--dark_800_color);

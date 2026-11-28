@@ -385,20 +385,25 @@ config_page:
         source_invalid: "請輸入 HTTPS 主機網址，可包含連接埠。請勿包含路徑、登入資訊、查詢參數或片段。"
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕疊加層（舊版）"
+        legacy_note: "VR UI 的日誌視窗也可以顯示單行、多行字幕。"
+        go_vr_ui: "前往 VR UI 設定"
+        section_log_window: "日誌視窗"
+        section_controls: "操作"
         subtitle_form:
             panel_required: "請啟用 VR UI 並連上 SteamVR，再使用此控制項。"
-            title: "紀錄視窗樣式"
+            title: "日誌視窗樣式"
             history: "依序保留並顯示訊息紀錄。"
             multi_line: "顯示最近幾則訊息，之後淡出。"
             single_line: "以大字顯示最新收到的一則訊息。"
             note: "也可以在 VR 紀錄工具列切換樣式。每種樣式的設定會分別儲存。"
-            settings: "{{form}}設定"
             history_font: "設定原文字級，譯文會隨之縮放。"
             subtitle_font: "設定譯文字級。原文與時間約為此字級的三分之二。"
             display_hint: "從最後一則訊息到開始淡出的時間。"
             fade_hint: "設為 0 秒可讓字幕持續顯示。"
             tracker_hint: "下次切換到此樣式時，新的固定位置才會生效。"
-            recall_hint: "將紀錄視窗喚回視野內。"
+            recall_hint: "將日誌視窗喚回視野內。"
         single_line: "單行"
         multi_lines: "多行"
         overlay_enable: "啟用"
@@ -421,16 +426,18 @@ config_page:
         display_duration: "顯示持續時間"
         fadeout_duration: "淡出持續時間"
         common_settings: "通用設定"
-        vr_ui_beta: "VR UI（測試版）"
         tracker: "顯示追蹤器的位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "僅顯示翻譯後的訊息"
+            desc: "同時適用於 VR UI 的日誌視窗和舊版字幕疊加層。"
         vr_panel:
             label: "顯示VR UI"
             desc: "在VR中顯示手腕啟動器與視窗，可切換功能開關、查看日誌、變更語言與設定。可獨立於字幕疊加層使用。"
+            connected: "已連線到 SteamVR。"
+            waiting: "正在等待 SteamVR 啟動。"
         reset_launcher:
             label: "重設啟動器的位置與大小"
             desc: "在VR中找不到啟動器時使用。它會回到左手手腕上的預設位置與大小。"
@@ -442,11 +449,11 @@ config_page:
             not_running: "SteamVR 未執行"
             not_ready: "VR UI 尚未就緒。請在 VR UI 出現後再按一次"
             failed: "無法開啟。請檢查與 SteamVR 的連線"
+
+    others:
         voice_typing_mode:
             label:
             desc:
-
-    others:
         section_label_sounds: "音效"
         section_label_message_formats: "訊息格式"
         auto_clear_the_message_box:

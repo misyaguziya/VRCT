@@ -385,6 +385,12 @@ config_page:
         source_invalid: "HTTPS 호스트 주소를 입력하세요. 포트는 지정할 수 있지만 경로, 인증 정보, 쿼리, 프래그먼트는 포함할 수 없습니다."
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "자막 오버레이 (기존)"
+        legacy_note: "VR UI의 로그 창에서도 한 줄·여러 줄 자막을 표시할 수 있습니다."
+        go_vr_ui: "VR UI 설정으로"
+        section_log_window: "로그 창"
+        section_controls: "조작"
         subtitle_form:
             panel_required: "VR UI를 켜고 SteamVR에 연결하면 사용할 수 있습니다."
             title: "로그 창 표시 형식"
@@ -392,7 +398,6 @@ config_page:
             multi_line: "최근 메시지를 여러 줄로 표시한 뒤 서서히 숨깁니다."
             single_line: "최근 수신한 메시지 하나를 큰 글자로 표시합니다."
             note: "VR 로그 창의 도구 모음에서도 형식을 바꿀 수 있습니다. 설정은 형식별로 저장됩니다."
-            settings: "{{form}} 설정"
             history_font: "원문 글자 크기입니다. 번역문 크기도 함께 조정됩니다."
             subtitle_font: "번역문 글자 크기입니다. 원문과 시간은 이 크기의 약 2/3로 표시됩니다."
             display_hint: "마지막 메시지부터 서서히 사라지기 시작할 때까지의 시간입니다."
@@ -421,16 +426,18 @@ config_page:
         display_duration: "표시 시간"
         fadeout_duration: "페이드 아웃 시간"
         common_settings: "공통 설정"
-        vr_ui_beta: "VR UI (베타)"
         tracker: "표시할 트래커의 위치"
         hmd: "HMD"
         left_hand: "왼손"
         right_hand: "오른손"
         overlay_show_only_translated_messages:
             label: "번역된 메시지만 표시"
+            desc: "VR UI의 로그 창과 기존 자막 오버레이 모두에 적용됩니다."
         vr_panel:
             label: "VR UI 표시"
             desc: "VR 안에 기능 켜기/끄기, 로그, 언어, 설정을 조작할 수 있는 손목 런처와 창을 표시합니다. 자막 오버레이와 별도로 사용할 수 있습니다."
+            connected: "SteamVR에 연결되어 있습니다."
+            waiting: "SteamVR이 시작되기를 기다리고 있습니다."
         reset_launcher:
             label: "런처 위치와 크기 초기화"
             desc: "VR에서 런처를 찾을 수 없을 때 사용하세요. 왼쪽 손목의 기본 위치와 크기로 돌아옵니다."
@@ -442,11 +449,11 @@ config_page:
             not_running: "SteamVR이 실행 중이 아닙니다"
             not_ready: "VR UI가 아직 준비되지 않았습니다. VR UI가 나타난 뒤 다시 눌러 주세요"
             failed: "열 수 없었습니다. SteamVR 연결을 확인해 주세요"
+
+    others:
         voice_typing_mode:
             label: "음성 타이핑 모드"
             desc: "음성 인식된 텍스트를 클립보드에 복사합니다. SteamVR에서 VR 앱 창을 찾아 전환할 수 있을 때만 그 창에 자동으로 붙여 넣습니다.\n※ Windows 기본 클립보드 기능을 사용합니다."
-
-    others:
         section_label_sounds: "사운드"
         section_label_message_formats: "메시지 형식"
         auto_clear_the_message_box:

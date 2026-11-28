@@ -380,6 +380,33 @@
     width: 100%;
 }
 
+// one block per heading, spaced like the other tabs
+.groups {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6.4rem;
+}
+
+.is_off { opacity: 0.45; }
+
+.legacy_note {
+    width: 100%;
+    font-size: 1.3rem;
+    color: var(--dark_400_color);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    align-items: baseline;
+}
+
+.link {
+    color: var(--primary_300_color);
+    text-decoration: underline;
+    text-underline-offset: 0.2rem;
+    font-size: 1.3rem;
+}
+
 .common_label {
     font-size: 1.4rem;
 }

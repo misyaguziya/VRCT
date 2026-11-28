@@ -385,6 +385,12 @@ config_page:
         source_invalid: "Enter an HTTPS origin with a host and optional port. Omit paths, credentials, queries and fragments."
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "Subtitle Overlay (Classic)"
+        legacy_note: "The VR UI log window can also show single-line and multi-line subtitles."
+        go_vr_ui: "Go to VR UI settings"
+        section_log_window: "Log Window"
+        section_controls: "Controls"
         subtitle_form:
             panel_required: "Enable the VR UI and connect to SteamVR to use this control."
             title: "Log window layout"
@@ -392,7 +398,6 @@ config_page:
             multi_line: "Show recent messages on several lines, then fade out."
             single_line: "Show the latest incoming message in large text."
             note: "You can also switch layouts on the VR log toolbar. Each layout keeps its own settings."
-            settings: "{{form}} settings"
             history_font: "Sets the original text size. Translations scale with it."
             subtitle_font: "Sets the translation size. Original text and timestamps use about two thirds of this size."
             display_hint: "Time from the last message until fading begins."
@@ -421,16 +426,18 @@ config_page:
         display_duration: "Display Duration"
         fadeout_duration: "Fadeout Duration"
         common_settings: "Common Settings"
-        vr_ui_beta: "VR UI (Beta)"
         tracker: "Tracker"
         hmd: "HMD"
         left_hand: "Left Hand"
         right_hand: "Right Hand"
         overlay_show_only_translated_messages:
             label: "Show Only Translated Messages"
+            desc: "Applies to both the VR UI log window and the classic subtitle overlay."
         vr_panel:
             label: "Show the VR UI"
             desc: "Shows a wrist launcher and windows in VR for turning features on and off, reading the log, and changing languages and settings. Works independently of the subtitle overlays."
+            connected: "Connected to SteamVR."
+            waiting: "Waiting for SteamVR to start."
         reset_launcher:
             label: "Reset the launcher position and size"
             desc: "Use this if you lose the launcher in VR. It returns to your left wrist at its default position and size."
@@ -442,11 +449,11 @@ config_page:
             not_running: "SteamVR is not running"
             not_ready: "The VR UI is not ready yet. Press again once it shows"
             failed: "Could not open them. Check the connection to SteamVR"
+
+    others:
         voice_typing_mode:
             label: "Voice Typing Mode"
             desc: "Automatically pastes transcribed text into the active input field.\n*Utilizes standard Windows clipboard functionality."
-
-    others:
         section_label_sounds: "Sounds"
         section_label_message_formats: "Message Formats"
         auto_clear_the_message_box:

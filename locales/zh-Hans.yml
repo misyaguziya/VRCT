@@ -385,6 +385,12 @@ config_page:
         source_invalid: "请输入 HTTPS 主机地址，可包含端口。不要包含路径、凭据、查询参数或片段。"
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕叠加层（旧版）"
+        legacy_note: "VR UI 的日志窗口也可以显示单行、多行字幕。"
+        go_vr_ui: "前往 VR UI 设置"
+        section_log_window: "日志窗口"
+        section_controls: "操作"
         subtitle_form:
             panel_required: "请启用 VR UI 并连接 SteamVR，然后再使用此控件。"
             title: "日志窗口样式"
@@ -392,7 +398,6 @@ config_page:
             multi_line: "显示最近几条消息，随后淡出。"
             single_line: "以大字显示最新收到的一条消息。"
             note: "也可在 VR 日志工具栏中切换样式。每种样式的设置单独保存。"
-            settings: "{{form}}设置"
             history_font: "设置原文字号，译文会随之缩放。"
             subtitle_font: "设置译文字号。原文和时间约为该字号的三分之二。"
             display_hint: "从最后一条消息到开始淡出的时间。"
@@ -421,16 +426,18 @@ config_page:
         display_duration: "显示持续时间"
         fadeout_duration: "渐隐持续时间"
         common_settings: "通用设置"
-        vr_ui_beta: "VR UI（测试版）"
         tracker: "显示追踪器的位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "仅显示翻译后的消息"
+            desc: "同时适用于 VR UI 的日志窗口和旧版字幕叠加层。"
         vr_panel:
             label: "显示VR UI"
             desc: "在VR中显示手腕启动器和窗口，可切换功能开关、查看日志、更改语言和设置。可独立于字幕叠加层使用。"
+            connected: "已连接到 SteamVR。"
+            waiting: "正在等待 SteamVR 启动。"
         reset_launcher:
             label: "重置启动器的位置和大小"
             desc: "在VR中找不到启动器时使用。它会回到左手手腕上的默认位置和大小。"
@@ -442,11 +449,11 @@ config_page:
             not_running: "SteamVR 未运行"
             not_ready: "VR UI 尚未就绪。请在 VR UI 出现后再按一次"
             failed: "无法打开。请检查与 SteamVR 的连接"
+
+    others:
         voice_typing_mode:
             label:
             desc:
-
-    others:
         section_label_sounds: "声音"
         section_label_message_formats: "消息格式"
         auto_clear_the_message_box:
