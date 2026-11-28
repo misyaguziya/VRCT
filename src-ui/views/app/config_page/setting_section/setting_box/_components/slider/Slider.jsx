@@ -69,7 +69,7 @@ export const Slider = (props) => {
     }, [isVertical, max, min, step, localValue, decimalPlaces]);
 
     const handlePointerDown = (e) => {
-        if (e.button !== 0) return; // Only left click
+        if (props.disabled || e.button !== 0) return; // Only left click
         setIsDragging(true);
         const newValue = calculateValue(e.clientX, e.clientY);
         setLocalValue(newValue);
@@ -155,6 +155,30 @@ export const Slider = (props) => {
                     [styles.horizontal]: !isVertical,
                     [styles.dragging]: isDragging
                 })}
+                role={props.ariaLabel ? "slider" : undefined}
+                aria-label={props.ariaLabel}
+                aria-valuemin={props.ariaLabel ? min : undefined}
+                aria-valuemax={props.ariaLabel ? max : undefined}
+                aria-valuenow={props.ariaLabel ? localValue : undefined}
+                aria-valuetext={props.ariaLabel ? String(valueLabelStr) : undefined}
+                aria-disabled={props.disabled}
+                tabIndex={props.ariaLabel && !props.disabled ? 0 : undefined}
+                onKeyDown={props.ariaLabel ? e => {
+                    if (props.disabled) return;
+                    const delta = step ?? 1;
+                    const keys = { Home: min, End: max, ArrowRight: localValue + delta, ArrowUp: localValue + delta,
+                        ArrowLeft: localValue - delta, ArrowDown: localValue - delta };
+                    if (!(e.key in keys)) return;
+                    e.preventDefault();
+                    const value = Number(Math.max(min, Math.min(max, keys[e.key])).toFixed(decimalPlaces));
+                    setLocalValue(value);
+                    onChangeFunction(value);
+                } : undefined}
+                // commit once when the key is released, not on every key repeat
+                onKeyUp={props.ariaLabel ? e => {
+                    if (props.disabled || !["Home", "End", "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"].includes(e.key)) return;
+                    onChangeCommittedFunction?.(localValue);
+                } : undefined}
                 ref={trackRef}
                 onPointerDown={handlePointerDown}
             >

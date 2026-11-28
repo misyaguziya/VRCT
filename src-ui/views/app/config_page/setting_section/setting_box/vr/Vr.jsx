@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useI18n } from "@useI18n";
 import clsx from "clsx";
 import styles from "./Vr.module.scss";
+import { SubtitleForm } from "./SubtitleForm";
 import { ui_configs } from "@ui_configs";
 import { Slider } from "../_components";
 import {
@@ -63,6 +64,7 @@ export const Vr = () => {
 
     return (
         <div className={styles.container}>
+            <SubtitleForm />
             <div className={styles.wrapper}>
                 <PageSwitcherContainer
                     toggleFunction={toggleIsOpenedSmallSettings}

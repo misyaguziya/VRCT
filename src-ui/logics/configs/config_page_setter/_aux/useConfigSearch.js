@@ -30,6 +30,10 @@ const TAB_LABEL_KEYS = {
 
 // 親項目（前提条件）の依存関係
 const PREREQUISITES = {
+    transcription_hint_words: {
+        parent_id: "select_transcription_engine",
+        required_label: "Whisper",
+    },
     whisper_weight_type: {
         parent_id: "select_transcription_engine",
         required_label: "Whisper",

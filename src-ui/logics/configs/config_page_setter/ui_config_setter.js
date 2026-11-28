@@ -1,3 +1,4 @@
+import { transcriptionApiSettings } from "./transcriptionApis";
 import { createAtomWithHook } from "@store";
 import vr_layout from "../../../views/vr/vr_layout.json";
 
@@ -545,6 +546,31 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "speaker_max_phrases",
     },
     // Engines
+    ...transcriptionApiSettings,
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableTranscriptionEngines",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_list",
+        base_endpoint_name: "selectable_transcription_engines",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "CustomWhisperURL",
+        default_value: "",
+        ui_template_id: "input",
+        logics_template_id: "get_set",
+        base_endpoint_name: "custom_whisper_url",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "TranscriptionHintWords",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_set",
+        base_endpoint_name: "transcription_hint_words",
+    },
     {
         Category: "Transcription",
         Base_Name: "SelectedTranscriptionEngine",

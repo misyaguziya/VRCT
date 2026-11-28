@@ -19,6 +19,7 @@ import {
 
     useAdvancedSettings,
 } from "@logics_configs";
+import { speechConnectionEndpoints, transcriptionApis } from "./configs/config_page_setter/transcriptionApis";
 import { ui_configs } from "./ui_configs";
 
 export const _useBackendErrorHandling = () => {
@@ -26,6 +27,7 @@ export const _useBackendErrorHandling = () => {
     const { showNotification_Error } = useNotificationStatus();
     const { updateIsSoftwareUpdating } = useIsSoftwareUpdating();
 
+    const transcription = useTranscription();
     const {
         updateMicRecordTimeout,
         updateMicPhraseTimeout,
@@ -34,7 +36,7 @@ export const _useBackendErrorHandling = () => {
         updateSpeakerRecordTimeout,
         updateSpeakerPhraseTimeout,
         updateSpeakerMaxWords,
-    } = useTranscription();
+    } = transcription;
 
     const { updateTranslationStatus, updateTranscriptionSendStatus, updateTranscriptionReceiveStatus, updateOcrCaptureStatus } = useMainFunction();
 
@@ -91,6 +93,14 @@ export const _useBackendErrorHandling = () => {
     } = useLLMConnection();
 
     const errorHandling_Backend = ({error_code, message, data, endpoint, result}) => {
+        const connection = speechConnectionEndpoints.get(endpoint);
+        const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
+        if (connection || provider) {
+            const base = connection ?? `Selected${provider.base}Model`;
+            transcription[`update${base}`](data);
+            showNotification_Error(message, { category_id: error_code });
+            return;
+        }
         switch (error_code) {
             // ============================================================================
             // デバイス関連エラー (DEVICE_*)

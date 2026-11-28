@@ -1,0 +1,25 @@
+.card {
+    background: var(--dark_875_color);
+    border-radius: 0.6rem;
+    padding: 1.2rem 1.6rem;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem 1.6rem;
+
+    > :first-child {
+        flex: 1 1 20rem;
+        min-width: 0;
+        p { max-width: 100%; white-space: normal; }
+    }
+}
+
+.control {
+    flex: 1.2 1 24rem;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.8rem;
+    > * { max-width: 100%; }
+}

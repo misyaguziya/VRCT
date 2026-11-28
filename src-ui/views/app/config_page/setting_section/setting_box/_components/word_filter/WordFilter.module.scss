@@ -63,6 +63,7 @@
 
 
 .entry_section_wrapper {
+    width: 100%; // lets a width="100%" entry (hint words) fill the row
     display: flex;
     justify-content: center;
     align-items: center;

@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { speechConnectionEndpoints } from "./configs/config_page_setter/transcriptionApis";
 import * as common from "@logics_common";
 import * as main from "@logics_main";
 import * as configs from "@logics_configs";
@@ -140,13 +142,16 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/get/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "updateHotkeys" },
     { endpoint: "/set/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "setSuccessHotkeys" },
 
+    { endpoint: "/get/data/model_catalog", ns: configs, hook_name: "useModels", method_name: "receiveCatalog" },
+    { endpoint: "/get/data/model_list", ns: configs, hook_name: "useModels", method_name: "receiveList" },
+    { endpoint: "/delete/data/model", ns: configs, hook_name: "useModels", method_name: "receiveDeleted" },
+    { endpoint: "/run/cancel_weight_download", ns: configs, hook_name: "useModels", method_name: "receiveCanceled" },
+    { endpoint: "/get/data/hf_endpoint", ns: configs, hook_name: "useModels", method_name: "receiveSource" },
+    { endpoint: "/set/data/hf_endpoint", ns: configs, hook_name: "useModels", method_name: "receiveSource" },
+
     // // Not Implemented.
-    { endpoint: "/get/data/selectable_transcription_engines", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet. (if ai_models has not been detected, this will be blank array[]. if the ai_models are ok but just network has not connected, it'l be only ["Whisper"])
     { endpoint: "/run/shutdown", ns: null, hook_name: null, method_name: null }, // Not implemented on UI.
     { endpoint: "/get/data/selectable_release_channels", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet; release_channel options are hardcoded in Updater.jsx for now.
-    { endpoint: "/get/data/model_catalog", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
-    { endpoint: "/get/data/model_list", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
-    { endpoint: "/get/data/hf_endpoint", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
 ];
 
 export const useReceiveRoutes = () => {
@@ -173,6 +178,14 @@ export const useReceiveRoutes = () => {
             }
         }
     });
+
+    // A cancel acknowledgment or terminal push may precede the worker releasing its slot.
+    const awaitingIdle = hook_results.useModels.awaitingIdle;
+    useEffect(() => {
+        if (!awaitingIdle) return;
+        const timer = setInterval(() => asyncStdoutToPython("/get/data/model_list"), 1000);
+        return () => clearInterval(timer);
+    }, [awaitingIdle]);
 
     const noop = () => {};
 
@@ -204,7 +217,15 @@ export const useReceiveRoutes = () => {
             return;
         }
 
-        if (status !== 200) receiveLanguageMutation(parsed_data, asyncStdoutToPython);
+        // Saving or clearing credentials can also change the backend's active engine.
+        if (speechConnectionEndpoints.has(endpoint) && (status === 200 || status === 400)) {
+            asyncStdoutToPython("/get/data/selectable_transcription_engines");
+            asyncStdoutToPython("/get/data/selected_transcription_engine");
+        }
+        if (status !== 200) {
+            receiveLanguageMutation(parsed_data, asyncStdoutToPython);
+            if (status !== 348 && hook_results.useModels.receiveError(parsed_data)) return;
+        }
 
         switch (status) {
             case 200:
@@ -351,9 +372,9 @@ const buildRouteMetaList = () => {
             });
             generated.push({
                 endpoint: `/run/download_${ep}`,
-                ns: namespace_module,
-                hook_name: hookName,
-                method_name: `downloaded${base}`,
+                ns: null,
+                hook_name: null,
+                method_name: null, // Boolean start acknowledgment. Completion arrives separately.
             });
             generated.push({
                 endpoint: `/get/data/${ep}`,

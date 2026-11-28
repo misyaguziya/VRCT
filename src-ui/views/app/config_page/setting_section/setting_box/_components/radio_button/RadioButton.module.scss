@@ -20,7 +20,7 @@
         }
     }
 
-    &.has_desc:not(.column) {
+    &.has_desc:not(.column):not(.cards) {
         max-width: 100%;
         flex: 1;
         gap: 0.8rem;
@@ -47,6 +47,40 @@
     position: relative;
 }
 
+.container.with_actions {
+    flex-shrink: 1;
+    min-width: 0;
+    width: 100%;
+    align-self: stretch;
+
+    .radio_button_container {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 0.4rem;
+        padding: 0.4rem 1rem 0.4rem 0.4rem;
+        border-radius: 0.4rem;
+        background: var(--dark_888_color);
+        border: 0.1rem solid transparent;
+        &.is_selected { border-color: var(--primary_400_color); }
+    }
+    .radio_button_wrapper { min-width: 0; }
+    .label_heading_wrapper { min-width: 0; flex: 1; flex-wrap: wrap; }
+    .capacity_label { margin-left: auto; min-width: 6rem; text-align: right; }
+    .radio_button_label { flex-shrink: 1; overflow-wrap: anywhere; }
+    .tag {
+        color: var(--warning_color);
+        border: 0.1rem solid currentColor;
+        border-radius: 0.2rem;
+        padding: 0.2rem 0.5rem;
+        font-size: 1.1rem;
+    }
+    .error {
+        grid-column: 1 / -1;
+        padding-left: 4.2rem;
+        color: var(--warning_color);
+        font-size: 1.2rem;
+    }
+}
 
 .radio_button_wrapper {
     display: flex;
@@ -103,6 +137,36 @@
             color: var(--dark_600_color);
             outline-color: var(--dark_850_color);
         }
+    }
+}
+
+.container.cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.8rem;
+    max-width: 100%;
+
+    .radio_button_container {
+        min-width: 0;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 0;
+        border: 0.1rem solid transparent;
+        border-radius: 0.6rem;
+        background: var(--dark_875_color);
+        &.is_selected { border-color: var(--primary_400_color); }
+        &:focus-within { outline: 0.2rem solid var(--primary_200_color); }
+    }
+    .radio_button_wrapper { width: 100%; flex: 1; box-sizing: border-box; padding: 1rem; }
+    .label_heading_wrapper { min-width: 0; flex-wrap: wrap; }
+    .radio_button_label { flex-shrink: 1; overflow-wrap: anywhere; }
+    .tag {
+        margin-left: auto;
+        font-size: 1.1rem;
+        padding: 0.2rem 0.5rem;
+        background: var(--dark_888_color);
+        border: 0.1rem solid var(--dark_800_color);
+        border-radius: 0.2rem;
     }
 }
 

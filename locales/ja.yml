@@ -249,6 +249,10 @@ config_page:
             connection_required: "Ollama との接続が必要"
 
     transcription:
+        transcription_hint_words:
+            label: "ヒント語"
+            desc: "フレンドの名前や用語を数十語まで登録すると、Whisper が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。"
+            placeholder: "語を入力（カンマで区切って複数追加）"
         section_label_mic: "マイク"
         section_label_speaker: "スピーカー"
         section_label_transcription_engines: "音声認識エンジン"
@@ -262,6 +266,7 @@ config_page:
             label: "マイクの最大待機メッセージ数"
             desc: "文字起こしされたメッセージが送信されるまでに溜められる最大数です。これを超えると、古いものから VRChat に送信されずに破棄されます。"
         mic_word_filter:
+            remove_word: "「{{word}}」を削除"
             label: "ワードフィルター"
             desc: "登録された単語を検出すると、その文章は送信されません。\n「,」カンマで区切ると、まとめて複数の単語を追加できます。\n※重複した単語は登録されません。"
             add_button_label: "追加"
@@ -282,6 +287,30 @@ config_page:
             label: "スピーカーのVADフィルター"
             desc: "無音区間を検出してから音声を認識処理に送ります。ゲーム音やボイスチャットが連続して流れる際に文字起こしが止まる、または「音声認識のリクエストに失敗しました」と表示される場合は、この設定を無効にしてください。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "無料"
+                local: "この PC"
+                api: "API"
+            connection: "{{engine}} の接続"
+            setup: "接続を設定"
+            api_key: "API キー"
+            key_hint:
+                OpenAI_Whisper: "OpenAI のダッシュボードで発行したキーを入力します。"
+                Groq_Whisper: "Groq Console で発行したキーを入力します。"
+                Deepgram: "Deepgram Console で発行したキーを入力します。"
+                Custom_Whisper: "接続先のサーバーで使うキーを入力します。"
+            server_url: "サーバーの URL"
+            server_url_desc: "OpenAI 互換 API のベース URL を入力します（例：http://localhost:8000/v1）。"
+            api_model: "モデル"
+            api_model_desc: "キーを保存すると、使えるモデルが一覧に表示されます。"
+            api_warning: "API エンジンではヒント語は使われません。音声は接続先のサービスへ送信されます。"
             label: "音声認識で使用するエンジン"
         whisper_weight_type:
             label: "Whisperモデルのタイプ"
@@ -301,7 +330,40 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "発話が含まれていない確率（無音らしさ）のしきい値です。この確率を超えた区間を無音として無視します。0に近いほど無音とみなす区間が増え、ノイズからの誤認識は減りますが、小さな声は無視されやすくなります。1に近いほど小さな声も拾いますが、無音やノイズから誤認識しやすくなります。（初期値: 0.6）"
 
+    models:
+        non_commercial: "非商用"
+        source_hint: "ダウンロードがうまくいかないときは、取得元をミラーに変えられます："
+        resume: "続きから"
+        cancel: "中止"
+        delete: "削除"
+        error_network: "通信が途切れました。接続を確認して、もう一度ダウンロードしてください。"
+        error_sha256: "ファイルがカタログの SHA-256 と一致しません。取得元を確認して、取り直してください。"
+        error_disk_space: "空き容量が足りません。{{size}} の空きを確保してから、もう一度お試しください。"
+        error_download: "モデルを読み込めませんでした。もう一度ダウンロードしてください。"
+        error_in_use: "使用中のモデルは削除できません。別のモデルを選ぶか、ダウンロードを中止してください。"
+        error_delete: "すべてのファイルを削除できませんでした。使用中のアプリを閉じて、必要に応じて入れ直してください。"
+        error_request: "要求を送信できませんでした。もう一度お試しください。"
+        source: "取得元（上級者向け）"
+        source_desc: "Hugging Face に接続できない場合はミラーを使えます。取得したファイルは、どの取得元でも照合されます。"
+        source_url: "取得元の URL"
+        mirror: "hf-mirror.com にする"
+        source_invalid: "https:// で始まるホスト名を入力してください。ポートは指定できますが、パスや認証情報は含められません。"
+
     vr:
+        subtitle_form:
+            panel_required: "VR UI を有効にして SteamVR に接続すると操作できます。"
+            title: "ログ窓の表示の形"
+            history: "発言を順に積み上げて表示します。"
+            multi_line: "最近の発言を数行表示し、時間が経つと消えます。"
+            single_line: "最新の受信発言だけを大きく表示します。"
+            note: "VR のログ窓の操作バーでも形を切り替えられます。設定は形ごとに保存されます。"
+            settings: "{{form}}の設定"
+            history_font: "原文の大きさです。訳文もこれに合わせて変わります。"
+            subtitle_font: "訳文の大きさです。原文と時刻はその約 2/3 です。"
+            display_hint: "最後の発言から消え始めるまでの時間です。"
+            fade_hint: "0 秒にすると、字幕は消えません。"
+            tracker_hint: "固定先の変更は、次にこの形に切り替えたときに反映されます。"
+            recall_hint: "ログ窓を視界に呼び戻します。"
         single_line: "一行"
         multi_lines: "複数行"
         overlay_enable: "有効にする"

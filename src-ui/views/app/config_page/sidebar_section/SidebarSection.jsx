@@ -107,7 +107,7 @@ const Tab = (props) => {
     };
 
     return (
-        <div className={tab_container_class_names} onClick={onclickFunction}>
+        <button type="button" className={tab_container_class_names} onClick={onclickFunction} aria-label={getLabel()} aria-current={is_selected ? "page" : undefined}>
             <div className={styles.tab_icon_wrapper}>
                 <TabIcon tab_id={props.tab_id} className={styles.tab_icon} />
             </div>
@@ -115,6 +115,6 @@ const Tab = (props) => {
                 [styles.hide]: props.isSmall && !props.isHovered
             })}>{getLabel()}</p>
             <div className={switch_indicator_class_names}></div>
-        </div>
+        </button>
     );
 };

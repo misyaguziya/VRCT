@@ -249,6 +249,10 @@ config_page:
             connection_required:
 
     transcription:
+        transcription_hint_words:
+            label: "提示詞"
+            desc: "可為本機 Whisper 加入數十個以內的人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。"
+            placeholder: "輸入詞語，以逗號分隔多個詞"
         section_label_mic: "麥克風"
         section_label_speaker: "喇叭"
         section_label_transcription_engines: "語音辨識引擎"
@@ -262,6 +266,7 @@ config_page:
             label: "麥克風最大等待訊息數"
             desc: "轉錄後的訊息在發送前最多可以積壓的數量。超過後，最舊的訊息會被捨棄，不會發送到 VRChat。"
         mic_word_filter:
+            remove_word: "刪除「{{word}}」"
             label: "麥克風單詞過濾器"
             desc: "如果偵測到清單內的單詞，則不會發送訊息。要一次新增多個詞語，請用「,」（半形逗號）分隔。\n*重複詞語會被忽略。"
             add_button_label: "新增"
@@ -282,6 +287,30 @@ config_page:
             label: "喇叭VAD過濾器"
             desc: "偵測到靜音區間後，再將音訊發送至語音辨識。如果遊戲音效或語音聊天連續播放時轉錄停止，或顯示「語音辨識請求失敗」，請關閉此設定。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "免費"
+                local: "本機"
+                api: "API"
+            connection: "連線至 {{engine}}"
+            setup: "設定連線"
+            api_key: "API 金鑰"
+            key_hint:
+                OpenAI_Whisper: "輸入在 OpenAI 控制台建立的金鑰。"
+                Groq_Whisper: "輸入在 Groq Console 建立的金鑰。"
+                Deepgram: "輸入在 Deepgram Console 建立的金鑰。"
+                Custom_Whisper: "輸入語音辨識伺服器的金鑰。"
+            server_url: "伺服器 URL"
+            server_url_desc: "輸入相容於 OpenAI 的 API 基底網址，例如 http://localhost:8000/v1。"
+            api_model: "模型"
+            api_model_desc: "儲存金鑰後即可查看可用模型。"
+            api_warning: "API 引擎不使用提示詞，音訊會傳送至連線的服務。"
             label: "語音辨識使用的引擎"
         whisper_weight_type:
             label: "Whisper 模型類型"
@@ -301,7 +330,40 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略。越接近0，被視為無音的片段越多，噪音引起的誤識會減少，但較小的聲音更容易被忽略。越接近1，較小的聲音也能被辨識，但更容易因無音或噪音而產生誤識。（預設值：0.6）"
 
+    models:
+        non_commercial: "非商用"
+        source_hint: "下載失敗時，可以將下載來源切換為鏡像："
+        resume: "繼續下載"
+        cancel: "取消"
+        delete: "刪除"
+        error_network: "下載中斷。請檢查網路連線後重試。"
+        error_sha256: "檔案未通過 SHA-256 驗證。請確認下載來源並重新下載。"
+        error_disk_space: "磁碟空間不足。請騰出 {{size}} 後重試。"
+        error_download: "無法載入模型。請重新下載。"
+        error_in_use: "請先選取其他模型或取消下載，再刪除此模型。"
+        error_delete: "部分檔案無法刪除。請關閉使用模型的應用程式，必要時重新安裝模型。"
+        error_request: "無法送出請求。請再試一次。"
+        source: "下載來源（進階）"
+        source_desc: "若無法連上 Hugging Face，可以使用鏡像站。所有來源的檔案都會經過驗證。"
+        source_url: "下載來源網址"
+        mirror: "使用 hf-mirror.com"
+        source_invalid: "請輸入 HTTPS 主機網址，可包含連接埠。請勿包含路徑、登入資訊、查詢參數或片段。"
+
     vr:
+        subtitle_form:
+            panel_required: "請啟用 VR UI 並連上 SteamVR，再使用此控制項。"
+            title: "紀錄視窗樣式"
+            history: "依序保留並顯示訊息紀錄。"
+            multi_line: "顯示最近幾則訊息，之後淡出。"
+            single_line: "以大字顯示最新收到的一則訊息。"
+            note: "也可以在 VR 紀錄工具列切換樣式。每種樣式的設定會分別儲存。"
+            settings: "{{form}}設定"
+            history_font: "設定原文字級，譯文會隨之縮放。"
+            subtitle_font: "設定譯文字級。原文與時間約為此字級的三分之二。"
+            display_hint: "從最後一則訊息到開始淡出的時間。"
+            fade_hint: "設為 0 秒可讓字幕持續顯示。"
+            tracker_hint: "下次切換到此樣式時，新的固定位置才會生效。"
+            recall_hint: "將紀錄視窗喚回視野內。"
         single_line: "單行"
         multi_lines: "多行"
         overlay_enable: "啟用"

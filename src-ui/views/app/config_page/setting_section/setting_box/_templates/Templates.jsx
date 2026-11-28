@@ -44,7 +44,7 @@ export const MultiDropdownMenuContainer = (props) => {
     );
 };
 
-const TemplatesContainerWrapper = ({
+export const TemplatesContainerWrapper = ({
     children,
     add_break_point = true,
     flex_column = false,
@@ -186,7 +186,7 @@ export const WordFilterContainer = (props) => {
 };
 
 export const DownloadModelsContainer = (props) => (
-    <CommonContainer Component={DownloadModels} {...props} />
+    <CommonContainer Component={DownloadModels} flex_column={true} {...props} />
 );
 
 export const ConnectionCheckButtonContainer = (props) => (

@@ -249,6 +249,10 @@ config_page:
             connection_required:
 
     transcription:
+        transcription_hint_words:
+            label: "提示词"
+            desc: "可为本机 Whisper 添加几十个以内的人名或术语，帮助识别麦克风和扬声器中的语音。如果噪声被识别为提示词，请减少提示词或启用 VAD。"
+            placeholder: "输入词语，多个词用逗号分隔"
         section_label_mic: "麦克风"
         section_label_speaker: "扬声器"
         section_label_transcription_engines: "语音识别引擎"
@@ -262,6 +266,7 @@ config_page:
             label: "麦克风最大等待消息数"
             desc: "转录后的消息在发送前最多可以积压的数量。超过后,最旧的消息会被丢弃,不会发送到VRChat。"
         mic_word_filter:
+            remove_word: "删除“{{word}}”"
             label: "单词过滤器"
             desc: "检测出被记录的单词时,不会发送这段话\n如要添加多个单词,可以用逗号来分割\n※不会记录重复的单词"
             add_button_label: "添加"
@@ -282,6 +287,30 @@ config_page:
             label: "扬声器VAD过滤器"
             desc: "检测到静音区间后，再将音频发送至语音识别。如果游戏音效或语音聊天连续播放时转录停止，或显示“语音识别请求失败”，请关闭此设置。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "免费"
+                local: "本机"
+                api: "API"
+            connection: "连接 {{engine}}"
+            setup: "配置连接"
+            api_key: "API 密钥"
+            key_hint:
+                OpenAI_Whisper: "输入在 OpenAI 控制台创建的密钥。"
+                Groq_Whisper: "输入在 Groq Console 创建的密钥。"
+                Deepgram: "输入在 Deepgram Console 创建的密钥。"
+                Custom_Whisper: "输入转写服务器的密钥。"
+            server_url: "服务器 URL"
+            server_url_desc: "输入兼容 OpenAI 的 API 基础地址，例如 http://localhost:8000/v1。"
+            api_model: "模型"
+            api_model_desc: "保存密钥后即可查看可用模型。"
+            api_warning: "API 引擎不使用提示词，音频会发送到所连接的服务。"
             label: "语音识别使用的引擎"
         whisper_weight_type:
             label: "Whisper 模型类型"
@@ -301,7 +330,40 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "语音不存在的概率（no_speech_prob）的阈值。超过此概率的片段被认为无音而被忽略。越接近0，被视为无音的片段越多，噪音引起的误识会减少，但较小的声音更容易被忽略。越接近1，较小的声音也能被识别，但更容易因无音或噪音而产生误识。（默认值：0.6）"
 
+    models:
+        non_commercial: "非商用"
+        source_hint: "下载失败时，可以将下载源切换为镜像："
+        resume: "继续下载"
+        cancel: "取消"
+        delete: "删除"
+        error_network: "下载中断。请检查网络连接后重试。"
+        error_sha256: "文件未通过 SHA-256 校验。请检查下载源并重新下载。"
+        error_disk_space: "磁盘空间不足。请腾出 {{size}} 后重试。"
+        error_download: "无法加载模型。请重新下载。"
+        error_in_use: "请先选择其他模型或取消下载，再删除此模型。"
+        error_delete: "部分文件无法删除。请关闭正在使用模型的应用，必要时重新安装模型。"
+        error_request: "无法发送请求。请重试。"
+        source: "下载源（高级）"
+        source_desc: "如果无法访问 Hugging Face，可以使用镜像。所有来源的文件都会经过校验。"
+        source_url: "下载源 URL"
+        mirror: "使用 hf-mirror.com"
+        source_invalid: "请输入 HTTPS 主机地址，可包含端口。不要包含路径、凭据、查询参数或片段。"
+
     vr:
+        subtitle_form:
+            panel_required: "请启用 VR UI 并连接 SteamVR，然后再使用此控件。"
+            title: "日志窗口样式"
+            history: "按顺序保留并显示消息记录。"
+            multi_line: "显示最近几条消息，随后淡出。"
+            single_line: "以大字显示最新收到的一条消息。"
+            note: "也可在 VR 日志工具栏中切换样式。每种样式的设置单独保存。"
+            settings: "{{form}}设置"
+            history_font: "设置原文字号，译文会随之缩放。"
+            subtitle_font: "设置译文字号。原文和时间约为该字号的三分之二。"
+            display_hint: "从最后一条消息到开始淡出的时间。"
+            fade_hint: "设为 0 秒可让字幕持续显示。"
+            tracker_hint: "下次切换到此样式时，新的固定位置才会生效。"
+            recall_hint: "将日志窗口召回视野内。"
         single_line: "单行"
         multi_lines: "多行"
         overlay_enable: "启用"

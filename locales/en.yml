@@ -249,6 +249,10 @@ config_page:
             connection_required: "Ollama Connection Required"
 
     transcription:
+        transcription_hint_words:
+            label: "Hint words"
+            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD."
+            placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"
         section_label_transcription_engines: "Transcription Engines"
@@ -262,6 +266,7 @@ config_page:
             label: "Mic Max Queued Messages"
             desc: "Maximum number of transcribed messages that can pile up before being sent. If more pile up, the oldest ones are discarded without being sent to VRChat."
         mic_word_filter:
+            remove_word: "Remove {{word}}"
             label: "Mic Word Filter"
             desc: "If a registered word is detected, the message will not be sent. To add multiple words at once, separate them with ',' (comma).\n*Duplicate words will not be registered."
             add_button_label: "Add"
@@ -282,6 +287,30 @@ config_page:
             label: "Speaker VAD Filter"
             desc: "Only send audio to recognition after a silence gap is detected. Disable this if speaker transcription stops or shows 'speech recognition request failed' during continuous game/voice audio."
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "Free"
+                local: "This PC"
+                api: "API"
+            connection: "{{engine}} connection"
+            setup: "Set up"
+            api_key: "API key"
+            key_hint:
+                OpenAI_Whisper: "Enter a key from your OpenAI dashboard."
+                Groq_Whisper: "Enter a key from Groq Console."
+                Deepgram: "Enter a key from Deepgram Console."
+                Custom_Whisper: "Enter the key for your transcription server."
+            server_url: "Server URL"
+            server_url_desc: "Enter the base URL of the OpenAI-compatible API, such as http://localhost:8000/v1."
+            api_model: "Model"
+            api_model_desc: "Save the key to see the models this service offers."
+            api_warning: "API engines ignore hint words and send audio to the selected service."
             label: "Transcription Engine Used For Speech Recognition"
         whisper_weight_type:
             label: "Whisper Model"
@@ -301,7 +330,40 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence and ignored. Closer to 0 means more segments are treated as silence: fewer hallucinations from noise, but quiet speech is more likely to be ignored. Closer to 1 means quiet speech is picked up, but silence and noise are more likely to be transcribed by mistake. (Default: 0.6)"
 
+    models:
+        non_commercial: "Non-commercial"
+        source_hint: "Downloads failing? You can switch the download source to a mirror in"
+        resume: "Resume"
+        cancel: "Cancel"
+        delete: "Delete"
+        error_network: "The download was interrupted. Check your connection and try again."
+        error_sha256: "The file failed SHA-256 verification. Check the download source and try again."
+        error_disk_space: "There is not enough disk space. Free up {{size}} and try again."
+        error_download: "The model could not be loaded. Download it again."
+        error_in_use: "Select another model or cancel the download before deleting this model."
+        error_delete: "Some files could not be deleted. Close apps using the model and reinstall it if needed."
+        error_request: "The request could not be sent. Try again."
+        source: "Download source (advanced)"
+        source_desc: "If Hugging Face is unreachable, you can use a mirror. Files from every source are verified."
+        source_url: "Download source URL"
+        mirror: "Use hf-mirror.com"
+        source_invalid: "Enter an HTTPS origin with a host and optional port. Omit paths, credentials, queries and fragments."
+
     vr:
+        subtitle_form:
+            panel_required: "Enable the VR UI and connect to SteamVR to use this control."
+            title: "Log window layout"
+            history: "Keep a running history of messages."
+            multi_line: "Show recent messages on several lines, then fade out."
+            single_line: "Show the latest incoming message in large text."
+            note: "You can also switch layouts on the VR log toolbar. Each layout keeps its own settings."
+            settings: "{{form}} settings"
+            history_font: "Sets the original text size. Translations scale with it."
+            subtitle_font: "Sets the translation size. Original text and timestamps use about two thirds of this size."
+            display_hint: "Time from the last message until fading begins."
+            fade_hint: "Set to zero to keep subtitles visible."
+            tracker_hint: "The new anchor takes effect the next time you switch to this layout."
+            recall_hint: "Bring the log window back into view."
         single_line: "Single line"
         multi_lines: "Multiple Lines"
         overlay_enable: "Enable"

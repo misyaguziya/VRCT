@@ -3,3 +3,28 @@
     gap: 6.4rem;
     flex-direction: column;
 }
+
+.source_controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    max-width: 100%;
+    > div { flex: 1 1 24rem; min-width: 0; }
+    :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
+}
+
+.mirror {
+    font-size: 1.3rem;
+    background: var(--dark_800_color);
+    padding: 0.7rem 1.2rem;
+    border-radius: 0.4rem;
+    &:hover:enabled { background: var(--dark_750_color); }
+    &:disabled { opacity: 0.45; }
+}
+
+.source_error {
+    flex-basis: 100%;
+    font-size: 1.2rem;
+    color: var(--warning_color);
+}

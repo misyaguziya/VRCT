@@ -1,0 +1,8 @@
+.container { width: 100%; display: flex; flex-direction: column; gap: 0.8rem; }
+.hint { font-size: 1.2rem; color: var(--dark_500_color); }
+.link {
+    font-size: 1.2rem;
+    color: var(--primary_200_color);
+    text-decoration: underline;
+    &:focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
+}

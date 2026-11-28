@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import styles from "./Transcription.module.scss";
 import { genNumObjArray } from "@utils";
@@ -9,24 +10,27 @@ import {
 import {
     WordFilterContainer,
     DownloadModelsContainer,
-    RadioButtonContainer,
     DropdownMenuContainer,
     SliderContainer,
-    SwitchBoxContainer,
 } from "../_templates/Templates";
 
 import {
     SectionLabelComponent,
+    RadioButton,
 } from "../_components";
 
+import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
+import { SettingCard } from "../_components/SettingCard";
+import { WordListEditor } from "../_components/word_filter/WordFilter";
+import { SpeechConnection } from "./SpeechConnection";
 import { ComputeDevice } from "../_components/compute_device/ComputeDevice";
 
 export const Transcription = () => {
     return (
         <div className={styles.container}>
+            <TranscriptionEngine_Container />
             <Mic_Container />
             <Speaker_Container />
-            <TranscriptionEngine_Container />
         </div>
     );
 };
@@ -206,6 +210,7 @@ const TranscriptionEngine_Container = () => {
                 <>
                     <WhisperWeightType_Box />
                     <TranscriptionComputeDevice_Box />
+                    <HintWordsBox />
                     <MicAvgLogprobContainer />
                     <MicNoSpeechProbContainer />
                     <SpeakerAvgLogprobContainer />
@@ -218,19 +223,44 @@ const TranscriptionEngine_Container = () => {
 
 const TranscriptionEngine_Box = () => {
     const { t } = useI18n();
-    const { currentSelectedTranscriptionEngine, setSelectedTranscriptionEngine } = useTranscription();
-
+    const { currentSelectedTranscriptionEngine, setSelectedTranscriptionEngine, currentSelectableTranscriptionEngines } = useTranscription();
+    const [setup, setSetup] = useState(null);
+    useEffect(() => {
+        if (setup && currentSelectableTranscriptionEngines.data.includes(setup)) setSetup(null);
+    }, [setup, currentSelectableTranscriptionEngines.data]);
+    const ids = ["Google", "Whisper", ...transcriptionApis.map(api => api.id)];
+    const name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`);
+    const active = transcriptionApis.find(api => api.id === (setup ?? currentSelectedTranscriptionEngine.data));
+    const label = t("config_page.transcription.select_transcription_engine.label");
     return (
-        <RadioButtonContainer
-            label={t("config_page.transcription.select_transcription_engine.label")}
-            selectFunction={setSelectedTranscriptionEngine}
-            name="select_transcription_engine"
-            options={[
-                { id: "Google", label: "Google" },
-                { id: "Whisper", label: "Whisper" },
-            ]}
-            checked_variable={currentSelectedTranscriptionEngine}
-        />
+        <div className={styles.engine} data-setting-id="select_transcription_engine" data-setting-label={label}>
+            <RadioButton cards name="select_transcription_engine" label={label}
+                checked_variable={currentSelectedTranscriptionEngine}
+                selectFunction={id => { setSetup(null); setSelectedTranscriptionEngine(id); }}
+                options={ids.map(id => {
+                    const api = transcriptionApis.some(provider => provider.id === id);
+                    // Google / Whisper stay selectable as before: the backend refreshes the list only at startup and on key saves
+                    const disabled = api && !currentSelectableTranscriptionEngines.data.includes(id);
+                    const tag = api ? "api" : id === "Google" ? "free" : "local";
+                    return { id, label: name(id), disabled, tag: t(`config_page.transcription.select_transcription_engine.tags.${tag}`),
+                        action: disabled && api && <button className={styles.setup} aria-expanded={setup === id}
+                            aria-label={t("config_page.transcription.select_transcription_engine.connection", { engine: name(id) })}
+                            onClick={() => setSetup(setup === id ? null : id)}>{t("config_page.transcription.select_transcription_engine.setup")}</button> };
+                })} />
+            {active && <SpeechConnection key={active.id} provider={active} label={name(active.id)} />}
+        </div>
+    );
+};
+
+const HintWordsBox = () => {
+    const { t } = useI18n();
+    const { currentTranscriptionHintWords, updateTranscriptionHintWords, setTranscriptionHintWords } = useTranscription();
+    const label = t("config_page.transcription.transcription_hint_words.label");
+    return (
+        <SettingCard id="transcription_hint_words" label={label} desc={t("config_page.transcription.transcription_hint_words.desc")}>
+            <WordListEditor current={currentTranscriptionHintWords} updateList={updateTranscriptionHintWords}
+                setList={setTranscriptionHintWords} label={label} placeholder={t("config_page.transcription.transcription_hint_words.placeholder")} />
+        </SettingCard>
     );
 };
 
