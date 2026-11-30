@@ -254,6 +254,11 @@ FunctionEnd
 ; 4-4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installtion was detected
 Var ReinstallPageCheck
+; Used by the bundler's language files (olderOrUnknownVersionInstalled, webview2*Error),
+; so they must be declared before the language files are included
+Var ExistingVersionKind
+Var Webview2DownloadResult
+Var Webview2InstallExitCode
 Page custom PageReinstall PageLeaveReinstall
 Function PageReinstall
   ; Uninstall previous WiX installation if exists.
@@ -292,13 +297,13 @@ Function PageReinstall
   ; Compare this installar version with the existing installation
   ; and modify the messages presented to the user accordingly
   compare_version:
-  StrCpy $R4 "$(older)"
+  StrCpy $ExistingVersionKind "$(older)"
   ${If} $R7 == "wix"
     ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
   ${Else}
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${EndIf}
-  ${IfThen} $R0 == "" ${|} StrCpy $R4 "$(unknown)" ${|}
+  ${IfThen} $R0 == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $R0
   Pop $R0
@@ -314,7 +319,7 @@ Function PageReinstall
     StrCpy $R1 "$(olderOrUnknownVersionInstalled)"
     StrCpy $R2 "$(uninstallBeforeInstalling)"
     StrCpy $R3 "$(dontUninstall)"
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(choowHowToInstall)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseHowToInstall)"
     StrCpy $R5 "1"
   ; Downgrading
   ${ElseIf} $R0 == -1
@@ -325,7 +330,7 @@ Function PageReinstall
     !else
       StrCpy $R3 "$(dontUninstallDowngrade)"
     !endif
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(choowHowToInstall)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseHowToInstall)"
     StrCpy $R5 "1"
   ${Else}
     Abort
@@ -642,6 +647,7 @@ Section WebView2
     ${If} $0 == "success"
       DetailPrint "$(webview2DownloadSuccess)"
     ${Else}
+      StrCpy $Webview2DownloadResult $0
       DetailPrint "$(webview2DownloadError)"
       Abort "$(webview2AbortError)"
     ${EndIf}
@@ -678,6 +684,7 @@ Section WebView2
     ${If} $1 == 0
       DetailPrint "$(webview2InstallSuccess)"
     ${Else}
+      StrCpy $Webview2InstallExitCode $1
       DetailPrint "$(webview2InstallError)"
       Abort "$(webview2AbortError)"
     ${EndIf}
