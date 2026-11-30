@@ -5142,7 +5142,8 @@
     },
     "/get/data/keyboard_shortcut": "off",
     "/get/data/installed_edition": "cpu",
-    "/get/data/transcription_hint_words": []
+    "/get/data/transcription_hint_words": [],
+    "/get/data/keyboard_trigger_depth": 0
   },
   "init_ms": 0,
   "answers": [

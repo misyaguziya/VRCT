@@ -964,6 +964,15 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "keyboard_shortcut",
     },
     {
+        // キーが反応するトリガーの深さ (0: SteamVR に任せる、5〜95: その % で押す)。VR キーボードの歯車で変える
+        Category: "Vr",
+        Base_Name: "KeyboardTriggerDepth",
+        default_value: 0,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_trigger_depth",
+    },
+    {
         // VR UIのログウィンドウの不透明度 (0.2〜1.0)。今の形の値。形を変えたときもバックエンドから届く
         Category: "Vr",
         Base_Name: "OverlayVrPanelOpacity",

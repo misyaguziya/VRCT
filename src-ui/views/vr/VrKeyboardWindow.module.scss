@@ -281,6 +281,16 @@
         color: var(--dark_1000_color);
     }
 }
+// キーとキーの間のすき間も、近い方のキーの押せる範囲にする (すき間の半分ずつ: 縦は段のすき間 8px の半分、横は --key_gap の半分)。
+// 見た目は変えない (面は .key_face)。速く打つとき、キーのすき間を指して何も入らないのを防ぐ。
+// ▲▼ は2つの間 (4px) を半分ずつ、外側は段のすき間の半分
+.keys .key::before {
+    content: "";
+    position: absolute;
+    inset: -4px calc(var(--key_gap, 6px) / -2);
+}
+.keys .key.half:first-child::before { inset: -4px calc(var(--key_gap, 6px) / -2) -2px; }
+.keys .key.half:last-child::before { inset: -2px calc(var(--key_gap, 6px) / -2) -4px; }
 .key_face {
     position: absolute;
     inset: 0;

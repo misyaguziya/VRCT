@@ -35,6 +35,8 @@ const WINDOW_REQUEST_PATHS = [
     "/run/vr_panel_log_rendered",
     // 字幕の形の文字の大きさ (操作バーの A−/A＋、部分更新)
     "/set/data/overlay_vr_subtitle_settings",
+    // キーボードの歯車で深さを調整する間のトリガーの読み取り (設定ではない。止めると全状態を送り直してしまう)
+    "/get/data/keyboard_trigger_level",
 ];
 
 const atomEntries = () => Object.entries(dynamicStoreRegistry)

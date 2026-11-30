@@ -545,7 +545,9 @@ fn init_servers(app: &App) -> Result<()> {
 pub fn update_config_settings(app: &App) {
     let mut settings = Map::new();
     for (endpoint, route) in routes::all_routes() {
-        if !endpoint.starts_with("/get/data/") || endpoint == "/get/data/available_releases" {
+        // (the trigger's level is read live by its meter, not a setting)
+        if !endpoint.starts_with("/get/data/") || endpoint == "/get/data/available_releases"
+            || endpoint == "/get/data/keyboard_trigger_level" {
             continue;
         }
         let result = match (route.handler)(app, None) {

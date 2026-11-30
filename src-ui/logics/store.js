@@ -228,6 +228,8 @@ export const { atomInstance: Atom_VrPanelSteamVr, useHook: useStore_VrPanelSteam
 export const { atomInstance: Atom_VrPanelWindows, useHook: useStore_VrPanelWindows } = createAtomWithHook({ log: false, keyboard: false }, "VrPanelWindows", {is_state_ok: true});
 // SteamVR のボタン設定を開いた結果 ("pending" / "requested" / "not_running" / "not_ready" / "failed"。null: まだ押していない)
 export const { atomInstance: Atom_SteamVrBindings, useHook: useStore_SteamVrBindings } = createAtomWithHook(null, "SteamVrBindings", {is_state_ok: true});
+// トリガーの今の押し込み (%、読めないときは null)。キーボードの歯車で「キーが反応する深さ」を調整する間だけ読む
+export const { atomInstance: Atom_KeyboardTriggerLevel, useHook: useStore_KeyboardTriggerLevel } = createAtomWithHook(null, "KeyboardTriggerLevel", {is_state_ok: true});
 // コントローラのショートカットが押された時刻 (ms。VR 画面がキーボードを開閉する)。atom なので VR ウィンドウへも同期される
 export const { atomInstance: Atom_VrPanelKeyboardShortcut, useHook: useStore_VrPanelKeyboardShortcut } = createAtomWithHook(0, "VrPanelKeyboardShortcut", {is_state_ok: true});
 // VRキーボードで最後に送った結果 ({to, pasted, at})。VR画面が、貼れずにコピーだけしたことを知らせる

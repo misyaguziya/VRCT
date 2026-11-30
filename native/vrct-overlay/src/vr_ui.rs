@@ -30,6 +30,38 @@ const HIT_MARGIN_PX: i64 = 12;
 // The hand's shake smoothed while moving slowly
 const GRAB_SMOOTH_TAU_SEC: f64 = 0.06;
 const GRAB_SMOOTH_MAX_SPEED_M: f64 = 0.3;
+// The pointing ray's filter starts over when this long since its last frame (tracking was lost)
+const RAY_SMOOTH_RESET_SEC: f64 = 0.25;
+
+/// A hand's trigger against the keyboard's own depth (KEYBOARD_TRIGGER_DEPTH), followed every frame
+/// wherever the laser is: a press needs the pull to cross the depth (`began`), so moving onto a key
+/// with the trigger already pulled is no press. Let go a little shallower than pressed (no chatter).
+#[derive(Default)]
+pub(crate) struct KeyboardTrigger {
+    depth: Option<u8>,
+    down: bool,
+    began: bool,
+    sampled: bool,
+}
+
+impl KeyboardTrigger {
+    pub(crate) fn update(&mut self, requested: Option<u8>, value: f32, digital: bool) {
+        // a new depth only once the trigger is up (lowering it under a still finger is no click)
+        if !self.sampled || (!self.down && !digital && requested.is_none_or(|p| value < f32::from(p) / 100.0)) {
+            self.depth = requested;
+        }
+        let down = self.depth.map_or(digital, |percent| {
+            if self.down {
+                value > f32::from(percent.saturating_sub(5).max(percent / 2)) / 100.0
+            } else {
+                value >= f32::from(percent) / 100.0
+            }
+        });
+        self.began = self.sampled && !self.down && down;
+        self.down = down;
+        self.sampled = true;
+    }
+}
 // The launcher shows when its face turns to the head and the gaze is near, and hides with wider
 // angles and a longer wait (no flicker at the edge, no showing on gestures)
 const LAUNCHER_FACE_DEG: f64 = 45.0;
@@ -199,6 +231,23 @@ impl Run<'_> {
         let p = self.pose_of(Follow::Device(hand))?;
         let tip = self.tip_offset(w, hand, now);
         Some(pose::mul(&pose::mul(&p, &tip), &pose::laser_tilt(w.laser_pitch_up_deg)))
+    }
+
+    /// The ray the hover, the press and the holds use: `ray_of` calmed by `pose::smooth_ray`.
+    /// A grab and a resize keep the raw ray: no jump on grabbing.
+    fn pointing_ray(&mut self, w: &Worker, hand: u32, now: Instant) -> Option<Mat4> {
+        let Some(raw) = self.ray_of(w, hand, now) else {
+            self.smoothed_rays.remove(&hand);
+            return None;
+        };
+        let smoothed = match self.smoothed_rays.get(&hand) {
+            Some(&(prev, at)) if now.saturating_duration_since(at).as_secs_f64() < RAY_SMOOTH_RESET_SEC => {
+                pose::smooth_ray(&prev, &raw, now.saturating_duration_since(at).as_secs_f64())
+            }
+            _ => raw,
+        };
+        self.smoothed_rays.insert(hand, (smoothed, now));
+        Some(smoothed)
     }
 
     /// The size's pose in the room (None while its tracker is not tracked)
@@ -426,7 +475,7 @@ impl Run<'_> {
         let mut wanted = Vec::new();
         if available {
             for hand in hands {
-                if let Some(ray) = self.ray_of(w, hand, now) {
+                if let Some(ray) = self.pointing_ray(w, hand, now) {
                     let target = self.pointing_overlay(w, &ray).filter(|(i, _)|
                         self.tracker(&w.sizes[*i].settings.tracker).1 != Follow::Device(hand));
                     if target.is_some() || self.grabbing.as_ref().is_some_and(|g| g.hand == hand) || self.holds_for_vrct(w, hand, &ray) {
@@ -442,8 +491,19 @@ impl Run<'_> {
             (w.log)("overlay: input update recovered; waiting for neutral".into());
         }
         self.input_update_failed = update.is_err();
+        let mut trigger_level: Option<u8> = None;
         for hand in hands {
             let state = self.vr.system.controller_state(hand);
+            let followed = available && update.is_ok() && self.pose_of(Follow::Device(hand)).is_some();
+            match state.filter(|s| followed && s.axis[TRIGGER_AXIS][0].is_finite()) {
+                Some(s) => {
+                    let value = s.axis[TRIGGER_AXIS][0].clamp(0.0, 1.0);
+                    let level = (value * 100.0).round() as u8;
+                    trigger_level = Some(trigger_level.map_or(level, |l| l.max(level)));
+                    self.keyboard_triggers.entry(hand).or_default().update(w.keyboard_trigger_depth, value, s.button_pressed & TRIGGER_MASK != 0);
+                }
+                None => { self.keyboard_triggers.remove(&hand); }
+            }
             if !available || update.is_err() || self.pose_of(Follow::Device(hand)).is_none() || state.is_none() {
                 if self.input_suspended.insert(hand) && hand != TRACKED_DEVICE_INDEX_INVALID {
                     (w.log)(format!("overlay: device {hand} suspended (runtime available={available}, pose={}, action={})",
@@ -467,6 +527,9 @@ impl Run<'_> {
                 // a grip held through it grabs nothing
                 self.grip_prev.insert(hand, s.button_pressed & GRIP_MASK != 0);
             }
+        }
+        if let Some(level) = trigger_level {
+            w.shared.lock().unwrap().trigger_level = Some((now, level));
         }
         if !available || update.is_err() {
             self.release_all_presses();
@@ -634,9 +697,10 @@ impl Run<'_> {
         if self.mouse_owner == Some(hands[1]) { hands.swap(0, 1); }
         for hand in hands {
             let hand_pose = self.ray_of(w, hand, now);
+            let aim = self.pointing_ray(w, hand, now);
             let grip = hand_pose.is_some() && self.controller_state(hand).is_some_and(|s| s.button_pressed & GRIP_MASK != 0);
             let mut target: Option<(Target, Hit)> = None;
-            if let Some(ray) = &hand_pose {
+            if let Some(ray) = &aim {
                 pointing_faded_panel |= self.faded_panel_pointed(w, hand, ray);
                 target = self.pointing_overlay(w, ray).map(|(i, hit)| (Target::Size(i), hit));
                 let toolbar = match (self.toolbar, self.toolbar_visible) {
@@ -663,7 +727,7 @@ impl Run<'_> {
             }
             let is_panel = |t: &Option<(Target, Hit)>| matches!(t, Some((Target::Size(i), _)) if Some(*i) == panel);
             pointing_log |= is_panel(&target) || matches!(target, Some((Target::Toolbar, _)));
-            let mut corner = hand_pose.as_ref().and_then(|ray| self.panel_corner_at(w, hand, ray));
+            let mut corner = aim.as_ref().and_then(|ray| self.panel_corner_at(w, hand, ray));
             // pointing at another window (the bar): it wins over the corner reaching outside the log
             if corner.is_some() && target.is_some() && !is_panel(&target) {
                 corner = None;
@@ -859,10 +923,18 @@ impl Run<'_> {
         let owns = self.mouse_owner == Some(hand);
         // (a hand that went away still pressing holds it no more)
         let other = self.mouse_owner.filter(|&o| o != hand && self.panel_input.get(&o).is_some_and(|p| p.0));
-        let mut pressed = state.button_pressed & TRIGGER_MASK != 0;
-        // blocked until the click is let go (a finger resting on the trigger is no press)
+        let digital = state.button_pressed & TRIGGER_MASK != 0;
+        // the keyboard's own depth, if set: a press held keeps where it began (keyboard or not) until up
+        let keyboard = if owns && last_pressed { self.mouse_owner_keyboard } else { on_keyboard };
+        let mut pressed = match self.keyboard_triggers.get(&hand).filter(|t| keyboard && t.depth.is_some()) {
+            Some(t) => t.down && (last_pressed || t.began),
+            None => digital,
+        };
+        // blocked until the click is let go (a finger resting on the trigger is no press); with the
+        // keyboard's depth, also until that is let go (a pull still held on a key keeps it blocked)
+        let held = digital || self.keyboard_triggers.get(&hand).is_some_and(|t| t.depth.is_some() && t.down);
         if self.trigger_blocked.contains(&hand) {
-            if pressed {
+            if pressed || held {
                 pressed = false;
             } else {
                 self.trigger_blocked.remove(&hand);
@@ -1834,5 +1906,50 @@ mod scroll_tests {
         // A new hand or a reset state starts independently, not from the old timestamp.
         let mut other = Scroll::default();
         assert_eq!(other.delta(base + Duration::from_secs(300), -1.0), 0);
+    }
+}
+
+#[cfg(test)]
+mod keyboard_trigger_tests {
+    use super::*;
+
+    fn run(t: &mut KeyboardTrigger, depth: Option<u8>, steps: &[(f32, bool)]) -> Vec<(bool, bool)> {
+        steps.iter().map(|&(v, d)| { t.update(depth, v, d); (t.down, t.began) }).collect()
+    }
+
+    #[test]
+    fn steamvr_mode_follows_the_click() {
+        let mut t = KeyboardTrigger::default();
+        assert_eq!(run(&mut t, None, &[(0.0, false), (0.9, true), (0.9, true), (0.1, false)]),
+                   vec![(false, false), (true, true), (true, false), (false, false)]);
+    }
+
+    #[test]
+    fn custom_depth_presses_at_it_and_lets_go_a_little_shallower() {
+        let mut t = KeyboardTrigger::default();
+        // 40 %: down at 0.40, still down at 0.36, up at 0.35 (40 - 5)
+        assert_eq!(run(&mut t, Some(40), &[(0.0, false), (0.39, false), (0.40, false), (0.36, false), (0.35, false)]),
+                   vec![(false, false), (false, false), (true, true), (true, false), (false, false)]);
+        // 6 %: let go at half of it (3 %), not at 1 %
+        let mut t = KeyboardTrigger::default();
+        assert_eq!(run(&mut t, Some(6), &[(0.0, false), (0.06, false), (0.04, false), (0.03, false)]),
+                   vec![(false, false), (true, true), (true, false), (false, false)]);
+    }
+
+    #[test]
+    fn a_trigger_pulled_from_the_start_is_no_press() {
+        let mut t = KeyboardTrigger::default();
+        assert_eq!(run(&mut t, Some(30), &[(0.8, false), (0.8, false)]), vec![(true, false), (true, false)]);
+    }
+
+    #[test]
+    fn a_new_depth_waits_until_the_trigger_is_up() {
+        let mut t = KeyboardTrigger::default();
+        run(&mut t, Some(80), &[(0.0, false), (0.5, false)]);
+        // lowered to 20 % under a finger resting at 50 %: no click
+        assert_eq!(run(&mut t, Some(20), &[(0.5, false)]), vec![(false, false)]);
+        assert_eq!(t.depth, Some(80));
+        // let go, then the new depth is used
+        assert_eq!(run(&mut t, Some(20), &[(0.1, false), (0.2, false)]), vec![(false, false), (true, true)]);
     }
 }

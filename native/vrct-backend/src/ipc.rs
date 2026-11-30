@@ -52,8 +52,12 @@ const LOCK_BUSY_RETRY: Duration = Duration::from_millis(50);
 const LOCK_BUSY_MAX_RETRIES: u32 = 400;
 const ENDPOINT_LOCKED_RETRY: Duration = Duration::from_millis(100);
 const ENDPOINT_LOCKED_MAX_RETRIES: u32 = 300;
-/// Answers sent so often they are kept out of process.log (the VR UI's pointer)
-const UNLOGGED_ENDPOINTS: [&str; 1] = ["/run/vr_panel_pointer"];
+/// Answers sent so often they are kept out of process.log (the VR UI's pointer, the trigger depth's meter)
+const UNLOGGED_ENDPOINTS: [&str; 2] = ["/run/vr_panel_pointer", "/get/data/keyboard_trigger_level"];
+
+fn logged(endpoint: Option<&str>) -> bool {
+    !endpoint.is_some_and(|e| UNLOGGED_ENDPOINTS.contains(&e))
+}
 const SENSITIVE_MARKERS: [&str; 5] = ["auth_key", "api_key", "password", "token", "secret"];
 const MASKED: &str = "***MASKED***";
 
@@ -191,7 +195,7 @@ pub fn log(text: impl AsRef<str>) {
 /// printResponse: an answer or a push (logged masked, sent as it is)
 pub fn print_response(status: i64, endpoint: Option<&str>, result: &Value) {
     let endpoint_value = endpoint.map_or(Value::Null, |e| Value::String(e.into()));
-    if !endpoint.is_some_and(|e| UNLOGGED_ENDPOINTS.contains(&e)) {
+    if logged(endpoint) {
         let logged = if endpoint.is_some_and(is_sensitive) { mask_value(result) } else { mask_data(result) };
         logs::PROCESS.write(&pyjson::repr(&json!({"status": status, "endpoint": endpoint_value, "result": logged})));
     }
@@ -314,7 +318,9 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
                 let Some(object) = received.as_object().filter(|o| !o.is_empty()) else { continue };
                 let endpoint = object.get("endpoint").and_then(Value::as_str).map(String::from);
                 let data = object.get("data").filter(|d| !d.is_null()).map(decode_data);
-                print_log(endpoint.as_deref().unwrap_or("None"), &json!({"receive_data": data}));
+                if logged(endpoint.as_deref()) {
+                    print_log(endpoint.as_deref().unwrap_or("None"), &json!({"receive_data": data}));
+                }
                 this.enqueue(Request { endpoint, data, attempt: 0 });
             }
         }).expect("receiver thread");
@@ -409,7 +415,9 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
             if status == 423 {
                 log(format!("{label}: endpoint-locked retry limit ({ENDPOINT_LOCKED_MAX_RETRIES}) exceeded; responding 423"));
             }
-            print_log(label, &json!({"status": status, "send_data": result}));
+            if logged(endpoint.as_deref()) {
+                print_log(label, &json!({"status": status, "send_data": result}));
+            }
             print_response(status, endpoint.as_deref(), &result);
         }
     }

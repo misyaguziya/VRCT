@@ -4,6 +4,9 @@ use std::io::{Error, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
+mod offscreen;
+
 // WebView2は同じプロセス内の全ウィンドウで起動引数が一致している必要があるため、
 // tauri.conf.json の main ウィンドウと同じ値にする。Tauri既定の --disable-features に加えて、
 // 隠れたウィンドウの描画停止を無効にする (VRパネルは画面外に置いて撮影するため)。
@@ -30,14 +33,40 @@ fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Resu
         .build()?;
     // 画面外に置く。Windows ではビルダーの .position() が効かず既定の位置 (画面内) に出るため、
     // 作ってから動かし、動かした後で表示する (撮影のため、表示状態で画面外に置いておく)
-    let (x, y) = if desktop.is_some() { (0, 0) } else { (-10000, -10000) };
-    window.set_position(PhysicalPosition::new(x, y))?;
+    if desktop.is_some() {
+        window.set_position(PhysicalPosition::new(0, 0))?;
+    } else {
+        keep_offscreen(&window)?;
+    }
     ignore_text_scale(&window, window.scale_factor()?);
     if desktop.is_some() {
         window.set_zoom(zoom)?;
     }
     window.show()?;
     Ok(())
+}
+
+// デスクトップ全体の外に置き、モニターの構成が変わったら置き直す (offscreen.rs)。
+// 窓の見張りは窓を持つスレッド (メインのイベントループ) でしか付けられない
+#[cfg(windows)]
+fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    // 読めなければ以前の固定の位置 (窓は出して VR 画面を映す)
+    let x = offscreen::offscreen_x().unwrap_or_else(|error| {
+        startup_log(&format!("Virtual desktop width could not be read: {error}"));
+        -10000
+    });
+    window.set_position(PhysicalPosition::new(x, 0))?;
+    let hwnd = window.hwnd()?.0 as isize;
+    window.run_on_main_thread(move || {
+        if let Err(error) = offscreen::keep(windows::Win32::Foundation::HWND(hwnd as *mut _)) {
+            startup_log(&format!("VR panel could not be kept outside the desktop: {error}"));
+        }
+    })
+}
+
+#[cfg(not(windows))]
+fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    window.set_position(PhysicalPosition::new(-10000, -10000))
 }
 
 // VR画面に Windows の「テキストのサイズ」(アクセシビリティ) を反映させない。
