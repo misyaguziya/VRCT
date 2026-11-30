@@ -132,6 +132,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Var DropListLanguages
 Var SelectedLangage
 Var DialogChooseLanguage
+Var UILang ; set from /UILANG= in .onInit; declared here, before its first use
 Page custom PageChooseLanguage PageLeaveChooseLanguage
 Function PageChooseLanguage
     !insertmacro MUI_HEADER_TEXT "Initial Settings" "Set the language of the VRCT UI (can be changed later)."
@@ -171,30 +172,7 @@ Function PageChooseLanguage
     ${EndIf}
     nsDialogs::Show
 FunctionEnd
-
-Function PageLeaveChooseLanguage
-    ; When the user picks a language here, apply it to the rest of the
-    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
-    ; Pages already rendered before this one stay in their prior language;
-    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
-    ${NSD_GetText} $DropListLanguages $0
-    ${If} "English" == $0
-        StrCpy $SelectedLangage "en"
-        StrCpy $LANGUAGE ${LANG_ENGLISH}
-    ${ElseIf} "日本語" == $0
-        StrCpy $SelectedLangage "ja"
-        StrCpy $LANGUAGE ${LANG_JAPANESE}
-    ${ElseIf} "한국어" == $0
-        StrCpy $SelectedLangage "ko"
-        StrCpy $LANGUAGE ${LANG_KOREAN}
-    ${ElseIf} "繁體中文" == $0
-        StrCpy $SelectedLangage "zh-Hant"
-        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
-    ${ElseIf} "简体中文" == $0
-        StrCpy $SelectedLangage "zh-Hans"
-        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
-    ${EndIf}
-FunctionEnd
+; PageLeaveChooseLanguage is defined after the languages (it uses ${LANG_*})
 
 ; 4-2. Choose CPU, NVIDIA or AMD edition
 Var RadioCpuEdition
@@ -492,6 +470,32 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
+; Leave callback of the language page (4-1). Defined here because ${LANG_*}
+; only exist after MUI_LANGUAGE, which must come after the pages.
+Function PageLeaveChooseLanguage
+    ; When the user picks a language here, apply it to the rest of the
+    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
+    ; Pages already rendered before this one stay in their prior language;
+    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
+    ${NSD_GetText} $DropListLanguages $0
+    ${If} "English" == $0
+        StrCpy $SelectedLangage "en"
+        StrCpy $LANGUAGE ${LANG_ENGLISH}
+    ${ElseIf} "日本語" == $0
+        StrCpy $SelectedLangage "ja"
+        StrCpy $LANGUAGE ${LANG_JAPANESE}
+    ${ElseIf} "한국어" == $0
+        StrCpy $SelectedLangage "ko"
+        StrCpy $LANGUAGE ${LANG_KOREAN}
+    ${ElseIf} "繁體中文" == $0
+        StrCpy $SelectedLangage "zh-Hant"
+        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
+    ${ElseIf} "简体中文" == $0
+        StrCpy $SelectedLangage "zh-Hans"
+        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
+    ${EndIf}
+FunctionEnd
+
 !macro SetContext
   !if "${INSTALLMODE}" == "currentUser"
     SetShellVarContext current
@@ -512,7 +516,6 @@ FunctionEnd
 
 Var PassiveMode
 Var TargetVersion
-Var UILang
 Var SelectedChannel
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
