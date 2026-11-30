@@ -159,6 +159,17 @@ pub struct Overlay {
     shared: Arc<Mutex<Shared>>,
 }
 
+/// Overlay::keyboard_trigger_level
+#[derive(Clone)]
+pub struct TriggerLevel(Arc<Mutex<Shared>>);
+
+impl TriggerLevel {
+    /// The deeper of the two triggers now (percent); None while no trigger was read for 1 s
+    pub fn get(&self) -> Option<u8> {
+        self.0.lock().unwrap().trigger_level.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)).map(|(_, level)| level)
+    }
+}
+
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
 
@@ -297,9 +308,9 @@ impl Overlay {
         self.send(Command::KeyboardTriggerDepth(percent.map(|p| p.clamp(5, 95))));
     }
 
-    /// The deeper of the two triggers now (percent); None while no trigger was read for 1 s
-    pub fn keyboard_trigger_level(&self) -> Option<u8> {
-        self.shared.lock().unwrap().trigger_level.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)).map(|(_, level)| level)
+    /// Reads the triggers' level apart from the Overlay, so it answers while stop() holds the Overlay
+    pub fn keyboard_trigger_level(&self) -> TriggerLevel {
+        TriggerLevel(self.shared.clone())
     }
 
     /// launcher_defaults: the launcher's place, width and hand to go back to

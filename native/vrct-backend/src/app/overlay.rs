@@ -121,6 +121,8 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
 pub struct Overlays {
     pub overlay: Mutex<Overlay>,
     pub image: Mutex<OverlayImage>,
+    /// read without the overlay's lock (its stop holds it up to 5 s)
+    trigger_level: vrct_overlay::overlay::TriggerLevel,
     fonts: std::path::PathBuf,
     /// shutdown began: the overlay's events (its stop told as SteamVR gone) are not told any more
     shutting_down: std::sync::atomic::AtomicBool,
@@ -172,7 +174,8 @@ impl Overlays {
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
-        Self { overlay: Mutex::new(overlay), image: Mutex::new(OverlayImage::new(&fonts)), fonts, shutting_down: Default::default() }
+        let trigger_level = overlay.keyboard_trigger_level();
+        Self { overlay: Mutex::new(overlay), image: Mutex::new(OverlayImage::new(&fonts)), trigger_level, fonts, shutting_down: Default::default() }
     }
 }
 
@@ -750,7 +753,7 @@ pub fn set_keyboard_trigger_depth(app: &App, data: Data) -> Result<Reply> {
 
 /// The deeper of the two triggers now (percent), for the depth setting's meter; None when not read
 pub fn get_keyboard_trigger_level(app: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(json!(overlay(app).keyboard_trigger_level())))
+    Ok(Reply::ok(json!(app.model.overlays.trigger_level.get())))
 }
 
 /// The time now in ms since 1970
@@ -858,6 +861,9 @@ mod bindings_tests {
             assert_eq!(app.config.get("KEYBOARD_TRIGGER_DEPTH"), json!(40));
         }
         // not connected to SteamVR: no level
+        assert_eq!(super::get_keyboard_trigger_level(&app, None).unwrap().result, serde_json::Value::Null);
+        // answered while the overlay is held (its stop holds it up to 5 s)
+        let _held = super::overlay(&app);
         assert_eq!(super::get_keyboard_trigger_level(&app, None).unwrap().result, serde_json::Value::Null);
     }
     #[test]
