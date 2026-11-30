@@ -73,6 +73,9 @@ sentencepiece = "0.14"
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.6.10" }
 posthog = { version = "1", default-features = false, features = ["tls"] }
 uuid = { version = "1.13", features = ["v4", "v7"] }
+ar-reshaper = "1.5.0"
+unicode-bidi = "0.3.18"
+unicode-bidi-mirroring = "0.4.0"
 
 [dev-dependencies]
 rubato = { version = "5.1.0", default-features = false }

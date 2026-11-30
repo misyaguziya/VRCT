@@ -31,3 +31,21 @@ fn chatbox_datagrams_match_python_osc() {
     vrchat.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
     assert!(vrchat.recv(&mut buf).is_err());
 }
+
+#[test]
+fn arabic_is_shaped_and_in_display_order() {
+    use vrct_backend::osc::chatbox_text;
+    // مرحبا as joined forms, last letter first: the string VRChat showed correctly
+    assert_eq!(chatbox_text("مرحبا"), "\u{FE8E}\u{FE92}\u{FEA3}\u{FEAE}\u{FEE3}");
+    // Latin (and digits after it) keep their direction inside an Arabic line; each line on its own
+    let hello = "\u{FE8E}\u{FE92}\u{FEA3}\u{FEAE}\u{FEE3}";
+    assert_eq!(chatbox_text("مرحبا VRChat 3\nمرحبا"), format!("VRChat 3 {hello}\n{hello}"));
+    assert_eq!(chatbox_text("مرحبا 3 مرحبا"), format!("{hello} 3 {hello}"));
+    assert_eq!(chatbox_text("こんにちは (hello)"), "こんにちは (hello)");
+    // brackets in a right-to-left run are mirrored, as VRChat draws every character left to right
+    assert_eq!(chatbox_text("مرحبا (VRChat)"), format!("(VRChat) {hello}"));
+    assert_eq!(chatbox_text("مرحبا (مرحبا)"), format!("({hello}) {hello}"));
+    assert_eq!(chatbox_text("こんにちは (مرحبا)"), format!("こんにちは ({hello})"));
+    // a line break of \r\n stays at the end of the line
+    assert_eq!(chatbox_text("مرحبا 3\r\nمرحبا"), format!("3 {hello}\r\n{hello}"));
+}
