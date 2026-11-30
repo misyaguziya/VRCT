@@ -1911,3 +1911,57 @@ fn launcher_taps_the_hand_when_touched_and_when_pressed() {
     assert!(!due(&mut touching, false, true, false), "left");
     assert!(due(&mut touching, true, false, false), "touching it again taps again");
 }
+
+#[test]
+fn keyboard_trigger_depth_presses_keys_by_depth_and_keeps_the_click_elsewhere() {
+    let mut r = vr_ui();
+    r.run.panel.hwnd = Some(0);
+    r.run.panel.image_size = Some((1600, 1000));
+    let at = |v: f32, click: bool| ControllerState { button_pressed: if click { TRIGGER } else { 0 },
+        axis: { let mut a = [[0.0; 2]; 5]; a[1][0] = v; a }, ..Default::default() };
+    let step = |r: &mut Rig, v: f32, click: bool, on_keyboard: bool| {
+        let state = at(v, click);
+        r.run.keyboard_triggers.entry(RIGHT).or_default().update(Some(30), v, click);
+        r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(state), on_keyboard);
+    };
+    let downs = |r: &Rig| r.run.mouse.events.iter().filter(|e| e.0 == "down").count();
+    step(&mut r, 0.0, false, true);
+    // 30 % on a key presses, without SteamVR's click
+    step(&mut r, 0.3, false, true);
+    assert_eq!((downs(&r), r.run.mouse_owner), (1, Some(RIGHT)));
+    step(&mut r, 0.1, false, true);
+    assert_eq!(r.run.mouse_owner, None);
+    // off the keyboard the click still decides
+    step(&mut r, 0.5, false, false);
+    assert_eq!(downs(&r), 1);
+    // pulled past the depth off the keyboard, then onto a key: no press until pulled again
+    step(&mut r, 0.5, false, true);
+    assert_eq!(downs(&r), 1);
+    step(&mut r, 0.0, false, true);
+    step(&mut r, 0.4, false, true);
+    assert_eq!(downs(&r), 2);
+}
+#[test]
+fn a_blocked_trigger_held_over_the_keyboard_presses_nothing_elsewhere() {
+    let mut r = vr_ui();
+    r.run.panel.hwnd = Some(0);
+    r.run.panel.image_size = Some((1600, 1000));
+    let state = |v: f32, click: bool| ControllerState { button_pressed: if click { TRIGGER } else { 0 },
+        axis: { let mut a = [[0.0; 2]; 5]; a[1][0] = v; a }, ..Default::default() };
+    let step = |r: &mut Rig, v: f32, click: bool, xy: Option<(i32, i32)>, on_keyboard: bool| {
+        r.run.keyboard_triggers.entry(RIGHT).or_default().update(Some(30), v, click);
+        r.run.handle_panel_input(RIGHT, xy, Some(state(v, click)), on_keyboard);
+    };
+    step(&mut r, 0.0, false, Some((10, 10)), true);
+    step(&mut r, 1.0, true, Some((10, 10)), true);
+    assert_eq!(r.run.mouse_owner, Some(RIGHT));
+    // off the VR view still pulled: blocked; back over a key, then onto a button off the keyboard
+    step(&mut r, 1.0, true, None, true);
+    step(&mut r, 1.0, true, Some((10, 10)), true);
+    step(&mut r, 1.0, true, Some((10, 600)), false);
+    assert_eq!(r.run.mouse.events.iter().filter(|e| e.0 == "down").count(), 1);
+    // let go and pulled again: a press
+    step(&mut r, 0.0, false, Some((10, 600)), false);
+    step(&mut r, 1.0, true, Some((10, 600)), false);
+    assert_eq!(r.run.mouse.events.iter().filter(|e| e.0 == "down").count(), 2);
+}

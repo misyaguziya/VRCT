@@ -19,6 +19,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-shell",
  "webview2-com",
+ "windows 0.61.1",
  "windows-core 0.61.0",
 ]
 

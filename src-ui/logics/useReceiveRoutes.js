@@ -29,6 +29,7 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/vr_panel_steamvr", ns: common, hook_name: "useVrPanelSteamVr", method_name: "updateVrPanelSteamVr" },
     { endpoint: "/run/steamvr_bindings", ns: common, hook_name: "useSteamVrBindings", method_name: "receiveSteamVrBindings" },
     { endpoint: "/run/vr_panel_keyboard_shortcut", ns: common, hook_name: "useVrPanelKeyboardShortcut", method_name: "updateVrPanelKeyboardShortcut" },
+    { endpoint: "/get/data/keyboard_trigger_level", ns: common, hook_name: "useKeyboardTriggerLevel", method_name: "updateKeyboardTriggerLevel" },
     { endpoint: "/run/vr_panel_recall_log", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_recall_keyboard", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_layout_rendered", ns: null, hook_name: null, method_name: null },

@@ -111,6 +111,8 @@ pub struct Shared {
     /// after a stop that timed out; its lock is sent again before each start)
     pub panel_form: String,
     pub layout_rendered: (u32, u32),
+    /// the deeper of the two triggers (percent) and when it was read (KeyboardTriggerDepth's meter)
+    pub trigger_level: Option<(Instant, u8)>,
 }
 
 pub(crate) enum Command {
@@ -128,6 +130,7 @@ pub(crate) enum Command {
     LauncherAutoHide(bool),
     LaserPitch(f64),
     Shortcut(crate::shortcut::Shortcut),
+    KeyboardTriggerDepth(Option<u8>),
     LauncherDefaults(Settings),
     LauncherReset(bool),
     Anchor(String),
@@ -289,6 +292,16 @@ impl Overlay {
         self.send(Command::Shortcut(shortcut));
     }
 
+    /// The trigger depth (percent, 5–95) that presses the keyboard's keys; None: SteamVR's click
+    pub fn set_keyboard_trigger_depth(&self, percent: Option<u8>) {
+        self.send(Command::KeyboardTriggerDepth(percent.map(|p| p.clamp(5, 95))));
+    }
+
+    /// The deeper of the two triggers now (percent); None while no trigger was read for 1 s
+    pub fn keyboard_trigger_level(&self) -> Option<u8> {
+        self.shared.lock().unwrap().trigger_level.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)).map(|(_, level)| level)
+    }
+
     /// launcher_defaults: the launcher's place, width and hand to go back to
     pub fn set_launcher_defaults(&self, settings: Settings) {
         self.send(Command::LauncherDefaults(settings));
@@ -380,6 +393,8 @@ pub(crate) struct Worker {
     /// the lasers' tilt up from the controllers' tips (degrees)
     pub laser_pitch_up_deg: f64,
     pub shortcut: crate::shortcut::Shortcut,
+    /// the trigger depth (percent) that presses the keyboard's keys; None: SteamVR's click
+    pub keyboard_trigger_depth: Option<u8>,
     pub launcher_defaults: Option<Settings>,
     pub launcher_reset_requested: bool,
     pub launcher_reset_keep_hand: bool,
@@ -426,13 +441,13 @@ impl Worker {
         let shared = Arc::new(Mutex::new(Shared {
             settings: sizes.iter().map(|s| (s.name.clone(), s.settings.clone())).collect(),
             initialized: false, intro: Intro::Idle, layout, tooltip_epoch,
-            panel_form: PANEL_FORM_HISTORY.into(), layout_rendered: layout::PANEL_DEFAULT_SIZE,
+            panel_form: PANEL_FORM_HISTORY.into(), layout_rendered: layout::PANEL_DEFAULT_SIZE, trigger_level: None,
         }));
         Self {
             sizes, commands, log, events, shared, stopped: false, connect_failure_logged: false,
             vr_panel_enabled: true, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
             keyboard_locked: false, launcher_auto_hide: true,
-            laser_pitch_up_deg: LASER_PITCH_UP_DEG, shortcut: Default::default(),
+            laser_pitch_up_deg: LASER_PITCH_UP_DEG, shortcut: Default::default(), keyboard_trigger_depth: None,
             launcher_defaults: None, launcher_reset_requested: false, launcher_reset_keep_hand: false,
             vr_windows_wanted: (false, false, false), requested_anchor: None, recall_requested: None,
             tooltip_epoch, tooltip_revision: 0, tooltip_requests: VecDeque::new(),
@@ -590,6 +605,7 @@ impl Worker {
             Command::LauncherAutoHide(enabled) => self.launcher_auto_hide = enabled,
             Command::LaserPitch(degrees) => self.laser_pitch_up_deg = degrees,
             Command::Shortcut(shortcut) => self.shortcut = shortcut,
+            Command::KeyboardTriggerDepth(depth) => self.keyboard_trigger_depth = depth,
             Command::LauncherDefaults(settings) => self.launcher_defaults = Some(settings),
             Command::LauncherReset(keep_hand) => {
                 if self.launcher_defaults.is_none() {
@@ -848,6 +864,10 @@ pub(crate) struct Run<'s> {
     pub mouse: crate::window::Mouse,
     /// each controller's tip seen from its pose, and when to look again
     pub tip_offsets: HashMap<u32, (Mat4, Option<Instant>)>,
+    /// each hand's last filtered pointing ray (pose::smooth_ray) and its time
+    pub smoothed_rays: HashMap<u32, (Mat4, Instant)>,
+    /// each hand's trigger against the keyboard's depth (vr_ui::KeyboardTrigger)
+    pub keyboard_triggers: HashMap<u32, crate::vr_ui::KeyboardTrigger>,
     pub debug_state: HashMap<u32, (bool, Option<String>)>,
     /// each hand's shortcut button
     pub shortcut_presses: HashMap<u32, crate::shortcut::Detector>,
@@ -882,7 +902,7 @@ impl<'s> Run<'s> {
             launcher_intro_front: None, launcher_intro_logged: HashSet::new(), launcher_return: None, first_frame_wait_since: None,
             first_frame_wait_logged: false, tooltip_state: None, tooltip_ready: false, tooltip_shown: false,
             tooltip_manipulating: false, resizing: None, corner_prev: HashMap::new(), ghost_key: None, resize_undo: None,
-            panel_input: HashMap::new(), panel_scroll: HashMap::new(), trigger_blocked: HashSet::new(), input_suspended: HashSet::new(), input_update_failed: false, input_hands: None, mouse_owner: None, mouse_owner_keyboard: false, trigger_aim: HashMap::new(), trigger_value: HashMap::new(), mouse: Default::default(), tip_offsets: HashMap::new(),
+            panel_input: HashMap::new(), panel_scroll: HashMap::new(), trigger_blocked: HashSet::new(), input_suspended: HashSet::new(), input_update_failed: false, input_hands: None, mouse_owner: None, mouse_owner_keyboard: false, trigger_aim: HashMap::new(), trigger_value: HashMap::new(), mouse: Default::default(), tip_offsets: HashMap::new(), smoothed_rays: HashMap::new(), keyboard_triggers: HashMap::new(),
             debug_state: HashMap::new(), shortcut_presses: HashMap::new(), panel: crate::panel::Panel::new(), panel_ready: false,
             panel_reveal_at: None, panel_hidden_since: None, faded_panel_pointed_since: None, poses: vec![], server: None,
         }

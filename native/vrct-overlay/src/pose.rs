@@ -369,3 +369,59 @@ pub fn pointer_transform(point: Vec3, normal: Vec3) -> Mat34 {
     let y = cross(normal, x);
     top(&from_axes(x, y, normal, point))
 }
+
+/// The pointing ray's adaptive filter (after UFOverlay): the slower the aim moves, the more it is
+/// calmed, a fast swing is followed at once. Independent of the frame rate (referred to 11 ms);
+/// `prev` stays when no time passed.
+pub fn smooth_ray(prev: &Mat4, cur: &Mat4, dt: f64) -> Mat4 {
+    if dt <= 0.0 {
+        return *prev;
+    }
+    let dt = dt.min(0.1);
+    let angle = dot(axis(prev, 2), axis(cur, 2)).clamp(-1.0, 1.0).acos();
+    const A_MIN: f64 = 0.28; // the share of a calm aim taken per 11 ms
+    let a = (A_MIN + angle / dt / 2.5).clamp(A_MIN, 1.0);
+    let a = 1.0 - (1.0 - a).powf(dt / 0.011);
+    let lerp = |p: Vec3, c: Vec3| add(p, scale(sub(c, p), a));
+    let unit = |v: Vec3| scale(v, 1.0 / norm(v).max(1e-9));
+    let z = unit(lerp(axis(prev, 2), axis(cur, 2)));
+    let x = unit(cross(lerp(axis(prev, 1), axis(cur, 1)), z));
+    from_axes(x, cross(z, x), z, lerp(position(prev), position(cur)))
+}
+
+#[cfg(test)]
+mod smooth_ray_tests {
+    use super::*;
+
+    /// A pose at the origin whose laser (-Z) is turned `deg` about the up axis
+    fn aim(deg: f64) -> Mat4 {
+        let (s, c) = deg.to_radians().sin_cos();
+        from_axes([c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c], [0.0; 3])
+    }
+
+    fn degrees_between(a: &Mat4, b: &Mat4) -> f64 {
+        dot(axis(a, 2), axis(b, 2)).clamp(-1.0, 1.0).acos().to_degrees()
+    }
+
+    #[test]
+    fn smoothing_calms_a_tremor_and_follows_a_swing() {
+        // 0.5 degrees of shake at 90 Hz: the filter takes only a part of it
+        let l = degrees_between(&aim(0.0), &smooth_ray(&aim(0.0), &aim(0.5), 1.0 / 90.0));
+        assert!(l > 0.0 && l < 0.5, "{l}");
+        // a 40-degree swing in a frame is followed (nearly) whole
+        assert!(degrees_between(&smooth_ray(&aim(0.0), &aim(40.0), 1.0 / 90.0), &aim(40.0)) < 1.0);
+        // no time, no change; the result stays a rotation
+        assert_eq!(smooth_ray(&aim(3.0), &aim(9.0), 0.0), aim(3.0));
+        let m = smooth_ray(&aim(0.0), &aim(10.0), 0.02);
+        assert!((norm(axis(&m, 0)) - 1.0).abs() < 1e-9 && dot(axis(&m, 0), axis(&m, 2)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn smoothing_settles_on_a_held_aim() {
+        let (mut m, target) = (aim(0.0), aim(2.0));
+        for _ in 0..90 {
+            m = smooth_ray(&m, &target, 1.0 / 90.0);
+        }
+        assert!(degrees_between(&m, &target) < 0.05);
+    }
+}

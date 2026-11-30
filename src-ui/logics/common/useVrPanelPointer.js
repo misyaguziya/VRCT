@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { useStore_VrPanelLogOutOfView, useStore_VrPanelLauncherIntro, useStore_VrPanelKeyboardShortcut, useStore_SteamVrBindings, useStore_VrPanelSteamVr, useStore_VrPanelWindows } from "@store";
+import { useStore_VrPanelLogOutOfView, useStore_VrPanelLauncherIntro, useStore_VrPanelKeyboardShortcut, useStore_SteamVrBindings, useStore_VrPanelSteamVr, useStore_VrPanelWindows, useStore_KeyboardTriggerLevel } from "@store";
 
 // バックエンドから届く VR UI 上のポインタ位置 ({x, y} または null) を VR ウィンドウへ転送する。
 // VR ウィンドウはバックエンドと直接つながっていないため、メインウィンドウが中継する。
@@ -45,4 +45,10 @@ export const useSteamVrBindings = () => {
 export const useVrPanelKeyboardShortcut = () => {
     const { currentVrPanelKeyboardShortcut, updateVrPanelKeyboardShortcut } = useStore_VrPanelKeyboardShortcut();
     return { currentVrPanelKeyboardShortcut, updateVrPanelKeyboardShortcut };
+};
+
+// トリガーの今の押し込み (/get/data/keyboard_trigger_level の返事)
+export const useKeyboardTriggerLevel = () => {
+    const { currentKeyboardTriggerLevel, updateKeyboardTriggerLevel } = useStore_KeyboardTriggerLevel();
+    return { currentKeyboardTriggerLevel, updateKeyboardTriggerLevel };
 };

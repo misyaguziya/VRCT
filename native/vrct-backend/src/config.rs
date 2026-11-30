@@ -255,6 +255,9 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "KEYBOARD_WIDTH" => number_in(0.05, 3.0),
         // percent of the keys' own sound
         "KEYBOARD_KEY_SOUND_VOLUME" => number_in(0.0, 100.0),
+        // the trigger depth (percent) that presses the keyboard's keys; 0: SteamVR's click. Not to 100:
+        // a trigger that never reads 1.0 could then press nothing, this setting included (it is on the keyboard)
+        "KEYBOARD_TRIGGER_DEPTH" => v.as_u64().is_some_and(|n| n == 0 || (5..=95).contains(&n)),
         // the lasers tilted up from the controllers' tips (degrees), to point where VRChat's do
         "OVERLAY_VR_LASER_PITCH" => number_in(-30.0, 30.0),
         // where the weights come from (a mirror of the Hub): https only, an origin (a "/" after it is dropped where used)
