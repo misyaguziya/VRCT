@@ -42,4 +42,10 @@ fn arabic_is_shaped_and_in_display_order() {
     assert_eq!(chatbox_text("مرحبا VRChat 3\nمرحبا"), format!("VRChat 3 {hello}\n{hello}"));
     assert_eq!(chatbox_text("مرحبا 3 مرحبا"), format!("{hello} 3 {hello}"));
     assert_eq!(chatbox_text("こんにちは (hello)"), "こんにちは (hello)");
+    // brackets in a right-to-left run are mirrored, as VRChat draws every character left to right
+    assert_eq!(chatbox_text("مرحبا (VRChat)"), format!("(VRChat) {hello}"));
+    assert_eq!(chatbox_text("مرحبا (مرحبا)"), format!("({hello}) {hello}"));
+    assert_eq!(chatbox_text("こんにちは (مرحبا)"), format!("こんにちは ({hello})"));
+    // a line break of \r\n stays at the end of the line
+    assert_eq!(chatbox_text("مرحبا 3\r\nمرحبا"), format!("3 {hello}\r\n{hello}"));
 }

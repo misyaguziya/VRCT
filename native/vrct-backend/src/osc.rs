@@ -58,7 +58,8 @@ impl OscSender {
 
 /// VRChat's chatbox neither joins Arabic letters nor lays text out right to left, so Arabic is
 /// sent pre-shaped (presentation forms) and in display order, one paragraph per line.
-/// ponytail: VRChat's own wrapping of a long reversed line puts the end on top; pre-wrap if that bites.
+/// Only single lines come out right: VRChat wraps a long line itself, which puts its end on top
+/// (issue #129).
 pub fn chatbox_text(message: &str) -> String {
     use ar_reshaper::prelude::*;
     static RESHAPER: std::sync::LazyLock<ArabicReshaper> = std::sync::LazyLock::new(|| {
@@ -70,11 +71,30 @@ pub fn chatbox_text(message: &str) -> String {
         return message.into();
     }
     let shaped = RESHAPER.reshape(message);
-    let lines: Vec<String> = shaped.split('\n').map(|line| {
-        let bidi = unicode_bidi::BidiInfo::new(line, None);
-        bidi.paragraphs.iter().map(|p| bidi.reorder_line(p, p.range.clone())).collect()
+    let lines: Vec<String> = shaped.split('\n').map(|line| match line.strip_suffix('\r') {
+        Some(line) => display_order(line) + "\r",
+        None => display_order(line),
     }).collect();
     lines.join("\n")
+}
+
+/// The line in display order, with brackets in right-to-left runs mirrored as a bidi-aware
+/// renderer would draw them (BidiInfo::reorder_line leaves them as they are).
+fn display_order(line: &str) -> String {
+    let bidi = unicode_bidi::BidiInfo::new(line, None);
+    let mut out = String::with_capacity(line.len());
+    for p in &bidi.paragraphs {
+        let (levels, runs) = bidi.visual_runs(p, p.range.clone());
+        for run in runs {
+            let text = &line[run.clone()];
+            if levels[run.start].is_rtl() {
+                out.extend(text.chars().rev().map(|c| unicode_bidi_mirroring::get_mirrored(c).unwrap_or(c)));
+            } else {
+                out.push_str(text);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
