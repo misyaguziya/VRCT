@@ -35,11 +35,11 @@ impl Engine {
     }
 }
 
-/// Japanese speech that goes to speech.cpp (app/speech.rs) instead of the selected engine, while that is on
-/// and ready
+/// Speech in a language that goes to a speech.cpp model (app/speech.rs) instead of the selected engine,
+/// while its server is ready
 pub trait SpeechRoute: Send {
-    /// The server's API, None when the selected engine takes the utterance
-    fn api(&self) -> Option<WhisperApi>;
+    /// The API of the server of the model for `language`, None when the selected engine takes the utterance
+    fn api(&self, language: &str) -> Option<WhisperApi>;
     /// What came of a request to `api`: None when it worked
     fn done(&self, api: &WhisperApi, failure: Option<&ApiError>);
 }
@@ -60,10 +60,10 @@ pub struct Transcriber {
     max_phrases: usize,
     vad: bool,
     engine: Engine,
-    /// set by the app: Japanese-only utterances may go to speech.cpp
+    /// set by the app: one-language utterances may go to speech.cpp
     pub speech: Option<Box<dyn SpeechRoute>>,
-    /// the last transcribe_one was answered by speech.cpp (told in the [ASR-stats] line)
-    via_speech: bool,
+    /// the last transcribe_one was answered by speech.cpp: its engine name, "speech.cpp:<model id>" (told in the [ASR-stats] line)
+    via_speech: Option<String>,
     http: Http,
     sample_rate: u32,
     channels: u16,
@@ -95,7 +95,7 @@ impl Transcriber {
             vad,
             engine,
             speech: None,
-            via_speech: false,
+            via_speech: None,
             http,
             sample_rate: recorder.sample_rate,
             channels: recorder.channels,
@@ -141,15 +141,15 @@ impl Transcriber {
         let at_16k = || audioop::convert(pcm, self.sample_rate, 2, 16000, 2).map_err(String::from);
         let code = |engine: &str| languages.code(language, country, engine).map(String::from)
             .ok_or_else(|| format!("KeyError: {language}/{country}/{engine}"));
-        // one candidate language, Japanese (`force`: the only one): speech.cpp when it is ready. A failed
-        // request is not lost: the selected engine takes the utterance below
-        self.via_speech = false;
-        if force && language == "Japanese" && !pcm.is_empty() {
-            if let Some(api) = self.speech.as_ref().and_then(|s| s.api()) {
+        // one candidate language (`force`: the only one) that has a speech.cpp model: that when it is ready.
+        // A failed request is not lost: the selected engine takes the utterance below
+        self.via_speech = None;
+        if force && !pcm.is_empty() {
+            if let Some(api) = self.speech.as_ref().and_then(|s| s.api(language)) {
                 let wav = audioop::wav(&at_16k()?, 16000, 2);
                 match api.transcribe(languages, &wav, language, country, avg_logprob, no_speech_prob, false) {
                     Ok(heard) => {
-                        self.via_speech = true;
+                        self.via_speech = Some(api.engine_name.clone());
                         self.speech.iter().for_each(|s| s.done(&api, None));
                         return Ok(heard);
                     }
@@ -238,7 +238,7 @@ impl Transcriber {
                         }
                         Ok((text, confidence, definitive)) => {
                             let ms = t.elapsed().as_millis();
-                            let via = if self.via_speech { "@speech.cpp" } else { "" };
+                            let via = self.via_speech.as_ref().map(|n| format!("@{n}")).unwrap_or_default();
                             calls.push(if text.is_empty() { format!("{language}=nomatch({ms}ms){via}") } else { format!("{language}={ms}ms{via}") });
                             if confidence > best.confidence {
                                 best = Transcript { text, language: Some(language.clone()), confidence, asr_ms: 0 };
@@ -454,7 +454,7 @@ mod tests {
             vad: false,
             engine: Engine::Google,
             speech: None,
-            via_speech: false,
+            via_speech: None,
             http: Http::redirected(root).unwrap(),
             sample_rate: 16000,
             channels: 1,
@@ -534,22 +534,23 @@ mod tests {
 
     /// speech.cpp's API at `root`, as app/speech.rs makes it
     fn speech_api(root: &str) -> WhisperApi {
-        WhisperApi { http: Http::local().unwrap(), api_key: String::new(), base_url: format!("{root}/v1"), model: String::new(),
-                     engine_name: "speech.cpp".into(), minimal_request: true }
+        WhisperApi { http: Http::local().unwrap(), api_key: String::new(), base_url: format!("{root}/v1"), model: "Fake-model".into(),
+                     engine_name: "speech.cpp:fake".into(), minimal_request: true }
     }
 
-    /// Answers with the API at `root` while `on`, and keeps what `done` was told (true: failed)
+    /// Answers with the API at `root` for the `languages` that have a model, keeps the languages it was
+    /// asked for and what `done` was told (true: failed)
     struct Fake {
         root: String,
-        on: bool,
-        asked: Arc<AtomicUsize>,
+        languages: &'static [&'static str],
+        asked: Arc<Mutex<Vec<String>>>,
         told: Arc<Mutex<Vec<bool>>>,
     }
 
     impl SpeechRoute for Fake {
-        fn api(&self) -> Option<WhisperApi> {
-            self.asked.fetch_add(1, Ordering::SeqCst);
-            self.on.then(|| speech_api(&self.root))
+        fn api(&self, language: &str) -> Option<WhisperApi> {
+            self.asked.lock().unwrap().push(language.into());
+            self.languages.contains(&language).then(|| speech_api(&self.root))
         }
 
         fn done(&self, _: &WhisperApi, failure: Option<&ApiError>) {
@@ -557,41 +558,47 @@ mod tests {
         }
     }
 
-    const GOOGLE_SILENCE: &str = "{\"result\":[]}\n";
+    const GOOGLE_SILENCE: &str = "{\"result\":[]}
+";
 
-    /// One Japanese-only candidate goes to speech.cpp, while it is on; the selected engine takes
-    /// everything else (another language, several candidates, the setting off), unchanged
+    /// One candidate language goes to its speech.cpp model when it has one and is ready; the selected
+    /// engine takes everything else (a language without a model, several candidates, not ready, no
+    /// route), unchanged
     #[test]
-    fn japanese_only_goes_to_speech_cpp_when_it_is_on() {
+    fn one_language_goes_to_its_speech_cpp_model() {
         let (google_root, google_hits) = counting(GOOGLE_SILENCE);
         let (speech_root, speech_hits) = counting(r#"{"text": "こんにちは"}"#);
-        let (asked, told) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(vec![])));
-        let route = |on| Box::new(Fake { root: speech_root.clone(), on, asked: asked.clone(), told: told.clone() });
+        let (asked, told) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let route = |languages| Box::new(Fake { root: speech_root.clone(), languages, asked: asked.clone(), told: told.clone() });
         let hits = |h: &Arc<AtomicUsize>| h.load(Ordering::SeqCst);
 
         let mut t = google(&google_root);
-        t.speech = Some(route(true));
+        t.speech = Some(route(&["Japanese"]));
         let (result, lines) = send(&mut t, &["Japanese"]);
         assert_eq!(result, Ok(true));
-        assert!(lines.iter().any(|l| l.contains("[ASR-stats]") && l.contains("ms@speech.cpp")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("[ASR-stats]") && l.contains("ms@speech.cpp:fake")), "{lines:?}");
         assert_eq!((hits(&google_hits), hits(&speech_hits)), (0, 1));
         assert_eq!(t.take_transcript().unwrap().text, "こんにちは");
         assert_eq!(*told.lock().unwrap(), [false]);
-        // the same one with a second language, or another one: the selected engine
+        // the same one with a second language, or a language without a model: the selected engine
         for candidates in [&["Japanese", "English"][..], &["English"]] {
             assert_eq!(send(&mut t, candidates).0, Ok(true));
         }
         assert_eq!((hits(&google_hits), hits(&speech_hits)), (3, 1));
-        // off: the selected engine
-        t.speech = Some(route(false));
+        // the other language with a model of its own
+        t.speech = Some(route(&["English"]));
+        assert_eq!(send(&mut t, &["English"]).0, Ok(true));
+        assert_eq!((hits(&google_hits), hits(&speech_hits)), (3, 2));
+        // a model that is not ready (the route answers none): the selected engine
+        t.speech = Some(route(&[]));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
-        assert_eq!((hits(&google_hits), hits(&speech_hits)), (4, 1));
+        assert_eq!((hits(&google_hits), hits(&speech_hits)), (4, 2));
         // no route at all: as before
         t.speech = None;
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
-        assert_eq!((hits(&google_hits), hits(&speech_hits)), (5, 1));
-        // the route is asked for a Japanese-only utterance only
-        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        assert_eq!((hits(&google_hits), hits(&speech_hits)), (5, 2));
+        // the route is asked for one-language utterances only
+        assert_eq!(*asked.lock().unwrap(), ["Japanese", "English", "English", "Japanese"]);
     }
 
     /// A request to speech.cpp that fails is told to the route, and the utterance is not lost: the
@@ -602,17 +609,19 @@ mod tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let told = Arc::new(Mutex::new(vec![]));
         let mut t = google(&google_root);
-        t.speech = Some(Box::new(Fake { root: format!("http://127.0.0.1:{closed}"), on: true, asked: Arc::default(), told: told.clone() }));
+        t.speech = Some(Box::new(Fake { root: format!("http://127.0.0.1:{closed}"), languages: &["Japanese"], asked: Arc::default(), told: told.clone() }));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!((google_hits.load(Ordering::SeqCst), told.lock().unwrap().clone()), (1, vec![true]));
     }
 
-    /// Through the app: the server starts on the first need (that utterance goes to the selected
-    /// engine), then Japanese goes to it; a server that keeps dying is started once more, then
-    /// given up with one error pushed, and the selected engine takes every utterance meanwhile
+    /// Through the app: the server of the model for Japanese starts on the first need (that utterance
+    /// goes to the selected engine), then Japanese goes to it; a language without a model never does; a
+    /// server that keeps dying is started once more, then given up with one error pushed, and the
+    /// selected engine takes every utterance meanwhile
     #[test]
-    fn the_app_routes_japanese_to_a_server_it_starts_and_gives_up_on_a_dying_one() {
-        use crate::app::speech::{fake, Route};
+    fn the_app_routes_a_language_to_a_server_it_starts_and_gives_up_on_a_dying_one() {
+        use crate::app::speech::{fake, set_speech_language_models, Route};
+        const HAAS: &str = "haas-ja-v1.0";
         let hits = |h: &Arc<AtomicUsize>| h.load(Ordering::SeqCst);
         let (google_root, google_hits) = counting(GOOGLE_SILENCE);
 
@@ -620,31 +629,33 @@ mod tests {
         let _model = fake::Model::install(&app);
         let (start, started) = fake::starter(&["ok"]);
         app.speech.set_start(start);
-        app.config.set("SPEECH_JAPANESE", serde_json::json!(true)).unwrap();
+        set_speech_language_models(&app, Some(serde_json::json!({"Japanese": HAAS}))).unwrap();
         let mut t = google(&google_root);
         t.speech = Some(Box::new(Route(app.me())));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!(hits(&google_hits), 1);
-        while app.speech.state().3.is_none() {
+        while app.speech.pid(HAAS).is_none() {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!((hits(&google_hits), t.take_transcript().unwrap().text.as_str()), (1, "こんにちは"));
-        assert_eq!(hits(&started), 1);
-        crate::ipc::take_printed();
-        app.speech.stop();
+        // English has no model: the selected engine, and no server
+        assert_eq!(send(&mut t, &["English"]).0, Ok(true));
+        assert_eq!((hits(&google_hits), hits(&started)), (2, 1));
+        app.speech.stop(&app);
+        app.speech.take_pushed();
 
         let (start, started) = fake::starter(&["die"]);
         app.speech.set_start(start);
         // a server that is up, then past its end (it ends 500 ms after it is ready)
         let up_and_gone = |first: Option<u32>| {
             let end = Instant::now() + Duration::from_secs(30);
-            while app.speech.state().3.is_none() || (first.is_some() && app.speech.state().3 == first) {
+            while app.speech.pid(HAAS).is_none() || (first.is_some() && app.speech.pid(HAAS) == first) {
                 assert!(Instant::now() < end);
                 std::thread::sleep(Duration::from_millis(50));
             }
             std::thread::sleep(Duration::from_millis(1200));
-            app.speech.state().3
+            app.speech.pid(HAAS)
         };
         let google_before = hits(&google_hits);
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
@@ -659,22 +670,23 @@ mod tests {
         }
         assert_eq!(hits(&started), 2);
         assert_eq!(hits(&google_hits) - google_before, 6);
-        let printed = crate::ipc::take_printed();
-        let told: Vec<_> = printed.iter().filter(|p| p["endpoint"] == "/run/error_speech_japanese").collect();
-        assert_eq!(told.len(), 1, "{printed:?}");
-        assert_eq!(told[0]["result"]["error_code"], serde_json::json!("TRANSCRIPTION_SPEECH_UNAVAILABLE"));
-        app.speech.stop();
+        let told = app.speech.take_pushed().1;
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["error_code"], serde_json::json!("TRANSCRIPTION_SPEECH_UNAVAILABLE"));
+        assert_eq!(told[0]["details"], serde_json::json!({"reason": "crashed"}));
+        app.speech.stop(&app);
     }
 
     /// The real speech.exe and model through the app's route: a Japanese WAV comes out as text from
-    /// speech.cpp, the selected engine (Google here) not asked once the server is ready. VRCT_SPEECH_EXE,
+    /// speech.cpp, the selected engine (Google here) not asked once the server is ready. The request
+    /// carries the catalog's speech_name, the name the real server knows the model by. VRCT_SPEECH_EXE,
     /// VRCT_SPEECH_MODEL and optionally VRCT_SPEECH_WAV (a 16 kHz mono 16-bit WAV, default
     /// native/testdata/whisper/audio/ja00.wav):
     ///   cargo test --release -p vrct-backend --lib japanese_wav_through_the_app -- --ignored --nocapture
     #[test]
     #[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL"]
     fn japanese_wav_through_the_app_to_speech_cpp() {
-        use crate::app::speech::{fake, Route};
+        use crate::app::speech::{fake, set_speech_language_models, Route};
         let (Some(exe), Some(model)) = (std::env::var_os("VRCT_SPEECH_EXE"), std::env::var_os("VRCT_SPEECH_MODEL")) else {
             panic!("set VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL");
         };
@@ -689,7 +701,7 @@ mod tests {
         app.speech.set_start(Arc::new(move |_, _, device, log| {
             crate::local_server::start_speech_server(std::path::Path::new(&exe), std::path::Path::new(&model), device, log)
         }));
-        app.config.set("SPEECH_JAPANESE", serde_json::json!(true)).unwrap();
+        set_speech_language_models(&app, Some(serde_json::json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
         let mut t = google(&google_root);
         t.last_sample = wav[data..].to_vec();
         t.speech = Some(Box::new(Route(app.me())));
@@ -697,16 +709,17 @@ mod tests {
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!(google_hits.load(Ordering::SeqCst), 1);
         let end = Instant::now() + Duration::from_secs(150);
-        while app.speech.state().3.is_none() {
+        while app.speech.pid("haas-ja-v1.0").is_none() {
             assert!(Instant::now() < end, "the server did not start");
             std::thread::sleep(Duration::from_millis(100));
         }
+        assert_eq!(app.speech.state_json(), serde_json::json!({"state": "ready", "reason": null}));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         let text = t.take_transcript().expect("a transcript from speech.cpp").text;
         println!("speech.cpp: {text}");
         assert!(!text.trim().is_empty());
         assert_eq!(google_hits.load(Ordering::SeqCst), 1);
-        app.speech.stop();
+        app.speech.stop(&app);
     }
 
     const STOPPED: Result<bool, Failure> = Err(Failure { code: "ASR_ERROR", stage: "asr" });

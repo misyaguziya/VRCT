@@ -414,12 +414,16 @@ endpoint = "/get/data/selectable_speech_weight_type_dict"
 rule = "shape"  # --weights に入っている重みによる
 
 [[case]]
-name = "get selected_speech_weight_type"
-endpoint = "/get/data/selected_speech_weight_type"
+name = "get speech_language_models"
+endpoint = "/get/data/speech_language_models"
 
 [[case]]
-name = "get speech_japanese"
-endpoint = "/get/data/speech_japanese"
+name = "get selectable_speech_language_models"
+endpoint = "/get/data/selectable_speech_language_models"
+
+[[case]]
+name = "get speech_server_state"
+endpoint = "/get/data/speech_server_state"
 
 [[case]]
 name = "get selectable_speech_device_list"

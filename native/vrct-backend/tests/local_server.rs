@@ -120,7 +120,7 @@ fn a_missing_exe_is_an_error() {
 }
 
 /// The real speech.exe with a real model: the speech WAV comes out as text through the
-/// OpenAI-compatible client (speech.cpp answers {"text": ...} only: no segments)
+/// OpenAI-compatible client
 #[test]
 #[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL"]
 fn speech_cpp_transcribes_a_wav() {
@@ -132,17 +132,19 @@ fn speech_cpp_transcribes_a_wav() {
     let wav = std::fs::read(&wav).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
     let mut server = start_speech_server(Path::new(&exe), Path::new(&model), "auto", &log("speech")).unwrap();
     assert!(server.is_running());
-    let api = vrct_backend::asr::WhisperApi {
+    let api = |model: &str| vrct_backend::asr::WhisperApi {
         http: vrct_backend::net::Http::new().unwrap(),
         api_key: String::new(),
         base_url: server.base_url(),
-        // speech.cpp takes its model's own name or none
-        model: String::new(),
+        model: model.into(),
         engine_name: "Custom_Whisper".into(),
         minimal_request: true,
     };
     let languages = vrct_backend::asr::Languages::new(json!({}));
-    let (text, _, _) = api.transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe");
+    // the request carries the name the server knows the model by (the catalog's speech_name), and the server refuses another
+    let name = vrct_backend::weights::speech_model("haas-ja-v1.0").unwrap().speech_name.clone().unwrap();
+    assert!(api("not-the-model").transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).is_err());
+    let (text, _, _) = api(&name).transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe");
     println!("speech.cpp: {text}");
     assert!(!text.trim().is_empty());
 }

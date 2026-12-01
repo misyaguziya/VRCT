@@ -37,7 +37,7 @@ pub mod handlers {
     pub use super::keyboard::*;
     pub use super::ocr::*;
     pub use super::overlay::*;
-    pub use super::speech::{set_disable_speech_japanese, set_enable_speech_japanese, set_selected_speech_device};
+    pub use super::speech::{get_selectable_speech_language_models, get_speech_server_state, set_selected_speech_device, set_speech_language_models};
     pub use super::pipeline::{send_message_box, set_enable_translation};
     pub use super::getters::*;
     pub use super::transcription_api::*;

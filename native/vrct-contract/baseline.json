@@ -902,8 +902,8 @@
       "pushes": false
     },
     {
-      "name": "get selected_speech_weight_type",
-      "endpoint": "/get/data/selected_speech_weight_type",
+      "name": "get speech_language_models",
+      "endpoint": "/get/data/speech_language_models",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -911,8 +911,17 @@
       "pushes": false
     },
     {
-      "name": "get speech_japanese",
-      "endpoint": "/get/data/speech_japanese",
+      "name": "get selectable_speech_language_models",
+      "endpoint": "/get/data/selectable_speech_language_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speech_server_state",
+      "endpoint": "/get/data/speech_server_state",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -1572,24 +1581,6 @@
     {
       "name": "disable show_resend_button",
       "endpoint": "/set/disable/show_resend_button",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "enable speech_japanese",
-      "endpoint": "/set/enable/speech_japanese",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "disable speech_japanese",
-      "endpoint": "/set/disable/speech_japanese",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -2655,8 +2646,41 @@
       "pushes": false
     },
     {
-      "name": "set selected_speech_weight_type",
-      "endpoint": "/set/data/selected_speech_weight_type",
+      "name": "set speech_language_models",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models not a speech model",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "base"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "English": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models not an object",
+      "endpoint": "/set/data/speech_language_models",
       "data": "haas-ja-v1.0",
       "raw_data": null,
       "rule": "exact",
@@ -2664,9 +2688,9 @@
       "pushes": false
     },
     {
-      "name": "set selected_speech_weight_type not a weight",
-      "endpoint": "/set/data/selected_speech_weight_type",
-      "data": "base",
+      "name": "set speech_language_models back",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {},
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4073,16 +4097,18 @@
       "pushes": false
     },
     {
-      "name": "enable speech_japanese (the delete below must be refused)",
-      "endpoint": "/set/enable/speech_japanese",
-      "data": null,
+      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "haas-ja-v1.0"
+      },
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "delete model: the speech.cpp model while Japanese speech goes to it",
+      "name": "delete model: the speech.cpp model a language is mapped to",
       "endpoint": "/delete/data/model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
@@ -4091,9 +4117,9 @@
       "pushes": false
     },
     {
-      "name": "disable speech_japanese again",
-      "endpoint": "/set/disable/speech_japanese",
-      "data": null,
+      "name": "empty speech_language_models again",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {},
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4939,9 +4965,17 @@
     "/get/data/selectable_speech_weight_type_dict": {
       "haas-ja-v1.0": false
     },
-    "/get/data/selected_speech_weight_type": "haas-ja-v1.0",
     "/get/data/selected_transcription_compute_type": "auto",
-    "/get/data/speech_japanese": false,
+    "/get/data/speech_language_models": {},
+    "/get/data/selectable_speech_language_models": {
+      "Japanese": [
+        "haas-ja-v1.0"
+      ]
+    },
+    "/get/data/speech_server_state": {
+      "state": "stopped",
+      "reason": null
+    },
     "/get/data/selectable_speech_device_list": [
       "auto",
       "cpu"
@@ -5051,7 +5085,10 @@
         "family": "speech",
         "size": 656381472,
         "license": "Apache-2.0",
-        "repo": "sakasegawa/Haas-ja-v1.0-GGUF"
+        "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+        "languages": [
+          "Japanese"
+        ]
       }
     ],
     "/get/data/model_list": [
@@ -6862,19 +6899,35 @@
       "ms": 0
     },
     {
-      "name": "get selected_speech_weight_type",
-      "endpoint": "/get/data/selected_speech_weight_type",
+      "name": "get speech_language_models",
+      "endpoint": "/get/data/speech_language_models",
       "status": 200,
-      "result": "haas-ja-v1.0",
+      "result": {},
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "get speech_japanese",
-      "endpoint": "/get/data/speech_japanese",
+      "name": "get selectable_speech_language_models",
+      "endpoint": "/get/data/selectable_speech_language_models",
       "status": 200,
-      "result": false,
+      "result": {
+        "Japanese": [
+          "haas-ja-v1.0"
+        ]
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speech_server_state",
+      "endpoint": "/get/data/speech_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -7709,24 +7762,6 @@
     {
       "name": "disable show_resend_button",
       "endpoint": "/set/disable/show_resend_button",
-      "status": 200,
-      "result": false,
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "enable speech_japanese",
-      "endpoint": "/set/enable/speech_japanese",
-      "status": 200,
-      "result": true,
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "disable speech_japanese",
-      "endpoint": "/set/disable/speech_japanese",
       "status": 200,
       "result": false,
       "pushes": [],
@@ -9298,26 +9333,73 @@
       "ms": 0
     },
     {
-      "name": "set selected_speech_weight_type",
-      "endpoint": "/set/data/selected_speech_weight_type",
+      "name": "set speech_language_models",
+      "endpoint": "/set/data/speech_language_models",
       "status": 200,
-      "result": "haas-ja-v1.0",
+      "result": {
+        "Japanese": "haas-ja-v1.0"
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set selected_speech_weight_type not a weight",
-      "endpoint": "/set/data/selected_speech_weight_type",
+      "name": "set speech_language_models not a speech model",
+      "endpoint": "/set/data/speech_language_models",
       "status": 400,
       "result": {
         "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
         "message": "The provided value was rejected",
-        "data": "base",
+        "data": {
+          "Japanese": "base"
+        },
         "details": {},
         "category": "validation",
         "severity": "warning"
       },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "English": "haas-ja-v1.0"
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models not an object",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "haas-ja-v1.0",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models back",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {},
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -11880,7 +11962,10 @@
           "family": "speech",
           "size": 656381472,
           "license": "Apache-2.0",
-          "repo": "sakasegawa/Haas-ja-v1.0-GGUF"
+          "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+          "languages": [
+            "Japanese"
+          ]
         }
       ],
       "pushes": [],
@@ -11948,16 +12033,18 @@
       "ms": 0
     },
     {
-      "name": "enable speech_japanese (the delete below must be refused)",
-      "endpoint": "/set/enable/speech_japanese",
+      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speech_language_models",
       "status": 200,
-      "result": true,
+      "result": {
+        "Japanese": "haas-ja-v1.0"
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "delete model: the speech.cpp model while Japanese speech goes to it",
+      "name": "delete model: the speech.cpp model a language is mapped to",
       "endpoint": "/delete/data/model",
       "status": 400,
       "result": {
@@ -11973,10 +12060,10 @@
       "ms": 0
     },
     {
-      "name": "disable speech_japanese again",
-      "endpoint": "/set/disable/speech_japanese",
+      "name": "empty speech_language_models again",
+      "endpoint": "/set/data/speech_language_models",
       "status": 200,
-      "result": false,
+      "result": {},
       "pushes": [],
       "push_results": [],
       "ms": 0

@@ -248,6 +248,8 @@
     {
       "id": "haas-ja-v1.0",
       "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "Haas-ja-v1.0",
       "license": "Apache-2.0",
       "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
       "revision": "6b965d5007ba780585de51549d57a8c1c0d67c7e",

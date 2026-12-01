@@ -422,7 +422,7 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
     let mut transcriber = Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
                                            int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
                                            app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, http);
-    // Japanese-only speech goes to speech.cpp while SPEECH_JAPANESE is on and the server is ready (asked at each utterance)
+    // a one-language utterance goes to speech.cpp when SPEECH_LANGUAGE_MODELS names a model for it and its server is ready (asked at each utterance)
     transcriber.speech = Some(Box::new(super::speech::Route(app.me())));
     Ok(transcriber)
 }

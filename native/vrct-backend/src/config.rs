@@ -231,7 +231,6 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
         "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
-        "SPEECH_WEIGHT_TYPE" => in_list("SELECTABLE_SPEECH_WEIGHT_TYPE_LIST"),
         "SELECTED_SPEECH_DEVICE" => in_list("SELECTABLE_SPEECH_DEVICE_LIST"),
         "SELECTED_PLAMO_MODEL" => in_populated("SELECTABLE_PLAMO_MODEL_LIST"),
         "SELECTED_GEMINI_MODEL" => in_populated("SELECTABLE_GEMINI_MODEL_LIST"),
@@ -429,6 +428,10 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
                                    "translation": {"prefix": "str", "separator": "str", "suffix": "str"}, "translation_first": "bool"});
             dict_structure(v, &structure).then(|| v.clone())
         }
+        // {language: speech.cpp model}: a model of the catalog that recognizes the language (installed or not)
+        "SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
+            model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
+        }).then(|| v.clone()),
         "MIC_WORD_FILTER" => {
             let mut seen = Vec::<&str>::new();
             for s in v.as_array()?.iter().filter_map(Value::as_str) {

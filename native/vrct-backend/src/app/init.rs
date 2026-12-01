@@ -466,9 +466,7 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
                        &|t| whisper_weight_ok(app, t));
     update_transcription_engine(app, None)?;
     // speech.cpp models: only checked, never downloaded here
-    let speech_type = app.config.get_str("SPEECH_WEIGHT_TYPE");
-    update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", &speech_type, speech_weight_ok(app, &speech_type),
-                       &|t| speech_weight_ok(app, t));
+    update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 
     ipc::log("Set Transliteration");
     if app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI") || app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") {
@@ -597,7 +595,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     audio::shutdown(app);
-    app.speech.stop();
+    app.speech.stop(app);
     stop_service(app, "OSC receive server", |a| a.model.osc.stop_receive());
     stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
     stop_service(app, "WebSocket server", |a| a.model.servers.stop_websocket());

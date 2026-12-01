@@ -320,14 +320,29 @@ endpoint = "/set/data/selected_whisper_weight_type"
 data = "base"
 
 [[case]]
-name = "set selected_speech_weight_type"
-endpoint = "/set/data/selected_speech_weight_type"
+name = "set speech_language_models"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "haas-ja-v1.0" }
+
+[[case]]
+name = "set speech_language_models not a speech model"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "base" }
+
+[[case]]
+name = "set speech_language_models a language the model does not recognize"
+endpoint = "/set/data/speech_language_models"
+data = { English = "haas-ja-v1.0" }
+
+[[case]]
+name = "set speech_language_models not an object"
+endpoint = "/set/data/speech_language_models"
 data = "haas-ja-v1.0"
 
 [[case]]
-name = "set selected_speech_weight_type not a weight"
-endpoint = "/set/data/selected_speech_weight_type"
-data = "base"
+name = "set speech_language_models back"
+endpoint = "/set/data/speech_language_models"
+data = {}
 
 [[case]]
 name = "set selected_speech_device"

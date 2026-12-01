@@ -577,9 +577,11 @@ pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
 
 /// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::speech_loads)
 pub fn speech_weight_ok(app: &App, weight_type: &str) -> bool {
-    let Some(m) = weights::model(weight_type).filter(|m| m.family == weights::Family::Speech) else { return false };
-    let dir = m.dir(&app.config.env().path_local);
-    weights::check(&dir, &|p| weights::speech_loads(m, p))
+    weights::speech_model(weight_type).is_some_and(|m| speech_model_ok(app, m))
+}
+
+pub fn speech_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
+    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::speech_loads(m, p))
 }
 
 /// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
@@ -734,11 +736,16 @@ pub fn download_speech_weight(app: &App, data: Data) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
-/// The catalog: the models that can be downloaded (`size`: the bytes of all their files)
+/// The catalog: the models that can be downloaded (`size`: the bytes of all their files; `languages`:
+/// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(weights::catalog().iter().map(|m| json!({
-        "id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license, "repo": m.weights.repo,
-    })).collect::<Vec<_>>()))
+    Ok(Reply::ok(weights::catalog().iter().map(|m| {
+        let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license, "repo": m.weights.repo});
+        if m.family == weights::Family::Speech {
+            model["languages"] = json!(m.speech_languages);
+        }
+        model
+    }).collect::<Vec<_>>()))
 }
 
 /// (the bytes of the files under `dir`, whether one is a `.part`): a linked folder is not entered
@@ -758,11 +765,13 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
     (bytes, partial)
 }
 
-/// The model is the one its family's setting selects and is needed: a speech.cpp model only while
-/// SPEECH_JAPANESE is on (its setting always names its one model)
+/// The model is the one its family's setting selects; a speech.cpp model is in use while
+/// SPEECH_LANGUAGE_MODELS names it for a language
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
+    if m.family == weights::Family::Speech {
+        return app.config.get("SPEECH_LANGUAGE_MODELS").as_object().is_some_and(|t| t.values().any(|v| *v == m.id));
+    }
     app.config.get_str(&format!("{}_WEIGHT_TYPE", m.family.kind().to_uppercase())) == m.id
-        && (m.family != weights::Family::Speech || app.config.get_bool("SPEECH_JAPANESE"))
 }
 
 /// The catalog's models on this PC: the bytes of their folders, installed (SELECTABLE_*_DICT),
@@ -993,6 +1002,9 @@ mod tests {
         assert_eq!(catalog.as_array().unwrap().len(), 15);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
+        // the languages of the speech.cpp models only
+        assert_eq!(haas["languages"], json!(["Japanese"]));
+        assert!(nllb.get("languages").is_none());
     }
 
     /// A speech.cpp model is its own family: the other families' ids are refused, a failure is told
@@ -1017,10 +1029,10 @@ mod tests {
         ipc::take_printed();
     }
 
-    /// The speech.cpp model is selected always (its setting names its one model) but needed only while
-    /// Japanese speech goes to speech.cpp: only then it is in use and cannot be deleted
+    /// A speech.cpp model is in use while SPEECH_LANGUAGE_MODELS names it for a language: then it
+    /// cannot be deleted
     #[test]
-    fn a_speech_model_is_in_use_while_japanese_speech_goes_to_it() {
+    fn a_speech_model_is_in_use_while_a_language_is_mapped_to_it() {
         let app = super::super::test_app(9);
         let _model = super::super::speech::fake::Model::install(&app);
         let in_use = |app: &App| {
@@ -1028,7 +1040,7 @@ mod tests {
             list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap()["in_use"].clone()
         };
         assert_eq!(in_use(&app), json!(false));
-        super::super::speech::set_enable_speech_japanese(&app, None).unwrap();
+        super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
         assert_eq!(in_use(&app), json!(true));
         let refused = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!((refused.status, refused.result["error_code"].clone()), (400, json!("WEIGHT_IN_USE")));
@@ -1036,13 +1048,14 @@ mod tests {
         // another family's selected model is in use whatever that setting is
         let whisper = delete_model(&app, Some(json!(app.config.get_str("WHISPER_WEIGHT_TYPE")))).unwrap();
         assert_eq!(whisper.result["error_code"], json!("WEIGHT_IN_USE"));
-        super::super::speech::set_disable_speech_japanese(&app, None).unwrap();
+        super::super::speech::set_speech_language_models(&app, Some(json!({}))).unwrap();
         assert_eq!(in_use(&app), json!(false));
         let deleted = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!(deleted.status, 200);
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0"));
-        // the setting may be turned on without the model (the UI then offers the download)
-        assert_eq!(super::super::speech::set_enable_speech_japanese(&app, None).unwrap().result, json!(true));
+        // a language may be mapped to a model that is not installed (the UI then offers the download)
+        let mapped = super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
+        assert_eq!(mapped.result, json!({"Japanese": "haas-ja-v1.0"}));
         ipc::take_printed();
     }
 

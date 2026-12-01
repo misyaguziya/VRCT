@@ -28,20 +28,22 @@ name = "delete model: the selected one"
 endpoint = "/delete/data/model"
 data = "nllb-200-distilled-600M-ct2-int8"
 
-# speech.cpp のモデルは SPEECH_JAPANESE が ON の間だけ「使用中」。OFF のままだと削除が通ってしまうので、
-# 必ず ON にしてから削除し (拒否される)、すぐ OFF に戻す。この間に OFF にするケースを入れないこと。
+# speech.cpp のモデルは SPEECH_LANGUAGE_MODELS が言語に割り当てている間だけ「使用中」。割り当てないと削除が
+# 通ってしまうので、必ず割り当ててから削除し (拒否される)、すぐ空に戻す。この間に空にするケースを入れないこと。
 [[case]]
-name = "enable speech_japanese (the delete below must be refused)"
-endpoint = "/set/enable/speech_japanese"
+name = "map Japanese to the speech.cpp model (the delete below must be refused)"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "haas-ja-v1.0" }
 
 [[case]]
-name = "delete model: the speech.cpp model while Japanese speech goes to it"
+name = "delete model: the speech.cpp model a language is mapped to"
 endpoint = "/delete/data/model"
 data = "haas-ja-v1.0"
 
 [[case]]
-name = "disable speech_japanese again"
-endpoint = "/set/disable/speech_japanese"
+name = "empty speech_language_models again"
+endpoint = "/set/data/speech_language_models"
+data = {}
 
 [[case]]
 name = "cancel weight download: none runs"

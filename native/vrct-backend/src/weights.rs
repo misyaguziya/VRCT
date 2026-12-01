@@ -76,6 +76,10 @@ pub struct CatalogModel {
     pub family: Family,
     /// CTranslate2: the key of languages.yml["CTranslate2"]
     pub languages: Option<String>,
+    /// speech.cpp: the VRCT languages (names of transcription_languages.json) it recognizes
+    pub speech_languages: Vec<String>,
+    /// speech.cpp: the name its server knows the model by (GGUF's own: a request must carry it, /v1/models lists it)
+    pub speech_name: Option<String>,
     pub license: String,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
@@ -138,6 +142,13 @@ fn parse_repo(v: &Value) -> Result<CatalogRepo> {
     Ok(CatalogRepo { repo, revision, files })
 }
 
+/// A name of transcription_languages.json
+fn known_language(name: &str) -> bool {
+    static LANGUAGES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    LANGUAGES.get_or_init(|| serde_json::from_str(include_str!("../../data/transcription_languages.json")).expect("transcription_languages.json"))
+        .get(name).is_some()
+}
+
 /// model_catalog.json, every entry checked (a bad one is refused, not skipped)
 pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
     let v: Value = serde_json::from_str(text)?;
@@ -159,6 +170,17 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
+        let (speech_languages, speech_name) = if family == Family::Speech {
+            let list = m["languages"].as_array().filter(|a| !a.is_empty());
+            let names: Option<Vec<String>> = list.and_then(|a| a.iter().map(|n| n.as_str().filter(|n| known_language(n)).map(String::from)).collect());
+            let name = m["speech_name"].as_str().filter(|n| !n.is_empty()).map(String::from);
+            match (names, name) {
+                (Some(names), Some(name)) => (names, Some(name)),
+                _ => bail!("{id}: speech.cpp models have languages (names of transcription_languages.json) and a speech_name"),
+            }
+        } else {
+            (vec![], None)
+        };
         let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
         if (family.kind() == "ctranslate2") == (languages.is_none() && tokenizer.is_none()) {
             bail!("{id}: CTranslate2 models (only) have languages and a tokenizer");
@@ -169,6 +191,8 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             id,
             family,
             languages,
+            speech_languages,
+            speech_name,
             tokenizer,
         });
     }
@@ -183,6 +207,11 @@ pub fn catalog() -> &'static [CatalogModel] {
 /// The catalog's model `id`
 pub fn model(id: &str) -> Option<&'static CatalogModel> {
     catalog().iter().find(|m| m.id == id)
+}
+
+/// The catalog's speech.cpp model `id`
+pub fn speech_model(id: &str) -> Option<&'static CatalogModel> {
+    model(id).filter(|m| m.family == Family::Speech)
 }
 
 /// The catalog's CTranslate2 model `id`
@@ -578,6 +607,8 @@ mod tests {
     fn a_speech_model_loads_only_when_its_files_are_whole() {
         let m = model("haas-ja-v1.0").unwrap();
         assert_eq!((m.family, m.family.kind(), m.languages.is_none(), m.tokenizer.is_none()), (Family::Speech, "speech", true, true));
+        assert_eq!((m.speech_languages.clone(), m.speech_name.as_deref()), (vec!["Japanese".to_string()], Some("Haas-ja-v1.0")));
+        assert!(speech_model("haas-ja-v1.0").is_some() && speech_model("base").is_none());
         assert!(ctranslate2_model("haas-ja-v1.0").is_err() && ctranslate2_model("base").is_err());
         let (path, size) = (&m.weights.files[0].path, m.weights.files[0].size);
         let dir = std::env::temp_dir().join(format!("vrct-speech-loads-{}", std::process::id()));
@@ -625,8 +656,15 @@ mod tests {
         assert!(parse_catalog(&catalog(&format!("{inner}, {inner}"))).is_err(), "the same id twice");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"gguf\"")).is_err(), "unknown family");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"nllb\"")).is_err(), "CTranslate2 without languages");
-        assert!(parse_catalog(&one.replace("\"whisper\"", "\"speech\"")).is_ok(), "a speech.cpp model has neither");
-        assert!(parse_catalog(&one.replace("\"whisper\"", "\"speech\"").replace("\"license\"", "\"languages\": \"x\", \"license\"")).is_err());
+        // a speech.cpp model has a non-empty array of known languages and the name its server knows it by
+        let speech = |extra: &str| one.replace("\"whisper\"", "\"speech\"").replace("\"license\"", &format!("{extra}, \"license\""));
+        let name = "\"speech_name\": \"X\"";
+        assert!(parse_catalog(&speech(&format!("\"languages\": [\"Japanese\"], {name}"))).is_ok());
+        for extra in [name.to_string(), format!("\"languages\": \"Japanese\", {name}"), format!("\"languages\": [], {name}"),
+                      format!("\"languages\": [\"Klingon\"], {name}"), format!("\"languages\": [1], {name}"),
+                      "\"languages\": [\"Japanese\"]".to_string(), "\"languages\": [\"Japanese\"], \"speech_name\": \"\"".to_string()] {
+            assert!(parse_catalog(&speech(&extra)).is_err(), "{extra}");
+        }
         assert!(parse_catalog(&one.replace("\"a/b\"", "\"../b\"")).is_err());
         assert!(parse_catalog(&one.replace("\"version\": 1", "\"version\": 2")).is_err());
     }
