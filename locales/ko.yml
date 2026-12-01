@@ -82,6 +82,7 @@ update_modal:
     channel_beta: "베타 버전"
     compute_mode_cpu: "CPU 버전"
     compute_mode_cuda: "GPU 버전 (CUDA)"
+    compute_mode_amd: "GPU 버전 (AMD)"
     latest_label: "최신"
     install_latest_button: "최신 버전으로 업데이트"
     install_button: "이 설정으로 재설치"
@@ -90,7 +91,7 @@ update_modal:
     channel_label: "릴리스 채널"
     channel_desc: "베타 버전은 새로운 기능을 먼저 사용할 수 있지만 불안정할 수 있습니다."
     compute_mode_label: "장치 구성"
-    compute_mode_desc: "GPU 버전은 NVIDIA GPU에서 빠르게 동작하지만 약 5GB의 디스크 공간이 필요합니다."
+    compute_mode_desc: "GPU 버전은 빠르게 동작합니다. CUDA는 NVIDIA GPU용으로 약 5GB, AMD는 Radeon RX 7000 이상용으로 약 1GB의 추가 디스크 공간이 필요합니다."
     version_label: "설치할 버전"
     version_desc: "선택한 채널에 공개된 릴리스 중에서 선택할 수 있습니다."
     no_versions_available: "선택한 채널에서 사용할 수 있는 버전이 없습니다."
@@ -98,6 +99,7 @@ update_modal:
     change_col_after: "설치 후"
     warn_downgrade: "{{from}} → {{to}} 다운그레이드입니다. 설정 파일의 호환성은 보장되지 않습니다."
     warn_cuda_extra_size: "GPU 버전은 약 5GB의 추가 다운로드가 필요합니다."
+    warn_amd_extra_size: "AMD GPU 버전은 약 400MB의 추가 다운로드가 필요합니다."
     warn_switch_channel: "{{channel}} 채널로 전환됩니다. 이후 업데이트 알림도 {{channel}}을 기준으로 합니다."
 
 config_page:
@@ -132,6 +134,7 @@ config_page:
         appearance: "모양"
         translation: "번역"
         transcription: "음성 인식"
+        models: "모델"
         others: "기타"
         hotkeys: "단축키"
         advanced_settings: "고급 설정"
@@ -190,12 +193,32 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI 번역 (로컬)"
-        section_label_external_api: "외부 번역 API"
-        section_label_local_llm: "로컬 LLM / 호환 서버"
+        translation_services:
+            label: "외부 번역 API / 로컬 LLM"
+            desc: "설정을 표시할 서비스를 선택합니다. 번역에 사용할 엔진은 메인 화면에서 선택합니다."
+            connection: "{{service}} 연결"
+            tags:
+                api: "API"
+                local: "이 PC"
+            status:
+                ready: "설정됨"
+                needs_key: "키 필요"
+                needs_connection: "연결 안 됨"
+                connected: "연결됨"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 호환"
 
         ctranslate2_weight_type:
-            label: "{{ctranslate2}} 모델 종류"
-            desc: "번역 엔진 '{{ctranslate2}}'로 번역할 때 사용할 번역 모델을 선택할 수 있습니다."
+            label: "CTranslate2 모델 종류"
+            desc: "번역 엔진 'CTranslate2'로 번역할 때 사용할 번역 모델을 선택할 수 있습니다."
             small: "일반 모델 ({{capacity}})"
             large: "정밀 모델 ({{capacity}})"
         translation_compute_device:
@@ -251,6 +274,10 @@ config_page:
             connection_required: "Ollama 연결 필요"
 
     transcription:
+        transcription_hint_words:
+            label: "힌트 단어"
+            desc: "로컬 Whisper가 이름과 용어를 더 잘 인식하도록 수십 개 이내로 등록하세요. 마이크와 스피커에 함께 적용됩니다. 잡음이 등록한 단어로 인식되면 단어 수를 줄이거나 VAD를 켜세요."
+            placeholder: "쉼표로 구분해 단어 입력"
         section_label_mic: "마이크"
         section_label_speaker: "스피커"
         section_label_transcription_engines: "음성 인식 엔진"
@@ -264,6 +291,7 @@ config_page:
             label: "마이크 최대 대기 메시지 수"
             desc: "음성 인식된 메시지가 전송되기 전에 쌓일 수 있는 최대 개수입니다. 이보다 많이 쌓이면 가장 오래된 것부터 VRChat으로 전송되지 않고 버려집니다."
         mic_word_filter:
+            remove_word: "‘{{word}}’ 삭제"
             label: "단어 필터"
             desc: "등록된 단어가 감지되면 해당 문장은 전송되지 않습니다.\n',' 쉼표로 구분하면 여러 단어를 추가할 수 있습니다.\n* 중복된 단어는 등록되지 않습니다."
             add_button_label: "추가"
@@ -284,6 +312,30 @@ config_page:
             label: "스피커 VAD 필터"
             desc: "무음 구간을 감지한 뒤에 음성을 인식 처리로 보냅니다. 게임 소리나 보이스 채팅이 계속 이어질 때 음성 인식이 멈추거나 '음성 인식 요청에 실패했습니다'라고 표시된다면 이 설정을 꺼 주세요."
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "무료"
+                local: "이 PC"
+                api: "API"
+            connection: "{{engine}} 연결"
+            setup: "연결 설정"
+            api_key: "API 키"
+            key_hint:
+                OpenAI_Whisper: "OpenAI 대시보드에서 발급한 키를 입력하세요."
+                Groq_Whisper: "Groq Console에서 발급한 키를 입력하세요."
+                Deepgram: "Deepgram Console에서 발급한 키를 입력하세요."
+                Custom_Whisper: "음성 인식 서버의 키를 입력하세요."
+            server_url: "서버 URL"
+            server_url_desc: "OpenAI 호환 API의 기본 URL을 입력하세요(예: http://localhost:8000/v1)."
+            api_model: "모델"
+            api_model_desc: "키를 저장하면 사용 가능한 모델이 표시됩니다."
+            api_warning: "API 엔진은 힌트 단어를 사용하지 않으며 음성을 연결된 서비스로 전송합니다."
             label: "음성 인식에 사용할 엔진"
         whisper_weight_type:
             label: "Whisper 모델 타입"
@@ -324,7 +376,59 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "발화가 포함되지 않을 확률(no_speech_prob)의 임계값입니다. 이 확률을 초과한 구간은 무음으로 무시합니다. 0에 가까울수록 무음으로 간주하는 구간이 늘어나 노이즈로 인한 오인식은 줄어들지만, 작은 목소리는 무시되기 쉬워집니다. 1에 가까울수록 작은 목소리도 인식하지만, 무음이나 노이즈로 인한 오인식이 늘어납니다. (기본값: 0.6)"
 
+    models:
+        lead: "이 PC에서 실행할 번역 및 음성 인식 모델을 여기서 다운로드하거나 삭제할 수 있습니다. 사용할 모델은 번역 탭이나 음성 인식 탭에서 선택하세요."
+        whisper_models: "음성 인식 모델(Whisper)"
+        ctranslate2_models: "번역 모델(CTranslate2)"
+        in_use: "사용 중"
+        downloaded: "다운로드 완료"
+        not_downloaded: "다운로드 안 함"
+        partially_downloaded: "일부 다운로드됨"
+        downloading: "다운로드 중"
+        downloading_model: "{{model}} 다운로드 중 {{progress}}"
+        download_other: "다른 모델 다운로드 →"
+        no_models: "아직 모델이 없습니다."
+        download_in_models: "모델 탭에서 다운로드"
+        total_size: "이 PC에 설치된 모델의 총용량: {{size}}"
+        select_model: "모델 선택"
+        non_commercial: "비상업용"
+        resume: "이어서 받기"
+        cancel: "취소"
+        delete: "삭제"
+        error_network: "다운로드가 중단되었습니다. 연결을 확인한 뒤 다시 시도하세요."
+        error_sha256: "파일의 SHA-256 검증에 실패했습니다. 다운로드 출처를 확인한 뒤 다시 받으세요."
+        error_disk_space: "디스크 공간이 부족합니다. {{size}}의 여유 공간을 확보한 뒤 다시 시도하세요."
+        error_download: "모델을 불러올 수 없습니다. 다시 다운로드하세요."
+        error_in_use: "이 모델을 삭제하려면 다른 모델을 선택하거나 다운로드를 취소하세요."
+        error_delete: "일부 파일을 삭제할 수 없습니다. 모델을 사용하는 앱을 닫고 필요하면 다시 설치하세요."
+        error_request: "요청을 보낼 수 없습니다. 다시 시도하세요."
+        hf_endpoint:
+            label: "다운로드 출처"
+            desc: "Hugging Face에 연결할 수 없으면 미러를 사용할 수 있습니다. 어느 출처에서 받든 파일 무결성을 확인합니다."
+            url: "다운로드 출처 URL"
+            mirror: "hf-mirror.com 사용"
+        source_invalid: "HTTPS 호스트 주소를 입력하세요. 포트는 지정할 수 있지만 경로, 인증 정보, 쿼리, 프래그먼트는 포함할 수 없습니다."
+
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "자막 오버레이 (기존)"
+        legacy_note: "VR UI의 로그 창에서도 한 줄·여러 줄 자막을 표시할 수 있습니다."
+        go_vr_ui: "VR UI 설정으로"
+        section_log_window: "로그 창"
+        section_controls: "조작"
+        subtitle_form:
+            panel_required: "VR UI를 켜고 SteamVR에 연결하면 사용할 수 있습니다."
+            title: "로그 창 표시 형식"
+            history: "메시지를 시간순으로 쌓아 표시합니다."
+            multi_line: "최근 메시지를 여러 줄로 표시한 뒤 서서히 숨깁니다."
+            single_line: "최근 수신한 메시지 하나를 큰 글자로 표시합니다."
+            note: "VR 로그 창의 도구 모음에서도 형식을 바꿀 수 있습니다. 설정은 형식별로 저장됩니다."
+            history_font: "원문 글자 크기입니다. 번역문 크기도 함께 조정됩니다."
+            subtitle_font: "번역문 글자 크기입니다. 원문과 시간은 이 크기의 약 2/3로 표시됩니다."
+            display_hint: "마지막 메시지부터 서서히 사라지기 시작할 때까지의 시간입니다."
+            fade_hint: "0초로 설정하면 자막이 사라지지 않습니다."
+            tracker_hint: "새 고정 위치는 다음에 이 형식으로 전환할 때 적용됩니다."
+            recall_hint: "로그 창을 시야 안으로 다시 불러옵니다."
         single_line: "한 줄"
         multi_lines: "여러 줄"
         overlay_enable: "활성화"
@@ -347,16 +451,18 @@ config_page:
         display_duration: "표시 시간"
         fadeout_duration: "페이드 아웃 시간"
         common_settings: "공통 설정"
-        vr_ui_beta: "VR UI (베타)"
         tracker: "표시할 트래커의 위치"
         hmd: "HMD"
         left_hand: "왼손"
         right_hand: "오른손"
         overlay_show_only_translated_messages:
             label: "번역된 메시지만 표시"
+            desc: "VR UI의 로그 창과 기존 자막 오버레이 모두에 적용됩니다."
         vr_panel:
             label: "VR UI 표시"
             desc: "VR 안에 기능 켜기/끄기, 로그, 언어, 설정을 조작할 수 있는 손목 런처와 창을 표시합니다. 자막 오버레이와 별도로 사용할 수 있습니다."
+            connected: "SteamVR에 연결되어 있습니다."
+            waiting: "SteamVR이 시작되기를 기다리고 있습니다."
         reset_launcher:
             label: "런처 위치와 크기 초기화"
             desc: "VR에서 런처를 찾을 수 없을 때 사용하세요. 왼쪽 손목의 기본 위치와 크기로 돌아옵니다."
@@ -368,11 +474,11 @@ config_page:
             not_running: "SteamVR이 실행 중이 아닙니다"
             not_ready: "VR UI가 아직 준비되지 않았습니다. VR UI가 나타난 뒤 다시 눌러 주세요"
             failed: "열 수 없었습니다. SteamVR 연결을 확인해 주세요"
+
+    others:
         voice_typing_mode:
             label: "음성 타이핑 모드"
             desc: "음성 인식된 텍스트를 클립보드에 복사합니다. SteamVR에서 VR 앱 창을 찾아 전환할 수 있을 때만 그 창에 자동으로 붙여 넣습니다.\n※ Windows 기본 클립보드 기능을 사용합니다."
-
-    others:
         section_label_sounds: "사운드"
         section_label_message_formats: "메시지 형식"
         auto_clear_the_message_box:
@@ -424,7 +530,7 @@ config_page:
         telemetry:
             label: "VRCT 개선에 참여"
             desc: "개발자가 \"다들 잘 써 주고 있구나~\" 하고 흐뭇해하며 기능을 개선할 수 있도록 사용 현황 데이터를 보냅니다.\n※ 대화 내용 등 개인 정보는 일절 보내지 않습니다."
-            aptabase_privacy_policy_label: "Aptabase 개인정보 처리방침"
+            aptabase_privacy_policy_label: "PostHog 개인정보 처리방침"
 
     ocr:
         section_title: "VRChat 채팅 읽기"
@@ -578,6 +684,12 @@ vr_panel:
         shortcut_stick_double: "스틱을 두 번 누르기"
         shortcut_menu_long: "B / Y 길게 누르기"
         shortcut_menu_double: "B / Y 두 번 누르기"
+        trigger_depth: "키가 입력되는 깊이"
+        trigger_depth_steamvr: "SteamVR에 맡기기"
+        trigger_depth_custom: "직접 조절"
+        trigger_activation: "입력 지점"
+        trigger_current: "현재 당긴 정도"
+        trigger_unavailable: "측정 불가"
     recall_log: "앞으로 가져오기"
     anchor_playspace: "공간"
     anchor_left_hand: "왼손"

@@ -105,7 +105,7 @@ pub fn load_ctranslate2(app: &App) -> Result<()> {
     let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
     let mut compute_type = app.config.get_str("SELECTED_TRANSLATION_COMPUTE_TYPE");
     if compute_type == "auto" {
-        compute_type = crate::compute::best_compute_type(&name, index as usize);
+        compute_type = crate::compute::best_compute_type(&device).into();
     }
     let mut translator = app.model.translator.write().unwrap();
     translator.ctranslate2 = None;
@@ -114,14 +114,36 @@ pub fn load_ctranslate2(app: &App) -> Result<()> {
     Ok(())
 }
 
+/// The kind of a translation failure for telemetry, from the error text.
+/// ponytail: guessed from the text; give the engines a typed error if these labels turn out wrong.
+fn failure_kind(text: &str) -> &'static str {
+    let text = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if has(&["timed out", "timeout"]) {
+        "timeout"
+    } else if has(&["401", "403", "unauthorized", "forbidden", "not authenticated", "api key"]) {
+        "auth"
+    } else if has(&["429", "too many requests", "rate limit", "quota"]) {
+        "rate_limit"
+    } else if has(&["500", "502", "503", "504", "server error", "unavailable", "bad gateway"]) {
+        "server"
+    } else if has(&["dns", "connect", "network", "unreachable"]) {
+        "network"
+    } else {
+        "other"
+    }
+}
+
 /// getTranslate: the engine, else CTranslate2 (retried 2 s while it fails with a model loaded).
-/// A language pair neither knows gives the message back; (text, false) when CTranslate2 failed too.
-fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &str, message: &str) -> (String, bool) {
+fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &str, message: &str) -> Translation {
     let weight_type = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
     let history = app.model.translation_history.lock().unwrap().clone();
     let first = app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history);
-    if let Translation::Text(text) = first {
-        return (text, true);
+    if matches!(first, Translation::Text(_)) {
+        return first;
+    }
+    if let Translation::Failed(reason) = &first {
+        app.model.telemetry.track_error_detail("TRANSLATION_FAILED", &json!({"engine": engine, "reason": failure_kind(reason)}));
     }
     let mut result = first;
     for _ in 0..20 {
@@ -135,18 +157,14 @@ fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &
         drop(translator);
         std::thread::sleep(Duration::from_millis(100));
     }
-    match result {
-        Translation::Text(text) => (text, true),
-        Translation::Unsupported => (message.to_string(), true),
-        Translation::Failed(reason) => {
-            logs::error("translate", &reason);
-            (message.to_string(), false)
-        }
+    if let Translation::Failed(reason) = &result {
+        logs::error("translate", reason);
     }
+    result
 }
 
-/// getInputTranslate / getOutputTranslate: (translations, each succeeded)
-fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> (Vec<String>, Vec<bool>) {
+/// getInputTranslate / getOutputTranslate: one result per enabled target.
+fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> Vec<Translation> {
     let engine = crate::pyjson::py_str(&of_tab(app, "SELECTED_TRANSLATION_ENGINES"));
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let (source, targets) = if input {
@@ -163,7 +181,7 @@ fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> (Ve
         (source, vec![(text(&your["language"]), text(&your["country"]))])
     };
     if targets.len() <= 1 {
-        return targets.iter().map(|(language, country)| translate_one(app, &engine, &source, language, country, message)).unzip();
+        return targets.iter().map(|(language, country)| translate_one(app, &engine, &source, language, country, message)).collect();
     }
     // the targets at once, as Python's pool (a cloud engine is mostly waiting on the network); the
     // results in the targets' order
@@ -171,7 +189,7 @@ fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> (Ve
         let running: Vec<_> = targets.iter()
             .map(|(language, country)| s.spawn(|| translate_one(app, &engine, &source, language, country, message)))
             .collect();
-        running.into_iter().map(|t| t.join().unwrap_or_else(|_| (message.to_string(), false))).unzip()
+        running.into_iter().map(|t| t.join().unwrap_or_else(|_| Translation::Failed("translation thread panicked".into()))).collect()
     })
 }
 
@@ -228,12 +246,18 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
     }
     let started = Instant::now();
     let mut translate_ms = 0;
+    let mut translated = false;
     let mut translation = vec![];
     if app.config.get_bool("ENABLE_TRANSLATION") {
         let t = Instant::now();
-        let success;
-        (translation, success) = translate(app, spec.input, message, language);
-        if !success.iter().all(|s| *s) {
+        let results = translate(app, spec.input, message, language);
+        translated = results.iter().any(|r| matches!(r, Translation::Text(_)));
+        let failed = results.iter().any(|r| matches!(r, Translation::Failed(_)));
+        translation = results.into_iter().map(|r| match r {
+            Translation::Text(text) => text,
+            _ => message.to_owned(),
+        }).collect();
+        if failed {
             change_to_ctranslate2_process(app)?;
             app.run_error("error_translation_engine", "TRANSLATION_ENGINE_LIMIT", Value::Null)?;
         }
@@ -353,6 +377,9 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
     let asr = asr_ms.map(|ms| format!("asr={ms}ms ")).unwrap_or_default();
     ipc::log(format!("[latency][{}] {asr}translate={translate_ms}ms output={}ms total={}ms", spec.kind,
                      elapsed - translate_ms, elapsed as i64 + asr_ms.unwrap_or(0)));
+    if app.config.get_bool("ENABLE_TELEMETRY") {
+        app.model.telemetry.record_message(spec.kind, asr_ms, translated.then_some(translate_ms));
+    }
     Ok(spec.push.is_none().then(|| {
         let mut out = Map::new();
         out.insert("id".into(), msg_id.unwrap_or(Value::Null));
@@ -417,6 +444,15 @@ mod tests {
     use std::sync::Arc;
     use vrchat_osc::rosc::{self, OscPacket, OscType};
 
+    #[test]
+    fn translation_failure_kinds() {
+        for (text, kind) in [("Google: operation timed out", "timeout"), ("DeepL: HTTP 403 Forbidden", "auth"),
+                             ("OpenAI: 429 Too Many Requests", "rate_limit"), ("Bing: 503 Service Unavailable", "server"),
+                             ("Papago: error sending request: dns error", "network"), ("no CTranslate2 model", "other")] {
+            assert_eq!(failure_kind(text), kind, "{text}");
+        }
+    }
+
     /// An App whose OSC goes to `osc` (what VRChat would get)
     struct Rig {
         app: Arc<App>,
@@ -426,7 +462,8 @@ mod tests {
     fn rig() -> Rig {
         let osc = UdpSocket::bind("127.0.0.1:0").unwrap();
         osc.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
-        let app = super::super::test_app(osc.local_addr().unwrap().port());
+        let http = crate::net::Http::redirected("http://127.0.0.1:1").unwrap();
+        let app = super::super::test_app_with(osc.local_addr().unwrap().port(), http);
         ipc::take_printed();
         Rig { app, osc }
     }
@@ -665,5 +702,28 @@ mod tests {
         let logs: Vec<String> = ipc::take_printed().into_iter().filter(|v| v["status"] == 348)
             .filter_map(|v| v["log"].as_str().map(String::from)).collect();
         assert!(logs.iter().any(|l| l.starts_with("[latency][mic] asr=120ms translate=0ms")), "{logs:?}");
+    }
+
+    #[test]
+    fn only_completed_messages_and_real_translations_enter_the_session_summary() {
+        let r = rig();
+        r.set("ENABLE_TELEMETRY", json!(true));
+        let path = r.app.config.env().path_local.join("telemetry_state.json");
+        r.app.model.telemetry.init(true, "test", Some(&path), json!({}));
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.app.model.keywords.lock().unwrap().add("filtered");
+        process(&r.app, &MIC, "filtered", None, None, Some(300)).unwrap();
+        r.fake(|_, _, _| Translation::Unsupported);
+        process(&r.app, &MIC, "unsupported", None, None, Some(20)).unwrap();
+        r.fake(echo);
+        r.two_targets();
+        process(&r.app, &MIC, "translated", None, None, Some(80)).unwrap();
+        r.app.model.telemetry.shutdown();
+        let state: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let summary = &state["pending_summary"];
+        assert_eq!(summary["mic_count"], 2);
+        assert_eq!(summary["mic_translated"], 1);
+        assert_eq!(summary["mic_asr_ms_p50"], 50.0);
+        assert!(summary["mic_translate_ms_p50"].is_number());
     }
 }

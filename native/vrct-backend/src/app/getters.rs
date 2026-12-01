@@ -56,6 +56,7 @@ getters! {
     get_mic_phrase_timeout => "MIC_PHRASE_TIMEOUT",
     get_mic_max_phrases => "MIC_MAX_PHRASES",
     get_mic_word_filter => "MIC_WORD_FILTER",
+    get_transcription_hint_words => "TRANSCRIPTION_HINT_WORDS",
     get_mic_avg_logprob => "MIC_AVG_LOGPROB",
     get_mic_no_speech_prob => "MIC_NO_SPEECH_PROB",
     get_mic_vad_filter => "MIC_ENABLE_VAD",
@@ -123,4 +124,9 @@ getters! {
     get_ocr_poll_interval_ms => "OCR_POLL_INTERVAL_MS",
     get_ocr_min_confidence => "OCR_MIN_CONFIDENCE",
     get_ocr_bubble_min_text_length => "OCR_BUBBLE_MIN_TEXT_LENGTH",
+}
+
+/// The installed edition, for the updater (COMPUTE_MODE is "cpu" when the AMD edition runs on the CPU)
+pub fn get_installed_edition(_: &App, _: Option<Value>) -> anyhow::Result<Reply> {
+    Ok(Reply::ok(crate::compute::installed_edition(&crate::config::executable_dir().join("_internal"))))
 }

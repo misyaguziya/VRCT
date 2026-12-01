@@ -14,8 +14,8 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 
 | 場所 | 中身 |
 |---|---|
-| `third_party.toml` | 同梱するネイティブ DLL・exe（CTranslate2・onnxruntime・OpenBLAS・CUDA・speech.cpp）と辞書・モデルの版と SHA-256。Python 版が使っていたのと同じ wheel から取り出す |
-| `xtask/` | `cargo xtask fetch-native [--cuda]`: 上の DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
+| `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA・ROCm・speech.cpp）と辞書・モデルの版と SHA-256 |
+| `xtask/` | `cargo xtask fetch-native [--cuda \| --amd]` で DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
 | `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |
 | `vrct-whisper/` | faster-whisper 1.1.1 の `transcribe`（VRCT が通る経路）。メル特徴量は numpy と同じ計算 |
@@ -33,13 +33,24 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 cd native
 cargo xtask fetch-native          # CPU 版の分
 cargo xtask fetch-native --cuda   # cuBLAS / cuDNN も (約 1.3 GB のダウンロード)
+cargo xtask fetch-native --amd    # ROCm 版 CT2 と AMD 公式の BLAS・カーネルも
+
+# AMD 版を組み立てる（exe は全版共通）
+cargo build --release -p vrct-backend
+cargo xtask stage-sidecar --out target\sidecar-stage-amd --release --amd
 ```
+
+AMD 版は CPU 版の `_internal/` に `ct2-rocm/` を加える。中身は `ctranslate2.dll`、`hipblas.dll`、`rocsolver.dll`、`rocblas.dll`、`libhipblaslt.dll` と、DLL からの位置を保った `rocblas/library/`・`hipblaslt/library/`（RDNA3・3.5・4 用）。ライセンスは `_internal/licenses/ctranslate2-rocm/` と `_internal/licenses/rocm-libraries/` に置く。`--amd` と `--cuda` はどちらか一方を指定する。
+
+サイドカーは起動直後に自身の環境変数 `AMD_COMGR_CACHE` を `0` にする。`ct2-rocm/ctranslate2.dll` があれば、System32 の HIP ランタイム（Adrenalin ドライバ）を確認して ROCm 版 CT2 を読み込む。失敗した場合は理由を `process.log` に記録し、共通の `_internal/ctranslate2.dll` で CPU を使う。
+
+ROCm 版 CT2 を読み込むと、`ROCBLAS_TENSILE_LIBPATH` と `HIPBLASLT_TENSILE_LIBPATH` をそれぞれ exe からの相対パス `_internal\ct2-rocm\rocblas\library` と `_internal\ct2-rocm\hipblaslt\library` に設定する。両方に対応するカーネルがある Radeon だけを元の HIP デバイス番号で表示する。各 GPU の gfx 名と採否は `process.log` に記録し、該当する GPU がなければ CPU を使う。
 
 版を上げるときは `third_party.toml` の `version` / `wheel` / `sha256`（PyPI の JSON の `digests.sha256`）を書き換え、取り直してビルドし、回帰テストを流す。
 
 ## 推論の照合（P1）
 
-Python 版が出した基準（`testdata/`）と、Rust 版の出力が完全に一致するかを見る（Python は使わない）。重み・辞書・モデルは環境変数で場所を渡す（無ければそのテストは「SKIPPED」と出して飛ばす）。
+VRCT 自身の処理（翻訳のトークン化・ターゲット接頭辞・デコード、Whisper の抑制トークン・メル特徴量など）は、Python 版の基準（`testdata/`）と照合する。CT2 の翻訳結果と文字起こし結果は、各クレートの `tests/*-ct2-<ver>/` にある Rust 版の基準と照合する。重み・辞書・モデルは環境変数で場所を渡す（無ければそのテストは「SKIPPED」と出して飛ばす）。
 
 ```powershell
 cd native
@@ -51,7 +62,8 @@ cargo test --release -p vrct-whisper -p vrct-ocr -p vrct-backend -- --nocapture
 ```
 
 - `VRCT_TEST_CUDA=1` で `*-cuda.json` も比べる。cuBLAS / cuDNN（`fetch-native --cuda`）を PATH に入れておく。
-- 基準を足す・作り直すときは、Python 版が残っているコミット（上）を別の worktree に出し、そこの `reference/export_*.py` を使う。音声は `reference/make_audio_corpus.ps1` で作る（声は PC で違うので、作り直したら基準も作り直す）。
+- CT2 を更新したら、まず旧版の基準でテストを実行して差分を読む。出力を確認したら、両テストの `CT2` を `third_party.toml` の版に合わせ、`VRCT_TEST_ACCEPT=1` で再実行して基準を保存する（保存した回は失敗として終わる。Python 版の基準との差があると保存しない）。その後は変数を外して照合する。
+- Python 版の基準を足す・作り直すときは、Python 版が残っているコミット（上）を別の worktree に出し、そこの `reference/export_*.py` を使う。音声は `reference/make_audio_corpus.ps1` で作る（声は PC で違うので、作り直したら基準も作り直す）。
 - 数値の一致は AVX2 / FMA を持つ x64 CPU が前提（numpy・OpenBLAS が CPU で計算方法を変えるため）。
 
 ## 外部 API・ファイルの照合（P2）
@@ -64,6 +76,28 @@ cargo test -p vrct-backend -p vrct-translator-engines
 ```
 
 - 基準の作り直しは P1 と同じく、Python 版が残っているコミットの `reference/export_*.py` で（記録の仕組みは `reference/http_capture.py`）。記録に秘密を残さない: `export_weights.py` は `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` で動かし、鍵は偽物を使う。
+
+## テレメトリー
+
+送る項目と送らないもの、PostHog 側の設定の一覧は [docs/telemetry.md](../docs/telemetry.md)。
+
+有効な場合に PostHog（US クラウド、`posthog` クレート）へ送るイベントは次の3種類。状態は `config.json` と同じ場所の `telemetry_state.json` に保存する。
+
+- `app_started` は起動ごと。利用回数はその件数で、利用人数は ID を使わずに次の印で数える: `first_run`（状態ファイルがまだ無い: 初回のほか、状態ファイルを消した場合や、ずっと無効だった人が有効にした場合も含む）、`first_today`・`first_this_week`・`first_this_month`（その日・ISO 週・月で最初の起動。`telemetry_state.json` の `last_app_started_date` / `_week` / `_month` と比べる）。同じプロセスでテレメトリーを OFF から ON に戻したときも1件送る。v3.6.x は週・月の欄を保存しないので、v3.6.x と交互に使うと週・月の印が立ち直る。設定からは次を送る。
+  - 計算デバイス（`device`、`transcription_device` は cpu / nvidia / amd）、VRAM の段階（`vram` は none / <8 / 8-11 / 12+、GiB 単位に丸めた専用メモリの最大値。内蔵 GPU は none か <8。機種名は送らない）。
+  - 選択タブの `translation_engine`、`transcription_engine`、`ui_language`、翻訳元 `source_language`、有効な翻訳先 `target_languages`（カンマ区切り）、`whisper_weight`、`ctranslate2_weight`。
+  - 機能: `vr_overlay`（on / off）、`overlay_small`・`overlay_large`・`overlay_vr_panel`、`vr_panel_form`（history / multi_line / single_line）、`obs_browser_source`、`websocket_server`、`send_to_vrchat`、`hint_words`（ヒント語があるかだけ。中身は送らない）。
+  - 設定値は短いラベル（英数字・空白・`()-_.`、40 文字まで）だけを送り、それ以外は `unknown` にする。
+- `session_summary` は正常終了時に集計を保存し、次の有効な起動時に1回送る。mic / speaker / ocr / chat ごとの処理件数（`*_count`）、1件以上の訳が得られた件数（`*_translated`）、翻訳時間（`*_translate_ms_p50`）、mic / speaker の認識時間（`*_asr_ms_p50`）に、VR キーボードから送れた・貼り付けた件数 `keyboard_count`（チャットボックスへ送った分は `chat_count` にも入る）、初期化時間 `startup_ms` と利用時間 `session_minutes` を加える。中央値は各系列の直近500件を使い、サンプルがない項目は省く。
+- `error` は `error_code` と詳細の値の組ごとに1日1回。詳細はラベルの `engine`・`reason`・`source`・`stage`・`weight_type` だけを送る（メッセージやパスは送らない）。
+  - エラー応答・エラー push になる全コード（`errors::error_response` を通るもの。モデル取得の失敗は `weight_type`・`reason`・取得元 `source` 付き）。
+  - 文字起こしの停止・失敗（`ASR_ERROR` などの停止コードと、一時的な失敗の `TRANSCRIPTION_RECOGNITION_FAILED`。`source` は mic / speaker、`stage`、`engine`）。
+  - 翻訳エンジンの失敗 `TRANSLATION_FAILED`（`engine` と、エラー文から推定した `reason`: timeout / auth / rate_limit / server / network / other。CTranslate2 への切り替えで訳が出た場合も送る）。
+  - 前回の異常終了は `UNCLEAN_EXIT`（`/run/shutdown` を通らない終了: クラッシュのほか、kill や `/run/shutdown` を呼ばない閉じ方も含む）、初期化失敗は `INIT_FAILED`、panic は `PANIC`。panic の発生位置が分かる場合だけ、`location` にソースのファイル名と行番号を入れる。
+
+無効化すると未送信のキューとセッション集計を破棄する。メッセージ本文、音声、フルパス、ユーザー名、機器のモデル名、IP アドレスをイベントに含めない。
+
+匿名の送り方: `distinct_id` はセッションごとの乱数（1時間操作がないと作り直す）、`process_person_profile: false` で個人プロファイルを作らない。GeoIP は有効で、国だけを残す（2026-11-27 ユーザー決定）。PostHog プロジェクトの変換（Data pipelines → Transformations）で標準の GeoIP を無効にし、国（`$geoip_country_code` / `$geoip_country_name`）だけを付ける自作の変換「GeoIP (country only)」を有効にしている（2026-11-27、テスト送信で国以外の位置情報と `$ip` が残らないことを確認）。この設定はクライアントからは強制できない。SDK が付けるのは `$os`・`$os_version`（例: Windows / 10.0.26300）と `$lib`・`$lib_version*` だけ（テストで完全一致を確認）。PostHog が再送を求めたイベントと、通信・5xx で失敗したバッチは同じ uuid で再送し、401・402・400 は捨てる。送信元の IP はクライアントからは消せないので、PostHog のプロジェクト設定「Discard client IP data」を必ず有効にする。鍵は `phc_` で始まるプロジェクトキーをビルド時に `VRCT_TELEMETRY_APP_KEY` で埋め込み、鍵のないビルドは何も送らない。
 
 ## 契約テスト
 

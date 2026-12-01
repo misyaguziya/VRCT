@@ -1,17 +1,16 @@
 import styles from "./RadioButton.module.scss";
 import clsx from "clsx";
-import { useI18n } from "@useI18n";
 
 export const RadioButton = (props) => {
-    const { t } = useI18n();
     const has_desc = props.options.some((option) => Boolean(option.desc));
     const containerClass = clsx(styles.container, {
         [styles.column]: props.column === true,
+        [styles.cards]: props.cards,
         [styles.has_desc]: has_desc,
     });
 
     return (
-        <div className={containerClass}>
+        <div className={containerClass} role="group" aria-label={props.label}>
             {props.checked_variable.state === "pending" && <span className={styles.loader}></span>}
             {props.options.map((option) => {
                 const radioWrapperClass = clsx(styles.radio_button_container, {
@@ -41,16 +40,14 @@ export const RadioButton = (props) => {
                                 )}
                                 <div className={styles.label_heading_wrapper}>
                                     <p className={styles.radio_button_label}>{option.label}</p>
-                                    {option.capacity && (
-                                        <span className={styles.capacity_label}>{option.capacity}</span>
-                                    )}
+                                    {option.tag && <span className={styles.tag}>{option.tag}</span>}
                                 </div>
                             </div>
                             {option.desc && (
                                 <p className={styles.radio_button_desc}>{option.desc}</p>
                             )}
                         </label>
-                        {props.ChildComponent && <props.ChildComponent option={option} {...props} />}
+                        {option.action}
                     </div>
                 );
             })}

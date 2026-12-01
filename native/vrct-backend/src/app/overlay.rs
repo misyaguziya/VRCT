@@ -121,6 +121,8 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
 pub struct Overlays {
     pub overlay: Mutex<Overlay>,
     pub image: Mutex<OverlayImage>,
+    /// read without the overlay's lock (its stop holds it up to 5 s)
+    trigger_level: vrct_overlay::overlay::TriggerLevel,
     fonts: std::path::PathBuf,
     /// shutdown began: the overlay's events (its stop told as SteamVR gone) are not told any more
     shutting_down: std::sync::atomic::AtomicBool,
@@ -172,7 +174,8 @@ impl Overlays {
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
-        Self { overlay: Mutex::new(overlay), image: Mutex::new(OverlayImage::new(&fonts)), fonts, shutting_down: Default::default() }
+        let trigger_level = overlay.keyboard_trigger_level();
+        Self { overlay: Mutex::new(overlay), image: Mutex::new(OverlayImage::new(&fonts)), trigger_level, fonts, shutting_down: Default::default() }
     }
 }
 
@@ -293,6 +296,7 @@ pub fn sync_overlay_running(app: &App) -> Result<()> {
     o.set_keyboard_locked(app.config.get_bool("KEYBOARD_LOCKED"));
     o.set_laser_pitch(app.config.get("OVERLAY_VR_LASER_PITCH").as_f64().unwrap_or(vrct_overlay::overlay::LASER_PITCH_UP_DEG));
     o.set_shortcut(shortcut_of(app));
+    o.set_keyboard_trigger_depth(trigger_depth_of(app));
     o.set_launcher_auto_hide(app.config.get_bool("OVERLAY_VR_LAUNCHER_AUTO_HIDE"));
     // the VR UI's keyboard: its dictionaries made ready (once; not stopped when it goes off) when
     // SteamVR is already connected, else once it connects (Event::SteamVr)
@@ -730,6 +734,28 @@ pub fn set_keyboard_shortcut(app: &App, data: Data) -> Result<Reply> {
     Ok(reply)
 }
 
+/// KEYBOARD_TRIGGER_DEPTH for the overlay: None (0) keeps SteamVR's click
+fn trigger_depth_of(app: &App) -> Option<u8> {
+    app.config.get("KEYBOARD_TRIGGER_DEPTH").as_u64().filter(|&p| p > 0).and_then(|p| u8::try_from(p).ok())
+}
+
+pub fn get_keyboard_trigger_depth(app: &App, _: Data) -> Result<Reply> {
+    current(app, "KEYBOARD_TRIGGER_DEPTH")
+}
+
+/// How deep the trigger is pulled to press the keyboard's keys: 0 (SteamVR's click) or 5–95 %
+/// (applied at once)
+pub fn set_keyboard_trigger_depth(app: &App, data: Data) -> Result<Reply> {
+    let reply = super::basic::validated(app, "KEYBOARD_TRIGGER_DEPTH", data.unwrap_or(Value::Null))?;
+    overlay(app).set_keyboard_trigger_depth(trigger_depth_of(app));
+    Ok(reply)
+}
+
+/// The deeper of the two triggers now (percent), for the depth setting's meter; None when not read
+pub fn get_keyboard_trigger_level(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(json!(app.model.overlays.trigger_level.get())))
+}
+
 /// The time now in ms since 1970
 fn chrono_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
@@ -817,6 +843,28 @@ mod bindings_tests {
         // outside the widths a grab can make: refused, kept as it was
         assert!(super::position_changed(&app, super::KEYBOARD, None, position(5.0)).is_err());
         assert_eq!(app.config.get("KEYBOARD_WIDTH"), serde_json::json!(0.846));
+    }
+    #[test]
+    fn the_trigger_depth_is_steamvr_or_5_to_95_percent() {
+        use serde_json::json;
+        let app = super::super::test_app(0);
+        assert_eq!(super::get_keyboard_trigger_depth(&app, None).unwrap().result, json!(0));
+        assert_eq!(super::trigger_depth_of(&app), None);
+        for ok in [5, 40, 95, 0] {
+            assert_eq!(super::set_keyboard_trigger_depth(&app, Some(json!(ok))).unwrap().status, 200, "{ok}");
+            assert_eq!(app.config.get("KEYBOARD_TRIGGER_DEPTH"), json!(ok));
+        }
+        app.config.set("KEYBOARD_TRIGGER_DEPTH", json!(40)).unwrap();
+        assert_eq!(super::trigger_depth_of(&app), Some(40));
+        for bad in [json!(4), json!(96), json!(100), json!(-1), json!(25.5), json!("40"), json!(true), serde_json::Value::Null] {
+            assert_ne!(super::set_keyboard_trigger_depth(&app, Some(bad.clone())).unwrap().status, 200, "{bad}");
+            assert_eq!(app.config.get("KEYBOARD_TRIGGER_DEPTH"), json!(40));
+        }
+        // not connected to SteamVR: no level
+        assert_eq!(super::get_keyboard_trigger_level(&app, None).unwrap().result, serde_json::Value::Null);
+        // answered while the overlay is held (its stop holds it up to 5 s)
+        let _held = super::overlay(&app);
+        assert_eq!(super::get_keyboard_trigger_level(&app, None).unwrap().result, serde_json::Value::Null);
     }
     #[test]
     fn steamvr_connected_is_told_and_the_vr_ui_off_prepares_nothing() {

@@ -3,3 +3,6 @@
     flex-direction: column;
     gap: 6.4rem;
 }
+.services, .connection { display: grid; gap: 1.2rem; }
+.connection { margin-top: 1.2rem; }
+.desc { color: var(--dark_500_color); font-size: 1.2rem; line-height: 1.6; }

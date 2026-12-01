@@ -426,6 +426,11 @@ pub fn set_mic_word_filter(app: &App, data: Data) -> Result<Reply> {
     current(app, "MIC_WORD_FILTER")
 }
 
+pub fn set_transcription_hint_words(app: &App, data: Data) -> Result<Reply> {
+    app.config.set("TRANSCRIPTION_HINT_WORDS", json!(unique(&data_or_null(data))?))?;
+    current(app, "TRANSCRIPTION_HINT_WORDS")
+}
+
 /// startLogger: logs/<start time>.log
 pub fn start_logger(app: &App) -> Result<()> {
     let dir = app.config.env().path_local.join("logs");
@@ -451,10 +456,80 @@ pub fn set_disable_logger_feature(app: &App, _: Data) -> Result<Reply> {
     current(app, "LOGGER_FEATURE")
 }
 
+/// The weight download host as a label (telemetry: whether the mirror fails more)
+fn download_source(endpoint: &str) -> &'static str {
+    if endpoint.contains("hf-mirror.com") { "hf-mirror" } else if endpoint.contains("huggingface.co") { "huggingface" } else { "other" }
+}
+
+fn telemetry_start_props(app: &App) -> Value {
+    let vendor = |name| {
+        let selected = app.config.get(name);
+        match (selected["device"].as_str(), selected["vendor"].as_str()) {
+            (Some("cuda"), Some("amd")) => "amd",
+            (Some("cuda"), Some("nvidia")) => "nvidia",
+            _ => "cpu",
+        }
+    };
+    let tab = app.config.get_str("SELECTED_TAB_NO");
+    let category = |selected: &Value, list| {
+        let allowed = app.config.get(list);
+        allowed.as_array().and_then(|items| items.iter().find(|item| *item == selected))
+            .cloned().unwrap_or_else(|| json!("unknown"))
+    };
+    let engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
+    let overlay = ["OVERLAY_SMALL_LOG", "OVERLAY_LARGE_LOG", "OVERLAY_VR_PANEL"]
+        .iter().any(|key| app.config.get_bool(key));
+    // Config values sent as labels: short names only, never free text
+    let label = |value: &Value| match value.as_str() {
+        Some(s) if !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || " ()-_.".contains(c)) => json!(s),
+        _ => json!("unknown"),
+    };
+    let targets: Vec<String> = app.config.get("SELECTED_TARGET_LANGUAGES")[&tab].as_object().into_iter().flatten()
+        .filter(|(_, v)| v["enable"] == json!(true))
+        .map(|(_, v)| label(&v["language"]).as_str().unwrap_or_default().to_string())
+        .collect();
+    let hint_words = match app.config.get("TRANSCRIPTION_HINT_WORDS") {
+        Value::Array(words) => !words.is_empty(),
+        Value::String(words) => !words.trim().is_empty(),
+        _ => false,
+    };
+    let vram = match crate::compute::max_vram_gib() {
+        None | Some(0) => "none",
+        Some(..=7) => "<8",
+        Some(8..=11) => "8-11",
+        Some(_) => "12+",
+    };
+    let form = app.config.get_str("OVERLAY_VR_PANEL_FORM");
+    json!({
+        // A: which features are on at startup (OCR and VR keyboard use: ocr_count / keyboard_count in session_summary)
+        "overlay_small": app.config.get_bool("OVERLAY_SMALL_LOG"),
+        "overlay_large": app.config.get_bool("OVERLAY_LARGE_LOG"),
+        "overlay_vr_panel": app.config.get_bool("OVERLAY_VR_PANEL"),
+        "vr_panel_form": if ["history", "multi_line", "single_line"].contains(&form.as_str()) { form.as_str() } else { "unknown" },
+        "obs_browser_source": app.config.get_bool("OBS_BROWSER_SOURCE"),
+        "websocket_server": app.config.get_bool("WEBSOCKET_SERVER"),
+        "send_to_vrchat": app.config.get_bool("SEND_MESSAGE_TO_VRC"),
+        "hint_words": hint_words,
+        // B: languages, models and the GPU memory class
+        "source_language": label(&app.config.get("SELECTED_YOUR_LANGUAGES")[&tab]["1"]["language"]),
+        "target_languages": targets.join(","),
+        "whisper_weight": label(&app.config.get("WHISPER_WEIGHT_TYPE")),
+        "ctranslate2_weight": label(&app.config.get("CTRANSLATE2_WEIGHT_TYPE")),
+        "vram": vram,
+        "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
+        "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
+        "translation_engine": category(&engines[tab], "SELECTABLE_TRANSLATION_ENGINE_LIST"),
+        "transcription_engine": category(&app.config.get("SELECTED_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "ui_language": category(&app.config.get("UI_LANGUAGE"), "SELECTABLE_UI_LANGUAGE_LIST"),
+        "vr_overlay": if overlay { "on" } else { "off" },
+    })
+}
+
 /// telemetryInit: the state is kept beside config.json
 pub fn telemetry_init(app: &App, enabled: bool) {
     let path = app.config.env().path_local.join("telemetry_state.json");
-    app.model.telemetry.init(enabled, &app.config.get_str("VERSION"), Some(&path));
+    let props = if enabled { telemetry_start_props(app) } else { Value::Null };
+    app.model.telemetry.init(enabled, &app.config.get_str("VERSION"), Some(&path), props);
 }
 
 pub fn set_enable_telemetry(app: &App, _: Data) -> Result<Reply> {
@@ -468,7 +543,7 @@ pub fn set_enable_telemetry(app: &App, _: Data) -> Result<Reply> {
 pub fn set_disable_telemetry(app: &App, _: Data) -> Result<Reply> {
     if app.config.get_bool("ENABLE_TELEMETRY") {
         app.config.set("ENABLE_TELEMETRY", json!(false))?;
-        app.model.telemetry.shutdown();
+        telemetry_init(app, false);
     }
     current(app, "ENABLE_TELEMETRY")
 }
@@ -525,6 +600,8 @@ fn run_update(app: &App, edition: &'static str, endpoint: &'static str, data: Da
         let launch = |args: &[String], cwd: &std::path::Path| {
             match std::process::Command::new(cwd.join(&args[0])).args(&args[1..]).current_dir(cwd).spawn() {
                 Ok(_) => {
+                    // a clean exit for telemetry (saves the summary, clears the running flag)
+                    let _ = app.model.telemetry.begin_shutdown();
                     platform::terminate_parent();
                     std::process::exit(0);
                 }
@@ -549,12 +626,16 @@ pub fn update_cuda_software(app: &App, data: Data) -> Result<Reply> {
     run_update(app, "gpu", "update_cuda_software", data)
 }
 
+pub fn update_amd_software(app: &App, data: Data) -> Result<Reply> {
+    run_update(app, "amd", "update_amd_software", data)
+}
+
 // ------------------------------------------------------------------------------------ weights
 
 /// ctranslate2.Translator(path, compute_type=getBestComputeType("cpu", 0)) loads
 fn ct2_loads(path: &std::path::Path) -> bool {
     let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
-                                         compute_type: crate::compute::best_compute_type("cpu", 0),
+                                         compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
                                          inter_threads: 1, intra_threads: 0 };
     vrct_ct2::Translator::new(path, &config).is_ok()
 }
@@ -673,7 +754,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             }
         };
         let failed = |reason: Option<&str>| {
-            let mut details = json!({"weight_type": m.id});
+            let mut details = json!({"weight_type": m.id, "source": download_source(&app.config.get_str("HF_ENDPOINT"))});
             if let Some(reason) = reason {
                 details["reason"] = json!(reason);
             }
@@ -853,6 +934,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn telemetry_uses_only_selected_categories() {
+        let app = super::super::test_app(9);
+        let defaults = telemetry_start_props(&app);
+        assert_eq!(defaults["device"], "cpu");
+        assert_eq!(defaults["vr_overlay"], "off");
+        app.config.set("SELECTED_TAB_NO", json!("2")).unwrap();
+        app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"CTranslate2", "2":"DeepL_API", "3":"CTranslate2"})).unwrap();
+        app.config.set("UI_LANGUAGE", json!("ja")).unwrap();
+        app.config.set("OVERLAY_VR_PANEL", json!(true)).unwrap();
+        for (key, vendor) in [("SELECTED_TRANSLATION_COMPUTE_DEVICE", "amd"), ("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE", "nvidia")] {
+            app.config.put(key, json!({"device":"cuda", "vendor":vendor, "device_name":"private model"}));
+        }
+        let props = telemetry_start_props(&app);
+        let expected = json!({"device":"amd", "transcription_device":"nvidia", "translation_engine":"DeepL_API",
+            "transcription_engine":"Google", "ui_language":"ja", "vr_overlay":"on", "overlay_vr_panel": true,
+            "overlay_small": false, "vr_panel_form": "history", "hint_words": false,
+            "source_language": "Japanese", "target_languages": "English"});
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(&props[key], value, "{key}");
+        }
+        assert!(["none", "<8", "8-11", "12+"].contains(&props["vram"].as_str().unwrap()), "{props}");
+        assert!(!props.to_string().contains("private"), "{props}");
+        app.config.set("TRANSCRIPTION_HINT_WORDS", json!(["Alice"])).unwrap();
+        assert_eq!(telemetry_start_props(&app)["hint_words"], true);
+        app.config.put("SELECTED_TRANSLATION_ENGINES", json!({"2":"private text"}));
+        assert_eq!(telemetry_start_props(&app)["translation_engine"], "unknown");
+    }
+
+    #[test]
     fn a_model_already_downloading_or_unknown_is_not_started() {
         let app = super::super::test_app(9);
         // one running, asked to stop: the start-up's retry (wait) leaves the stop as it is
@@ -975,7 +1085,7 @@ mod tests {
         assert_eq!(error["status"], json!(400));
         assert_eq!(error["result"]["error_code"], json!("WEIGHT_WHISPER_DOWNLOAD"));
         assert_eq!(error["result"]["data"], Value::Null);
-        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "network"}));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "network", "source": "huggingface"}));
         assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
@@ -1021,7 +1131,7 @@ mod tests {
         let printed = ipc::take_printed();
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_speech_weight").unwrap_or_else(|| panic!("{printed:?}"));
         assert_eq!(error["result"]["error_code"], json!("WEIGHT_SPEECH_DOWNLOAD"));
-        assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "network"}));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "network", "source": "huggingface"}));
         let list = model_list(&app);
         let haas = list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(false)));

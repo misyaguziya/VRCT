@@ -794,6 +794,15 @@
       "pushes": false
     },
     {
+      "name": "get transcription_hint_words",
+      "endpoint": "/get/data/transcription_hint_words",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get auto_speaker_select",
       "endpoint": "/get/data/auto_speaker_select",
       "data": null,
@@ -1700,6 +1709,19 @@
       "pushes": false
     },
     {
+      "name": "set transcription_hint_words",
+      "endpoint": "/set/data/transcription_hint_words",
+      "data": [
+        "test",
+        "テスト",
+        "test"
+      ],
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "set speaker_record_timeout",
       "endpoint": "/set/data/speaker_record_timeout",
       "data": 4,
@@ -1840,6 +1862,15 @@
     {
       "name": "set mic word filter from a string",
       "endpoint": "/set/data/mic_word_filter",
+      "data": "abca",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set transcription hint words from a string",
+      "endpoint": "/set/data/transcription_hint_words",
       "data": "abca",
       "raw_data": null,
       "rule": "exact",
@@ -4938,7 +4969,7 @@
     },
     "/get/data/mic_avg_logprob": -0.8,
     "/get/data/mic_no_speech_prob": 0.6,
-    "/get/data/mic_vad_filter": false,
+    "/get/data/mic_vad_filter": true,
     "/get/data/mic_word_filter": [],
     "/get/data/auto_speaker_select": true,
     "/get/data/selected_speaker_device": "",
@@ -4949,7 +4980,7 @@
     "/get/data/speaker_max_phrases": 10,
     "/get/data/speaker_avg_logprob": -0.8,
     "/get/data/speaker_no_speech_prob": 0.6,
-    "/get/data/speaker_vad_filter": false,
+    "/get/data/speaker_vad_filter": true,
     "/get/data/selectable_whisper_weight_type_dict": {
       "tiny": false,
       "base": false,
@@ -5298,7 +5329,10 @@
         "placed": false
       }
     },
-    "/get/data/keyboard_shortcut": "off"
+    "/get/data/keyboard_shortcut": "off",
+    "/get/data/installed_edition": "cpu",
+    "/get/data/transcription_hint_words": [],
+    "/get/data/keyboard_trigger_depth": 0
   },
   "init_ms": 0,
   "answers": [
@@ -6779,6 +6813,15 @@
       "ms": 0
     },
     {
+      "name": "get transcription_hint_words",
+      "endpoint": "/get/data/transcription_hint_words",
+      "status": 200,
+      "result": [],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
       "name": "get auto_speaker_select",
       "endpoint": "/get/data/auto_speaker_select",
       "status": 200,
@@ -7887,6 +7930,18 @@
       "ms": 0
     },
     {
+      "name": "set transcription_hint_words",
+      "endpoint": "/set/data/transcription_hint_words",
+      "status": 200,
+      "result": [
+        "test",
+        "テスト"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
       "name": "set speaker_record_timeout",
       "endpoint": "/set/data/speaker_record_timeout",
       "status": 400,
@@ -8046,6 +8101,19 @@
     {
       "name": "set mic word filter from a string",
       "endpoint": "/set/data/mic_word_filter",
+      "status": 200,
+      "result": [
+        "a",
+        "b",
+        "c"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set transcription hint words from a string",
+      "endpoint": "/set/data/transcription_hint_words",
       "status": 200,
       "result": [
         "a",
@@ -11400,7 +11468,7 @@
         },
         "translations": [
           {
-            "message": "I met a friend at the Tokyo train station.",
+            "message": "I met a friend at the Tokyo station.",
             "transliteration": []
           },
           {

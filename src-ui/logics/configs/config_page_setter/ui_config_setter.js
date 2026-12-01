@@ -1,3 +1,4 @@
+import { transcriptionApiSettings } from "./transcriptionApis";
 import { createAtomWithHook } from "@store";
 import vr_layout from "../../../views/vr/vr_layout.json";
 
@@ -546,6 +547,31 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "speaker_max_phrases",
     },
     // Engines
+    ...transcriptionApiSettings,
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableTranscriptionEngines",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_list",
+        base_endpoint_name: "selectable_transcription_engines",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "CustomWhisperURL",
+        default_value: "",
+        ui_template_id: "input",
+        logics_template_id: "get_set",
+        base_endpoint_name: "custom_whisper_url",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "TranscriptionHintWords",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_set",
+        base_endpoint_name: "transcription_hint_words",
+    },
     {
         Category: "Transcription",
         Base_Name: "SelectedTranscriptionEngine",
@@ -987,6 +1013,15 @@ export const SETTINGS_ARRAY = [
         ui_template_id: "select",
         logics_template_id: "get_set",
         base_endpoint_name: "keyboard_shortcut",
+    },
+    {
+        // キーが反応するトリガーの深さ (0: SteamVR に任せる、5〜95: その % で押す)。VR キーボードの歯車で変える
+        Category: "Vr",
+        Base_Name: "KeyboardTriggerDepth",
+        default_value: 0,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_trigger_depth",
     },
     {
         // VR UIのログウィンドウの不透明度 (0.2〜1.0)。今の形の値。形を変えたときもバックエンドから届く

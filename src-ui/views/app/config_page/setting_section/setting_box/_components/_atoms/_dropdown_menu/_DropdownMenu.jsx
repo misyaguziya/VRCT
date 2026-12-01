@@ -94,7 +94,7 @@ export const _DropdownMenu = (props) => {
 
     const getSelectedText = () => {
         if (props.state !== "ok") return;
-        if (props.list[props.selected_id] === undefined) return props.selected_id; // [Fix me]
+        if (props.list[props.selected_id] === undefined) return props.placeholder ?? props.selected_id;
 
         return props.list[props.selected_id];
     };
@@ -102,7 +102,9 @@ export const _DropdownMenu = (props) => {
 
     return (
         <div ref={containerRef} className={styles.container}>
-            <div className={dropdown_toggle_button_class_name} onClick={toggleDropdownMenu} style={props.style}>
+            <button type="button" className={dropdown_toggle_button_class_name} aria-expanded={is_opened}
+                aria-label={props.label} aria-haspopup="listbox" disabled={props.is_disabled || props.state === "pending"}
+                onClick={toggleDropdownMenu} style={props.style}>
                 {(props.state === "pending")
                     ? <p className={styles.dropdown_selected_text}>Loading...</p>
                     : <p className={styles.dropdown_selected_text}>{getSelectedText()}</p>
@@ -111,9 +113,9 @@ export const _DropdownMenu = (props) => {
                     ? <span className={styles.loader}></span>
                     : <ArrowLeftSvg className={arrow_class_names} />
                 }
-            </div>
+            </button>
             <div className={dropdown_content_wrapper_class_name}>
-                <div ref={contentRef} className={styles.dropdown_content}>
+                <div ref={contentRef} className={styles.dropdown_content} role="listbox" aria-label={props.label}>
                     {(props.state === "ok")
                         ? Object.entries(list).map(([key, value]) => {
                             const is_selected = String(key) === String(props.selected_id);
@@ -121,15 +123,16 @@ export const _DropdownMenu = (props) => {
                                 [styles.is_selected]: is_selected,
                             });
                             return (
-                                <div
+                                <button type="button"
                                     key={key}
                                     className={value_button_class_name}
                                     onClick={() => selectValue(key)}
                                     role="option"
+                                    disabled={props.disabled_ids?.includes(key)}
                                     aria-selected={is_selected}
                                 >
-                                    <p className={styles.value_text}>{value}</p>
-                                </div>
+                                    <span className={styles.value_text}>{value}</span>
+                                </button>
                             );
                         })
                         : null

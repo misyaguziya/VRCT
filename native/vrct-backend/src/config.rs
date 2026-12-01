@@ -256,6 +256,9 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "KEYBOARD_WIDTH" => number_in(0.05, 3.0),
         // percent of the keys' own sound
         "KEYBOARD_KEY_SOUND_VOLUME" => number_in(0.0, 100.0),
+        // the trigger depth (percent) that presses the keyboard's keys; 0: SteamVR's click. Not to 100:
+        // a trigger that never reads 1.0 could then press nothing, this setting included (it is on the keyboard)
+        "KEYBOARD_TRIGGER_DEPTH" => v.as_u64().is_some_and(|n| n == 0 || (5..=95).contains(&n)),
         // the lasers tilted up from the controllers' tips (degrees), to point where VRChat's do
         "OVERLAY_VR_LASER_PITCH" => number_in(-30.0, 30.0),
         // where the weights come from (a mirror of the Hub): https only, an origin (a "/" after it is dropped where used)
@@ -432,7 +435,7 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
         "SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
             model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
         }).then(|| v.clone()),
-        "MIC_WORD_FILTER" => {
+        "MIC_WORD_FILTER" | "TRANSCRIPTION_HINT_WORDS" => {
             let mut seen = Vec::<&str>::new();
             for s in v.as_array()?.iter().filter_map(Value::as_str) {
                 if !seen.contains(&s) {
@@ -483,8 +486,12 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
             if device == "NoDevice" || (c.env.devices)().speaker.iter().any(|n| n == device) { Some(v.clone()) } else { None }
         }
         "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
-            v.is_object().then_some(())?;
-            c.env.compute_devices.iter().any(|d| py_eq(d, v)).then(|| v.clone())
+            let mut device = v.clone();
+            // Saved GPU selections before the vendor field were all NVIDIA.
+            if device["device"] == "cuda" && device.get("vendor").is_none() {
+                device["vendor"] = json!("nvidia");
+            }
+            c.env.compute_devices.iter().find(|d| py_eq(d, v) || py_eq(d, &device)).cloned()
         }
         _ => panic!("no check for {name}"),
     }
@@ -514,7 +521,11 @@ impl Config {
                 "PATH_CONFIG" => json!(env.path_local.join("config.json").to_string_lossy()),
                 "PATH_LOGS" => json!(env.path_local.join("logs").to_string_lossy()),
                 "SELECTABLE_COMPUTE_DEVICE_LIST" => json!(env.compute_devices),
-                "COMPUTE_MODE" => json!(if env.compute_devices.iter().any(|d| d["device"] == "cuda") { "cuda" } else { "cpu" }),
+                "COMPUTE_MODE" => json!(match env.compute_devices.iter().find(|d| d["device"] == "cuda") {
+                    Some(d) if d["vendor"] == "amd" => "amd",
+                    Some(_) => "cuda",
+                    None => "cpu",
+                }),
                 "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => env.compute_devices[0].clone(),
                 "SELECTED_MIC_HOST" => json!(env.default_mic.0),
                 "SELECTED_MIC_DEVICE" => json!(env.default_mic.1),
@@ -759,6 +770,26 @@ mod tests {
     }
 
     #[test]
+    fn gpu_mode_and_saved_selection() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-gpu-{}", std::process::id()));
+        let old = json!({"device": "cuda", "device_index": 0, "device_name": "GPU", "compute_types": ["auto", "float32"]});
+        for (vendor, mode) in [("amd", "amd"), ("nvidia", "cuda")] {
+            let mut env = env(&dir);
+            let mut gpu = old.clone();
+            gpu["vendor"] = json!(vendor);
+            env.compute_devices.push(gpu.clone());
+            let config = Config::new(env);
+            assert_eq!(config.get("COMPUTE_MODE"), mode);
+            let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
+            assert_eq!(config.set(key, old.clone()).is_ok(), vendor == "nvidia");
+            if vendor == "nvidia" {
+                assert_eq!(config.get(key), gpu);
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn checks_like_python() {
         let dir = std::env::temp_dir().join(format!("vrct-config-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -800,8 +831,10 @@ mod tests {
         assert_eq!(c.get("OVERLAY_LARGE_LOG_SETTINGS")["locked"], json!(true));
         c.set("OVERLAY_LARGE_LOG_SETTINGS", with(json!("yes"))).unwrap();
         assert_eq!(c.get("OVERLAY_LARGE_LOG_SETTINGS")["locked"], json!(true));
-        assert_eq!(c.set("MIC_WORD_FILTER", json!(["a", 1, "a", "b"])), Ok(()));
-        assert_eq!(c.get("MIC_WORD_FILTER"), json!(["a", "b"]));
+        for name in ["MIC_WORD_FILTER", "TRANSCRIPTION_HINT_WORDS"] {
+            assert_eq!(c.set(name, json!(["a", 1, "a", "b"])), Ok(()));
+            assert_eq!(c.get(name), json!(["a", "b"]));
+        }
         // the Rust backend's devices: PortAudio hosts move to WASAPI, an MME name cut at 31 characters
         c.set("SELECTED_MIC_HOST", json!("MME")).unwrap();
         assert_eq!(c.get("SELECTED_MIC_HOST"), json!("Windows WASAPI"));

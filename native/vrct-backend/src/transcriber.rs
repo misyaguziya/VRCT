@@ -10,8 +10,6 @@ use vrct_audio::audioop;
 use vrct_whisper::{TranscribeOptions, WhisperModel};
 
 const MAX_PHRASE_DURATION_SECONDS: f64 = 15.0;
-const VAD_PRE_PAD_MS: f64 = 300.0;
-const VAD_POST_PAD_MS: f64 = 500.0;
 /// Phrases skipped in a row for a transient failure before the session stops as for any other
 const MAX_TRANSIENT_FAILURES: u32 = 5;
 
@@ -83,6 +81,13 @@ pub struct Transcriber {
 /// What a candidate language gave: (text, confidence, no need to try the others)
 type Heard = (String, f64, bool);
 
+/// TRANSCRIPTION_HINT_WORDS as Whisper's initial prompt, joined the way the language writes lists
+fn whisper_initial_prompt(words: &[&str], language: &str) -> Option<String> {
+    let separator = if matches!(language, "ja" | "zh" | "yue") { "、" } else { ", " };
+    let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
+    (!words.is_empty()).then(|| words.join(separator))
+}
+
 impl Transcriber {
     #[allow(clippy::too_many_arguments)]
     pub fn new(label: &'static str, speaker: bool, recorder: &Recorder, phrase_timeout: f64, max_phrases: usize, vad: bool,
@@ -124,7 +129,7 @@ impl Transcriber {
         if !self.speaker || channels == 1 {
             return Ok(raw.clone());
         }
-        if raw.len() % (2 * channels) != 0 {
+        if !raw.len().is_multiple_of(2 * channels) {
             return Err("invalid speaker PCM frame".into());
         }
         if channels == 2 {
@@ -137,7 +142,7 @@ impl Transcriber {
     /// One candidate language
     #[allow(clippy::too_many_arguments)]
     fn transcribe_one(&mut self, languages: &Languages, pcm: &[u8], language: &str, country: &str, avg_logprob: f64,
-                      no_speech_prob: f64, no_repeat_ngram_size: usize, force: bool) -> Result<Heard, AsrError> {
+                      no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str], force: bool) -> Result<Heard, AsrError> {
         let at_16k = || audioop::convert(pcm, self.sample_rate, 2, 16000, 2).map_err(String::from);
         let code = |engine: &str| languages.code(language, country, engine).map(String::from)
             .ok_or_else(|| format!("KeyError: {language}/{country}/{engine}"));
@@ -173,10 +178,11 @@ impl Transcriber {
                 Ok((text, confidence, false))
             }
             Engine::Whisper(model) => {
-                let audio: Vec<f32> = at_16k()?.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+                let audio: Vec<f32> = at_16k()?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
                 let wanted = code("Whisper")?;
                 let options = TranscribeOptions {
                     language: force.then(|| wanted.clone()),
+                    initial_prompt: whisper_initial_prompt(hint_words, &wanted),
                     log_prob_threshold: Some(avg_logprob),
                     no_speech_threshold: Some(no_speech_prob),
                     without_timestamps: true,
@@ -203,8 +209,10 @@ impl Transcriber {
     /// _finalizeAndTranscribe: Err is the ASR failure that stops the session (an engine failed and
     /// nothing was heard). A send that failed only for transient reasons is skipped instead,
     /// until MAX_TRANSIENT_FAILURES phrases in a row had one.
+    #[allow(clippy::too_many_arguments)]
     fn finalize_and_transcribe(&mut self, languages: &Languages, candidates: &[(String, String)], avg_logprob: f64,
-                               no_speech_prob: f64, no_repeat_ngram_size: usize, log: &dyn Fn(String)) -> Result<bool, Failure> {
+                               no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
+                               log: &dyn Fn(String)) -> Result<bool, Failure> {
         if !matches!(self.engine, Engine::Whisper(_)) {
             self.last_recognition_error = false;
         }
@@ -222,7 +230,7 @@ impl Transcriber {
                 let force = candidates.len() == 1;
                 for (language, country) in candidates {
                     let t = Instant::now();
-                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, no_repeat_ngram_size, force) {
+                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, force) {
                         Err(e) => {
                             let e = match e {
                                 AsrError::Transient(e) => e,
@@ -288,36 +296,18 @@ impl Transcriber {
         Ok(true)
     }
 
-    /// transcribeAudioQueue: the queued phrases gathered and sent as the phrase grows, every engine
-    /// as Python's Google (real time first, the user's choice; Python's develop sends the other
-    /// engines once per complete phrase): each time the queue empties, and once more when the
-    /// phrase completes (a pause of phrase_timeout, 15 s of speech, VAD's natural end) if the last
-    /// part was not sent yet. True when something was sent.
-    // `unsent` is read in the energy path only (the macros set it in both)
-    #[allow(unused_assignments, clippy::too_many_arguments)]
+    /// Send each complete VAD region once. Energy phrases are sent as they grow and finalized
+    /// after a pause or the duration limit. Returns true when something was sent.
+    #[allow(clippy::too_many_arguments)]
     pub fn transcribe_queue(&mut self, recorder: &Recorder, languages: &Languages, candidates: &[(String, String)],
-                            avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize,
+                            avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
                             log: &dyn Fn(String)) -> Result<bool, Failure> {
         let mut transcribed = false;
-        let mut unsent = false;
         let kind = if self.speaker { "speaker" } else { "mic" };
         macro_rules! send_current {
             () => {{
-                if self.last_sample.is_empty() {
-                    false
-                } else {
-                    let original = self.last_sample.clone();
-                    if self.vad {
-                        let per_ms = self.sample_rate as f64 * 2.0 / 1000.0;
-                        let mut padded = vec![0u8; (per_ms * VAD_PRE_PAD_MS) as usize];
-                        padded.extend_from_slice(&original);
-                        padded.extend(std::iter::repeat_n(0u8, (per_ms * VAD_POST_PAD_MS) as usize));
-                        self.last_sample = padded;
-                    }
-                    let result = self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, log);
-                    self.last_sample = original;
-                    result?
-                }
+                !self.last_sample.is_empty()
+                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, log)?
             }};
         }
         macro_rules! finalize {
@@ -327,31 +317,16 @@ impl Transcriber {
                 }
                 self.last_sample.clear();
                 self.phrase_started = None;
-                unsent = false;
             }};
         }
         if self.vad {
             while let Some(phrase) = recorder.take_phrase() {
-                self.phrase_started.get_or_insert(phrase.at);
-                self.last_sample.extend_from_slice(&phrase.pcm);
-                self.last_spoken = Some(phrase.at);
+                self.phrase_started = Some(phrase.at);
+                self.last_sample = phrase.pcm;
                 let seconds = self.buffered_seconds();
                 let reason = phrase.reason.unwrap_or("None");
-                let bytes = self.last_sample.len();
-                if reason != "max_duration" {
-                    log(format!("[VAD-merge][{kind}] finalize reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                    finalize!();
-                } else if seconds >= MAX_PHRASE_DURATION_SECONDS {
-                    log(format!("[VAD-merge][{kind}] safety-net finalize reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                    finalize!();
-                } else if !recorder.has_phrase() {
-                    log(format!("[VAD-merge][{kind}] interim-send ({}) reason={reason:?} accumulated={seconds:.2}s bytes={bytes}", self.engine.name()));
-                    if send_current!() {
-                        transcribed = true;
-                    }
-                } else {
-                    log(format!("[VAD-merge][{kind}] accumulate reason={reason:?} accumulated={seconds:.2}s bytes={bytes}"));
-                }
+                log(format!("[VAD][{kind}] finalize reason={reason} seconds={seconds:.2}"));
+                finalize!();
                 if transcribed {
                     return Ok(true);
                 }
@@ -359,9 +334,15 @@ impl Transcriber {
             std::thread::sleep(Duration::from_millis(10));
             return Ok(false);
         }
+        let mut unsent = false;
         let timeout = Duration::from_secs_f64(self.phrase_timeout.max(0.0));
         while let Some(phrase) = recorder.take_phrase() {
-            if self.last_spoken.is_some_and(|last| phrase.at.saturating_duration_since(last) > timeout) {
+            // The pause is from the end of the last speech to the start of this one, not between
+            // deliveries: a piece cut at the record timeout arrives that long after the last, so
+            // speech going on would otherwise be split at every piece. The quiet the pieces keep
+            // around the speech counts as pause.
+            let (voice_start, voice_end) = phrase.voice.unwrap_or((phrase.at, phrase.at));
+            if self.last_spoken.is_some_and(|last| voice_start.saturating_duration_since(last) > timeout) {
                 if !unsent {
                     self.last_sample.clear();
                     self.phrase_started = None;
@@ -371,10 +352,11 @@ impl Transcriber {
             }
             self.phrase_started.get_or_insert(phrase.at);
             self.last_sample.extend_from_slice(&phrase.pcm);
-            self.last_spoken = Some(phrase.at);
+            self.last_spoken = Some(voice_end);
             unsent = true;
             if self.buffered_seconds() >= MAX_PHRASE_DURATION_SECONDS {
                 finalize!();
+                unsent = false;
             } else if !recorder.has_phrase() {
                 if send_current!() {
                     transcribed = true;
@@ -385,7 +367,9 @@ impl Transcriber {
                 return Ok(true);
             }
         }
-        if !self.last_sample.is_empty() && self.last_spoken.is_some_and(|last| last.elapsed() > timeout) {
+        // not while the next piece is being recorded or waits: that is speech, not a pause
+        if !self.last_sample.is_empty() && self.last_spoken.is_some_and(|last| last.elapsed() > timeout)
+            && !recorder.is_recording() && !recorder.has_phrase() {
             if !unsent {
                 self.last_sample.clear();
                 self.phrase_started = None;
@@ -430,6 +414,19 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn whisper_hint_words_use_the_candidate_language_separator() {
+        let words = ["A", "B"];
+        for language in ["ja", "zh", "yue"] {
+            assert_eq!(whisper_initial_prompt(&words, language).as_deref(), Some("A、B"));
+        }
+        assert_eq!(whisper_initial_prompt(&words, "en").as_deref(), Some("A, B"));
+        assert_eq!(whisper_initial_prompt(&[], "ja"), None);
+        // blank words are not hints
+        assert_eq!(whisper_initial_prompt(&["", " "], "ja"), None);
+        assert_eq!(whisper_initial_prompt(&["", " A "], "en").as_deref(), Some("A"));
+    }
 
     /// A server answering the requests with `statuses` in order (200 has Google's "nothing heard")
     fn server(statuses: &[u16]) -> String {
@@ -477,7 +474,7 @@ mod tests {
         let candidates: Vec<(String, String)> = candidates.iter()
             .map(|l| (l.to_string(), if *l == "Japanese" { "Japan" } else { "United States" }.to_string())).collect();
         let lines = RefCell::new(vec![]);
-        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, 0, &|l| lines.borrow_mut().push(l));
+        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, 0, &[], &|l| lines.borrow_mut().push(l));
         (result, lines.into_inner())
     }
 
@@ -785,7 +782,7 @@ mod tests {
         // a failure on this PC (a candidate language the engine does not have)
         let mut t = google(&server(&[]));
         let languages = Languages::new(serde_json::json!({}));
-        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, 0, &|_| ()), STOPPED);
+        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, 0, &[], &|_| ()), STOPPED);
     }
 
     #[test]

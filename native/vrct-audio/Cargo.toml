@@ -35,3 +35,10 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # The recording devices (WASAPI); the Rust backend builds with it
 devices = ["dep:cpal", "dep:windows", "dep:windows-core"]
 
+[[example]]
+name = "devices"
+required-features = ["devices"]
+
+[[example]]
+name = "endpoints"
+required-features = ["devices"]

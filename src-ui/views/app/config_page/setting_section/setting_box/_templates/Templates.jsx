@@ -1,7 +1,7 @@
 import clsx from "clsx";
 
 import styles from "./Templates.module.scss";
-import { useStore_IsOpenedDropdownMenu, useStore_IsBreakPoint } from "@store";
+import { useStore_IsBreakPoint } from "@store";
 import {
     LabelComponent,
     DropdownMenu,
@@ -17,7 +17,7 @@ import {
     ActionButton,
     WordFilter,
     WordFilterListToggleComponent,
-    DownloadModels,
+    ModelSelector,
     MessageFormat,
     ConnectionCheckButton,
 } from "../_components";
@@ -44,10 +44,9 @@ export const MultiDropdownMenuContainer = (props) => {
     );
 };
 
-const TemplatesContainerWrapper = ({
+export const TemplatesContainerWrapper = ({
     children,
     add_break_point = true,
-    flex_column = false,
     remove_border_bottom = false,
     setting_id,
     label,
@@ -57,7 +56,6 @@ const TemplatesContainerWrapper = ({
 
     const container_class = clsx(styles.container, {
         [styles.is_break_point]: add_break_point && currentIsBreakPoint.data,
-        [styles.flex_column]: flex_column,
         [styles.remove_border_bottom]: remove_border_bottom,
     });
 
@@ -78,7 +76,6 @@ const TemplatesContainerWrapper = ({
 const CommonContainer = ({
     label_type = "label_component",
     add_break_point = true,
-    flex_column = false,
     remove_border_bottom = false,
     Component,
     setting_id,
@@ -90,7 +87,6 @@ const CommonContainer = ({
 
     const container_wrapper_props = {
         add_break_point: add_break_point,
-        flex_column: flex_column,
         remove_border_bottom: remove_border_bottom,
         setting_id: target_setting_id,
         label: props.label,
@@ -185,8 +181,8 @@ export const WordFilterContainer = (props) => {
     );
 };
 
-export const DownloadModelsContainer = (props) => (
-    <CommonContainer Component={DownloadModels} {...props} />
+export const ModelSelectorContainer = (props) => (
+    <CommonContainer Component={ModelSelector} {...props} />
 );
 
 export const LabelOnlyContainer = (props) => (

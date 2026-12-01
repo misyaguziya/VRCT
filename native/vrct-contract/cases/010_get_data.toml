@@ -363,6 +363,10 @@ name = "get mic_word_filter"
 endpoint = "/get/data/mic_word_filter"
 
 [[case]]
+name = "get transcription_hint_words"
+endpoint = "/get/data/transcription_hint_words"
+
+[[case]]
 name = "get auto_speaker_select"
 endpoint = "/get/data/auto_speaker_select"
 

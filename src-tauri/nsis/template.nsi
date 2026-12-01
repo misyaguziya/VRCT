@@ -132,6 +132,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Var DropListLanguages
 Var SelectedLangage
 Var DialogChooseLanguage
+Var UILang ; set from /UILANG= in .onInit; declared here, before its first use
 Page custom PageChooseLanguage PageLeaveChooseLanguage
 Function PageChooseLanguage
     !insertmacro MUI_HEADER_TEXT "Initial Settings" "Set the language of the VRCT UI (can be changed later)."
@@ -171,34 +172,12 @@ Function PageChooseLanguage
     ${EndIf}
     nsDialogs::Show
 FunctionEnd
+; PageLeaveChooseLanguage is defined after the languages (it uses ${LANG_*})
 
-Function PageLeaveChooseLanguage
-    ; When the user picks a language here, apply it to the rest of the
-    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
-    ; Pages already rendered before this one stay in their prior language;
-    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
-    ${NSD_GetText} $DropListLanguages $0
-    ${If} "English" == $0
-        StrCpy $SelectedLangage "en"
-        StrCpy $LANGUAGE ${LANG_ENGLISH}
-    ${ElseIf} "日本語" == $0
-        StrCpy $SelectedLangage "ja"
-        StrCpy $LANGUAGE ${LANG_JAPANESE}
-    ${ElseIf} "한국어" == $0
-        StrCpy $SelectedLangage "ko"
-        StrCpy $LANGUAGE ${LANG_KOREAN}
-    ${ElseIf} "繁體中文" == $0
-        StrCpy $SelectedLangage "zh-Hant"
-        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
-    ${ElseIf} "简体中文" == $0
-        StrCpy $SelectedLangage "zh-Hans"
-        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
-    ${EndIf}
-FunctionEnd
-
-; 4-2. Choose CPU/GPU edition page
+; 4-2. Choose CPU, NVIDIA or AMD edition
 Var RadioCpuEdition
 Var RadioGpuEdition
+Var RadioAmdEdition
 Var DialogChooseEdition
 Var SelectedEdition
 Page custom PageChooseEdition PageLeaveChooseEdition
@@ -213,11 +192,15 @@ Function PageChooseEdition
 
     ${NSD_CreateRadioButton} 0 20u 100% 12u "CPU version (smaller download, works on any PC)"
     Pop $RadioCpuEdition
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "GPU version (requires an NVIDIA GPU, larger download, faster recognition)"
+    ${NSD_CreateRadioButton} 0 40u 100% 12u "NVIDIA GPU version (larger download, faster recognition)"
     Pop $RadioGpuEdition
+    ${NSD_CreateRadioButton} 0 60u 100% 24u "AMD GPU version (Radeon RX 7000 / 9000 series and Ryzen AI 300 series, needs a recent AMD driver)"
+    Pop $RadioAmdEdition
 
     ${If} $SelectedEdition == "gpu"
         SendMessage $RadioGpuEdition ${BM_SETCHECK} ${BST_CHECKED} 0
+    ${ElseIf} $SelectedEdition == "amd"
+        SendMessage $RadioAmdEdition ${BM_SETCHECK} ${BST_CHECKED} 0
     ${Else}
         SendMessage $RadioCpuEdition ${BM_SETCHECK} ${BST_CHECKED} 0
     ${EndIf}
@@ -227,8 +210,11 @@ FunctionEnd
 
 Function PageLeaveChooseEdition
     ${NSD_GetState} $RadioGpuEdition $0
+    ${NSD_GetState} $RadioAmdEdition $1
     ${If} $0 == ${BST_CHECKED}
         StrCpy $SelectedEdition "gpu"
+    ${ElseIf} $1 == ${BST_CHECKED}
+        StrCpy $SelectedEdition "amd"
     ${Else}
         StrCpy $SelectedEdition "cpu"
     ${EndIf}
@@ -246,6 +232,11 @@ FunctionEnd
 ; 4-4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installtion was detected
 Var ReinstallPageCheck
+; Used by the bundler's language files (olderOrUnknownVersionInstalled, webview2*Error),
+; so they must be declared before the language files are included
+Var ExistingVersionKind
+Var Webview2DownloadResult
+Var Webview2InstallExitCode
 Page custom PageReinstall PageLeaveReinstall
 Function PageReinstall
   ; Uninstall previous WiX installation if exists.
@@ -284,13 +275,13 @@ Function PageReinstall
   ; Compare this installar version with the existing installation
   ; and modify the messages presented to the user accordingly
   compare_version:
-  StrCpy $R4 "$(older)"
+  StrCpy $ExistingVersionKind "$(older)"
   ${If} $R7 == "wix"
     ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
   ${Else}
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${EndIf}
-  ${IfThen} $R0 == "" ${|} StrCpy $R4 "$(unknown)" ${|}
+  ${IfThen} $R0 == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $R0
   Pop $R0
@@ -306,7 +297,7 @@ Function PageReinstall
     StrCpy $R1 "$(olderOrUnknownVersionInstalled)"
     StrCpy $R2 "$(uninstallBeforeInstalling)"
     StrCpy $R3 "$(dontUninstall)"
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(choowHowToInstall)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseHowToInstall)"
     StrCpy $R5 "1"
   ; Downgrading
   ${ElseIf} $R0 == -1
@@ -317,7 +308,7 @@ Function PageReinstall
     !else
       StrCpy $R3 "$(dontUninstallDowngrade)"
     !endif
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(choowHowToInstall)"
+    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseHowToInstall)"
     StrCpy $R5 "1"
   ${Else}
     Abort
@@ -479,6 +470,32 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
+; Leave callback of the language page (4-1). Defined here because ${LANG_*}
+; only exist after MUI_LANGUAGE, which must come after the pages.
+Function PageLeaveChooseLanguage
+    ; When the user picks a language here, apply it to the rest of the
+    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
+    ; Pages already rendered before this one stay in their prior language;
+    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
+    ${NSD_GetText} $DropListLanguages $0
+    ${If} "English" == $0
+        StrCpy $SelectedLangage "en"
+        StrCpy $LANGUAGE ${LANG_ENGLISH}
+    ${ElseIf} "日本語" == $0
+        StrCpy $SelectedLangage "ja"
+        StrCpy $LANGUAGE ${LANG_JAPANESE}
+    ${ElseIf} "한국어" == $0
+        StrCpy $SelectedLangage "ko"
+        StrCpy $LANGUAGE ${LANG_KOREAN}
+    ${ElseIf} "繁體中文" == $0
+        StrCpy $SelectedLangage "zh-Hant"
+        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
+    ${ElseIf} "简体中文" == $0
+        StrCpy $SelectedLangage "zh-Hans"
+        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
+    ${EndIf}
+FunctionEnd
+
 !macro SetContext
   !if "${INSTALLMODE}" == "currentUser"
     SetShellVarContext current
@@ -499,15 +516,14 @@ FunctionEnd
 
 Var PassiveMode
 Var TargetVersion
-Var UILang
 Var SelectedChannel
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   IfErrors +2 0
     StrCpy $PassiveMode 1
 
-  ; Preselect the CPU/GPU edition page when launched from within the app
-  ; (e.g. "/EDITION=gpu" from the in-app CPU/GPU switch button). The page
+  ; Preselect the edition when launched from within the app
+  ; (/EDITION=cpu, /EDITION=gpu or /EDITION=amd). The page
   ; is still shown so the user can change their mind before installing.
   ${GetOptions} $CMDLINE "/EDITION=" $0
   IfErrors +2 0
@@ -634,6 +650,7 @@ Section WebView2
     ${If} $0 == "success"
       DetailPrint "$(webview2DownloadSuccess)"
     ${Else}
+      StrCpy $Webview2DownloadResult $0
       DetailPrint "$(webview2DownloadError)"
       Abort "$(webview2AbortError)"
     ${EndIf}
@@ -670,6 +687,7 @@ Section WebView2
     ${If} $1 == 0
       DetailPrint "$(webview2InstallSuccess)"
     ${Else}
+      StrCpy $Webview2InstallExitCode $1
       DetailPrint "$(webview2InstallError)"
       Abort "$(webview2AbortError)"
     ${EndIf}
@@ -764,17 +782,21 @@ Section Install
   !define SOFTWARE_RELEASE_REPO_BETA "ms-software/VRCT-beta"
   !define SOFTWARE_DOWNLOAD_FILENAME "VRCT.zip"
   !define SOFTWARE_DOWNLOAD_FILENAME_GPU "VRCT_cuda.zip"
+  !define SOFTWARE_DOWNLOAD_FILENAME_AMD "VRCT_amd.zip"
 
   ; Free-space budget (MiB) per edition. The compressed archive is written to
   ; %TEMP%, the extracted tree to $INSTDIR, and both exist at once during
   ; extraction, so a same-drive install needs DOWNLOAD + EXTRACT together.
   ; Measured 2026-08: VRCT.zip ~485MB / ~1.5GB unpacked; VRCT_cuda.zip
-  ; ~3461MB / ~5757MB unpacked. Values below add headroom -- re-measure and
+  ; ~3461MB / ~5757MB unpacked. AMD adds 363 MiB deflated / 975 MiB unpacked
+  ; to CPU (ct2-rocm, measured 2026-11). Values below add headroom -- re-measure and
   ; bump them when the packages grow.
   !define REQ_DOWNLOAD_MB_CPU 1024
   !define REQ_EXTRACT_MB_CPU 3072
   !define REQ_DOWNLOAD_MB_GPU 4096
   !define REQ_EXTRACT_MB_GPU 7168
+  !define REQ_DOWNLOAD_MB_AMD 1536
+  !define REQ_EXTRACT_MB_AMD 4096
 
   Var /GLOBAL i
   Var /GLOBAL cmder_dl
@@ -806,6 +828,10 @@ Section Install
     StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_GPU}"
     StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_GPU}
     StrCpy $req_extract_mb ${REQ_EXTRACT_MB_GPU}
+  ${ElseIf} $SelectedEdition == "amd"
+    StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_AMD}"
+    StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_AMD}
+    StrCpy $req_extract_mb ${REQ_EXTRACT_MB_AMD}
   ${Else}
     StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME}"
     StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_CPU}

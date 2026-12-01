@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { speechConnectionEndpoints } from "./configs/config_page_setter/transcriptionApis";
 import * as common from "@logics_common";
 import * as main from "@logics_main";
 import * as configs from "@logics_configs";
@@ -12,6 +14,7 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/initialization_progress", ns: common, hook_name: "useInitProgress", method_name: "updateInitProgress" },
     { endpoint: "/run/enable_ai_models", ns: common, hook_name: "useIsVrctAvailable", method_name: "handleAiModelsAvailability" },
     { endpoint: "/get/data/compute_mode", ns: common, hook_name: "useComputeMode", method_name: "updateComputeMode" },
+    { endpoint: "/get/data/installed_edition", ns: common, hook_name: "useComputeMode", method_name: "updateInstalledEdition" },
 
     { endpoint: "/run/update_software", ns: null, hook_name: null, method_name: null },
 
@@ -26,12 +29,14 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/vr_panel_steamvr", ns: common, hook_name: "useVrPanelSteamVr", method_name: "updateVrPanelSteamVr" },
     { endpoint: "/run/steamvr_bindings", ns: common, hook_name: "useSteamVrBindings", method_name: "receiveSteamVrBindings" },
     { endpoint: "/run/vr_panel_keyboard_shortcut", ns: common, hook_name: "useVrPanelKeyboardShortcut", method_name: "updateVrPanelKeyboardShortcut" },
+    { endpoint: "/get/data/keyboard_trigger_level", ns: common, hook_name: "useKeyboardTriggerLevel", method_name: "updateKeyboardTriggerLevel" },
     { endpoint: "/run/vr_panel_recall_log", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_recall_keyboard", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_layout_rendered", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_log_rendered", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_tooltip", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/update_cuda_software", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/update_amd_software", ns: null, hook_name: null, method_name: null },
 
     // VRキーボード: キー・候補・クリアの応答はキーボードの表示そのもの。Enter で送った結果はログにも出す
     { endpoint: "/run/keyboard_key", ns: configs, hook_name: "useVr", method_name: "updateFromBackendKeyboardState" },
@@ -138,13 +143,16 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/get/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "updateHotkeys" },
     { endpoint: "/set/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "setSuccessHotkeys" },
 
+    { endpoint: "/get/data/model_catalog", ns: configs, hook_name: "useModels", method_name: "receiveCatalog" },
+    { endpoint: "/get/data/model_list", ns: configs, hook_name: "useModels", method_name: "receiveList" },
+    { endpoint: "/delete/data/model", ns: configs, hook_name: "useModels", method_name: "receiveDeleted" },
+    { endpoint: "/run/cancel_weight_download", ns: configs, hook_name: "useModels", method_name: "receiveCanceled" },
+    { endpoint: "/get/data/hf_endpoint", ns: configs, hook_name: "useModels", method_name: "receiveSource" },
+    { endpoint: "/set/data/hf_endpoint", ns: configs, hook_name: "useModels", method_name: "receiveSource" },
+
     // // Not Implemented.
-    { endpoint: "/get/data/selectable_transcription_engines", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet. (if ai_models has not been detected, this will be blank array[]. if the ai_models are ok but just network has not connected, it'l be only ["Whisper"])
     { endpoint: "/run/shutdown", ns: null, hook_name: null, method_name: null }, // Not implemented on UI.
     { endpoint: "/get/data/selectable_release_channels", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet; release_channel options are hardcoded in Updater.jsx for now.
-    { endpoint: "/get/data/model_catalog", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
-    { endpoint: "/get/data/model_list", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
-    { endpoint: "/get/data/hf_endpoint", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet (docs/model_catalog_ui_handover.md).
 ];
 
 export const useReceiveRoutes = () => {
@@ -171,6 +179,14 @@ export const useReceiveRoutes = () => {
             }
         }
     });
+
+    // A cancel acknowledgment or terminal push may precede the worker releasing its slot.
+    const awaitingIdle = hook_results.useModels.awaitingIdle;
+    useEffect(() => {
+        if (!awaitingIdle) return;
+        const timer = setInterval(() => asyncStdoutToPython("/get/data/model_list"), 1000);
+        return () => clearInterval(timer);
+    }, [awaitingIdle]);
 
     const noop = () => {};
 
@@ -202,7 +218,15 @@ export const useReceiveRoutes = () => {
             return;
         }
 
-        if (status !== 200) receiveLanguageMutation(parsed_data, asyncStdoutToPython);
+        // Saving or clearing credentials can also change the backend's active engine.
+        if (speechConnectionEndpoints.has(endpoint) && (status === 200 || status === 400)) {
+            asyncStdoutToPython("/get/data/selectable_transcription_engines");
+            asyncStdoutToPython("/get/data/selected_transcription_engine");
+        }
+        if (status !== 200) {
+            receiveLanguageMutation(parsed_data, asyncStdoutToPython);
+            if (status !== 348 && hook_results.useModels.receiveError(parsed_data)) return;
+        }
 
         switch (status) {
             case 200:
@@ -349,9 +373,9 @@ const buildRouteMetaList = () => {
             });
             generated.push({
                 endpoint: `/run/download_${ep}`,
-                ns: namespace_module,
-                hook_name: hookName,
-                method_name: `downloaded${base}`,
+                ns: null,
+                hook_name: null,
+                method_name: null, // Boolean start acknowledgment. Completion arrives separately.
             });
             generated.push({
                 endpoint: `/get/data/${ep}`,

@@ -9,6 +9,7 @@ const VALID_TABS = [
     "appearance",
     "translation",
     "transcription",
+    "models",
     "ocr",
     // "vr",
     "others",
@@ -21,6 +22,7 @@ const TAB_LABEL_KEYS = {
     appearance: "config_page.side_menu_labels.appearance",
     translation: "config_page.side_menu_labels.translation",
     transcription: "config_page.side_menu_labels.transcription",
+    models: "config_page.side_menu_labels.models",
     ocr: "config_page.side_menu_labels.ocr",
     others: "config_page.side_menu_labels.others",
     // vr: "config_page.side_menu_labels.vr",
@@ -30,6 +32,10 @@ const TAB_LABEL_KEYS = {
 
 // 親項目（前提条件）の依存関係
 const PREREQUISITES = {
+    transcription_hint_words: {
+        parent_id: "select_transcription_engine",
+        required_label: "Whisper",
+    },
     whisper_weight_type: {
         parent_id: "select_transcription_engine",
         required_label: "Whisper",
@@ -38,6 +44,19 @@ const PREREQUISITES = {
         parent_id: "select_transcription_engine",
         required_label: "Whisper",
     },
+    // Translation services show one connection panel at a time; land on the cards when the panel is closed.
+    ...Object.fromEntries([
+        ["deepl_auth_key", "DeepL"],
+        ["plamo_auth_key", "PLaMo"], ["select_plamo_model", "PLaMo"],
+        ["gemini_auth_key", "Gemini"], ["select_gemini_model", "Gemini"],
+        ["openai_auth_key", "OpenAI"], ["select_openai_model", "OpenAI"],
+        ["groq_auth_key", "Groq"], ["select_groq_model", "Groq"],
+        ["openrouter_auth_key", "OpenRouter"], ["select_openrouter_model", "OpenRouter"],
+        ["lmstudio_connection_check", "LM Studio"], ["select_lmstudio_model", "LM Studio"],
+        ["ollama_connection_check", "Ollama"], ["select_ollama_model", "Ollama"],
+        ["openai_compatible_url", "OpenAI Compatible"], ["openai_compatible_auth_key", "OpenAI Compatible"],
+        ["select_openai_compatible_model", "OpenAI Compatible"],
+    ].map(([key, required_label]) => [key, { parent_id: "translation_services", required_label }])),
 };
 
 // オブジェクト内のすべての文字列値を再帰的に収集
@@ -78,7 +97,10 @@ export const useConfigSearch = () => {
         for (const tab of VALID_TABS) {
             const curTab = curRes[tab] || {};
             const enTab = enRes[tab] || {};
-            const allKeys = new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
+            // Index the Models sections and footer, which are the navigable settings.
+            const allKeys = tab === "models"
+                ? ["whisper_models", "ctranslate2_models", "total_size", "hf_endpoint"]
+                : new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
 
             for (const key of allKeys) {
                 const curVal = curTab[key];

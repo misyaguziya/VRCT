@@ -82,6 +82,7 @@ update_modal:
     channel_beta: "測試版"
     compute_mode_cpu: "CPU 版"
     compute_mode_cuda: "GPU 版 (CUDA)"
+    compute_mode_amd: "GPU 版 (AMD)"
     latest_label: "最新"
     install_latest_button: "更新至最新版本"
     install_button: "以此設定重新安裝"
@@ -90,7 +91,7 @@ update_modal:
     channel_label: "發布頻道"
     channel_desc: "測試版可搶先體驗新功能，但可能不穩定。"
     compute_mode_label: "裝置組建"
-    compute_mode_desc: "GPU 版可在 NVIDIA GPU 上高速運行，但需要約 5GB 的額外磁碟空間。"
+    compute_mode_desc: "GPU 版運行更快：CUDA 適用於 NVIDIA GPU，需要約 5GB 額外磁碟空間；AMD 適用於 Radeon RX 7000 及更新型號，需要約 1GB 額外磁碟空間。"
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
@@ -98,6 +99,7 @@ update_modal:
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"
     warn_cuda_extra_size: "GPU 版大約需要 5GB 的額外下載。"
+    warn_amd_extra_size: "AMD GPU 版大約需要 400MB 的額外下載。"
     warn_switch_channel: "將切換至{{channel}}頻道，之後的更新通知也將以{{channel}}為主。"
 
 config_page:
@@ -132,6 +134,7 @@ config_page:
         appearance: "外觀"
         translation: "翻譯"
         transcription: "語音辨識"
+        models: "模型"
         others: "其他"
         hotkeys: "快捷鍵"
         advanced_settings: "進階設定"
@@ -190,8 +193,28 @@ config_page:
 
     translation:
         section_label_ai_translation: "AI 翻譯 (本地)"
-        section_label_external_api: "外部翻譯 API"
-        section_label_local_llm: "本地 LLM / 相容伺服器"
+        translation_services:
+            label: "外部翻譯 API / 本地 LLM"
+            desc: "選擇要顯示設定的服務。翻譯使用的引擎在主畫面中選擇。"
+            connection: "{{service}} 連線"
+            tags:
+                api: "API"
+                local: "本機"
+            status:
+                ready: "已設定"
+                needs_key: "需要金鑰"
+                needs_connection: "未連線"
+                connected: "已連線"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 相容"
 
         ctranslate2_weight_type:
             label: "選擇離線翻譯模型"
@@ -251,6 +274,10 @@ config_page:
             connection_required:
 
     transcription:
+        transcription_hint_words:
+            label: "提示詞"
+            desc: "可為本機 Whisper 加入數十個以內的人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。"
+            placeholder: "輸入詞語，以逗號分隔多個詞"
         section_label_mic: "麥克風"
         section_label_speaker: "喇叭"
         section_label_transcription_engines: "語音辨識引擎"
@@ -264,6 +291,7 @@ config_page:
             label: "麥克風最大等待訊息數"
             desc: "轉錄後的訊息在發送前最多可以積壓的數量。超過後，最舊的訊息會被捨棄，不會發送到 VRChat。"
         mic_word_filter:
+            remove_word: "刪除「{{word}}」"
             label: "麥克風單詞過濾器"
             desc: "如果偵測到清單內的單詞，則不會發送訊息。要一次新增多個詞語，請用「,」（半形逗號）分隔。\n*重複詞語會被忽略。"
             add_button_label: "新增"
@@ -284,6 +312,30 @@ config_page:
             label: "喇叭VAD過濾器"
             desc: "偵測到靜音區間後，再將音訊發送至語音辨識。如果遊戲音效或語音聊天連續播放時轉錄停止，或顯示「語音辨識請求失敗」，請關閉此設定。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Whisper"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "免費"
+                local: "本機"
+                api: "API"
+            connection: "連線至 {{engine}}"
+            setup: "設定連線"
+            api_key: "API 金鑰"
+            key_hint:
+                OpenAI_Whisper: "輸入在 OpenAI 控制台建立的金鑰。"
+                Groq_Whisper: "輸入在 Groq Console 建立的金鑰。"
+                Deepgram: "輸入在 Deepgram Console 建立的金鑰。"
+                Custom_Whisper: "輸入語音辨識伺服器的金鑰。"
+            server_url: "伺服器 URL"
+            server_url_desc: "輸入相容於 OpenAI 的 API 基底網址，例如 http://localhost:8000/v1。"
+            api_model: "模型"
+            api_model_desc: "儲存金鑰後即可查看可用模型。"
+            api_warning: "API 引擎不使用提示詞，音訊會傳送至連線的服務。"
             label: "語音辨識使用的引擎"
         whisper_weight_type:
             label: "Whisper 模型類型"
@@ -324,7 +376,59 @@ config_page:
             label: "Speaker No Speech Prob"
             desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略。越接近0，被視為無音的片段越多，噪音引起的誤識會減少，但較小的聲音更容易被忽略。越接近1，較小的聲音也能被辨識，但更容易因無音或噪音而產生誤識。（預設值：0.6）"
 
+    models:
+        lead: "在這裡下載或刪除在這台電腦上執行的翻譯與語音辨識模型。在「翻譯」或「語音辨識」分頁中選擇要使用的模型。"
+        whisper_models: "語音辨識模型（Whisper）"
+        ctranslate2_models: "翻譯模型（CTranslate2）"
+        in_use: "使用中"
+        downloaded: "已下載"
+        not_downloaded: "尚未下載"
+        partially_downloaded: "已下載一部分"
+        downloading: "下載中"
+        downloading_model: "正在下載 {{model}} {{progress}}"
+        download_other: "下載其他模型 →"
+        no_models: "目前還沒有模型。"
+        download_in_models: "前往模型分頁下載"
+        total_size: "這台電腦上已安裝模型的總大小：{{size}}"
+        select_model: "選擇模型"
+        non_commercial: "非商用"
+        resume: "繼續下載"
+        cancel: "取消"
+        delete: "刪除"
+        error_network: "下載中斷。請檢查網路連線後重試。"
+        error_sha256: "檔案未通過 SHA-256 驗證。請確認下載來源並重新下載。"
+        error_disk_space: "磁碟空間不足。請騰出 {{size}} 後重試。"
+        error_download: "無法載入模型。請重新下載。"
+        error_in_use: "請先選取其他模型或取消下載，再刪除此模型。"
+        error_delete: "部分檔案無法刪除。請關閉使用模型的應用程式，必要時重新安裝模型。"
+        error_request: "無法送出請求。請再試一次。"
+        hf_endpoint:
+            label: "下載來源"
+            desc: "若無法連上 Hugging Face，可以使用鏡像站。所有來源的檔案都會經過驗證。"
+            url: "下載來源網址"
+            mirror: "使用 hf-mirror.com"
+        source_invalid: "請輸入 HTTPS 主機網址，可包含連接埠。請勿包含路徑、登入資訊、查詢參數或片段。"
+
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕疊加層（舊版）"
+        legacy_note: "VR UI 的日誌視窗也可以顯示單行、多行字幕。"
+        go_vr_ui: "前往 VR UI 設定"
+        section_log_window: "日誌視窗"
+        section_controls: "操作"
+        subtitle_form:
+            panel_required: "請啟用 VR UI 並連上 SteamVR，再使用此控制項。"
+            title: "日誌視窗樣式"
+            history: "依序保留並顯示訊息紀錄。"
+            multi_line: "顯示最近幾則訊息，之後淡出。"
+            single_line: "以大字顯示最新收到的一則訊息。"
+            note: "也可以在 VR 紀錄工具列切換樣式。每種樣式的設定會分別儲存。"
+            history_font: "設定原文字級，譯文會隨之縮放。"
+            subtitle_font: "設定譯文字級。原文與時間約為此字級的三分之二。"
+            display_hint: "從最後一則訊息到開始淡出的時間。"
+            fade_hint: "設為 0 秒可讓字幕持續顯示。"
+            tracker_hint: "下次切換到此樣式時，新的固定位置才會生效。"
+            recall_hint: "將日誌視窗喚回視野內。"
         single_line: "單行"
         multi_lines: "多行"
         overlay_enable: "啟用"
@@ -347,16 +451,18 @@ config_page:
         display_duration: "顯示持續時間"
         fadeout_duration: "淡出持續時間"
         common_settings: "通用設定"
-        vr_ui_beta: "VR UI（測試版）"
         tracker: "顯示追蹤器的位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "僅顯示翻譯後的訊息"
+            desc: "同時適用於 VR UI 的日誌視窗和舊版字幕疊加層。"
         vr_panel:
             label: "顯示VR UI"
             desc: "在VR中顯示手腕啟動器與視窗，可切換功能開關、查看日誌、變更語言與設定。可獨立於字幕疊加層使用。"
+            connected: "已連線到 SteamVR。"
+            waiting: "正在等待 SteamVR 啟動。"
         reset_launcher:
             label: "重設啟動器的位置與大小"
             desc: "在VR中找不到啟動器時使用。它會回到左手手腕上的預設位置與大小。"
@@ -368,11 +474,11 @@ config_page:
             not_running: "SteamVR 未執行"
             not_ready: "VR UI 尚未就緒。請在 VR UI 出現後再按一次"
             failed: "無法開啟。請檢查與 SteamVR 的連線"
+
+    others:
         voice_typing_mode:
             label:
             desc:
-
-    others:
         section_label_sounds: "音效"
         section_label_message_formats: "訊息格式"
         auto_clear_the_message_box:
@@ -578,6 +684,12 @@ vr_panel:
         shortcut_stick_double: "按兩次搖桿"
         shortcut_menu_long: "長按 B / Y"
         shortcut_menu_double: "按兩次 B / Y"
+        trigger_depth: "按鍵觸發深度"
+        trigger_depth_steamvr: "由 SteamVR 決定"
+        trigger_depth_custom: "自行調整"
+        trigger_activation: "觸發位置"
+        trigger_current: "目前按壓深度"
+        trigger_unavailable: "無法讀取"
     recall_log: "召回"
     anchor_playspace: "空間"
     anchor_left_hand: "左手"

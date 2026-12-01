@@ -4,6 +4,9 @@ use std::io::{Error, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
+mod offscreen;
+
 // WebView2は同じプロセス内の全ウィンドウで起動引数が一致している必要があるため、
 // tauri.conf.json の main ウィンドウと同じ値にする。Tauri既定の --disable-features に加えて、
 // 隠れたウィンドウの描画停止を無効にする (VRパネルは画面外に置いて撮影するため)。
@@ -30,14 +33,40 @@ fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Resu
         .build()?;
     // 画面外に置く。Windows ではビルダーの .position() が効かず既定の位置 (画面内) に出るため、
     // 作ってから動かし、動かした後で表示する (撮影のため、表示状態で画面外に置いておく)
-    let (x, y) = if desktop.is_some() { (0, 0) } else { (-10000, -10000) };
-    window.set_position(PhysicalPosition::new(x, y))?;
+    if desktop.is_some() {
+        window.set_position(PhysicalPosition::new(0, 0))?;
+    } else {
+        keep_offscreen(&window)?;
+    }
     ignore_text_scale(&window, window.scale_factor()?);
     if desktop.is_some() {
         window.set_zoom(zoom)?;
     }
     window.show()?;
     Ok(())
+}
+
+// デスクトップ全体の外に置き、モニターの構成が変わったら置き直す (offscreen.rs)。
+// 窓の見張りは窓を持つスレッド (メインのイベントループ) でしか付けられない
+#[cfg(windows)]
+fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    // 読めなければ以前の固定の位置 (窓は出して VR 画面を映す)
+    let x = offscreen::offscreen_x().unwrap_or_else(|error| {
+        startup_log(&format!("Virtual desktop width could not be read: {error}"));
+        -10000
+    });
+    window.set_position(PhysicalPosition::new(x, 0))?;
+    let hwnd = window.hwnd()?.0 as isize;
+    window.run_on_main_thread(move || {
+        if let Err(error) = offscreen::keep(windows::Win32::Foundation::HWND(hwnd as *mut _)) {
+            startup_log(&format!("VR panel could not be kept outside the desktop: {error}"));
+        }
+    })
+}
+
+#[cfg(not(windows))]
+fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    window.set_position(PhysicalPosition::new(-10000, -10000))
 }
 
 // VR画面に Windows の「テキストのサイズ」(アクセシビリティ) を反映させない。
@@ -127,11 +156,8 @@ pub fn run() {
             _ => {}
         })
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_font_list, download_zip_asset, set_vr_panel_window])
+        .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => startup_log("VRCT event loop ended"),
@@ -194,28 +220,6 @@ async fn get_font_list() -> Vec<String> {
     }
 
     font_families.into_iter().collect()
-}
-
-
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
-
-#[tauri::command]
-async fn download_zip_asset(url: String) -> Result<String, String> {
-    use reqwest;
-
-    let client = reqwest::Client::new();
-    let resp = client.get(&url)
-        .header("Accept", "application/octet-stream")
-        .send()
-        .await.map_err(|e| format!("Request error: {}", e))?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP error: {}", resp.status()));
-    }
-
-    let bytes = resp.bytes().await.map_err(|e| format!("Reading bytes error: {}", e))?;
-
-    Ok(BASE64.encode(&bytes))
 }
 
 #[cfg(test)]

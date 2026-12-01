@@ -286,7 +286,7 @@ const TranslationSettings = ({ t, openPicker }) => {
     const weights = (tl.currentCTranslate2WeightTypeStatus.data ?? [])
         .filter(w => w.is_downloaded)
         .map(w => ({ id: w.id, label: `${w.id} (${w.capacity})` }));
-    const ct2_label = t("config_page.translation.ctranslate2_weight_type.label", { ctranslate2: "CTranslate2" });
+    const ct2_label = t("config_page.translation.ctranslate2_weight_type.label");
     const selected_weight = tl.currentSelectedCTranslate2WeightType;
     return (
         <>

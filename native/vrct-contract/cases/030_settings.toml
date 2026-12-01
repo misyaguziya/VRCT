@@ -107,6 +107,11 @@ endpoint = "/set/data/mic_word_filter"
 data = ["test", "テスト", "test"]
 
 [[case]]
+name = "set transcription_hint_words"
+endpoint = "/set/data/transcription_hint_words"
+data = ["test", "テスト", "test"]
+
+[[case]]
 name = "set speaker_record_timeout"
 endpoint = "/set/data/speaker_record_timeout"
 data = 4
@@ -176,6 +181,11 @@ data = " 7 "
 [[case]]
 name = "set mic word filter from a string"
 endpoint = "/set/data/mic_word_filter"
+data = "abca"
+
+[[case]]
+name = "set transcription hint words from a string"
+endpoint = "/set/data/transcription_hint_words"
 data = "abca"
 
 [[case]]

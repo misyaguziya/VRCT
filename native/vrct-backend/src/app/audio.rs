@@ -398,7 +398,7 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
             let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
             let mut compute_type = app.config.get_str("SELECTED_TRANSCRIPTION_COMPUTE_TYPE");
             if compute_type == "auto" {
-                compute_type = crate::compute::best_compute_type(&name, index as usize);
+                compute_type = crate::compute::best_compute_type(&device).into();
             }
             let path = app.config.env().path_local.join("weights").join("whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
             Engine::Whisper(crate::transcriber::load_whisper(&path, &name, index as i32, &compute_type)?)
@@ -454,10 +454,12 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
             continue;
         }
         let x = kind.x();
+        let hints = app.config.get("TRANSCRIPTION_HINT_WORDS");
+        let hint_words: Vec<_> = hints.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let result = transcriber.transcribe_queue(&recorder, &app.model.transcription_lang, &candidates(&app, kind),
                                                   float(&app, &format!("{x}_AVG_LOGPROB")), float(&app, &format!("{x}_NO_SPEECH_PROB")),
                                                   int(&app, &format!("{x}_NO_REPEAT_NGRAM_SIZE")).max(0) as usize,
-                                                  &|l| ipc::log(l));
+                                                  &hint_words, &|l| ipc::log(l));
         if let Err(failure) = result {
             pipeline_error(&app, kind, generation, gate, failure);
             break;
@@ -518,6 +520,13 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         return Ok(());
     }
     if recognition_error {
+        // telemetry: which engine stopped or failed, at which stage (no message text)
+        let (code, stage) = match &event {
+            Event::Failure(f) => (f.code, f.stage),
+            _ => ("TRANSCRIPTION_RECOGNITION_FAILED", "asr"),
+        };
+        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage,
+            "engine": app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE")}));
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;
@@ -530,10 +539,8 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         return app.run(200, "transcription_recognition_error", payload);
     }
     match event {
-        Event::NoDevice => {
-            let message = if kind == Kind::Mic { "No mic device detected" } else { "No speaker device detected" };
-            app.run(400, "error_device", json!({"message": message, "data": null}))
-        }
+        // the same error code as the volume check, so the UI shows its device message
+        Event::NoDevice => app.run_error("error_device", if kind == Kind::Mic { "DEVICE_NO_MIC" } else { "DEVICE_NO_SPEAKER" }, Value::Null),
         // the VR keyboard's microphone: what was heard goes into its text, to be sent from there
         Event::Text(t, _) if !t.text.is_empty() && kind == Kind::Mic && super::keyboard::keyboard_dictating(app) => {
             super::keyboard::dictated(app, &t.text);
@@ -1406,10 +1413,13 @@ mod tests {
         assert_eq!(reply, Reply::ok(false));
         assert!(!app.config.get_bool("ENABLE_TRANSCRIPTION_SEND"));
         assert!(!app.audio.mic.lock().unwrap().running());
-        assert_eq!(pushes(), [(400, "/run/error_device".to_string(), json!({"message": "No mic device detected", "data": null}))]);
+        let pushes_mic = pushes();
+        assert_eq!((pushes_mic.len(), pushes_mic[0].0, pushes_mic[0].1.as_str()), (1, 400, "/run/error_device"));
+        assert_eq!(pushes_mic[0].2["error_code"], json!("DEVICE_NO_MIC"));
+        assert_eq!(pushes_mic[0].2["message"], json!("No mic device detected"));
         // the speaker the same
         assert_eq!(set_enable_transcription_receive(&app, None).unwrap(), Reply::ok(false));
-        assert_eq!(pushes()[0].2["message"], json!("No speaker device detected"));
+        assert_eq!(pushes()[0].2["error_code"], json!("DEVICE_NO_SPEAKER"));
     }
 
     #[test]

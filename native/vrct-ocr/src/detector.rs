@@ -41,7 +41,7 @@ impl BubbleDetector {
         let predictions = out[0].try_extract_tensor::<f32>()?.1;
         let mut boxes = vec![];
         let mut scores = vec![];
-        for p in predictions.chunks_exact(6) {
+        for p in predictions.as_chunks::<6>().0 {
             let score = p[4] * p[5];
             if score >= CONFIDENCE {
                 let (half_w, half_h) = (p[2] / 2.0, p[3] / 2.0);

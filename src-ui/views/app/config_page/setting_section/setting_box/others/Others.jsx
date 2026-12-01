@@ -8,6 +8,7 @@ import {
 
 import {
     useOthers,
+    useVr,
 } from "@logics_configs";
 
 import {
@@ -36,6 +37,7 @@ export const Others = () => {
                 <AutoExportMessageLogsContainer />
                 <VrcMicMuteSyncContainer />
                 <SendMessageToVrcContainer />
+                <VoiceTypingModeContainer />
             </div>
             <div>
                 <SectionLabelComponent label={t("config_page.others.section_label_sounds")} />
@@ -84,6 +86,20 @@ const SendOnlyTranslatedMessagesContainer = () => {
             label={t("config_page.others.send_only_translated_messages.label")}
             variable={currentEnableSendOnlyTranslatedMessages}
             toggleFunction={toggleEnableSendOnlyTranslatedMessages}
+        />
+    );
+};
+const VoiceTypingModeContainer = () => {
+    const { t } = useI18n();
+    const { currentVoiceTypingMode, toggleVoiceTypingMode } = useVr();
+
+    return (
+        <CheckboxContainer
+            setting_id="voice_typing_mode"
+            label={t("config_page.others.voice_typing_mode.label")}
+            desc={t("config_page.others.voice_typing_mode.desc")}
+            variable={currentVoiceTypingMode}
+            toggleFunction={toggleVoiceTypingMode}
         />
     );
 };
@@ -272,7 +288,7 @@ const TelemetryContainer = () => {
         <CheckboxContainer
             setting_id="telemetry"
             label={t("config_page.others.telemetry.label")}
-            webpage_url="https://aptabase.com/legal/privacy"
+            webpage_url="https://posthog.com/privacy"
             open_webpage_label={t("config_page.others.telemetry.aptabase_privacy_policy_label")}
             desc={t("config_page.others.telemetry.desc")}
             variable={currentTelemetry}
