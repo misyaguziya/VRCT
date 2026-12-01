@@ -210,7 +210,7 @@ pub fn set_whisper_weight_type(app: &App, data: Data) -> Result<Reply> {
 }
 
 pub fn set_speech_weight_type(app: &App, data: Data) -> Result<Reply> {
-    validated(app, "SPEECH_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))
+    super::speech::validated_restarting(app, "SPEECH_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))
 }
 
 pub fn set_selected_transcription_compute_type(app: &App, data: Data) -> Result<Reply> {

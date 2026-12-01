@@ -758,6 +758,13 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
     (bytes, partial)
 }
 
+/// The model is the one its family's setting selects and is needed: a speech.cpp model only while
+/// SPEECH_JAPANESE is on (its setting always names its one model)
+fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
+    app.config.get_str(&format!("{}_WEIGHT_TYPE", m.family.kind().to_uppercase())) == m.id
+        && (m.family != weights::Family::Speech || app.config.get_bool("SPEECH_JAPANESE"))
+}
+
 /// The catalog's models on this PC: the bytes of their folders, installed (SELECTABLE_*_DICT),
 /// a download left part way, selected, downloading
 fn model_list(app: &App) -> Value {
@@ -770,7 +777,7 @@ fn model_list(app: &App) -> Value {
             "id": m.id, "family": m.family.name(), "bytes": bytes,
             "installed": app.config.get(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_DICT"))[&m.id] == json!(true),
             "partial": partial,
-            "in_use": app.config.get_str(&format!("{upper}_WEIGHT_TYPE")) == m.id,
+            "in_use": in_use(app, m),
             "downloading": downloads.contains_key(&m.id),
         })
     }).collect())
@@ -791,7 +798,7 @@ pub fn delete_model(app: &App, data: Data) -> Result<Reply> {
     {
         // held while deleting: no download of it starts meanwhile
         let downloads = app.model.downloads.lock().unwrap();
-        if downloads.contains_key(&m.id) || app.config.get_str(&format!("{upper}_WEIGHT_TYPE")) == m.id {
+        if downloads.contains_key(&m.id) || in_use(app, m) {
             return Ok(errors::error("WEIGHT_IN_USE", data));
         }
         let dir = m.dir(&app.config.env().path_local);
@@ -1005,8 +1012,37 @@ mod tests {
         assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "network"}));
         let list = model_list(&app);
         let haas = list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
-        assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(true)));
+        assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(false)));
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0") && !speech_weight_ok(&app, "base"));
+        ipc::take_printed();
+    }
+
+    /// The speech.cpp model is selected always (its setting names its one model) but needed only while
+    /// Japanese speech goes to speech.cpp: only then it is in use and cannot be deleted
+    #[test]
+    fn a_speech_model_is_in_use_while_japanese_speech_goes_to_it() {
+        let app = super::super::test_app(9);
+        let _model = super::super::speech::fake::Model::install(&app);
+        let in_use = |app: &App| {
+            let list = model_list(app);
+            list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap()["in_use"].clone()
+        };
+        assert_eq!(in_use(&app), json!(false));
+        super::super::speech::set_enable_speech_japanese(&app, None).unwrap();
+        assert_eq!(in_use(&app), json!(true));
+        let refused = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
+        assert_eq!((refused.status, refused.result["error_code"].clone()), (400, json!("WEIGHT_IN_USE")));
+        assert!(speech_weight_ok(&app, "haas-ja-v1.0"));
+        // another family's selected model is in use whatever that setting is
+        let whisper = delete_model(&app, Some(json!(app.config.get_str("WHISPER_WEIGHT_TYPE")))).unwrap();
+        assert_eq!(whisper.result["error_code"], json!("WEIGHT_IN_USE"));
+        super::super::speech::set_disable_speech_japanese(&app, None).unwrap();
+        assert_eq!(in_use(&app), json!(false));
+        let deleted = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
+        assert_eq!(deleted.status, 200);
+        assert!(!speech_weight_ok(&app, "haas-ja-v1.0"));
+        // the setting may be turned on without the model (the UI then offers the download)
+        assert_eq!(super::super::speech::set_enable_speech_japanese(&app, None).unwrap().result, json!(true));
         ipc::take_printed();
     }
 

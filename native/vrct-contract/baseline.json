@@ -911,6 +911,33 @@
       "pushes": false
     },
     {
+      "name": "get speech_japanese",
+      "endpoint": "/get/data/speech_japanese",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_speech_device_list",
+      "endpoint": "/get/data/selectable_speech_device_list",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selected_speech_device",
+      "endpoint": "/get/data/selected_speech_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get selected_transcription_compute_type",
       "endpoint": "/get/data/selected_transcription_compute_type",
       "data": null,
@@ -1545,6 +1572,24 @@
     {
       "name": "disable show_resend_button",
       "endpoint": "/set/disable/show_resend_button",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "enable speech_japanese",
+      "endpoint": "/set/enable/speech_japanese",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "disable speech_japanese",
+      "endpoint": "/set/disable/speech_japanese",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -2622,6 +2667,33 @@
       "name": "set selected_speech_weight_type not a weight",
       "endpoint": "/set/data/selected_speech_weight_type",
       "data": "base",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "cpu",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device not a device",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "gpu",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device back",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "auto",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4001,9 +4073,27 @@
       "pushes": false
     },
     {
-      "name": "delete model: the selected speech.cpp model (the only one of its family, always selected)",
+      "name": "enable speech_japanese (the delete below must be refused)",
+      "endpoint": "/set/enable/speech_japanese",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model while Japanese speech goes to it",
       "endpoint": "/delete/data/model",
       "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "disable speech_japanese again",
+      "endpoint": "/set/disable/speech_japanese",
+      "data": null,
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4851,6 +4941,12 @@
     },
     "/get/data/selected_speech_weight_type": "haas-ja-v1.0",
     "/get/data/selected_transcription_compute_type": "auto",
+    "/get/data/speech_japanese": false,
+    "/get/data/selectable_speech_device_list": [
+      "auto",
+      "cpu"
+    ],
+    "/get/data/selected_speech_device": "auto",
     "/get/data/model_catalog": [
       {
         "id": "tiny",
@@ -6775,6 +6871,36 @@
       "ms": 0
     },
     {
+      "name": "get speech_japanese",
+      "endpoint": "/get/data/speech_japanese",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_speech_device_list",
+      "endpoint": "/get/data/selectable_speech_device_list",
+      "status": 200,
+      "result": [
+        "auto",
+        "cpu"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selected_speech_device",
+      "endpoint": "/get/data/selected_speech_device",
+      "status": 200,
+      "result": "auto",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
       "name": "get selected_transcription_compute_type",
       "endpoint": "/get/data/selected_transcription_compute_type",
       "status": 200,
@@ -7583,6 +7709,24 @@
     {
       "name": "disable show_resend_button",
       "endpoint": "/set/disable/show_resend_button",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "enable speech_japanese",
+      "endpoint": "/set/enable/speech_japanese",
+      "status": 200,
+      "result": true,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "disable speech_japanese",
+      "endpoint": "/set/disable/speech_japanese",
       "status": 200,
       "result": false,
       "pushes": [],
@@ -9174,6 +9318,40 @@
         "category": "validation",
         "severity": "warning"
       },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 200,
+      "result": "cpu",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device not a device",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "gpu",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device back",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 200,
+      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -11770,7 +11948,16 @@
       "ms": 0
     },
     {
-      "name": "delete model: the selected speech.cpp model (the only one of its family, always selected)",
+      "name": "enable speech_japanese (the delete below must be refused)",
+      "endpoint": "/set/enable/speech_japanese",
+      "status": 200,
+      "result": true,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "delete model: the speech.cpp model while Japanese speech goes to it",
       "endpoint": "/delete/data/model",
       "status": 400,
       "result": {
@@ -11781,6 +11968,15 @@
         "category": "weight",
         "severity": "warning"
       },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "disable speech_japanese again",
+      "endpoint": "/set/disable/speech_japanese",
+      "status": 200,
+      "result": false,
       "pushes": [],
       "push_results": [],
       "ms": 0

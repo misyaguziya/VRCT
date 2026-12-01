@@ -419,9 +419,12 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
         }
         _ => Engine::Google,
     };
-    Ok(Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
-                        int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize, app.config.get_bool(&format!("{x}_ENABLE_VAD")),
-                        engine, http))
+    let mut transcriber = Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
+                                           int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
+                                           app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, http);
+    // Japanese-only speech goes to speech.cpp while SPEECH_JAPANESE is on and the server is ready (asked at each utterance)
+    transcriber.speech = Some(Box::new(super::speech::Route(app.me())));
+    Ok(transcriber)
 }
 
 /// The candidate languages: yours for the microphone, the targets for the speaker (enabled ones)

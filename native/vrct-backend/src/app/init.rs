@@ -597,6 +597,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     audio::shutdown(app);
+    app.speech.stop();
     stop_service(app, "OSC receive server", |a| a.model.osc.stop_receive());
     stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
     stop_service(app, "WebSocket server", |a| a.model.servers.stop_websocket());

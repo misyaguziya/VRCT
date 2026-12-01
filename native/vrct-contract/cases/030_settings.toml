@@ -53,6 +53,14 @@ name = "disable show_resend_button"
 endpoint = "/set/disable/show_resend_button"
 
 [[case]]
+name = "enable speech_japanese"
+endpoint = "/set/enable/speech_japanese"
+
+[[case]]
+name = "disable speech_japanese"
+endpoint = "/set/disable/speech_japanese"
+
+[[case]]
 name = "enable auto_clear_message_box"
 endpoint = "/set/enable/auto_clear_message_box"
 

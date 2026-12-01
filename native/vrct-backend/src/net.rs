@@ -45,19 +45,28 @@ pub enum Body {
 
 impl Http {
     pub fn new() -> Result<Self> {
+        Self::build(false)
+    }
+
+    /// For the servers on this PC (speech.cpp): the system proxy is not used
+    pub fn local() -> Result<Self> {
+        Self::build(true)
+    }
+
+    fn build(no_proxy: bool) -> Result<Self> {
         // GitHub's API refuses requests without a User-Agent (Python's libraries always send one)
-        let client = Client::builder()
-            .timeout(None::<Duration>)
-            .user_agent(concat!("VRCT/", env!("CARGO_PKG_VERSION")))
-            .build()?;
-        let download_client = reqwest::Client::builder()
+        let mut client = Client::builder().timeout(None::<Duration>).user_agent(concat!("VRCT/", env!("CARGO_PKG_VERSION")));
+        let mut download_client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(60))
             // each download runs on its own runtime, and a pooled connection dies with the runtime it was made on
             .pool_max_idle_per_host(0)
-            .user_agent(concat!("VRCT/", env!("CARGO_PKG_VERSION")))
-            .build()?;
-        Ok(Self { client, download_client, redirect: None })
+            .user_agent(concat!("VRCT/", env!("CARGO_PKG_VERSION")));
+        if no_proxy {
+            client = client.no_proxy();
+            download_client = download_client.no_proxy();
+        }
+        Ok(Self { client: client.build()?, download_client: download_client.build()?, redirect: None })
     }
 
     /// Every request goes to `root` (e.g. "http://127.0.0.1:1234") instead.

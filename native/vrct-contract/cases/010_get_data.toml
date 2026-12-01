@@ -418,6 +418,18 @@ name = "get selected_speech_weight_type"
 endpoint = "/get/data/selected_speech_weight_type"
 
 [[case]]
+name = "get speech_japanese"
+endpoint = "/get/data/speech_japanese"
+
+[[case]]
+name = "get selectable_speech_device_list"
+endpoint = "/get/data/selectable_speech_device_list"
+
+[[case]]
+name = "get selected_speech_device"
+endpoint = "/get/data/selected_speech_device"
+
+[[case]]
 name = "get selected_transcription_compute_type"
 endpoint = "/get/data/selected_transcription_compute_type"
 

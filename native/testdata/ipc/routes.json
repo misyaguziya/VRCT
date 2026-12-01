@@ -1141,6 +1141,36 @@
    "handler": "downloadSpeechWeight"
   },
   {
+   "endpoint": "/get/data/speech_japanese",
+   "during_init": true,
+   "handler": "getSpeechJapanese"
+  },
+  {
+   "endpoint": "/set/enable/speech_japanese",
+   "during_init": true,
+   "handler": "setEnableSpeechJapanese"
+  },
+  {
+   "endpoint": "/set/disable/speech_japanese",
+   "during_init": true,
+   "handler": "setDisableSpeechJapanese"
+  },
+  {
+   "endpoint": "/get/data/selectable_speech_device_list",
+   "during_init": true,
+   "handler": "getSelectableSpeechDeviceList"
+  },
+  {
+   "endpoint": "/get/data/selected_speech_device",
+   "during_init": true,
+   "handler": "getSelectedSpeechDevice"
+  },
+  {
+   "endpoint": "/set/data/selected_speech_device",
+   "during_init": true,
+   "handler": "setSelectedSpeechDevice"
+  },
+  {
    "endpoint": "/get/data/model_catalog",
    "during_init": true,
    "handler": "getModelCatalog"
@@ -1967,6 +1997,7 @@
   "download_progress_speech_weight": "/run/download_progress_speech_weight",
   "downloaded_speech_weight": "/run/downloaded_speech_weight",
   "error_speech_weight": "/run/error_speech_weight",
+  "error_speech_japanese": "/run/error_speech_japanese",
   "selected_mic_host": "/run/selected_mic_host",
   "selected_mic_device": "/run/selected_mic_device",
   "selected_speaker_device": "/run/selected_speaker_device",

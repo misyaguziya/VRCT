@@ -136,8 +136,12 @@ impl Drop for LocalServer {
     }
 }
 
-/// speech.cpp's `serve` of the GGUF `model` on a free port, ready to answer /v1/audio/transcriptions
-pub fn start_speech_server(exe: &Path, model: &Path, log: &Path) -> Result<LocalServer> {
-    let args = ["serve".to_string(), model.to_string_lossy().into_owned(), "--port".into(), "{port}".into(), "--device".into(), "auto".into()];
+/// speech.cpp's `serve` of the GGUF `model` on a free port, ready to answer /v1/audio/transcriptions.
+/// `device` is speech.cpp's `--device` ("auto": the first GPU, else the CPU; "cpu").
+pub fn start_speech_server(exe: &Path, model: &Path, device: &str, log: &Path) -> Result<LocalServer> {
+    // ponytail: 4 threads, measured with VRChat running (it cut the worst-case delay); a CPU with fewer
+    // performance cores gains nothing from more, a setting only if a machine shows otherwise
+    let args = ["serve".to_string(), model.to_string_lossy().into_owned(), "--port".into(), "{port}".into(), "--device".into(),
+                device.into(), "--threads".into(), "4".into()];
     LocalServer::start(exe, &args, "/health", SPEECH_READY_TIMEOUT, log).map_err(|e| anyhow!("speech.cpp server: {e:#}"))
 }

@@ -130,7 +130,7 @@ fn speech_cpp_transcribes_a_wav() {
     let wav = std::env::var_os("VRCT_SPEECH_WAV").map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/whisper/audio/ja00.wav"));
     let wav = std::fs::read(&wav).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
-    let mut server = start_speech_server(Path::new(&exe), Path::new(&model), &log("speech")).unwrap();
+    let mut server = start_speech_server(Path::new(&exe), Path::new(&model), "auto", &log("speech")).unwrap();
     assert!(server.is_running());
     let api = vrct_backend::asr::WhisperApi {
         http: vrct_backend::net::Http::new().unwrap(),
