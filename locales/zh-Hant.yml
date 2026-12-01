@@ -360,6 +360,9 @@ config_page:
                 label: "新增語言"
                 desc: "也可以為上方未列出的語言設定辨識引擎。"
                 placeholder: "選擇語言"
+            manage_models:
+                label: "speech.cpp 模型"
+                desc: "可在模型分頁下載和刪除模型。"
             no_supported_language: "沒有 speech.cpp 模型支援的語言"
             device:
                 label: "speech.cpp 使用的處理裝置"

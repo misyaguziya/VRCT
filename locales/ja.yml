@@ -360,6 +360,9 @@ config_page:
                 label: "言語を追加"
                 desc: "上に出ていない言語にも、認識エンジンを設定できます。"
                 placeholder: "言語を選ぶ"
+            manage_models:
+                label: "speech.cpp のモデル"
+                desc: "モデルの取得・削除はモデルタブで行えます。"
             no_supported_language: "speech.cpp のモデルに対応する言語がありません"
             device:
                 label: "speech.cpp で使用する処理デバイス"

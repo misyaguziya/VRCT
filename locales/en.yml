@@ -360,6 +360,9 @@ config_page:
                 label: "Add a language"
                 desc: "You can also set a recognition engine for languages not listed above."
                 placeholder: "Choose a language"
+            manage_models:
+                label: "speech.cpp models"
+                desc: "Download and delete models in the Models tab."
             no_supported_language: "No language is supported by a speech.cpp model"
             device:
                 label: "Processing Device Used For speech.cpp"

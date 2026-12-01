@@ -360,6 +360,9 @@ config_page:
                 label: "언어 추가"
                 desc: "위에 표시되지 않은 언어에도 인식 엔진을 설정할 수 있습니다."
                 placeholder: "언어 선택"
+            manage_models:
+                label: "speech.cpp 모델"
+                desc: "모델 다운로드와 삭제는 모델 탭에서 할 수 있습니다."
             no_supported_language: "speech.cpp 모델이 지원하는 언어가 없습니다"
             device:
                 label: "speech.cpp에서 사용하는 처리 장치"

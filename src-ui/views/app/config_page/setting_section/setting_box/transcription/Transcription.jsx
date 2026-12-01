@@ -22,10 +22,12 @@ import {
     DropdownMenuContainer,
     SliderContainer,
     LabelOnlyContainer,
+    TemplatesContainerWrapper,
 } from "../_templates/Templates";
 
 import {
     SectionLabelComponent,
+    LabelComponent,
     RadioButton,
 } from "../_components";
 
@@ -348,12 +350,16 @@ const Speech_Container = () => {
             {rows.length === 0 && addable.length === 0 && (
                 <LabelOnlyContainer setting_id="speech_no_supported_language" label={t("config_page.transcription.speech.no_supported_language")} />
             )}
-            <div className={modelSelectorStyles.controls}>
-                <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
-                    onClick={() => updateSelectedConfigTabId("models")}>
-                    {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
-                </button>
-            </div>
+            <TemplatesContainerWrapper setting_id="speech_manage_models" label={t("config_page.transcription.speech.manage_models.label")}>
+                <LabelComponent label={t("config_page.transcription.speech.manage_models.label")}
+                    desc={t("config_page.transcription.speech.manage_models.desc")} />
+                <div className={modelSelectorStyles.controls}>
+                    <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
+                        onClick={() => updateSelectedConfigTabId("models")}>
+                        {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
+                    </button>
+                </div>
+            </TemplatesContainerWrapper>
             <SpeechDevice_Box />
             {currentSpeechServerState.data.models === undefined && <SpeechServerState_Box />}
         </div>
