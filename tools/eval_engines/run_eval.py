@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 NATIVE = REPO / "native"
 EVAL_LOCAL = NATIVE / "target/release/examples/eval_local.exe"
+SPEECH = "bin/speech-0.11.3/speech.exe"
 LANGS = ["ja", "en", "ko", "zh"]
 # 誤認識を見るための、何も話していない音声 (空が正解)
 QUIET = ["silence", "noise", "tone"]
@@ -35,11 +36,17 @@ HY_NAMES = {"ja": ("Japanese", "日语"), "en": ("English", "英语"), "ko": ("K
 
 # name: (kind, model file or None, languages)
 ASR_ENGINES = {
+    "whisper-tiny": ("ct2", "weights/whisper/tiny", LANGS),
+    "whisper-base": ("ct2", "weights/whisper/base", LANGS),
+    "whisper-small": ("ct2", "weights/whisper/small", LANGS),
+    "whisper-medium": ("ct2", "weights/whisper/medium", LANGS),
+    "whisper-turbo-f16": ("ct2", "weights/whisper/large-v3-turbo", LANGS),
     "whisper-turbo": ("ct2", "weights/whisper/large-v3-turbo-int8", LANGS),
     "qwen3-asr-0.6b": ("speech", "models/Qwen3-ASR-0.6B-Q8_0.gguf", LANGS),
     "qwen3-asr-1.7b": ("speech", "models/Qwen3-ASR-1.7B-Q8_0.gguf", LANGS),
     "parakeet-ja": ("speech", "models/parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf", ["ja"]),
     "reazonspeech-v2": ("speech", "models/reazonspeech-nemo-619M-v2-Q8_0.gguf", ["ja"]),
+    "haas-ja": ("speech", "models/Haas-616M-ja-v1.0-Q8_0.gguf", ["ja"]),
 }
 MT_ENGINES = {
     "nllb-600m": ("ct2", "nllb-200-distilled-600M-ct2-int8"),
@@ -213,7 +220,7 @@ def asr_ct2(root, model, device, items, env, out):
 
 
 def asr_speech(root, model, device, items, env, out):
-    server = Server([str(root / "bin/speech/speech.exe"), "serve", str(root / model), "--port", "{port}",
+    server = Server([str(root / SPEECH), "serve", str(root / model), "--port", "{port}",
                      "--device", device], "/health", out.with_suffix(".log"))
     url = f"http://127.0.0.1:{server.port}/v1/audio/transcriptions"
     try:
@@ -271,11 +278,11 @@ def latency(rows):
     return f"{statistics.median(ms):.0f} / {p90:.0f}"
 
 
-def summarize(root, asr_items, mt_items):
+def summarize(results, asr_items, mt_items):
     refs = {i["id"]: i for i in asr_items + mt_items}
     lines = ["# P5 評価の集計", "", "遅延は 1 件の中央値 / 90 パーセンタイル (ms)。誤り率は日中韓が CER、英語が WER。", ""]
     asr_rows, mt_rows = [], []
-    for path in sorted((root / "results").glob("*.json")):
+    for path in sorted(results.glob("*.json")):
         if path.name.endswith(".in.json"):
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -306,7 +313,7 @@ def summarize(root, asr_items, mt_items):
         head = " | ".join(f"{s}→{t}" for s, t in MT_DIRECTIONS)
         lines += ["## 翻訳 (FLEURS の同じ文を正解に chrF)", "", f"| エンジン | デバイス | 読み込み | {head} | 失敗 |",
                   "|---|---|---|" + "---|" * len(MT_DIRECTIONS) + "---|", *mt_rows, ""]
-    (root / "results/summary.md").write_text("\n".join(lines), encoding="utf-8")
+    (results / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
 
 
@@ -320,9 +327,11 @@ def main():
     parser.add_argument("--limit", type=int, help="sentences per language (default: all in refs.json)")
     parser.add_argument("--dll-dir", action="append", default=[], help="added to PATH for eval_local (CUDA's DLLs)")
     parser.add_argument("--summary-only", action="store_true")
+    parser.add_argument("--results", default="results", help="the folder under <root> for this run's outputs")
     args = parser.parse_args()
     root = args.root.resolve()
-    (root / "results").mkdir(exist_ok=True)
+    results = root / args.results
+    results.mkdir(exist_ok=True)
     asr_items, mt_items = load_inputs(root, args.limit)
     if not args.summary_only:
         env = dict(os.environ)
@@ -337,7 +346,7 @@ def main():
             if wanted and name not in wanted:
                 continue
             for device in args.devices.split(","):
-                out = root / "results" / f"{name}-{device}.json"
+                out = results / f"{name}-{device}.json"
                 print(f"{task} {name} {device} ...", flush=True)
                 if task == "asr":
                     kind, model, langs = engine
@@ -354,7 +363,7 @@ def main():
                         load_ms, rows = mt_llama(root, model, device, mt_items, env, out)
                 out.write_text(json.dumps({"task": task, "engine": name, "device": device, "load_ms": load_ms,
                                            "items": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
-    summarize(root, asr_items, mt_items)
+    summarize(results, asr_items, mt_items)
 
 
 if __name__ == "__main__":

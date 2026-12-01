@@ -2,10 +2,10 @@
   "_comment": "P5 の評価で使う外部の物。版と SHA-256 (TSV は git の blob SHA-1) を固定する。fetch.py が読む。",
   "files": [
     {
-      "dest": "bin/speech-0.11.0-windows-x64-vulkan.zip",
-      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.0/speech-0.11.0-windows-x64-vulkan.zip",
-      "sha256": "b64f498179fc46d08149317eaea9fe6f24e6fa0cd194557b374c97e76ccc9c67",
-      "extract": "bin/speech"
+      "dest": "bin/speech-0.11.3-windows-x64-vulkan.zip",
+      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip",
+      "sha256": "a62eb1f137626fca98c50a9d44129363299149776732e65b2631c66814e1f865",
+      "extract": "bin/speech-0.11.3"
     },
     {
       "dest": "bin/llama-b12584-bin-win-vulkan-x64.zip",
@@ -34,6 +34,11 @@
       "sha256": "944411cb740938f858c939aa1d42f7eb4bb884fc350d9daae8b7e724853e54a3"
     },
     {
+      "dest": "models/Haas-616M-ja-v1.0-Q8_0.gguf",
+      "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/resolve/6b965d5007ba780585de51549d57a8c1c0d67c7e/Haas-616M-ja-v1.0-Q8_0.gguf",
+      "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb"
+    },
+    {
       "dest": "models/HY-MT1.5-1.8B-Q4_K_M.gguf",
       "url": "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/265b2e615a7dc9b06c435dc878829ad99a512ba2/HY-MT1.5-1.8B-Q4_K_M.gguf",
       "sha256": "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7"
@@ -50,5 +55,5 @@
       "zh": {"config": "cmn_hans_cn", "tsv_git_sha1": "3c520b03f63be24c7096021605a95a351038d541", "audio_sha256": "09d19ad18f5d7e91076880807e866cd16abd924c7052b55f71cdae91714fc166"}
     }
   },
-  "whisper_from_catalog": ["large-v3-turbo-int8"]
+  "whisper_from_catalog": ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3-turbo-int8"]
 }
