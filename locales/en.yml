@@ -349,6 +349,7 @@ config_page:
                 desc: "Languages set here are recognized by speech.cpp on this PC instead of the selected transcription engine, but only when that language is the only candidate (your language for the mic, the target language for the speaker). Other languages keep using the selected engine. The Whisper filters (avg_logprob / no_speech_prob) do not apply to it.\nThe model must be downloaded first."
             use_selected_engine: "Use the selected engine"
             model_not_downloaded_hint: "No model for this language has been downloaded yet. Download it in the Models tab."
+            no_supported_language: "No speech.cpp model supports the languages you use"
             device:
                 label: "Processing Device Used For speech.cpp"
                 auto: "Auto (GPU when available)"

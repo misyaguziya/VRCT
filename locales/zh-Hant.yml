@@ -349,6 +349,7 @@ config_page:
                 desc: "此處設定的語言將由本機的 speech.cpp 辨識，而不是所選的語音辨識引擎。但僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。其他語言仍使用所選引擎。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用於它。\n使用前需要先下載模型。"
             use_selected_engine: "使用所選引擎"
             model_not_downloaded_hint: "尚未下載適用於該語言的模型。請在模型分頁中下載。"
+            no_supported_language: "沒有支援你所用語言的 speech.cpp 模型"
             device:
                 label: "speech.cpp 使用的處理裝置"
                 auto: "自動（有 GPU 時使用 GPU）"

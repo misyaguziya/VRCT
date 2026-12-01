@@ -349,6 +349,7 @@ config_page:
                 desc: "ここで設定した言語は、選んでいる音声認識エンジンの代わりに、この PC 上の speech.cpp で認識します。ただし、その言語が唯一の候補のときだけです（マイクは「自分の言語」、スピーカーは「相手の言語」）。ほかの言語は、選んでいるエンジンのままです。Whisper 用のフィルター（avg_logprob / no_speech_prob）は適用されません。\n使うにはモデルのダウンロードが必要です。"
             use_selected_engine: "選んでいるエンジンを使う"
             model_not_downloaded_hint: "この言語に使えるモデルが未取得です。モデルタブでダウンロードしてください。"
+            no_supported_language: "使っている言語に対応する speech.cpp のモデルはありません"
             device:
                 label: "speech.cpp で使用する処理デバイス"
                 auto: "自動（GPU があれば GPU）"

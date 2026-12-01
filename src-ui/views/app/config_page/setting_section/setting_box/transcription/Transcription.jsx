@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import styles from "./Transcription.module.scss";
 import { genNumObjArray } from "@utils";
-import { useStore_SelectedConfigTabId } from "@store";
+import { useStore_SelectedConfigTabId, useStore_SelectedPresetTabNumber, useStore_SelectedYourLanguages, useStore_SelectedTargetLanguages } from "@store";
+import { usedSpeechLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 
 import {
@@ -291,6 +292,13 @@ const Speech_Container = () => {
     const { t } = useI18n();
     const { currentSelectableSpeechLanguageModels, currentSpeechWeightTypeStatus } = useTranscription();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    const { currentSelectedPresetTabNumber } = useStore_SelectedPresetTabNumber();
+    const { currentSelectedYourLanguages } = useStore_SelectedYourLanguages();
+    const { currentSelectedTargetLanguages } = useStore_SelectedTargetLanguages();
+    const tab = currentSelectedPresetTabNumber.data;
+    // Assignments of hidden languages stay untouched: selectFunction spreads the whole currentSpeechLanguageModels
+    const usedLanguages = usedSpeechLanguages(
+        currentSelectedYourLanguages.data?.[tab], currentSelectedTargetLanguages.data?.[tab], currentSelectableSpeechLanguageModels.data);
     const hasModels = currentSpeechWeightTypeStatus.data.some(weight => weight.is_downloaded);
     const label = t("config_page.transcription.speech.label");
 
@@ -302,9 +310,9 @@ const Speech_Container = () => {
                 label={t("config_page.transcription.speech.model.label")}
                 desc={t("config_page.transcription.speech.model.desc")}
             />
-            {Object.keys(currentSelectableSpeechLanguageModels.data).map(language => (
-                <SpeechLanguageModel_Box key={language} language={language} />
-            ))}
+            {usedLanguages.length === 0
+                ? <LabelOnlyContainer setting_id="speech_no_supported_language" label={t("config_page.transcription.speech.no_supported_language")} />
+                : usedLanguages.map(language => <SpeechLanguageModel_Box key={language} language={language} />)}
             <div className={modelSelectorStyles.controls}>
                 <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
                     onClick={() => updateSelectedConfigTabId("models")}>

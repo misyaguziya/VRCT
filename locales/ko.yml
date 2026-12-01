@@ -349,6 +349,7 @@ config_page:
                 desc: "여기서 설정한 언어는 선택한 음성 인식 엔진 대신 이 PC의 speech.cpp로 인식합니다. 단, 그 언어가 유일한 후보일 때만 적용됩니다(마이크는 내 언어, 스피커는 상대 언어). 다른 언어는 선택한 엔진을 그대로 사용합니다. Whisper용 필터(avg_logprob / no_speech_prob)는 적용되지 않습니다.\n사용하려면 모델을 먼저 다운로드해야 합니다."
             use_selected_engine: "선택한 엔진 사용"
             model_not_downloaded_hint: "이 언어에 사용할 모델이 아직 다운로드되지 않았습니다. 모델 탭에서 다운로드해 주세요."
+            no_supported_language: "사용 중인 언어에 대응하는 speech.cpp 모델이 없습니다"
             device:
                 label: "speech.cpp에서 사용하는 처리 장치"
                 auto: "자동 (GPU가 있으면 GPU)"
