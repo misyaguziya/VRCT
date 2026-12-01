@@ -343,13 +343,24 @@ config_page:
         transcription_compute_device:
             label: "AI 语音识别使用的处理设备"
         speech:
-            label: "在本机快速识别（speech.cpp）"
-            model:
-                label: "speech.cpp 模型"
-                desc: "此处设置的语言将由本机的 speech.cpp 识别，而不是所选的语音识别引擎。但仅当该语言是唯一候选时才生效（麦克风为“你的语言”，扬声器为“对方的语言”）。其他语言仍使用所选引擎。Whisper 的过滤器（avg_logprob / no_speech_prob）不适用于它。\n使用前需要先下载模型。"
-            use_selected_engine: "使用所选引擎"
-            model_not_downloaded_hint: "尚未下载适用于该语言的模型。请在模型选项卡中下载。"
-            no_supported_language: "没有支持你所用语言的 speech.cpp 模型"
+            label: "按语言设置识别引擎（speech.cpp）"
+            intro:
+                label: "在本机用高速模型识别"
+                desc: "此处设置的语言将由本机的高速模型（speech.cpp）识别，其他语言使用上方所选的引擎。仅当该语言是唯一候选时才生效（麦克风为“你的语言”，扬声器为“对方的语言”）。Whisper 的过滤器（avg_logprob / no_speech_prob）不适用。\n选择尚未下载的模型时，会先下载再分配。"
+            engine_option: "{{engine}}（上方所选的引擎）"
+            option_not_installed: "{{label}}（未下载 {{size}}，选择后下载）"
+            option_downloading: "{{label}}（下载中）"
+            traits:
+                ja_fast: "仅限日语・高速"
+                multilingual: "{{count}} 种语言"
+            row:
+                used: "使用中的语言"
+                unused: "当前未使用的语言"
+            add_language:
+                label: "添加语言"
+                desc: "也可以为上方未列出的语言设置识别引擎。"
+                placeholder: "选择语言"
+            no_supported_language: "没有 speech.cpp 模型支持的语言"
             device:
                 label: "speech.cpp 使用的处理设备"
                 auto: "自动（有 GPU 时使用 GPU）"
@@ -357,9 +368,10 @@ config_page:
             state:
                 label: "speech.cpp 状态"
                 stopped: "已停止"
-                starting: "启动中…"
-                ready: "使用中"
+                starting: "启动中…（首次需要数十秒）"
+                ready: "可以使用"
                 unavailable: "无法使用"
+                unavailable_reason: "无法使用：{{reason}}"
             reason:
                 model_missing: "尚未下载模型"
                 start_failed: "无法启动"
@@ -388,6 +400,7 @@ config_page:
         partially_downloaded: "已部分下载"
         downloading: "下载中"
         downloading_model: "正在下载 {{model}} {{progress}}"
+        assigned_to: "已分配：{{languages}}"
         download_other: "下载其他模型 →"
         no_models: "还没有模型。"
         download_in_models: "前往模型选项卡下载"

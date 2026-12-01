@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
+import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import styles from "./Transcription.module.scss";
 import { genNumObjArray } from "@utils";
 import { useStore_SelectedConfigTabId, useStore_SelectedPresetTabNumber, useStore_SelectedYourLanguages, useStore_SelectedTargetLanguages } from "@store";
-import { usedSpeechLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
+import {
+    usedSpeechLanguages, speechRowLanguages, addableSpeechLanguages, speechModelChoices, speechModelInfo,
+    resolvePendingSpeech, speechRowStatus,
+} from "@logics_configs/config_page_setter/usedSpeechLanguages";
+import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 
 import {
     useTranscription,
+    useModels,
 } from "@logics_configs";
 
 import {
@@ -287,32 +293,61 @@ const WhisperWeightType_Box = () => {
 
 // speech.cpp (per-language local recognition). Independent of the selected transcription engine.
 const NOT_SET_MODEL_ID = "default";
+// language -> model id waiting for its download; kept outside the component so it survives a tab switch
+const pendingSpeechAssignmentsAtom = atom({});
 
 const Speech_Container = () => {
     const { t } = useI18n();
-    const { currentSelectableSpeechLanguageModels, currentSpeechWeightTypeStatus } = useTranscription();
+    const {
+        currentSelectableSpeechLanguageModels, currentSpeechWeightTypeStatus, currentSpeechLanguageModels,
+        setSpeechLanguageModels, currentSpeechServerState,
+    } = useTranscription();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
     const { currentSelectedPresetTabNumber } = useStore_SelectedPresetTabNumber();
     const { currentSelectedYourLanguages } = useStore_SelectedYourLanguages();
     const { currentSelectedTargetLanguages } = useStore_SelectedTargetLanguages();
+    const [pending, setPending] = useAtom(pendingSpeechAssignmentsAtom);
+    const [added, setAdded] = useState([]);
     const tab = currentSelectedPresetTabNumber.data;
-    // Assignments of hidden languages stay untouched: selectFunction spreads the whole currentSpeechLanguageModels
-    const usedLanguages = usedSpeechLanguages(
-        currentSelectedYourLanguages.data?.[tab], currentSelectedTargetLanguages.data?.[tab], currentSelectableSpeechLanguageModels.data);
+    const selectable = currentSelectableSpeechLanguageModels.data;
+    const used = usedSpeechLanguages(currentSelectedYourLanguages.data?.[tab], currentSelectedTargetLanguages.data?.[tab], selectable);
+    const rows = speechRowLanguages({ used, assigned: currentSpeechLanguageModels.data, pending, added, selectable });
+    const addable = addableSpeechLanguages(selectable, rows);
     const hasModels = currentSpeechWeightTypeStatus.data.some(weight => weight.is_downloaded);
     const label = t("config_page.transcription.speech.label");
+
+    // Assign a model chosen before its download once the download has finished.
+    useEffect(() => {
+        if (Object.keys(pending).length === 0) return;
+        const resolved = resolvePendingSpeech(pending, currentSpeechWeightTypeStatus.data, currentSpeechLanguageModels.data);
+        if (resolved.assignments) setSpeechLanguageModels(resolved.assignments);
+        if (Object.keys(resolved.pending).length !== Object.keys(pending).length) setPending(resolved.pending);
+    }, [pending, currentSpeechWeightTypeStatus.data]);
 
     return (
         <div data-setting-id="speech" data-setting-label={label}>
             <SectionLabelComponent label={label} />
             <LabelOnlyContainer
                 setting_id="speech_language_models"
-                label={t("config_page.transcription.speech.model.label")}
-                desc={t("config_page.transcription.speech.model.desc")}
+                label={t("config_page.transcription.speech.intro.label")}
+                desc={t("config_page.transcription.speech.intro.desc")}
             />
-            {usedLanguages.length === 0
-                ? <LabelOnlyContainer setting_id="speech_no_supported_language" label={t("config_page.transcription.speech.no_supported_language")} />
-                : usedLanguages.map(language => <SpeechLanguageModel_Box key={language} language={language} />)}
+            {rows.map(language => <SpeechLanguageModel_Box key={language} language={language} used={used.includes(language)} />)}
+            {addable.length > 0 && (
+                <DropdownMenuContainer
+                    dropdown_id="speech_add_language"
+                    label={t("config_page.transcription.speech.add_language.label")}
+                    desc={t("config_page.transcription.speech.add_language.desc")}
+                    placeholder={t("config_page.transcription.speech.add_language.placeholder")}
+                    selected_id=""
+                    list={Object.fromEntries(addable.map(name => [name, name]))}
+                    selectFunction={({ selected_id }) => setAdded(old => [...old, selected_id])}
+                    state="ok"
+                />
+            )}
+            {rows.length === 0 && addable.length === 0 && (
+                <LabelOnlyContainer setting_id="speech_no_supported_language" label={t("config_page.transcription.speech.no_supported_language")} />
+            )}
             <div className={modelSelectorStyles.controls}>
                 <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
                     onClick={() => updateSelectedConfigTabId("models")}>
@@ -320,40 +355,81 @@ const Speech_Container = () => {
                 </button>
             </div>
             <SpeechDevice_Box />
-            <SpeechServerState_Box />
+            {currentSpeechServerState.data.models === undefined && <SpeechServerState_Box />}
         </div>
     );
 };
 
-const SpeechLanguageModel_Box = ({ language }) => {
-    const { t } = useI18n();
+const SpeechLanguageModel_Box = ({ language, used }) => {
+    const { t, i18n } = useI18n();
     const {
         currentSpeechLanguageModels,
         setSpeechLanguageModels,
         currentSelectableSpeechLanguageModels,
         currentSpeechWeightTypeStatus,
+        currentSelectedTranscriptionEngine,
+        currentSpeechServerState,
+        pendingSpeechWeightTypeStatus,
+        downloadSpeechWeightTypeStatus,
     } = useTranscription();
+    const { catalog } = useModels();
+    const [pending, setPending] = useAtom(pendingSpeechAssignmentsAtom);
 
     const assigned = currentSpeechLanguageModels.data[language];
-    const supported_ids = currentSelectableSpeechLanguageModels.data[language] ?? [];
-    const downloaded_ids = new Set(currentSpeechWeightTypeStatus.data.filter(item => item.is_downloaded).map(item => item.id));
-    // Keep a model assigned before its download finished visible in the list.
-    const choice_ids = supported_ids.filter(id => downloaded_ids.has(id) || id === assigned);
+    const waiting = pending[language];
+    const weights = currentSpeechWeightTypeStatus.data;
+    const choices = speechModelChoices(currentSelectableSpeechLanguageModels.data[language] ?? [], weights);
+    const prefix = "config_page.transcription.speech";
 
-    const list = { [NOT_SET_MODEL_ID]: t("config_page.transcription.speech.use_selected_engine") };
-    choice_ids.forEach(id => { list[id] = id; });
+    const modelName = id => speechModelInfo(id, catalog.find(model => model.id === id)?.languages?.length).name;
+    const modelSize = id => formatModelSize(catalog.find(model => model.id === id)?.size ?? 0, i18n.language);
+    const modelLabel = ({ id, status }) => {
+        const info = speechModelInfo(id, catalog.find(model => model.id === id)?.languages?.length);
+        const base = info.trait ? `${info.name} ・ ${t(`${prefix}.traits.${info.trait}`, { count: info.count })}` : info.name;
+        if (status === "installed") return base;
+        return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: modelSize(id) });
+    };
+
+    const engine = currentSelectedTranscriptionEngine.data;
+    const list = { [NOT_SET_MODEL_ID]: t(`${prefix}.engine_option`, { engine: t(`config_page.transcription.select_transcription_engine.engines.${engine}`, { defaultValue: engine }) }) };
+    choices.forEach(choice => { list[choice.id] = modelLabel(choice); });
 
     const selectFunction = ({ selected_id }) => {
         const { [language]: _removed, ...others } = currentSpeechLanguageModels.data;
-        setSpeechLanguageModels(selected_id === NOT_SET_MODEL_ID ? others : { ...others, [language]: selected_id });
+        setPending(({ [language]: _waiting, ...rest }) => rest);
+        if (selected_id === NOT_SET_MODEL_ID) return setSpeechLanguageModels(others);
+        const choice = choices.find(item => item.id === selected_id);
+        if (choice?.status === "installed") return setSpeechLanguageModels({ ...others, [language]: selected_id });
+        // Not installed yet: download it, then assign it when it arrives (see Speech_Container)
+        if (choice?.status === "missing") {
+            pendingSpeechWeightTypeStatus(selected_id);
+            downloadSpeechWeightTypeStatus(selected_id);
+        }
+        setPending(old => ({ ...old, [language]: selected_id }));
     };
+
+    // What to say after "used / unused": download progress, a download error, or the server status of the assigned model
+    const waitingWeight = weights.find(weight => weight.id === waiting);
+    const failedWeight = weights.find(weight => weight.error && choices.some(choice => choice.id === weight.id));
+    const rowStatus = speechRowStatus(currentSpeechServerState.data, assigned);
+    let detail = null;
+    if (waitingWeight) {
+        detail = t("config_page.models.downloading_model", { model: modelName(waiting), progress: `${Math.round(waitingWeight.progress ?? 0)}%` });
+    } else if (failedWeight) {
+        detail = t(`config_page.models.${failedWeight.error}`, { size: modelSize(failedWeight.id) });
+    } else if (rowStatus?.state === "unavailable") {
+        detail = t(`${prefix}.state.unavailable_reason`, { reason: t(`${prefix}.reason.${rowStatus.reason}`, { defaultValue: rowStatus.reason ?? "" }) });
+    } else if (rowStatus) {
+        detail = t(`${prefix}.state.${rowStatus.state}`, { defaultValue: rowStatus.state });
+    }
+    const desc = [t(`${prefix}.row.${used ? "used" : "unused"}`), detail].filter(Boolean).join(" ・ ");
 
     return (
         <DropdownMenuContainer
             dropdown_id={`speech_language_model_${language}`}
             label={language}
-            desc={choice_ids.length === 0 ? t("config_page.transcription.speech.model_not_downloaded_hint") : undefined}
-            selected_id={assigned ?? NOT_SET_MODEL_ID}
+            desc={desc}
+            selected_id={waiting ?? assigned ?? NOT_SET_MODEL_ID}
             list={list}
             selectFunction={selectFunction}
             state={currentSpeechLanguageModels.state}
@@ -380,6 +456,7 @@ const SpeechDevice_Box = () => {
     );
 };
 
+// Fallback for a backend that does not send per-model states: one line for the whole server
 const SpeechServerState_Box = () => {
     const { t } = useI18n();
     const { currentSpeechServerState, currentSpeechLanguageModels } = useTranscription();

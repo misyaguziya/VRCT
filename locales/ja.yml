@@ -343,13 +343,24 @@ config_page:
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
         speech:
-            label: "PC 内で高速に認識（speech.cpp）"
-            model:
-                label: "speech.cpp のモデル"
-                desc: "ここで設定した言語は、選んでいる音声認識エンジンの代わりに、この PC 上の speech.cpp で認識します。ただし、その言語が唯一の候補のときだけです（マイクは「自分の言語」、スピーカーは「相手の言語」）。ほかの言語は、選んでいるエンジンのままです。Whisper 用のフィルター（avg_logprob / no_speech_prob）は適用されません。\n使うにはモデルのダウンロードが必要です。"
-            use_selected_engine: "選んでいるエンジンを使う"
-            model_not_downloaded_hint: "この言語に使えるモデルが未取得です。モデルタブでダウンロードしてください。"
-            no_supported_language: "使っている言語に対応する speech.cpp のモデルはありません"
+            label: "言語ごとの認識エンジン（speech.cpp）"
+            intro:
+                label: "この PC 内の高速なモデルで認識"
+                desc: "ここで設定した言語は、この PC 上の高速なモデル（speech.cpp）で認識します。設定していない言語は、上で選んだエンジンで認識します。その言語が唯一の候補のときに適用されます（マイクは「あなたの言語」、スピーカーは「相手の言語」）。Whisper 用のフィルター（avg_logprob / no_speech_prob）は適用されません。\n未取得のモデルは、選ぶとダウンロードして割り当てます。"
+            engine_option: "{{engine}}（上で選んだエンジン）"
+            option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
+            option_downloading: "{{label}}（取得中）"
+            traits:
+                ja_fast: "日本語専用・高速"
+                multilingual: "{{count}}言語"
+            row:
+                used: "使用中の言語"
+                unused: "今は使っていない言語"
+            add_language:
+                label: "言語を追加"
+                desc: "上に出ていない言語にも、認識エンジンを設定できます。"
+                placeholder: "言語を選ぶ"
+            no_supported_language: "speech.cpp のモデルに対応する言語がありません"
             device:
                 label: "speech.cpp で使用する処理デバイス"
                 auto: "自動（GPU があれば GPU）"
@@ -357,9 +368,10 @@ config_page:
             state:
                 label: "speech.cpp の状態"
                 stopped: "停止中"
-                starting: "起動中…"
-                ready: "使用中"
+                starting: "起動中…（初回は数十秒かかります）"
+                ready: "使用できます"
                 unavailable: "使えません"
+                unavailable_reason: "使えません：{{reason}}"
             reason:
                 model_missing: "モデルが取得されていません"
                 start_failed: "起動できませんでした"
@@ -388,6 +400,7 @@ config_page:
         partially_downloaded: "途中まで"
         downloading: "ダウンロード中"
         downloading_model: "{{model}} をダウンロード中 {{progress}}"
+        assigned_to: "割り当て: {{languages}}"
         download_other: "ほかのモデルをダウンロード →"
         no_models: "まだモデルがありません。"
         download_in_models: "モデルタブでダウンロード"

@@ -343,13 +343,24 @@ config_page:
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
         speech:
-            label: "Fast on-device recognition (speech.cpp)"
-            model:
-                label: "speech.cpp Model"
-                desc: "Languages set here are recognized by speech.cpp on this PC instead of the selected transcription engine, but only when that language is the only candidate (your language for the mic, the target language for the speaker). Other languages keep using the selected engine. The Whisper filters (avg_logprob / no_speech_prob) do not apply to it.\nThe model must be downloaded first."
-            use_selected_engine: "Use the selected engine"
-            model_not_downloaded_hint: "No model for this language has been downloaded yet. Download it in the Models tab."
-            no_supported_language: "No speech.cpp model supports the languages you use"
+            label: "Recognition engine per language (speech.cpp)"
+            intro:
+                label: "Recognize with a fast model on this PC"
+                desc: "Languages set here are recognized by a fast model on this PC (speech.cpp). Other languages use the engine selected above. It applies when that language is the only candidate (your language for the mic, the target language for the speaker). The Whisper filters (avg_logprob / no_speech_prob) do not apply.\nChoosing a model that is not downloaded yet downloads it and assigns it."
+            engine_option: "{{engine}} (engine selected above)"
+            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
+            option_downloading: "{{label}} (downloading)"
+            traits:
+                ja_fast: "Japanese only, fast"
+                multilingual: "{{count}} languages"
+            row:
+                used: "Language in use"
+                unused: "Language not in use now"
+            add_language:
+                label: "Add a language"
+                desc: "You can also set a recognition engine for languages not listed above."
+                placeholder: "Choose a language"
+            no_supported_language: "No language is supported by a speech.cpp model"
             device:
                 label: "Processing Device Used For speech.cpp"
                 auto: "Auto (GPU when available)"
@@ -357,9 +368,10 @@ config_page:
             state:
                 label: "speech.cpp Status"
                 stopped: "Stopped"
-                starting: "Starting..."
-                ready: "In use"
+                starting: "Starting... (the first start takes tens of seconds)"
+                ready: "Ready"
                 unavailable: "Unavailable"
+                unavailable_reason: "Unavailable: {{reason}}"
             reason:
                 model_missing: "The model has not been downloaded"
                 start_failed: "Could not be started"
@@ -388,6 +400,7 @@ config_page:
         partially_downloaded: "Partially downloaded"
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
+        assigned_to: "Assigned: {{languages}}"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"

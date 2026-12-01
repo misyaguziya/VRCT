@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
+import { speechAssignedLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
 import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
 import { TemplatesContainerWrapper } from "../_templates/Templates";
@@ -29,6 +30,7 @@ export const Models = () => {
                 }} />
             <ModelSection {...rowProps} settingId="speech_models"
                 weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
+                assigned={speechAssignedLanguages(whisper.currentSpeechLanguageModels.data)}
                 downloadStartFunction={id => {
                     whisper.pendingSpeechWeightTypeStatus(id);
                     whisper.downloadSpeechWeightTypeStatus(id);
@@ -47,7 +49,7 @@ export const Models = () => {
     );
 };
 
-const ModelSection = ({ settingId, weights, selected, catalog, list, downloadStartFunction, cancel, remove }) => {
+const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, downloadStartFunction, cancel, remove }) => {
     const { t, i18n } = useI18n();
     const label = t(`config_page.models.${settingId}`);
     return (
@@ -68,6 +70,9 @@ const ModelSection = ({ settingId, weights, selected, catalog, list, downloadSta
                                 )}
                                 {model?.languages?.length > 0 && (
                                     <span className={styles.languages}>{model.languages.join(", ")}</span>
+                                )}
+                                {assigned?.[weight.id] && (
+                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { languages: assigned[weight.id].join(", ") })}</span>
                                 )}
                             </div>
                             <span className={styles.size}>{size}</span>
