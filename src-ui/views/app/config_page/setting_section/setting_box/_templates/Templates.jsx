@@ -189,6 +189,10 @@ export const DownloadModelsContainer = (props) => (
     <CommonContainer Component={DownloadModels} {...props} />
 );
 
+export const LabelOnlyContainer = (props) => (
+    <CommonContainer label_type="label_only" {...props} />
+);
+
 export const ConnectionCheckButtonContainer = (props) => (
     <CommonContainer Component={ConnectionCheckButton} {...props} />
 );

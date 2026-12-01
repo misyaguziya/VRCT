@@ -17,6 +17,7 @@ export const DownloadModels = (props) => {
                 options={options}
                 checked_variable={props.checked_variable}
                 column={true}
+                hide_input={props.hide_input}
                 ChildComponent={_DownloadButton}
                 downloadStartFunction={props.downloadStartFunction}
             />

@@ -28,15 +28,17 @@ export const RadioButton = (props) => {
                     <div key={option.id} className={radioWrapperClass}>
                         <label className={labelClass}>
                             <div className={styles.radio_button_header}>
-                                <input
-                                    type="radio"
-                                    className={styles.radio_button_input}
-                                    name={props.name}
-                                    value={option.id}
-                                    onChange={() => props.selectFunction(option.id)}
-                                    checked={props.checked_variable.data === option.id}
-                                    disabled={option.disabled === true || props.checked_variable.state === "pending"}
-                                />
+                                {!props.hide_input && (
+                                    <input
+                                        type="radio"
+                                        className={styles.radio_button_input}
+                                        name={props.name}
+                                        value={option.id}
+                                        onChange={() => props.selectFunction(option.id)}
+                                        checked={props.checked_variable.data === option.id}
+                                        disabled={option.disabled === true || props.checked_variable.state === "pending"}
+                                    />
+                                )}
                                 <div className={styles.label_heading_wrapper}>
                                     <p className={styles.radio_button_label}>{option.label}</p>
                                     {option.capacity && (

@@ -15,6 +15,10 @@ common_error:
     threshold_invalid_value: "可以設置 {{min}} 到 {{max}} 之間的值。"
     failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
+    failed_download_weight_speech: "speech.cpp 模型下載失敗。"
+    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此使用所選引擎進行辨識。"
+    speech_unavailable_start_failed: "無法啟動 speech.cpp，將使用所選引擎進行辨識。"
+    speech_unavailable_crashed: "speech.cpp 已停止，正在使用所選引擎繼續。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -286,6 +290,27 @@ config_page:
             desc: "容量越大的模型精度越高，但會占用更多 CPU/GPU 資源。\n※特別是比 medium 更大的模型，根據 CPU/GPU 效能可能難以使用。"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
+        speech:
+            section_label: "在本機快速辨識（speech.cpp）"
+            model:
+                label: "speech.cpp 模型"
+                desc: "此處設定的語言將由本機的 speech.cpp 辨識，而不是所選的語音辨識引擎。但僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。其他語言仍使用所選引擎。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用於它。\n使用前需要先下載模型。"
+            use_selected_engine: "使用所選引擎"
+            model_not_downloaded_hint: "尚未下載適用於該語言的模型。請在上方下載。"
+            device:
+                label: "speech.cpp 使用的處理裝置"
+                auto: "自動（有 GPU 時使用 GPU）"
+                cpu: "CPU"
+            state:
+                label: "speech.cpp 狀態"
+                stopped: "已停止"
+                starting: "啟動中…"
+                ready: "使用中"
+                unavailable: "無法使用"
+            reason:
+                model_missing: "尚未下載模型"
+                start_failed: "無法啟動"
+                crashed: "已停止（正在使用所選引擎繼續）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"

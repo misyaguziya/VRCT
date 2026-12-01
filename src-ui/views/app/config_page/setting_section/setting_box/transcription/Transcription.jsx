@@ -13,6 +13,7 @@ import {
     DropdownMenuContainer,
     SliderContainer,
     SwitchBoxContainer,
+    LabelOnlyContainer,
 } from "../_templates/Templates";
 
 import {
@@ -27,6 +28,7 @@ export const Transcription = () => {
             <Mic_Container />
             <Speaker_Container />
             <TranscriptionEngine_Container />
+            <Speech_Container />
         </div>
     );
 };
@@ -296,6 +298,139 @@ const TranscriptionComputeDevice_Box = () => {
             setSelectedDevice={setSelectedTranscriptionComputeDevice}
             currentSelectedComputeType={currentSelectedTranscriptionComputeType}
             setSelectedComputeType={setSelectedTranscriptionComputeType}
+        />
+    );
+};
+
+
+// speech.cpp (local fast recognition per language). Independent of the selected transcription engine.
+const SPEECH_MODEL_LABELS = { "haas-ja-v1.0": "Haas-ja v1.0" };
+const speechModelLabel = (id) => SPEECH_MODEL_LABELS[id] ?? id;
+const NOT_SET_MODEL_ID = "default";
+
+const Speech_Container = () => {
+    const { t } = useI18n();
+    const { currentSelectableSpeechLanguageModels } = useTranscription();
+
+    return (
+        <div>
+            <SectionLabelComponent label={t("config_page.transcription.speech.section_label")} />
+            <SpeechWeightType_Box />
+            {Object.keys(currentSelectableSpeechLanguageModels.data).map((language) => (
+                <SpeechLanguageModel_Box key={language} language={language} />
+            ))}
+            <SpeechDevice_Box />
+            <SpeechServerState_Box />
+        </div>
+    );
+};
+
+const SpeechWeightType_Box = () => {
+    const { t } = useI18n();
+    const {
+        currentSpeechWeightTypeStatus,
+        pendingSpeechWeightTypeStatus,
+        downloadSpeechWeightTypeStatus,
+    } = useTranscription();
+
+    const downloadStartFunction = (id) => {
+        pendingSpeechWeightTypeStatus(id);
+        downloadSpeechWeightTypeStatus(id);
+    };
+
+    const speech_weight_types = currentSpeechWeightTypeStatus.data.map(item => ({
+        ...item,
+        label: speechModelLabel(item.id),
+    }));
+
+    return (
+        <DownloadModelsContainer
+            label={t("config_page.transcription.speech.model.label")}
+            desc={t("config_page.transcription.speech.model.desc")}
+            name="speech_weight_type"
+            options={speech_weight_types}
+            hide_input={true} // There is no "selected speech model": models are assigned per language below.
+            checked_variable={{ data: "", state: "ok" }}
+            selectFunction={() => {}}
+            downloadStartFunction={downloadStartFunction}
+        />
+    );
+};
+
+const SpeechLanguageModel_Box = ({ language }) => {
+    const { t } = useI18n();
+    const {
+        currentSpeechLanguageModels,
+        setSpeechLanguageModels,
+        currentSelectableSpeechLanguageModels,
+        currentSpeechWeightTypeStatus,
+    } = useTranscription();
+
+    const downloaded_ids = currentSpeechWeightTypeStatus.data.filter(item => item.is_downloaded).map(item => item.id);
+    const supported_ids = currentSelectableSpeechLanguageModels.data[language] ?? [];
+    const installed_ids = supported_ids.filter(id => downloaded_ids.includes(id));
+
+    const list = { [NOT_SET_MODEL_ID]: t("config_page.transcription.speech.use_selected_engine") };
+    installed_ids.forEach(id => { list[id] = speechModelLabel(id); });
+
+    const selectFunction = (selected_data) => {
+        const { [language]: _removed, ...others } = currentSpeechLanguageModels.data;
+        setSpeechLanguageModels(
+            selected_data.selected_id === NOT_SET_MODEL_ID
+                ? others
+                : { ...others, [language]: selected_data.selected_id }
+        );
+    };
+
+    return (
+        <DropdownMenuContainer
+            dropdown_id={`speech_language_model_${language}`}
+            label={language}
+            desc={installed_ids.length === 0 ? t("config_page.transcription.speech.model_not_downloaded_hint") : undefined}
+            selected_id={currentSpeechLanguageModels.data[language] ?? NOT_SET_MODEL_ID}
+            list={list}
+            selectFunction={selectFunction}
+            state={currentSpeechLanguageModels.state}
+        />
+    );
+};
+
+const SpeechDevice_Box = () => {
+    const { t } = useI18n();
+    const {
+        currentSelectableSpeechDeviceList,
+        currentSelectedSpeechDevice,
+        setSelectedSpeechDevice,
+    } = useTranscription();
+
+    const list = Object.fromEntries(
+        currentSelectableSpeechDeviceList.data.map(id => [id, t(`config_page.transcription.speech.device.${id}`, { defaultValue: id })])
+    );
+
+    return (
+        <DropdownMenuContainer
+            dropdown_id="speech_device"
+            label={t("config_page.transcription.speech.device.label")}
+            selected_id={currentSelectedSpeechDevice.data}
+            list={list}
+            selectFunction={(selected_data) => setSelectedSpeechDevice(selected_data.selected_id)}
+            state={currentSelectedSpeechDevice.state}
+        />
+    );
+};
+
+const SpeechServerState_Box = () => {
+    const { t } = useI18n();
+    const { currentSpeechServerState, currentSpeechLanguageModels } = useTranscription();
+    const { state, reason } = currentSpeechServerState.data;
+
+    if (state === "stopped" && Object.keys(currentSpeechLanguageModels.data).length === 0) return null;
+
+    return (
+        <LabelOnlyContainer
+            setting_id="speech_server_state"
+            label={`${t("config_page.transcription.speech.state.label")}: ${t(`config_page.transcription.speech.state.${state}`, { defaultValue: state })}`}
+            desc={(state === "unavailable" && reason) ? t(`config_page.transcription.speech.reason.${reason}`, { defaultValue: reason }) : undefined}
         />
     );
 };
