@@ -62,6 +62,8 @@ pub struct Transcriber {
     engine: Engine,
     /// set by the app: Japanese-only utterances may go to speech.cpp
     pub speech: Option<Box<dyn SpeechRoute>>,
+    /// the last transcribe_one was answered by speech.cpp (told in the [ASR-stats] line)
+    via_speech: bool,
     http: Http,
     sample_rate: u32,
     channels: u16,
@@ -93,6 +95,7 @@ impl Transcriber {
             vad,
             engine,
             speech: None,
+            via_speech: false,
             http,
             sample_rate: recorder.sample_rate,
             channels: recorder.channels,
@@ -140,11 +143,13 @@ impl Transcriber {
             .ok_or_else(|| format!("KeyError: {language}/{country}/{engine}"));
         // one candidate language, Japanese (`force`: the only one): speech.cpp when it is ready. A failed
         // request is not lost: the selected engine takes the utterance below
+        self.via_speech = false;
         if force && language == "Japanese" && !pcm.is_empty() {
             if let Some(api) = self.speech.as_ref().and_then(|s| s.api()) {
                 let wav = audioop::wav(&at_16k()?, 16000, 2);
                 match api.transcribe(languages, &wav, language, country, avg_logprob, no_speech_prob, false) {
                     Ok(heard) => {
+                        self.via_speech = true;
                         self.speech.iter().for_each(|s| s.done(&api, None));
                         return Ok(heard);
                     }
@@ -233,7 +238,8 @@ impl Transcriber {
                         }
                         Ok((text, confidence, definitive)) => {
                             let ms = t.elapsed().as_millis();
-                            calls.push(if text.is_empty() { format!("{language}=nomatch({ms}ms)") } else { format!("{language}={ms}ms") });
+                            let via = if self.via_speech { "@speech.cpp" } else { "" };
+                            calls.push(if text.is_empty() { format!("{language}=nomatch({ms}ms){via}") } else { format!("{language}={ms}ms{via}") });
                             if confidence > best.confidence {
                                 best = Transcript { text, language: Some(language.clone()), confidence, asr_ms: 0 };
                             }
@@ -448,6 +454,7 @@ mod tests {
             vad: false,
             engine: Engine::Google,
             speech: None,
+            via_speech: false,
             http: Http::redirected(root).unwrap(),
             sample_rate: 16000,
             channels: 1,
@@ -564,7 +571,9 @@ mod tests {
 
         let mut t = google(&google_root);
         t.speech = Some(route(true));
-        assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
+        let (result, lines) = send(&mut t, &["Japanese"]);
+        assert_eq!(result, Ok(true));
+        assert!(lines.iter().any(|l| l.contains("[ASR-stats]") && l.contains("ms@speech.cpp")), "{lines:?}");
         assert_eq!((hits(&google_hits), hits(&speech_hits)), (0, 1));
         assert_eq!(t.take_transcript().unwrap().text, "こんにちは");
         assert_eq!(*told.lock().unwrap(), [false]);
