@@ -710,7 +710,7 @@ mod tests {
             assert!(Instant::now() < end, "the server did not start");
             std::thread::sleep(Duration::from_millis(100));
         }
-        assert_eq!(app.speech.state_json(), serde_json::json!({"state": "ready", "reason": null}));
+        assert_eq!(app.speech.state_json(&app), serde_json::json!({"state": "ready", "reason": null, "models": {"haas-ja-v1.0": {"state": "ready", "reason": null}}}));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         let text = t.take_transcript().expect("a transcript from speech.cpp").text;
         println!("speech.cpp: {text}");

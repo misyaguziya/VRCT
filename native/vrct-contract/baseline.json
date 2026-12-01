@@ -5088,7 +5088,8 @@
     },
     "/get/data/speech_server_state": {
       "state": "stopped",
-      "reason": null
+      "reason": null,
+      "models": {}
     },
     "/get/data/selectable_speech_device_list": [
       "auto",
@@ -7170,7 +7171,8 @@
       "status": 200,
       "result": {
         "state": "stopped",
-        "reason": null
+        "reason": null,
+        "models": {}
       },
       "pushes": [],
       "push_results": [],
@@ -9608,7 +9610,9 @@
       "result": {
         "Japanese": "haas-ja-v1.0"
       },
-      "pushes": [],
+      "pushes": [
+        "/run/speech_server_state"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -9669,7 +9673,9 @@
       "endpoint": "/set/data/speech_language_models",
       "status": 200,
       "result": {},
-      "pushes": [],
+      "pushes": [
+        "/run/speech_server_state"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -12345,7 +12351,9 @@
       "result": {
         "Japanese": "haas-ja-v1.0"
       },
-      "pushes": [],
+      "pushes": [
+        "/run/speech_server_state"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -12370,7 +12378,9 @@
       "endpoint": "/set/data/speech_language_models",
       "status": 200,
       "result": {},
-      "pushes": [],
+      "pushes": [
+        "/run/speech_server_state"
+      ],
       "push_results": [],
       "ms": 0
     },

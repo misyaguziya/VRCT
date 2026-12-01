@@ -39,7 +39,7 @@
 | `/get/data/selectable_speech_weight_type_dict` | object | `{"haas-ja-v1.0": false}`。値は入っているか（起動時に確認した結果。取得が終わると true になる） |
 | `/get/data/speech_language_models` | object | 言語 → モデル id の割り当て。既定 `{}`。例 `{"Japanese": "haas-ja-v1.0"}` |
 | `/get/data/selectable_speech_language_models` | object | 言語 → その言語を認識できる speech.cpp のモデル id の配列（カタログの順）。今は `{"Japanese": ["haas-ja-v1.0"]}` |
-| `/get/data/speech_server_state` | object | サーバーの状態（5 章）。起動直後は `{"state": "stopped", "reason": null}` |
+| `/get/data/speech_server_state` | object | サーバーの状態（5 章）。起動直後は `{"state": "stopped", "reason": null, "models": {}}` |
 | `/get/data/selectable_speech_device_list` | list | `["auto", "cpu"]` |
 | `/get/data/selected_speech_device` | string | 選んでいるデバイス。既定 `"auto"` |
 
@@ -74,7 +74,7 @@
 | `/get/data/speech_language_models` | なし | 割り当ての object |
 | `/set/data/speech_language_models` | **割り当て全体**の object | 保存した object |
 | `/get/data/selectable_speech_language_models` | なし | 言語 → モデル id の配列 |
-| `/get/data/speech_server_state` | なし | `{"state", "reason"}`（5 章） |
+| `/get/data/speech_server_state` | なし | `{"state", "reason", "models"}`（5 章） |
 | `/get/data/selectable_speech_device_list` | なし | `["auto", "cpu"]` |
 | `/get/data/selected_speech_device` | なし | `"auto"` か `"cpu"` |
 | `/set/data/selected_speech_device` | `"auto"` か `"cpu"` | 保存した値。それ以外は `VALIDATION_CONFIG_VALUE_INVALID`（400、`data` は送った値） |
@@ -91,7 +91,15 @@ Whisper・CTranslate2 の id を `/run/download_speech_weight` に送っても�
 
 ## 5. サーバーの状態（`speech_server_state`）
 
-`{"state": "stopped" | "starting" | "ready" | "unavailable", "reason": null | "model_missing" | "start_failed" | "crashed"}`
+`{"state": "stopped" | "starting" | "ready" | "unavailable", "reason": null | "model_missing" | "start_failed" | "crashed", "models": {"<モデル id>": {"state": ..., "reason": ...}, ...}}`
+
+`state` と `reason` は全体の値、`models` はモデルごとの値（下記）。例:
+
+```json
+{"state": "ready", "reason": null,
+ "models": {"haas-ja-v1.0": {"state": "ready", "reason": null},
+            "qwen3-asr-1.7b": {"state": "unavailable", "reason": "model_missing"}}}
+```
 
 | state | reason | 意味 |
 |---|---|---|
@@ -102,7 +110,7 @@ Whisper・CTranslate2 の id を `/run/download_speech_weight` に送っても�
 | `unavailable` | `start_failed` | 起動できなかった |
 | `unavailable` | `crashed` | 落ちたので起動し直したが、また落ちた |
 
-遷移（`/run/speech_server_state` に**変わったときだけ**同じ object が push される。取得は `/get/data/speech_server_state`）:
+遷移（`/run/speech_server_state` に、全体の `state` / `reason` **かモデルごとの値のどれかが変わったときだけ**同じ object が push される。取得は `/get/data/speech_server_state`）:
 
 ```
 stopped --(割り当てた言語の発話が来た)--> starting --> ready
@@ -123,6 +131,23 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
 - 動いているものが無く、`model_missing` の状態なら `unavailable / model_missing`。それ以外は `stopped`。
 - **一部のモデルが入っていなくても**、他のサーバーが動いている（または起動中の）間は `state` も push も変わらない。
   入っていないのは `selectable_speech_weight_type_dict` で分かるので、UI は割り当てた各行の横に「未取得」を出す。
+
+### モデルごとの値（`models`）
+
+`models` には、**サーバーを持つモデルと、割り当て（`SPEECH_LANGUAGE_MODELS`）に出てくるモデルすべて**が入る（どちらでもないモデルは入らない）。
+全体の `state` / `reason` は今までと同じ規則のまま（後方互換）。各モデルの値:
+
+| そのモデルの状態 | `state` / `reason` |
+|---|---|
+| サーバーを起動している | `starting` / null |
+| サーバーが動いている | `ready` / null |
+| 起動できなかった / 落ちて再起動もだめだった | `unavailable` / `start_failed` または `crashed` |
+| サーバーが無く、そのモデルの言語の発話が来たがモデルが入っていなかった | `unavailable` / `model_missing`（次の発話で入っていれば `starting` になる。割り当てが変わる・デバイスを変えると消える） |
+| サーバーが無く、まだ発話が要っていない（割り当てやデバイスを変えた直後も） | `stopped` / null |
+
+- 全体では `model_missing` は「動いているサーバーが無いとき」だけ出るが、`models` のほうは他のサーバーが動いていても、そのモデルの発話が要ったのにモデルが無ければ `unavailable / model_missing` になる。
+  このため**全体が変わらなくても push が届く**（割り当てを変えて `models` の項目が増減したときも）。UI は `models` で各行の状態を出せる。
+- 割り当てが空で、サーバーも無ければ `models` は `{}`。
   `model_missing` が出るのは「入っていないモデルの言語の発話が来て、動いているサーバーが 1 つも無い」ときだけ。
 - 割り当てを変えると、割り当てに無くなったモデルのサーバーだけ止まる（残るサーバーは動き続ける）。
   失敗していた（`unavailable`）モデルは、割り当てを変えると次の発話でやり直す（外して付け直しても、別の割り当てを足しても効く）。
@@ -136,7 +161,7 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
 | `/run/download_progress_speech_weight` | `{"weight_type": "haas-ja-v1.0", "progress": 0〜1}`（モデル全体、1% ごとか 0.5 秒ごと） |
 | `/run/downloaded_speech_weight` | `"haas-ja-v1.0"`（`selectable_speech_weight_type_dict` も true になっている） |
 | `/run/error_speech_weight` | エラー応答（ダウンロードの失敗） |
-| `/run/speech_server_state` | `{"state", "reason"}`（5 章。変わったときだけ） |
+| `/run/speech_server_state` | `{"state", "reason", "models"}`（5 章。全体かモデルごとのどれかが変わったとき） |
 | `/run/error_speech_server` | エラー応答（speech.cpp が使えない。下記） |
 
 ```json
@@ -195,13 +220,14 @@ HTTP の status は 400。`details.reason` は `speech_server_state` の `reason
 → /get/data/selectable_speech_language_models        ← {"Japanese": ["haas-ja-v1.0"]}
 → /run/download_speech_weight  "haas-ja-v1.0"          （進捗と完了は push）
 → /set/data/speech_language_models  {"Japanese": "haas-ja-v1.0"}   ← {"Japanese": "haas-ja-v1.0"}
-  （日本語を話す → /run/speech_server_state {"state": "starting", "reason": null}
-                 → /run/speech_server_state {"state": "ready", "reason": null}）
+  （割り当てた直後 → /run/speech_server_state {"state": "stopped", "reason": null, "models": {"haas-ja-v1.0": {"state": "stopped", "reason": null}}}
+   日本語を話す   → /run/speech_server_state {"state": "starting", "reason": null, "models": {"haas-ja-v1.0": {"state": "starting", "reason": null}}}
+                 → /run/speech_server_state {"state": "ready", "reason": null, "models": {"haas-ja-v1.0": {"state": "ready", "reason": null}}}）
 → /set/data/speech_language_models  {}                  ← {}   （割り当てを外す。push: stopped。削除できるようになる）
 ```
 
 モデルを取る前に割り当てた場合、最初の日本語の発話で `error_speech_server`（`model_missing`）と
-`speech_server_state` `{"state": "unavailable", "reason": "model_missing"}` が 1 回ずつ届く。モデルが入ったあとの次の発話で `starting` になる。
+`speech_server_state` `{"state": "unavailable", "reason": "model_missing", "models": {"haas-ja-v1.0": {"state": "unavailable", "reason": "model_missing"}}}` が 1 回ずつ届く。モデルが入ったあとの次の発話で `starting` になる。
 
 ### ラベルの案
 
