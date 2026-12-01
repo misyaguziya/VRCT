@@ -30,12 +30,18 @@ pub enum Family {
     Whisper,
     M2m100,
     Nllb,
+    /// speech.cpp's GGUF models
+    Speech,
 }
 
 impl Family {
     /// The weights folder (`weights/<kind>/<id>`) and the settings' name (`<KIND>_WEIGHT_TYPE`)
     pub fn kind(self) -> &'static str {
-        if self == Family::Whisper { "whisper" } else { "ctranslate2" }
+        match self {
+            Family::Whisper => "whisper",
+            Family::Speech => "speech",
+            Family::M2m100 | Family::Nllb => "ctranslate2",
+        }
     }
 
     pub fn name(self) -> &'static str {
@@ -43,6 +49,7 @@ impl Family {
             Family::Whisper => "whisper",
             Family::M2m100 => "m2m100",
             Family::Nllb => "nllb",
+            Family::Speech => "speech",
         }
     }
 }
@@ -148,11 +155,12 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             Some("whisper") => Family::Whisper,
             Some("m2m100") => Family::M2m100,
             Some("nllb") => Family::Nllb,
+            Some("speech") => Family::Speech,
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
         let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
-        if (family == Family::Whisper) != (languages.is_none() && tokenizer.is_none()) {
+        if (family.kind() == "ctranslate2") == (languages.is_none() && tokenizer.is_none()) {
             bail!("{id}: CTranslate2 models (only) have languages and a tokenizer");
         }
         models.push(CatalogModel {
@@ -179,7 +187,7 @@ pub fn model(id: &str) -> Option<&'static CatalogModel> {
 
 /// The catalog's CTranslate2 model `id`
 pub fn ctranslate2_model(id: &str) -> Result<&'static CatalogModel> {
-    model(id).filter(|m| m.family != Family::Whisper).ok_or_else(|| anyhow::anyhow!("unknown weight type {id}"))
+    model(id).filter(|m| m.family.kind() == "ctranslate2").ok_or_else(|| anyhow::anyhow!("unknown weight type {id}"))
 }
 
 /// The key of languages.yml["CTranslate2"] for a weight type (a name not in the catalog as it is)
@@ -244,6 +252,17 @@ pub fn write_verified(root: &Path) {
     if !stats.is_empty() {
         let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&json!({"verified_files": stats})).unwrap());
     }
+}
+
+/// A speech.cpp model is there: every file of the catalog at its size (a download cut short is not
+/// one; the SHA-256 is checked when it comes) and each .gguf starting with "GGUF"
+pub fn speech_loads(m: &CatalogModel, dir: &Path) -> bool {
+    m.weights.files.iter().all(|f| {
+        let path = f.path.split('/').fold(dir.to_path_buf(), |p, part| p.join(part));
+        let mut magic = [0u8; 4];
+        size_of(&path) == f.size
+            && (!f.path.ends_with(".gguf") || std::fs::File::open(&path).and_then(|mut file| file.read_exact(&mut magic)).is_ok() && &magic == b"GGUF")
+    })
 }
 
 /// checkWhisperWeight / checkCTranslate2Weight: the marker, else whether the model loads (then the marker is written)
@@ -529,7 +548,7 @@ mod tests {
 
     #[test]
     fn the_catalog_is_the_selectable_weight_types_in_their_order() {
-        for kind in ["whisper", "ctranslate2"] {
+        for kind in ["whisper", "ctranslate2", "speech"] {
             let upper = kind.to_uppercase();
             let catalog: Vec<&str> = catalog().iter().filter(|m| m.family.kind() == kind).map(|m| m.id.as_str()).collect();
             let list = crate::config::default_of(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_LIST")).unwrap();
@@ -543,7 +562,7 @@ mod tests {
     fn every_ctranslate2_model_has_a_language_table_and_its_tokenizer() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/translation_settings/languages/languages.yml");
         let yaml: serde_yaml::Value = serde_yaml::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        for m in catalog().iter().filter(|m| m.family != Family::Whisper) {
+        for m in catalog().iter().filter(|m| m.family.kind() == "ctranslate2") {
             let key = m.languages.as_deref().unwrap();
             assert!(yaml["CTranslate2"][key]["source"].is_mapping(), "{}: {key}", m.id);
             let files: Vec<&str> = m.tokenizer.as_ref().unwrap().files.iter().map(|f| f.path.as_str()).collect();
@@ -552,6 +571,31 @@ mod tests {
         }
         assert_eq!(languages_key("nllb-200-3.3B-ct2-int8"), "nllb-200-3.3B-ct2-int8");
         assert_eq!(languages_key("not-in-the-catalog"), "not-in-the-catalog");
+    }
+
+    /// A speech.cpp model is there when its files are whole: the catalog's size, and "GGUF" first
+    #[test]
+    fn a_speech_model_loads_only_when_its_files_are_whole() {
+        let m = model("haas-ja-v1.0").unwrap();
+        assert_eq!((m.family, m.family.kind(), m.languages.is_none(), m.tokenizer.is_none()), (Family::Speech, "speech", true, true));
+        assert!(ctranslate2_model("haas-ja-v1.0").is_err() && ctranslate2_model("base").is_err());
+        let (path, size) = (&m.weights.files[0].path, m.weights.files[0].size);
+        let dir = std::env::temp_dir().join(format!("vrct-speech-loads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!speech_loads(m, &dir), "no file");
+        let write = |len: u64, head: &[u8]| {
+            let mut file = std::fs::File::create(dir.join(path)).unwrap();
+            file.write_all(head).unwrap();
+            file.set_len(len).unwrap();
+        };
+        write(size - 1, b"GGUF");
+        assert!(!speech_loads(m, &dir), "cut short");
+        write(size, b"NOPE");
+        assert!(!speech_loads(m, &dir), "not a GGUF");
+        write(size, b"GGUF");
+        assert!(speech_loads(m, &dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -581,6 +625,8 @@ mod tests {
         assert!(parse_catalog(&catalog(&format!("{inner}, {inner}"))).is_err(), "the same id twice");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"gguf\"")).is_err(), "unknown family");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"nllb\"")).is_err(), "CTranslate2 without languages");
+        assert!(parse_catalog(&one.replace("\"whisper\"", "\"speech\"")).is_ok(), "a speech.cpp model has neither");
+        assert!(parse_catalog(&one.replace("\"whisper\"", "\"speech\"").replace("\"license\"", "\"languages\": \"x\", \"license\"")).is_err());
         assert!(parse_catalog(&one.replace("\"a/b\"", "\"../b\"")).is_err());
         assert!(parse_catalog(&one.replace("\"version\": 1", "\"version\": 2")).is_err());
     }

@@ -41,6 +41,16 @@ struct Entry {
     /// ... or one license file to download (when the package has none)
     license_url: Option<String>,
     license_sha256: Option<String>,
+    /// more license files to download (when a binary embeds other projects), as licenses/<file>
+    #[serde(default)]
+    extra_licenses: Vec<ExtraLicense>,
+}
+
+#[derive(Deserialize)]
+struct ExtraLicense {
+    file: String,
+    url: String,
+    sha256: String,
 }
 
 fn native_dir() -> PathBuf {
@@ -212,7 +222,7 @@ fn fetch_native(cuda: bool) -> Result<()> {
             extract_wheel(&wheel, &e.files, &dest)?;
             Some(wheel)
         };
-        if !e.licenses.is_empty() || e.license_url.is_some() {
+        if !e.licenses.is_empty() || e.license_url.is_some() || !e.extra_licenses.is_empty() {
             fs::create_dir_all(dest.join("licenses"))?;
         }
         if !e.licenses.is_empty() {
@@ -221,6 +231,10 @@ fn fetch_native(cuda: bool) -> Result<()> {
         if let (Some(url), Some(sha)) = (&e.license_url, &e.license_sha256) {
             let cached = fetch(url, &format!("{name}-{}-LICENSE", e.version), sha, &cache)?;
             fs::copy(&cached, dest.join("licenses").join("LICENSE"))?;
+        }
+        for l in &e.extra_licenses {
+            let cached = fetch(&l.url, &format!("{name}-{}-{}", e.version, l.file), &l.sha256, &cache)?;
+            fs::copy(&cached, dest.join("licenses").join(&l.file))?;
         }
         if let (Some(url), Some(sha), Some(dir)) = (&e.headers_url, &e.headers_sha256, &e.headers_dir) {
             let tarball = fetch(url, &format!("{name}-{}-headers.tar.gz", e.version), sha, &cache)?;
@@ -280,8 +294,8 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
 }
 
 /// The sidecar as it is installed: `<exe_name>` and `_internal` with the DLLs (CUDA's with --cuda),
-/// the translators' settings, SudachiPy's resources and dictionary, the overlay's fonts, Silero VAD
-/// and the OCR models. Everything but the repository's files comes from fetch-native.
+/// the translators' settings, SudachiPy's resources and dictionary, the overlay's fonts, Silero VAD,
+/// speech.cpp and the OCR models. Everything but the repository's files comes from fetch-native.
 fn stage_sidecar(out: &Path, release: bool, cuda: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
     let built = native.join("target").join(if release { "release" } else { "debug" });
@@ -311,6 +325,12 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, exe_name: &str, weights:
     }
     for dir in dll_dirs {
         copy_dlls(&third_party.join(dir), &internal)?;
+    }
+    // speech.cpp (an optional local speech-recognition engine): speech.exe beside its speech.dll
+    let speech = internal.join("speech");
+    fs::create_dir_all(&speech)?;
+    for name in ["speech.exe", "speech.dll"] {
+        fs::copy(third_party.join("speech-cpp").join(name), speech.join(name)).context("speech-cpp: run fetch-native")?;
     }
     // the web translators: a binary of the repository (its source is not in it)
     fs::copy(native.join("vrct-translator-engines/bin/translator_engines.dll"), internal.join("translator_engines.dll"))

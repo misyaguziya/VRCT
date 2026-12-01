@@ -13,7 +13,8 @@ UI デザイン: `docs/rust_next_ui_design_2026-11-15.html`（2026-11-15 時点�
 | P2.5 | 段階 1 済み（ログ窓の字幕の形）。段階 2〜4 は未着手 | 全部未（VR） |
 | P3 | 未着手 | — |
 | P4 | 済み（`claude/rust-p4-model-catalog`、未マージ。バックエンド。検証済みのモデルの一覧＝カタログ、再開・SHA-256 照合・中止・削除・取得元）。UI は `docs/model_catalog_ui_handover.md` | 実回線の取得・再開、プロキシ、ミラーは未 |
-| P5〜P6 | 未着手 | — |
+| P5 | speech.cpp の共通の土台（同梱・GGUF のカタログ・子プロセスの起動）を `feature/speechcpp-foundation` で実装中。エンジンの選択・音声の経路・UI は未着手。UI は `docs/speechcpp_ui_handover.md` | 未 |
+| P6 | 未着手 | — |
 
 `rust-full-backend` はまだ push していない。
 

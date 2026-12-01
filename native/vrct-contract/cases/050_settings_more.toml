@@ -320,6 +320,16 @@ endpoint = "/set/data/selected_whisper_weight_type"
 data = "base"
 
 [[case]]
+name = "set selected_speech_weight_type"
+endpoint = "/set/data/selected_speech_weight_type"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "set selected_speech_weight_type not a weight"
+endpoint = "/set/data/selected_speech_weight_type"
+data = "base"
+
+[[case]]
 name = "set selected_ctranslate2_weight_type"
 endpoint = "/set/data/selected_ctranslate2_weight_type"
 data = "m2m100_418M-ct2-int8"

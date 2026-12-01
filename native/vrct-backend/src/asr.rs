@@ -181,6 +181,9 @@ pub struct WhisperApi {
     pub model: String,
     /// "Groq_Whisper" / "OpenAI_Whisper" / "Custom_Whisper": the column of transcription_lang
     pub engine_name: String,
+    /// speech.cpp's server: it refuses `temperature` and any model name but its own, so that is
+    /// not sent, nor an empty `model` (it answers {"text", "segments"} as verbose_json)
+    pub minimal_request: bool,
 }
 
 impl WhisperApi {
@@ -200,12 +203,19 @@ impl WhisperApi {
         let base = if self.base_url.is_empty() { openai::DEFAULT_BASE_URL } else { &self.base_url };
         let headers = [("accept", "application/json".to_string()), ("authorization", format!("Bearer {}", self.api_key))];
         let form = || {
-            let mut form = Form::new().text("model", self.model.clone());
+            let mut form = Form::new();
+            if !(self.minimal_request && self.model.is_empty()) {
+                form = form.text("model", self.model.clone());
+            }
             if let Some(l) = &source_language {
                 form = form.text("language", l.clone());
             }
             let file = Part::bytes(wav.to_vec()).file_name("audio.wav").mime_str("audio/wav").unwrap();
-            Some(Body::Multipart(form.text("response_format", "verbose_json").text("temperature", "0.0").part("file", file)))
+            form = form.text("response_format", "verbose_json");
+            if !self.minimal_request {
+                form = form.text("temperature", "0.0");
+            }
+            Some(Body::Multipart(form.part("file", file)))
         };
         let response = openai::send(&self.http, Method::POST, &openai::url(base, "audio/transcriptions"), &headers, &form,
                                     HTTP_TIMEOUT)
@@ -399,6 +409,7 @@ mod tests {
             base_url: base_url.into(),
             model: "whisper-1".into(),
             engine_name: "Custom_Whisper".into(),
+            minimal_request: false,
         };
         for api in [api("not a url", "key"), api("http://127.0.0.1:9/v1", "bad\nkey")] {
             assert_eq!(api.transcribe(&languages, b"", "Japanese", "Japan", -0.8, 0.6, false), Err(SERVER_ERROR), "{}", api.base_url);

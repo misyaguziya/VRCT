@@ -575,6 +575,13 @@ pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
     weights::check(&app.config.env().path_local.join("weights").join("whisper").join(weight_type), &whisper_loads)
 }
 
+/// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::speech_loads)
+pub fn speech_weight_ok(app: &App, weight_type: &str) -> bool {
+    let Some(m) = weights::model(weight_type).filter(|m| m.family == weights::Family::Speech) else { return false };
+    let dir = m.dir(&app.config.env().path_local);
+    weights::check(&dir, &|p| weights::speech_loads(m, p))
+}
+
 /// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
 struct Progress {
     last: Mutex<(f64, Option<Instant>)>,
@@ -625,13 +632,18 @@ fn run_until_settled(downloads: &Downloads, id: &str, cancel: &Arc<AtomicBool>,
     }
 }
 
-/// downloadCTranslate2Weight / downloadWhisperWeight of the catalog's model `weight_type`, on its
+/// downloadCTranslate2Weight / downloadWhisperWeight of the catalog's model `weight_type` of a family
+/// kind ("whisper", "ctranslate2" or "speech"), on its
 /// own thread (`wait`: on this one, at start-up, which gets how it ended).
 /// Done means: finished (`wait`), started (not `wait`), or already downloading: that download goes
 /// on and tells its end by push (asked by the user, not `wait`, a cancel asked for it is taken back).
-pub fn download_weight(app: &App, whisper: bool, weight_type: &str, wait: bool) -> weights::Outcome {
-    let (kind, title) = if whisper { ("whisper", "Whisper") } else { ("ctranslate2", "CTranslate2") };
-    let Some(m) = weights::model(weight_type).filter(|m| (m.family == weights::Family::Whisper) == whisper) else {
+pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: bool) -> weights::Outcome {
+    let (title, code) = match kind {
+        "whisper" => ("Whisper", "WEIGHT_WHISPER_DOWNLOAD"),
+        "speech" => ("speech.cpp", "WEIGHT_SPEECH_DOWNLOAD"),
+        _ => ("CTranslate2", "WEIGHT_CTRANSLATE2_DOWNLOAD"),
+    };
+    let Some(m) = weights::model(weight_type).filter(|m| m.family.kind() == kind) else {
         logs::error(&format!("download {title} weight"), &format!("unknown weight type {weight_type}"));
         return weights::Outcome::Failed("unknown");
     };
@@ -659,7 +671,6 @@ pub fn download_weight(app: &App, whisper: bool, weight_type: &str, wait: bool) 
             }
         };
         let failed = |reason: Option<&str>| {
-            let code = if whisper { "WEIGHT_WHISPER_DOWNLOAD" } else { "WEIGHT_CTRANSLATE2_DOWNLOAD" };
             let mut details = json!({"weight_type": m.id});
             if let Some(reason) = reason {
                 details["reason"] = json!(reason);
@@ -669,14 +680,22 @@ pub fn download_weight(app: &App, whisper: bool, weight_type: &str, wait: bool) 
         };
         let log = |message: &str, detail: &str| ipc::print_log(message, &json!(detail));
         let endpoint = app.config.get_str("HF_ENDPOINT");
-        let loads = if whisper { whisper_loads } else { ct2_loads };
+        let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
+            "whisper" => &whisper_loads,
+            "speech" => &|p| weights::speech_loads(m, p),
+            _ => &ct2_loads,
+        };
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
             weights::download_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
-                                    &loads, &cancel, &on_progress, &log)
+                                    loads, &cancel, &on_progress, &log)
         });
         match outcome {
             weights::Outcome::Done => {
-                let ok = if whisper { whisper_weight_ok(&app, &m.id) } else { ctranslate2_weight_ok(&app, &m.id) };
+                let ok = match kind {
+                    "whisper" => whisper_weight_ok(&app, &m.id),
+                    "speech" => speech_weight_ok(&app, &m.id),
+                    _ => ctranslate2_weight_ok(&app, &m.id),
+                };
                 if ok {
                     let dict = format!("SELECTABLE_{}_WEIGHT_TYPE_DICT", kind.to_uppercase());
                     app.config.put_item(&dict, &m.id, json!(true));
@@ -700,12 +719,18 @@ pub fn download_weight(app: &App, whisper: bool, weight_type: &str, wait: bool) 
 }
 
 pub fn download_ctranslate2_weight(app: &App, data: Data) -> Result<Reply> {
-    download_weight(app, false, &py_str(&data_or_null(data)), false);
+    download_weight(app, "ctranslate2", &py_str(&data_or_null(data)), false);
     Ok(Reply::ok(true))
 }
 
 pub fn download_whisper_weight(app: &App, data: Data) -> Result<Reply> {
-    download_weight(app, true, &py_str(&data_or_null(data)), false);
+    download_weight(app, "whisper", &py_str(&data_or_null(data)), false);
+    Ok(Reply::ok(true))
+}
+
+/// Started by the user only (a speech.cpp model is never downloaded at start-up)
+pub fn download_speech_weight(app: &App, data: Data) -> Result<Reply> {
+    download_weight(app, "speech", &py_str(&data_or_null(data)), false);
     Ok(Reply::ok(true))
 }
 
@@ -817,15 +842,15 @@ mod tests {
         // one running, asked to stop: the start-up's retry (wait) leaves the stop as it is
         let running = Arc::new(AtomicBool::new(true));
         app.model.downloads.lock().unwrap().insert("nllb-200-distilled-600M-ct2-int8".into(), running.clone());
-        assert_eq!(download_weight(&app, false, "nllb-200-distilled-600M-ct2-int8", true), weights::Outcome::Done);
+        assert_eq!(download_weight(&app, "ctranslate2", "nllb-200-distilled-600M-ct2-int8", true), weights::Outcome::Done);
         assert!(running.load(Ordering::SeqCst), "the user's cancel stands");
         // the user asking again takes it back
-        assert_eq!(download_weight(&app, false, "nllb-200-distilled-600M-ct2-int8", false), weights::Outcome::Done);
+        assert_eq!(download_weight(&app, "ctranslate2", "nllb-200-distilled-600M-ct2-int8", false), weights::Outcome::Done);
         assert!(Arc::ptr_eq(&app.model.downloads.lock().unwrap()["nllb-200-distilled-600M-ct2-int8"], &running), "the running one kept");
         assert!(!running.load(Ordering::SeqCst), "its cancel taken back");
         // a Whisper model is not a CTranslate2 one
-        assert_eq!(download_weight(&app, false, "base", true), weights::Outcome::Failed("unknown"));
-        assert_eq!(download_weight(&app, true, "nope", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "ctranslate2", "base", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "whisper", "nope", true), weights::Outcome::Failed("unknown"));
         assert_eq!(app.model.downloads.lock().unwrap().len(), 1);
         ipc::take_printed();
     }
@@ -922,13 +947,13 @@ mod tests {
         let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
         app_cell.set(app.me()).unwrap();
         ipc::take_printed();
-        assert_eq!(download_weight(&app, true, "tiny", true), weights::Outcome::Cancelled);
+        assert_eq!(download_weight(&app, "whisper", "tiny", true), weights::Outcome::Cancelled);
         let printed = ipc::take_printed();
         assert!(!printed.iter().any(|p| p["endpoint"].as_str().is_some_and(|e| e.contains("weight") && !e.contains("progress"))),
                 "a cancel tells nothing: {printed:?}");
         assert!(app.model.downloads.lock().unwrap().is_empty());
         // asked again: it runs, and its end comes (here the failure, with the model and why)
-        assert_eq!(download_weight(&app, true, "tiny", true), weights::Outcome::Failed("network"));
+        assert_eq!(download_weight(&app, "whisper", "tiny", true), weights::Outcome::Failed("network"));
         let printed = ipc::take_printed();
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_whisper_weight").unwrap_or_else(|| panic!("{printed:?}"));
         assert_eq!(error["status"], json!(400));
@@ -958,7 +983,31 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 14);
+        assert_eq!(catalog.as_array().unwrap().len(), 15);
+        let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
+        assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
+    }
+
+    /// A speech.cpp model is its own family: the other families' ids are refused, a failure is told
+    /// with its own endpoint and error code, and the model list shows it
+    #[test]
+    fn a_speech_model_is_downloaded_apart_from_the_other_families() {
+        let root = super::super::test_server(|_| (404, b"not found".to_vec()));
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        assert_eq!(download_weight(&app, "speech", "base", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "whisper", "haas-ja-v1.0", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "ctranslate2", "haas-ja-v1.0", true), weights::Outcome::Failed("unknown"));
+        ipc::take_printed();
+        assert_eq!(download_weight(&app, "speech", "haas-ja-v1.0", true), weights::Outcome::Failed("network"));
+        let printed = ipc::take_printed();
+        let error = printed.iter().find(|p| p["endpoint"] == "/run/error_speech_weight").unwrap_or_else(|| panic!("{printed:?}"));
+        assert_eq!(error["result"]["error_code"], json!("WEIGHT_SPEECH_DOWNLOAD"));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "network"}));
+        let list = model_list(&app);
+        let haas = list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
+        assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(true)));
+        assert!(!speech_weight_ok(&app, "haas-ja-v1.0") && !speech_weight_ok(&app, "base"));
+        ipc::take_printed();
     }
 
     #[test]

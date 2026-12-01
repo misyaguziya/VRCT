@@ -201,6 +201,14 @@
    "user_action_required": true
   },
   {
+   "code": "WEIGHT_SPEECH_DOWNLOAD",
+   "has_metadata": true,
+   "category": "weight",
+   "message": "speech.cpp weight download error",
+   "severity": "error",
+   "user_action_required": true
+  },
+  {
    "code": "WEIGHT_UNKNOWN",
    "has_metadata": true,
    "category": "weight",

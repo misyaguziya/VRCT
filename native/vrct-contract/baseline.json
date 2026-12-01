@@ -893,6 +893,24 @@
       "pushes": false
     },
     {
+      "name": "get selectable_speech_weight_type_dict",
+      "endpoint": "/get/data/selectable_speech_weight_type_dict",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selected_speech_weight_type",
+      "endpoint": "/get/data/selected_speech_weight_type",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get selected_transcription_compute_type",
       "endpoint": "/get/data/selected_transcription_compute_type",
       "data": null,
@@ -2592,6 +2610,24 @@
       "pushes": false
     },
     {
+      "name": "set selected_speech_weight_type",
+      "endpoint": "/set/data/selected_speech_weight_type",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_weight_type not a weight",
+      "endpoint": "/set/data/selected_speech_weight_type",
+      "data": "base",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "set selected_ctranslate2_weight_type",
       "endpoint": "/set/data/selected_ctranslate2_weight_type",
       "data": "m2m100_418M-ct2-int8",
@@ -3965,6 +4001,15 @@
       "pushes": false
     },
     {
+      "name": "delete model: the selected speech.cpp model (the only one of its family, always selected)",
+      "endpoint": "/delete/data/model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "cancel weight download: none runs",
       "endpoint": "/run/cancel_weight_download",
       "data": "tiny",
@@ -4801,6 +4846,10 @@
       "large-v3-turbo": false
     },
     "/get/data/selected_whisper_weight_type": "base",
+    "/get/data/selectable_speech_weight_type_dict": {
+      "haas-ja-v1.0": false
+    },
+    "/get/data/selected_speech_weight_type": "haas-ja-v1.0",
     "/get/data/selected_transcription_compute_type": "auto",
     "/get/data/model_catalog": [
       {
@@ -4900,6 +4949,13 @@
         "size": 3396636862,
         "license": "CC-BY-NC-4.0",
         "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
+      },
+      {
+        "id": "haas-ja-v1.0",
+        "family": "speech",
+        "size": 656381472,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/Haas-ja-v1.0-GGUF"
       }
     ],
     "/get/data/model_list": [
@@ -5118,7 +5174,9 @@
       "endpoint": "/get/data/selected_tab_no",
       "status": 200,
       "result": "1",
-      "pushes": [],
+      "pushes": [
+        "/run/selected_speaker_device"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -5961,7 +6019,6 @@
       "status": 200,
       "result": [],
       "pushes": [
-        "/run/selected_speaker_device",
         "/run/software_update_info"
       ],
       "push_results": [],
@@ -6693,6 +6750,26 @@
       "endpoint": "/get/data/selected_whisper_weight_type",
       "status": 200,
       "result": "base",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_speech_weight_type_dict",
+      "endpoint": "/get/data/selectable_speech_weight_type_dict",
+      "status": 200,
+      "result": {
+        "haas-ja-v1.0": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selected_speech_weight_type",
+      "endpoint": "/get/data/selected_speech_weight_type",
+      "status": 200,
+      "result": "haas-ja-v1.0",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -9072,6 +9149,31 @@
       "endpoint": "/set/data/selected_whisper_weight_type",
       "status": 200,
       "result": "base",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_weight_type",
+      "endpoint": "/set/data/selected_speech_weight_type",
+      "status": 200,
+      "result": "haas-ja-v1.0",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_weight_type not a weight",
+      "endpoint": "/set/data/selected_speech_weight_type",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "base",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -11594,6 +11696,13 @@
           "size": 3396636862,
           "license": "CC-BY-NC-4.0",
           "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
+        },
+        {
+          "id": "haas-ja-v1.0",
+          "family": "speech",
+          "size": 656381472,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/Haas-ja-v1.0-GGUF"
         }
       ],
       "pushes": [],
@@ -11652,6 +11761,22 @@
         "error_code": "WEIGHT_IN_USE",
         "message": "The model is selected or downloading",
         "data": "nllb-200-distilled-600M-ct2-int8",
+        "details": {},
+        "category": "weight",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "delete model: the selected speech.cpp model (the only one of its family, always selected)",
+      "endpoint": "/delete/data/model",
+      "status": 400,
+      "result": {
+        "error_code": "WEIGHT_IN_USE",
+        "message": "The model is selected or downloading",
+        "data": "haas-ja-v1.0",
         "details": {},
         "category": "weight",
         "severity": "warning"

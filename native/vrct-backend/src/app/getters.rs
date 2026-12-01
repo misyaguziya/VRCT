@@ -80,6 +80,7 @@ getters! {
     get_ctranslate2_weight_type => "CTRANSLATE2_WEIGHT_TYPE",
     get_selected_translation_compute_type => "SELECTED_TRANSLATION_COMPUTE_TYPE",
     get_whisper_weight_type => "WHISPER_WEIGHT_TYPE",
+    get_speech_weight_type => "SPEECH_WEIGHT_TYPE",
     get_selected_transcription_compute_type => "SELECTED_TRANSCRIPTION_COMPUTE_TYPE",
     get_send_message_format_parts => "SEND_MESSAGE_FORMAT_PARTS",
     get_received_message_format_parts => "RECEIVED_MESSAGE_FORMAT_PARTS",

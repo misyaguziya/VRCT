@@ -14,7 +14,7 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 
 | 場所 | 中身 |
 |---|---|
-| `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA）と辞書・モデルの版と SHA-256。Python 版が使っていたのと同じ wheel から取り出す |
+| `third_party.toml` | 同梱するネイティブ DLL・exe（CTranslate2・onnxruntime・OpenBLAS・CUDA・speech.cpp）と辞書・モデルの版と SHA-256。Python 版が使っていたのと同じ wheel から取り出す |
 | `xtask/` | `cargo xtask fetch-native [--cuda]`: 上の DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
 | `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |

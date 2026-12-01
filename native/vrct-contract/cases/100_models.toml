@@ -29,6 +29,11 @@ endpoint = "/delete/data/model"
 data = "nllb-200-distilled-600M-ct2-int8"
 
 [[case]]
+name = "delete model: the selected speech.cpp model (the only one of its family, always selected)"
+endpoint = "/delete/data/model"
+data = "haas-ja-v1.0"
+
+[[case]]
 name = "cancel weight download: none runs"
 endpoint = "/run/cancel_weight_download"
 data = "tiny"

@@ -244,6 +244,16 @@
           {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"}
         ]
       }
+    },
+    {
+      "id": "haas-ja-v1.0",
+      "family": "speech",
+      "license": "Apache-2.0",
+      "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+      "revision": "6b965d5007ba780585de51549d57a8c1c0d67c7e",
+      "files": [
+        {"path": "Haas-616M-ja-v1.0-Q8_0.gguf", "size": 656381472, "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb"}
+      ]
     }
   ]
 }
