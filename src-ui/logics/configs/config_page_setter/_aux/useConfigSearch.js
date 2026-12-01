@@ -99,7 +99,7 @@ export const useConfigSearch = () => {
             const enTab = enRes[tab] || {};
             // Index the Models sections and footer, which are the navigable settings.
             const allKeys = tab === "models"
-                ? ["whisper_models", "ctranslate2_models", "total_size", "hf_endpoint"]
+                ? ["whisper_models", "speech_models", "ctranslate2_models", "total_size", "hf_endpoint"]
                 : new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
 
             for (const key of allKeys) {

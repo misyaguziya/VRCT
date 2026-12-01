@@ -19,11 +19,18 @@ export const reconcileWeights = (weights, rows) => {
     });
 };
 
+// Rows carry family: whisper / speech (speech.cpp) / m2m100 and nllb (CTranslate2). Unknown families are ignored.
+export const splitModelRows = rows => ({
+    whisper: rows.filter(row => row.family === "whisper"),
+    speech: rows.filter(row => row.family === "speech"),
+    ctranslate2: rows.filter(row => row.family === "m2m100" || row.family === "nllb"),
+});
+
 export const getInstalledModelBytes = rows =>
     rows.reduce((total, row) => total + (row.bytes ?? 0), 0);
 
 export const getModelStatus = (weight, status, selectedId) => {
     if (weight.is_pending || weight.progress != null) return "downloading";
-    if (weight.is_downloaded) return weight.id === selectedId ? "in_use" : "downloaded";
+    if (weight.is_downloaded) return weight.id === selectedId || status?.in_use ? "in_use" : "downloaded";
     return status?.partial ? "partially_downloaded" : "not_downloaded";
 };

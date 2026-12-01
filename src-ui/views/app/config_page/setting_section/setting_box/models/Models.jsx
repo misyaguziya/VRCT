@@ -7,6 +7,9 @@ import { _DownloadButton } from "../_components/_atoms/_download_button/_Downloa
 import { TemplatesContainerWrapper } from "../_templates/Templates";
 import styles from "./Models.module.scss";
 
+// speech.cpp models have no single selection: "in use" comes from the row's in_use.
+const noSelection = { data: undefined, state: "ok" };
+
 export const Models = () => {
     const { t, i18n } = useI18n();
     const { catalog, list, cancel, remove, source, saveSource } = useModels();
@@ -23,6 +26,12 @@ export const Models = () => {
                 downloadStartFunction={id => {
                     whisper.pendingWhisperWeightTypeStatus(id);
                     whisper.downloadWhisperWeightTypeStatus(id);
+                }} />
+            <ModelSection {...rowProps} settingId="speech_models"
+                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
+                downloadStartFunction={id => {
+                    whisper.pendingSpeechWeightTypeStatus(id);
+                    whisper.downloadSpeechWeightTypeStatus(id);
                 }} />
             <ModelSection {...rowProps} settingId="ctranslate2_models"
                 weights={translation.currentCTranslate2WeightTypeStatus.data} selected={translation.currentSelectedCTranslate2WeightType}
@@ -56,6 +65,9 @@ const ModelSection = ({ settingId, weights, selected, catalog, list, downloadSta
                                 {weight.id}
                                 {model?.license === "CC-BY-NC-4.0" && (
                                     <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
+                                )}
+                                {model?.languages?.length > 0 && (
+                                    <span className={styles.languages}>{model.languages.join(", ")}</span>
                                 )}
                             </div>
                             <span className={styles.size}>{size}</span>

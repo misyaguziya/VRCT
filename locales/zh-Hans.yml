@@ -343,12 +343,12 @@ config_page:
         transcription_compute_device:
             label: "AI 语音识别使用的处理设备"
         speech:
-            section_label: "在本机快速识别（speech.cpp）"
+            label: "在本机快速识别（speech.cpp）"
             model:
                 label: "speech.cpp 模型"
                 desc: "此处设置的语言将由本机的 speech.cpp 识别，而不是所选的语音识别引擎。但仅当该语言是唯一候选时才生效（麦克风为“你的语言”，扬声器为“对方的语言”）。其他语言仍使用所选引擎。Whisper 的过滤器（avg_logprob / no_speech_prob）不适用于它。\n使用前需要先下载模型。"
             use_selected_engine: "使用所选引擎"
-            model_not_downloaded_hint: "尚未下载适用于该语言的模型。请在上方下载。"
+            model_not_downloaded_hint: "尚未下载适用于该语言的模型。请在模型选项卡中下载。"
             device:
                 label: "speech.cpp 使用的处理设备"
                 auto: "自动（有 GPU 时使用 GPU）"
@@ -379,6 +379,7 @@ config_page:
     models:
         lead: "在这里下载或删除在本机运行的翻译和语音识别模型。在“翻译”或“语音识别”选项卡中选择要使用的模型。"
         whisper_models: "语音识别模型（Whisper）"
+        speech_models: "speech.cpp 模型"
         ctranslate2_models: "翻译模型（CTranslate2）"
         in_use: "使用中"
         downloaded: "已下载"

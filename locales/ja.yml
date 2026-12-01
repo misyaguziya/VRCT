@@ -343,12 +343,12 @@ config_page:
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
         speech:
-            section_label: "PC 内で高速に認識（speech.cpp）"
+            label: "PC 内で高速に認識（speech.cpp）"
             model:
                 label: "speech.cpp のモデル"
                 desc: "ここで設定した言語は、選んでいる音声認識エンジンの代わりに、この PC 上の speech.cpp で認識します。ただし、その言語が唯一の候補のときだけです（マイクは「自分の言語」、スピーカーは「相手の言語」）。ほかの言語は、選んでいるエンジンのままです。Whisper 用のフィルター（avg_logprob / no_speech_prob）は適用されません。\n使うにはモデルのダウンロードが必要です。"
             use_selected_engine: "選んでいるエンジンを使う"
-            model_not_downloaded_hint: "この言語に使えるモデルが未取得です。上でダウンロードしてください。"
+            model_not_downloaded_hint: "この言語に使えるモデルが未取得です。モデルタブでダウンロードしてください。"
             device:
                 label: "speech.cpp で使用する処理デバイス"
                 auto: "自動（GPU があれば GPU）"
@@ -379,6 +379,7 @@ config_page:
     models:
         lead: "この PC で動作する翻訳・音声認識モデルは、ここでダウンロード・削除できます。使用するモデルは「翻訳」「音声認識」タブで選びます。"
         whisper_models: "音声認識モデル（Whisper）"
+        speech_models: "speech.cpp のモデル"
         ctranslate2_models: "翻訳モデル（CTranslate2）"
         in_use: "使用中"
         downloaded: "ダウンロード済み"
