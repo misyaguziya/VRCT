@@ -162,7 +162,8 @@ impl SpeechCpp {
                 // the request carries the name the server knows the model by (GGUF's own), not the catalog's id
                 return Some(WhisperApi { http: r.http.clone(), api_key: String::new(), base_url: r.server.base_url(),
                                          model: model.speech_name.clone().unwrap_or_default(),
-                                         engine_name: format!("speech.cpp:{}", model.id), minimal_request: true });
+                                         engine_name: format!("speech.cpp:{}", model.id), minimal_request: true,
+                                         takes_language: model.takes_language });
             }
             ipc::log("speech.cpp server ended");
             self.crashed(g, app, model);
@@ -540,7 +541,7 @@ mod tests {
         wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
         let api = app.speech.api(&app, "Japanese").unwrap();
         // the request carries the name the server knows the model by
-        assert!(api.minimal_request && api.model == "Haas-ja-v1.0" && api.api_key.is_empty() && api.base_url.starts_with("http://127.0.0.1:"));
+        assert!(api.minimal_request && !api.takes_language && api.model == "Haas-ja-v1.0" && api.api_key.is_empty() && api.base_url.starts_with("http://127.0.0.1:"));
         assert_eq!(api.engine_name, "speech.cpp:haas-ja-v1.0");
         let pid = app.speech.pid(HAAS).unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -701,7 +702,8 @@ mod tests {
             assert_eq!(get_speech_language_models_value(&app), json!({"Japanese": HAAS}));
         }
         assert_eq!(set_speech_language_models(&app, None).unwrap().status, 400);
-        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result, json!({"Japanese": [HAAS]}));
+        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["Japanese"], json!([HAAS, "qwen3-asr-1.7b"]));
+        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["English"], json!(["qwen3-asr-1.7b"]));
         assert_eq!(get_speech_server_state(&app, None).unwrap().result, json!({"state": "stopped", "reason": null}));
     }
 

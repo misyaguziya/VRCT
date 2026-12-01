@@ -59,6 +59,7 @@
 ```
 
 - `languages`: **speech.cpp のモデルにだけ**付く（他の family には無い）。VRCT の言語名の配列。
+- カタログに `qwen3-asr-1.7b`（Qwen3-ASR 1.7B、約 2.2 GB、28 言語。実機での比較用）が増えた。同じ言語に複数のモデルが出るので、UI は言語ごとの選択肢をそのまま並べればよい。カタログの `takes_language`（言語を送るモデルか。Haas-ja は拒むので false）はバックエンド内部の項目で、API には出ない。
 - `family`: 新しく `speech`（speech.cpp のモデル）。UI は「文字起こし（Whisper）」「翻訳」と分けて出す。
 - `in_use`: speech.cpp のモデルは、`SPEECH_LANGUAGE_MODELS` のどれかの言語に割り当てられている間だけ true。
   **その間は削除が `WEIGHT_IN_USE` で断られる**。割り当てを外せば削除できる（Whisper・CTranslate2 は今までどおり、選択中は断る）。

@@ -139,6 +139,7 @@ fn speech_cpp_transcribes_a_wav() {
         model: model.into(),
         engine_name: "Custom_Whisper".into(),
         minimal_request: true,
+        takes_language: false,
     };
     let languages = vrct_backend::asr::Languages::new(json!({}));
     // the request carries the name the server knows the model by (the catalog's speech_name), and the server refuses another
@@ -147,4 +148,34 @@ fn speech_cpp_transcribes_a_wav() {
     let (text, _, _) = api(&name).transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe");
     println!("speech.cpp: {text}");
     assert!(!text.trim().is_empty());
+}
+
+/// The real speech.exe with Qwen3-ASR 1.7B: an English WAV comes out as text with the language hint the
+/// catalog's takes_language sends (the Whisper column's "en"). VRCT_SPEECH_EXE, VRCT_SPEECH_QWEN_MODEL
+/// (the GGUF) and VRCT_SPEECH_QWEN_WAV (a 16 kHz mono 16-bit English WAV, e.g. a FLEURS one):
+///   cargo test --release -p vrct-backend --test local_server qwen3_asr -- --ignored --nocapture
+#[test]
+#[ignore = "needs VRCT_SPEECH_EXE, VRCT_SPEECH_QWEN_MODEL and VRCT_SPEECH_QWEN_WAV"]
+fn qwen3_asr_transcribes_an_english_wav_with_the_language_hint() {
+    let (Some(exe), Some(model), Some(wav)) = (std::env::var_os("VRCT_SPEECH_EXE"), std::env::var_os("VRCT_SPEECH_QWEN_MODEL"),
+                                               std::env::var_os("VRCT_SPEECH_QWEN_WAV")) else {
+        panic!("set VRCT_SPEECH_EXE, VRCT_SPEECH_QWEN_MODEL and VRCT_SPEECH_QWEN_WAV");
+    };
+    let wav = std::fs::read(&wav).unwrap_or_else(|e| panic!("{}: {e:?}", PathBuf::from(&wav).display()));
+    let mut server = start_speech_server(Path::new(&exe), Path::new(&model), "auto", &log("qwen")).unwrap();
+    assert!(server.is_running());
+    let qwen = vrct_backend::weights::speech_model("qwen3-asr-1.7b").unwrap();
+    let api = vrct_backend::asr::WhisperApi {
+        http: vrct_backend::net::Http::new().unwrap(),
+        api_key: String::new(),
+        base_url: server.base_url(),
+        model: qwen.speech_name.clone().unwrap(),
+        engine_name: "speech.cpp:qwen3-asr-1.7b".into(),
+        minimal_request: true,
+        takes_language: qwen.takes_language,
+    };
+    let languages = vrct_backend::asr::Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap());
+    let (text, _, definitive) = api.transcribe(&languages, &wav, "English", "United States", -1.0, 0.6, false).expect("transcribe");
+    println!("qwen3-asr: {text}");
+    assert!(!text.trim().is_empty() && definitive);
 }

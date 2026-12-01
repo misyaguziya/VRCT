@@ -213,7 +213,8 @@
    "immediate_save": false,
    "mutable_tracking": false,
    "default": [
-    "haas-ja-v1.0"
+    "haas-ja-v1.0",
+    "qwen3-asr-1.7b"
    ]
   },
   {
@@ -491,7 +492,8 @@
    "immediate_save": false,
    "mutable_tracking": true,
    "default": {
-    "haas-ja-v1.0": false
+    "haas-ja-v1.0": false,
+    "qwen3-asr-1.7b": false
    }
   },
   {

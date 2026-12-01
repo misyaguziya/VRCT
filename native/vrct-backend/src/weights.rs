@@ -80,6 +80,8 @@ pub struct CatalogModel {
     pub speech_languages: Vec<String>,
     /// speech.cpp: the name its server knows the model by (GGUF's own: a request must carry it, /v1/models lists it)
     pub speech_name: Option<String>,
+    /// speech.cpp: the model takes a `language` (the Whisper column's code of the one candidate language); Haas-ja refuses it
+    pub takes_language: bool,
     pub license: String,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
@@ -170,6 +172,11 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
+        let takes_language = match &m["takes_language"] {
+            Value::Null => false,
+            Value::Bool(b) if family == Family::Speech => *b,
+            _ => bail!("{id}: takes_language is a boolean of speech.cpp models"),
+        };
         let (speech_languages, speech_name) = if family == Family::Speech {
             let list = m["languages"].as_array().filter(|a| !a.is_empty());
             let names: Option<Vec<String>> = list.and_then(|a| a.iter().map(|n| n.as_str().filter(|n| known_language(n)).map(String::from)).collect());
@@ -193,6 +200,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             languages,
             speech_languages,
             speech_name,
+            takes_language,
             tokenizer,
         });
     }
@@ -609,6 +617,8 @@ mod tests {
         assert_eq!((m.family, m.family.kind(), m.languages.is_none(), m.tokenizer.is_none()), (Family::Speech, "speech", true, true));
         assert_eq!((m.speech_languages.clone(), m.speech_name.as_deref()), (vec!["Japanese".to_string()], Some("Haas-ja-v1.0")));
         assert!(speech_model("haas-ja-v1.0").is_some() && speech_model("base").is_none());
+        // only Qwen3-ASR takes a language
+        assert!(!m.takes_language && speech_model("qwen3-asr-1.7b").unwrap().takes_language);
         assert!(ctranslate2_model("haas-ja-v1.0").is_err() && ctranslate2_model("base").is_err());
         let (path, size) = (&m.weights.files[0].path, m.weights.files[0].size);
         let dir = std::env::temp_dir().join(format!("vrct-speech-loads-{}", std::process::id()));
@@ -665,6 +675,12 @@ mod tests {
                       "\"languages\": [\"Japanese\"]".to_string(), "\"languages\": [\"Japanese\"], \"speech_name\": \"\"".to_string()] {
             assert!(parse_catalog(&speech(&extra)).is_err(), "{extra}");
         }
+        // takes_language: a boolean of speech.cpp models, false when absent
+        let base = format!("\"languages\": [\"Japanese\"], {name}");
+        assert!(parse_catalog(&speech(&format!("{base}, \"takes_language\": true"))).unwrap()[0].takes_language);
+        assert!(!parse_catalog(&speech(&format!("{base}, \"takes_language\": false"))).unwrap()[0].takes_language);
+        assert!(parse_catalog(&speech(&format!("{base}, \"takes_language\": \"yes\""))).is_err());
+        assert!(parse_catalog(&one.replace("\"license\"", "\"takes_language\": true, \"license\"")).is_err(), "not a speech.cpp model");
         assert!(parse_catalog(&one.replace("\"a/b\"", "\"../b\"")).is_err());
         assert!(parse_catalog(&one.replace("\"version\": 1", "\"version\": 2")).is_err());
     }

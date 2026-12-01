@@ -532,7 +532,7 @@ mod tests {
     /// speech.cpp's API at `root`, as app/speech.rs makes it
     fn speech_api(root: &str) -> WhisperApi {
         WhisperApi { http: Http::local().unwrap(), api_key: String::new(), base_url: format!("{root}/v1"), model: "Fake-model".into(),
-                     engine_name: "speech.cpp:fake".into(), minimal_request: true }
+                     engine_name: "speech.cpp:fake".into(), minimal_request: true, takes_language: false }
     }
 
     /// Answers with the API at `root` for the `languages` that have a model, keeps the languages it was

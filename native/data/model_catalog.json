@@ -256,6 +256,19 @@
       "files": [
         {"path": "Haas-616M-ja-v1.0-Q8_0.gguf", "size": 656381472, "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb"}
       ]
+    },
+    {
+      "id": "qwen3-asr-1.7b",
+      "family": "speech",
+      "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
+      "speech_name": "Qwen3-ASR-1.7B",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+      "revision": "81e2423d24073cdeeccb5951df16accc89e075a2",
+      "files": [
+        {"path": "Qwen3-ASR-1.7B-Q8_0.gguf", "size": 2176109216, "sha256": "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0"}
+      ]
     }
   ]
 }

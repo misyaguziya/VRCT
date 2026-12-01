@@ -4994,13 +4994,96 @@
     },
     "/get/data/selected_whisper_weight_type": "base",
     "/get/data/selectable_speech_weight_type_dict": {
-      "haas-ja-v1.0": false
+      "haas-ja-v1.0": false,
+      "qwen3-asr-1.7b": false
     },
     "/get/data/selected_transcription_compute_type": "auto",
     "/get/data/speech_language_models": {},
     "/get/data/selectable_speech_language_models": {
       "Japanese": [
-        "haas-ja-v1.0"
+        "haas-ja-v1.0",
+        "qwen3-asr-1.7b"
+      ],
+      "Arabic": [
+        "qwen3-asr-1.7b"
+      ],
+      "Chinese Simplified": [
+        "qwen3-asr-1.7b"
+      ],
+      "Czech": [
+        "qwen3-asr-1.7b"
+      ],
+      "Danish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Dutch": [
+        "qwen3-asr-1.7b"
+      ],
+      "English": [
+        "qwen3-asr-1.7b"
+      ],
+      "Finnish": [
+        "qwen3-asr-1.7b"
+      ],
+      "French": [
+        "qwen3-asr-1.7b"
+      ],
+      "German": [
+        "qwen3-asr-1.7b"
+      ],
+      "Greek": [
+        "qwen3-asr-1.7b"
+      ],
+      "Hindi": [
+        "qwen3-asr-1.7b"
+      ],
+      "Hungarian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Indonesian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Italian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Korean": [
+        "qwen3-asr-1.7b"
+      ],
+      "Macedonian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Malay": [
+        "qwen3-asr-1.7b"
+      ],
+      "Persian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Polish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Portuguese": [
+        "qwen3-asr-1.7b"
+      ],
+      "Romanian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Russian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Spanish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Swedish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Thai": [
+        "qwen3-asr-1.7b"
+      ],
+      "Turkish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Vietnamese": [
+        "qwen3-asr-1.7b"
       ]
     },
     "/get/data/speech_server_state": {
@@ -5119,6 +5202,43 @@
         "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
         "languages": [
           "Japanese"
+        ]
+      },
+      {
+        "id": "qwen3-asr-1.7b",
+        "family": "speech",
+        "size": 2176109216,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+        "languages": [
+          "Arabic",
+          "Chinese Simplified",
+          "Czech",
+          "Danish",
+          "Dutch",
+          "English",
+          "Finnish",
+          "French",
+          "German",
+          "Greek",
+          "Hindi",
+          "Hungarian",
+          "Indonesian",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Macedonian",
+          "Malay",
+          "Persian",
+          "Polish",
+          "Portuguese",
+          "Romanian",
+          "Russian",
+          "Spanish",
+          "Swedish",
+          "Thai",
+          "Turkish",
+          "Vietnamese"
         ]
       }
     ],
@@ -5341,9 +5461,7 @@
       "endpoint": "/get/data/selected_tab_no",
       "status": 200,
       "result": "1",
-      "pushes": [
-        "/run/selected_speaker_device"
-      ],
+      "pushes": [],
       "push_results": [],
       "ms": 0
     },
@@ -6935,7 +7053,8 @@
       "endpoint": "/get/data/selectable_speech_weight_type_dict",
       "status": 200,
       "result": {
-        "haas-ja-v1.0": false
+        "haas-ja-v1.0": false,
+        "qwen3-asr-1.7b": false
       },
       "pushes": [],
       "push_results": [],
@@ -6956,7 +7075,89 @@
       "status": 200,
       "result": {
         "Japanese": [
-          "haas-ja-v1.0"
+          "haas-ja-v1.0",
+          "qwen3-asr-1.7b"
+        ],
+        "Arabic": [
+          "qwen3-asr-1.7b"
+        ],
+        "Chinese Simplified": [
+          "qwen3-asr-1.7b"
+        ],
+        "Czech": [
+          "qwen3-asr-1.7b"
+        ],
+        "Danish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Dutch": [
+          "qwen3-asr-1.7b"
+        ],
+        "English": [
+          "qwen3-asr-1.7b"
+        ],
+        "Finnish": [
+          "qwen3-asr-1.7b"
+        ],
+        "French": [
+          "qwen3-asr-1.7b"
+        ],
+        "German": [
+          "qwen3-asr-1.7b"
+        ],
+        "Greek": [
+          "qwen3-asr-1.7b"
+        ],
+        "Hindi": [
+          "qwen3-asr-1.7b"
+        ],
+        "Hungarian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Indonesian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Italian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Korean": [
+          "qwen3-asr-1.7b"
+        ],
+        "Macedonian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Malay": [
+          "qwen3-asr-1.7b"
+        ],
+        "Persian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Polish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Portuguese": [
+          "qwen3-asr-1.7b"
+        ],
+        "Romanian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Russian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Spanish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Swedish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Thai": [
+          "qwen3-asr-1.7b"
+        ],
+        "Turkish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Vietnamese": [
+          "qwen3-asr-1.7b"
         ]
       },
       "pushes": [],
@@ -12033,6 +12234,43 @@
           "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
           "languages": [
             "Japanese"
+          ]
+        },
+        {
+          "id": "qwen3-asr-1.7b",
+          "family": "speech",
+          "size": 2176109216,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+          "languages": [
+            "Arabic",
+            "Chinese Simplified",
+            "Czech",
+            "Danish",
+            "Dutch",
+            "English",
+            "Finnish",
+            "French",
+            "German",
+            "Greek",
+            "Hindi",
+            "Hungarian",
+            "Indonesian",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Macedonian",
+            "Malay",
+            "Persian",
+            "Polish",
+            "Portuguese",
+            "Romanian",
+            "Russian",
+            "Spanish",
+            "Swedish",
+            "Thai",
+            "Turkish",
+            "Vietnamese"
           ]
         }
       ],

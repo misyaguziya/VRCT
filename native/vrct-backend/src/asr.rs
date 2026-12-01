@@ -184,6 +184,8 @@ pub struct WhisperApi {
     /// speech.cpp's server: it refuses `temperature` and any model name but its own, so that is
     /// not sent, nor an empty `model` (it answers {"text", "segments"} as verbose_json)
     pub minimal_request: bool,
+    /// speech.cpp model that takes a `language` (catalog's takes_language): always sent, as the Whisper column's code
+    pub takes_language: bool,
 }
 
 impl WhisperApi {
@@ -195,8 +197,10 @@ impl WhisperApi {
                       no_speech_prob: f64, force_language: bool) -> Result<(String, f64, bool), ApiError> {
         // ponytail: Python raises KeyError here (outside its try) for a language missing from the
         // table; VRCT only offers languages that are in it
+        let force_language = force_language || self.takes_language;
+        let column = if self.takes_language { "Whisper" } else { &self.engine_name };
         let source_language = if force_language {
-            Some(languages.code(language, country, &self.engine_name).ok_or(SERVER_ERROR)?.to_string())
+            Some(languages.code(language, country, column).ok_or(SERVER_ERROR)?.to_string())
         } else {
             None
         };
@@ -246,7 +250,7 @@ impl WhisperApi {
         };
         let detected = response.get("language").and_then(Value::as_str);
         let is_definitive = force_language
-            || detected.is_some_and(|d| languages.code(language, country, &self.engine_name) == Some(d));
+            || detected.is_some_and(|d| languages.code(language, country, column) == Some(d));
         Ok((text, confidence, is_definitive))
     }
 }
@@ -398,6 +402,34 @@ mod tests {
         assert_eq!(map_openai(openai::Error::Other(String::new())), SERVER_ERROR);
     }
 
+    /// speech.cpp's request: a model that takes a language carries the Whisper column's code of it even
+    /// though the caller does not force one; Haas-ja's carries none (it refuses the field)
+    #[test]
+    fn a_speech_cpp_request_carries_a_language_only_for_models_that_take_one() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}/v1", server.server_addr().to_ip().unwrap());
+        let bodies = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let seen = bodies.clone();
+        std::thread::spawn(move || {
+            for mut request in server.incoming_requests() {
+                let mut body = String::new();
+                std::io::Read::read_to_string(request.as_reader(), &mut body).unwrap();
+                seen.lock().unwrap().push(body);
+                let _ = request.respond(tiny_http::Response::from_string(r#"{"text": "hi"}"#));
+            }
+        });
+        let languages = Languages::new(json!({"English": {"United States": {"Whisper": "en", "Google": "en-US"}}}));
+        let api = |takes_language| WhisperApi { http: Http::local().unwrap(), api_key: String::new(), base_url: base_url.clone(),
+                                                model: "M".into(), engine_name: "speech.cpp:m".into(), minimal_request: true, takes_language };
+        let (text, _, definitive) = api(true).transcribe(&languages, b"wav", "English", "United States", -1.0, 0.6, false).unwrap();
+        assert_eq!((text.as_str(), definitive), ("hi", true));
+        api(false).transcribe(&languages, b"wav", "English", "United States", -1.0, 0.6, false).unwrap();
+        let bodies = bodies.lock().unwrap();
+        let field = |b: &str| b.split("name=\"language\"").nth(1).is_some_and(|rest| rest.trim_start().lines().next() == Some("en"));
+        assert!(field(&bodies[0]) && bodies[0].contains("name=\"model\"") && !bodies[0].contains("temperature"), "{}", bodies[0]);
+        assert!(!bodies[1].contains("name=\"language\"") && bodies[1].contains("name=\"model\""), "{}", bodies[1]);
+    }
+
     /// A request that cannot be made is not transient: a custom URL that is no URL, a key that
     /// cannot be a header
     #[test]
@@ -410,6 +442,7 @@ mod tests {
             model: "whisper-1".into(),
             engine_name: "Custom_Whisper".into(),
             minimal_request: false,
+            takes_language: false,
         };
         for api in [api("not a url", "key"), api("http://127.0.0.1:9/v1", "bad\nkey")] {
             assert_eq!(api.transcribe(&languages, b"", "Japanese", "Japan", -0.8, 0.6, false), Err(SERVER_ERROR), "{}", api.base_url);
