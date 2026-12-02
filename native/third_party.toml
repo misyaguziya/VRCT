@@ -150,6 +150,32 @@ sha256 = "5808dc334fb64fb4336921450abccfe5e313a859b31ba61def0ac7f639383d90"
 files = ["faster_whisper/assets/silero_encoder_v5.onnx", "faster_whisper/assets/silero_decoder_v5.onnx"]
 licenses = ["faster_whisper-1.1.1.dist-info/LICENSE"]
 
+[speech-cpp]
+# speech.cpp (ローカルの音声認識エンジン、MIT)。Windows の Vulkan 版のうち speech.exe と speech.dll だけを _internal/speech/ に置き、
+# VRCT が子プロセスとして起動する。speech.exe は ggml (speech.cpp のフォーク、MIT)・cpp-httplib (MIT)・miniaudio
+# (パブリックドメインか MIT-0 の選択) を組み込んでいるので、その表記も licenses/ に置く (ggml はサブモジュールの 2e032120 の LICENSE)
+version = "0.11.3"
+url = "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip"
+sha256 = "a62eb1f137626fca98c50a9d44129363299149776732e65b2631c66814e1f865"
+files = ["speech.exe", "speech.dll"]
+license_url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/LICENSE"
+license_sha256 = "688f8aca0abe167966d277ed00bd594a5a51b028a4fbc1516ff9de7ef05c521a"
+
+[[speech-cpp.notices]]
+name = "ggml-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/ggml/2e0321200c448d94b3528ff69e432125967a8430/LICENSE"
+sha256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+
+[[speech-cpp.notices]]
+name = "cpp-httplib-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/vendor/cpp-httplib/LICENSE"
+sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+
+[[speech-cpp.notices]]
+name = "miniaudio-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/vendor/miniaudio/LICENSE"
+sha256 = "bde09ed161fef45da2194cba70601aab33ca6fdfe6eed2e3d95efd15b48561f9"
+
 [rapidocr]
 # RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)
 version = "3.9.2"

@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useIsOpenedConfigPage } from "@logics_common";
 import { getStoreHook } from "@store";
 import { useStdoutToPython } from "@useStdoutToPython";
-import { reconcileWeights } from "./modelInventory";
+import { reconcileWeights, splitModelRows } from "./modelInventory";
 
 // These replies do not echo an ID. Serialize each kind so even a bare 423/500
 // releases the right row when requests span multiple models or tab changes.
@@ -20,10 +20,12 @@ export const useRefreshModelListOnOpen = () => {
     const { currentIsOpenedConfigPage } = useIsOpenedConfigPage();
     const { currentSelectedWhisperWeightType } = getStoreHook("SelectedWhisperWeightType")();
     const { currentSelectedCTranslate2WeightType } = getStoreHook("SelectedCTranslate2WeightType")();
+    const { currentSpeechLanguageModels } = getStoreHook("SpeechLanguageModels")();
     const { asyncStdoutToPython } = useStdoutToPython();
     useEffect(() => {
         if (currentIsOpenedConfigPage.data) asyncStdoutToPython(listPath);
-    }, [currentIsOpenedConfigPage.data, currentSelectedWhisperWeightType.data, currentSelectedCTranslate2WeightType.data]);
+    }, [currentIsOpenedConfigPage.data, currentSelectedWhisperWeightType.data, currentSelectedCTranslate2WeightType.data,
+        currentSpeechLanguageModels.data]);
 };
 
 export const useModels = () => {
@@ -34,18 +36,22 @@ export const useModels = () => {
     // These atoms also drive the existing weight selection/download boxes.
     const { currentWhisperWeightTypeStatus, updateWhisperWeightTypeStatus } = getStoreHook("WhisperWeightTypeStatus")();
     const { currentCTranslate2WeightTypeStatus, updateCTranslate2WeightTypeStatus } = getStoreHook("CTranslate2WeightTypeStatus")();
-    const weights = [...currentWhisperWeightTypeStatus.data, ...currentCTranslate2WeightTypeStatus.data];
+    const { currentSpeechWeightTypeStatus, updateSpeechWeightTypeStatus } = getStoreHook("SpeechWeightTypeStatus")();
+    const weights = [...currentWhisperWeightTypeStatus.data, ...currentCTranslate2WeightTypeStatus.data, ...currentSpeechWeightTypeStatus.data];
 
     const refresh = () => send(listPath);
     const receiveList = rows => {
         setList(rows);
-        updateWhisperWeightTypeStatus(old => reconcileWeights(old.data, rows.filter(m => m.family === "whisper")));
-        updateCTranslate2WeightTypeStatus(old => reconcileWeights(old.data, rows.filter(m => m.family !== "whisper")));
+        const { whisper, speech, ctranslate2 } = splitModelRows(rows);
+        updateWhisperWeightTypeStatus(old => reconcileWeights(old.data, whisper));
+        updateSpeechWeightTypeStatus(old => reconcileWeights(old.data, speech));
+        updateCTranslate2WeightTypeStatus(old => reconcileWeights(old.data, ctranslate2));
     };
     const patchWeight = (id, patch) => {
         const apply = old => old.data.map(item => item.id === id ? { ...item, ...patch } : item);
         updateWhisperWeightTypeStatus(apply);
         updateCTranslate2WeightTypeStatus(apply);
+        updateSpeechWeightTypeStatus(apply);
     };
     const dispatchNext = async path => {
         const id = queues[path][0];
@@ -98,10 +104,10 @@ export const useModels = () => {
             refresh();
             return true;
         }
-        if (endpoint === "/run/download_whisper_weight" || endpoint === "/run/download_ctranslate2_weight") {
+        if (endpoint === "/run/download_whisper_weight" || endpoint === "/run/download_ctranslate2_weight" || endpoint === "/run/download_speech_weight") {
             refresh(); // A rejected start has no worker to send a terminal push.
         }
-        if (endpoint === "/run/error_whisper_weight" || endpoint === "/run/error_ctranslate2_weight") {
+        if (endpoint === "/run/error_whisper_weight" || endpoint === "/run/error_ctranslate2_weight" || endpoint === "/run/error_speech_weight") {
             const reason = ["network", "sha256", "disk_space"].includes(details?.reason) ? details.reason : "download";
             patchWeight(details?.weight_type, { error: `error_${reason}`, progress: null, is_pending: false, awaiting_idle: true });
             refresh();

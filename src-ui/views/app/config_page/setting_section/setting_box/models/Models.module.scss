@@ -9,7 +9,7 @@
     line-height: 1.5;
 }
 
-.lead, .size, .status { color: var(--dark_400_color); }
+.lead, .size, .status, .languages { color: var(--dark_400_color); }
 .total { text-align: end; }
 
 .model_list {
@@ -43,6 +43,7 @@
 }
 
 .size, .status, .total { font-variant-numeric: tabular-nums; }
+.languages { font-size: 1.2rem; }
 .size { text-align: end; white-space: nowrap; }
 .license, .in_use {
     justify-self: start;

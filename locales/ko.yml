@@ -15,6 +15,10 @@ common_error:
     threshold_invalid_value: "{{min}}부터 {{max}}까지의 숫자로 설정할 수 있습니다."
     failed_download_weight_ctranslate2: "CTranslate2 모델 다운로드에 실패했습니다."
     failed_download_weight_whisper: "Whisper 모델 다운로드에 실패했습니다."
+    failed_download_weight_speech: "speech.cpp 모델 다운로드에 실패했습니다."
+    speech_unavailable_model_missing: "speech.cpp 모델이 다운로드되지 않아 선택한 엔진으로 인식합니다."
+    speech_unavailable_start_failed: "speech.cpp를 시작하지 못했습니다. 선택한 엔진으로 인식합니다."
+    speech_unavailable_crashed: "speech.cpp가 중지되었습니다. 선택한 엔진으로 계속합니다."
     failed_update_software: "설치 프로그램 다운로드에 실패했습니다. 잠시 후 다시 시도해 주세요."
     failed_update_software_verify: "다운로드한 설치 프로그램이 공개된 체크섬과 일치하지 않아 업데이트를 중단했습니다."
     translation_limit: "번역 엔진 사용 제한에 도달했거나 일시적으로 이용 제한이 걸렸습니다."
@@ -338,6 +342,43 @@ config_page:
             desc: "용량이 큰 모델일수록 정확도는 높지만, 그만큼 CPU나 GPU를 많이 차지합니다.\n※ 특히 medium보다 용량이 큰 모델은 CPU/GPU 성능에 따라 사용 자체가 어려울 수 있습니다."
         transcription_compute_device:
             label: "AI 음성 인식 처리 장치"
+        speech:
+            label: "언어별 인식 엔진 (speech.cpp)"
+            intro:
+                label: "이 PC의 빠른 모델로 인식"
+                desc: "여기서 설정한 언어는 이 PC의 빠른 모델(speech.cpp)로 인식합니다. 설정하지 않은 언어는 위에서 선택한 엔진으로 인식합니다. 그 언어가 유일한 후보일 때만 적용됩니다(마이크는 내 언어, 스피커는 상대 언어). Whisper용 필터(avg_logprob / no_speech_prob)는 적용되지 않습니다.\n다운로드하지 않은 모델을 선택하면 다운로드한 뒤 할당합니다."
+            engine_option: "{{engine}} (위에서 선택한 엔진)"
+            option_not_installed: "{{label}} (미취득 {{size}}, 선택하면 다운로드)"
+            option_downloading: "{{label}} (다운로드 중)"
+            traits:
+                ja_fast: "일본어 전용・고속"
+                multilingual: "{{count}}개 언어"
+            row:
+                used: "사용 중인 언어"
+                unused: "지금은 사용하지 않는 언어"
+            add_language:
+                label: "언어 추가"
+                desc: "위에 표시되지 않은 언어에도 인식 엔진을 설정할 수 있습니다."
+                placeholder: "언어 선택"
+            manage_models:
+                label: "speech.cpp 모델"
+                desc: "모델 다운로드와 삭제는 모델 탭에서 할 수 있습니다."
+            no_supported_language: "speech.cpp 모델이 지원하는 언어가 없습니다"
+            device:
+                label: "speech.cpp에서 사용하는 처리 장치"
+                auto: "자동 (GPU가 있으면 GPU)"
+                cpu: "CPU"
+            state:
+                label: "speech.cpp 상태"
+                stopped: "중지됨"
+                starting: "시작 중... (처음에는 수십 초 걸립니다)"
+                ready: "사용 가능"
+                unavailable: "사용할 수 없음"
+                unavailable_reason: "사용할 수 없음: {{reason}}"
+            reason:
+                model_missing: "모델이 다운로드되지 않았습니다"
+                start_failed: "시작하지 못했습니다"
+                crashed: "중지되었습니다 (선택한 엔진으로 계속하고 있습니다)"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "음성 인식 신뢰도(avg_logprob)의 임계값입니다. 0에 가까울수록 확신도가 높은 발화만 채택하여 오인식을 억제합니다. (기본값: -0.8)"
@@ -354,6 +395,7 @@ config_page:
     models:
         lead: "이 PC에서 실행할 번역 및 음성 인식 모델을 여기서 다운로드하거나 삭제할 수 있습니다. 사용할 모델은 번역 탭이나 음성 인식 탭에서 선택하세요."
         whisper_models: "음성 인식 모델(Whisper)"
+        speech_models: "speech.cpp 모델"
         ctranslate2_models: "번역 모델(CTranslate2)"
         in_use: "사용 중"
         downloaded: "다운로드 완료"
@@ -361,6 +403,7 @@ config_page:
         partially_downloaded: "일부 다운로드됨"
         downloading: "다운로드 중"
         downloading_model: "{{model}} 다운로드 중 {{progress}}"
+        assigned_to: "할당: {{languages}}"
         download_other: "다른 모델 다운로드 →"
         no_models: "아직 모델이 없습니다."
         download_in_models: "모델 탭에서 다운로드"

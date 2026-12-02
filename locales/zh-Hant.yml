@@ -15,6 +15,10 @@ common_error:
     threshold_invalid_value: "可以設置 {{min}} 到 {{max}} 之間的值。"
     failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
+    failed_download_weight_speech: "speech.cpp 模型下載失敗。"
+    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此使用所選引擎進行辨識。"
+    speech_unavailable_start_failed: "無法啟動 speech.cpp，將使用所選引擎進行辨識。"
+    speech_unavailable_crashed: "speech.cpp 已停止，正在使用所選引擎繼續。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -338,6 +342,43 @@ config_page:
             desc: "容量越大的模型精度越高，但會占用更多 CPU/GPU 資源。\n※特別是比 medium 更大的模型，根據 CPU/GPU 效能可能難以使用。"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
+        speech:
+            label: "依語言設定辨識引擎（speech.cpp）"
+            intro:
+                label: "在本機用高速模型辨識"
+                desc: "此處設定的語言將由本機的高速模型（speech.cpp）辨識，其他語言使用上方所選的引擎。僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用。\n選擇尚未下載的模型時，會先下載再分配。"
+            engine_option: "{{engine}}（上方所選的引擎）"
+            option_not_installed: "{{label}}（未下載 {{size}}，選擇後下載）"
+            option_downloading: "{{label}}（下載中）"
+            traits:
+                ja_fast: "僅限日語・高速"
+                multilingual: "{{count}} 種語言"
+            row:
+                used: "使用中的語言"
+                unused: "目前未使用的語言"
+            add_language:
+                label: "新增語言"
+                desc: "也可以為上方未列出的語言設定辨識引擎。"
+                placeholder: "選擇語言"
+            manage_models:
+                label: "speech.cpp 模型"
+                desc: "可在模型分頁下載和刪除模型。"
+            no_supported_language: "沒有 speech.cpp 模型支援的語言"
+            device:
+                label: "speech.cpp 使用的處理裝置"
+                auto: "自動（有 GPU 時使用 GPU）"
+                cpu: "CPU"
+            state:
+                label: "speech.cpp 狀態"
+                stopped: "已停止"
+                starting: "啟動中…（首次需要數十秒）"
+                ready: "可以使用"
+                unavailable: "無法使用"
+                unavailable_reason: "無法使用：{{reason}}"
+            reason:
+                model_missing: "尚未下載模型"
+                start_failed: "無法啟動"
+                crashed: "已停止（正在使用所選引擎繼續）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"
@@ -354,6 +395,7 @@ config_page:
     models:
         lead: "在這裡下載或刪除在這台電腦上執行的翻譯與語音辨識模型。在「翻譯」或「語音辨識」分頁中選擇要使用的模型。"
         whisper_models: "語音辨識模型（Whisper）"
+        speech_models: "speech.cpp 模型"
         ctranslate2_models: "翻譯模型（CTranslate2）"
         in_use: "使用中"
         downloaded: "已下載"
@@ -361,6 +403,7 @@ config_page:
         partially_downloaded: "已下載一部分"
         downloading: "下載中"
         downloading_model: "正在下載 {{model}} {{progress}}"
+        assigned_to: "已分配：{{languages}}"
         download_other: "下載其他模型 →"
         no_models: "目前還沒有模型。"
         download_in_models: "前往模型分頁下載"

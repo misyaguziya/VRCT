@@ -185,6 +185,10 @@ export const ModelSelectorContainer = (props) => (
     <CommonContainer Component={ModelSelector} {...props} />
 );
 
+export const LabelOnlyContainer = (props) => (
+    <CommonContainer label_type="label_only" {...props} />
+);
+
 export const ConnectionCheckButtonContainer = (props) => (
     <CommonContainer Component={ConnectionCheckButton} {...props} />
 );

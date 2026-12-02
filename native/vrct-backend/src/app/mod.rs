@@ -13,6 +13,7 @@ mod ocr;
 pub mod overlay;
 mod pipeline;
 mod services;
+pub(crate) mod speech;
 mod transcription_api;
 mod translation_api;
 pub mod routes;
@@ -36,6 +37,7 @@ pub mod handlers {
     pub use super::keyboard::*;
     pub use super::ocr::*;
     pub use super::overlay::*;
+    pub use super::speech::{get_selectable_speech_language_models, get_speech_server_state, set_selected_speech_device, set_speech_language_models};
     pub use super::pipeline::{send_message_box, set_enable_translation};
     pub use super::getters::*;
     pub use super::transcription_api::*;
@@ -47,6 +49,8 @@ pub struct App {
     pub model: Model,
     /// The microphone and the speaker (their sessions are the lifecycle locks)
     pub audio: audio::Audio,
+    /// The speech.cpp server for Japanese speech
+    pub speech: speech::SpeechCpp,
     me: Weak<App>,
 }
 
@@ -54,7 +58,7 @@ impl App {
     pub fn new(config: Config, model: Model) -> Arc<App> {
         Arc::new_cyclic(|me| {
             let _ = model.overlay_app.set(me.clone());
-            App { config, model, audio: audio::Audio::default(), me: me.clone() }
+            App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), me: me.clone() }
         })
     }
 

@@ -15,6 +15,10 @@ common_error:
     threshold_invalid_value: "You can set it with a value between {{min}} to {{max}}."
     failed_download_weight_ctranslate2: "CTranslate2 weight download error."
     failed_download_weight_whisper: "Whisper weight download error."
+    failed_download_weight_speech: "speech.cpp model download error."
+    speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so the selected engine is used."
+    speech_unavailable_start_failed: "speech.cpp could not be started. The selected engine is used instead."
+    speech_unavailable_crashed: "speech.cpp stopped. Continuing with the selected engine."
     failed_update_software: "Failed to download the installer. Please try again later."
     failed_update_software_verify: "The downloaded installer did not match its published checksum, so the update was cancelled."
     translation_limit: "Translation engine limit reached or temporarily restricted."
@@ -338,6 +342,43 @@ config_page:
             desc: "Larger models have higher accuracy, but they also consume more CPU or GPU resources.\nEspecially for models larger than medium, it may be difficult or even impossible to use them depending on the performance of your CPU/GPU."
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
+        speech:
+            label: "Recognition engine per language (speech.cpp)"
+            intro:
+                label: "Recognize with a fast model on this PC"
+                desc: "Languages set here are recognized by a fast model on this PC (speech.cpp). Other languages use the engine selected above. It applies when that language is the only candidate (your language for the mic, the target language for the speaker). The Whisper filters (avg_logprob / no_speech_prob) do not apply.\nChoosing a model that is not downloaded yet downloads it and assigns it."
+            engine_option: "{{engine}} (engine selected above)"
+            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
+            option_downloading: "{{label}} (downloading)"
+            traits:
+                ja_fast: "Japanese only, fast"
+                multilingual: "{{count}} languages"
+            row:
+                used: "Language in use"
+                unused: "Language not in use now"
+            add_language:
+                label: "Add a language"
+                desc: "You can also set a recognition engine for languages not listed above."
+                placeholder: "Choose a language"
+            manage_models:
+                label: "speech.cpp models"
+                desc: "Download and delete models in the Models tab."
+            no_supported_language: "No language is supported by a speech.cpp model"
+            device:
+                label: "Processing Device Used For speech.cpp"
+                auto: "Auto (GPU when available)"
+                cpu: "CPU"
+            state:
+                label: "speech.cpp Status"
+                stopped: "Stopped"
+                starting: "Starting... (the first start takes tens of seconds)"
+                ready: "Ready"
+                unavailable: "Unavailable"
+                unavailable_reason: "Unavailable: {{reason}}"
+            reason:
+                model_missing: "The model has not been downloaded"
+                start_failed: "Could not be started"
+                crashed: "Stopped (continuing with the selected engine)"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "Threshold for transcription confidence (avg_logprob). Closer to 0 means only high-confidence speech is accepted, suppressing hallucinations. (Default: -0.8)"
@@ -354,6 +395,7 @@ config_page:
     models:
         lead: "Download or delete translation and transcription models that run on this PC. Choose the model to use in the Translation or Transcription tab."
         whisper_models: "Transcription (Whisper) models"
+        speech_models: "speech.cpp models"
         ctranslate2_models: "Translation (CTranslate2) models"
         in_use: "In use"
         downloaded: "Downloaded"
@@ -361,6 +403,7 @@ config_page:
         partially_downloaded: "Partially downloaded"
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
+        assigned_to: "Assigned: {{languages}}"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"

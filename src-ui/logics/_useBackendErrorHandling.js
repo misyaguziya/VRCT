@@ -136,6 +136,13 @@ export const _useBackendErrorHandling = () => {
             case "TRANSCRIPTION_VRAM_SPEAKER":
                 showNotification_Error(message, { category_id: error_code });
                 return;
+            case "TRANSCRIPTION_SPEECH_UNAVAILABLE": {
+                // speech.cpp が使えない。文字起こしは選んでいるエンジンで続いている
+                const reason = result?.details?.reason;
+                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
+                return;
+            }
             case "TRANSCRIPTION_SEND_DISABLED_VRAM":
                 updateTranscriptionSendStatus(data);
                 showNotification_Error(message, { category_id: error_code });
@@ -176,6 +183,9 @@ export const _useBackendErrorHandling = () => {
                 return;
             case "WEIGHT_WHISPER_DOWNLOAD":
                 showNotification_Error(t("common_error.failed_download_weight_whisper"), { category_id: error_code });
+                return;
+            case "WEIGHT_SPEECH_DOWNLOAD":
+                showNotification_Error(t("common_error.failed_download_weight_speech"), { category_id: error_code });
                 return;
 
             // ============================================================================

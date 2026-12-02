@@ -5,6 +5,7 @@ import vr_layout from "../../../views/vr/vr_layout.json";
 import {
     ctranslate2_weight_type_status,
     whisper_weight_type_status,
+    speech_weight_type_status,
     ui_configs,
 } from "@ui_configs";
 
@@ -620,6 +621,56 @@ export const SETTINGS_ARRAY = [
         ui_template_id: "select",
         logics_template_id: "get_set",
         base_endpoint_name: "selected_transcription_compute_device",
+    },
+    // speech.cpp (local fast recognition per language)
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechWeightTypeStatus",
+        default_value: speech_weight_type_status,
+        ui_template_id: "list",
+        logics_template_id: "weight_download_status",
+        base_endpoint_name: "speech_weight",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechLanguageModels",
+        default_value: {},
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "speech_language_models",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableSpeechLanguageModels",
+        default_value: {},
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "selectable_speech_language_models",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableSpeechDeviceList",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "selectable_speech_device_list",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectedSpeechDevice",
+        default_value: "",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "selected_speech_device",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechServerState",
+        default_value: { state: "stopped", reason: null },
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        add_endpoint_run_array: ["from_backend"],
+        base_endpoint_name: "speech_server_state",
     },
     // Advanced
     {

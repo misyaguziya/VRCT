@@ -320,6 +320,46 @@ endpoint = "/set/data/selected_whisper_weight_type"
 data = "base"
 
 [[case]]
+name = "set speech_language_models"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "haas-ja-v1.0" }
+
+[[case]]
+name = "set speech_language_models not a speech model"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "base" }
+
+[[case]]
+name = "set speech_language_models a language the model does not recognize"
+endpoint = "/set/data/speech_language_models"
+data = { English = "haas-ja-v1.0" }
+
+[[case]]
+name = "set speech_language_models not an object"
+endpoint = "/set/data/speech_language_models"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "set speech_language_models back"
+endpoint = "/set/data/speech_language_models"
+data = {}
+
+[[case]]
+name = "set selected_speech_device"
+endpoint = "/set/data/selected_speech_device"
+data = "cpu"
+
+[[case]]
+name = "set selected_speech_device not a device"
+endpoint = "/set/data/selected_speech_device"
+data = "gpu"
+
+[[case]]
+name = "set selected_speech_device back"
+endpoint = "/set/data/selected_speech_device"
+data = "auto"
+
+[[case]]
 name = "set selected_ctranslate2_weight_type"
 endpoint = "/set/data/selected_ctranslate2_weight_type"
 data = "m2m100_418M-ct2-int8"

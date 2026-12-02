@@ -116,7 +116,7 @@ fn transcription_apis_match_python() {
                 }
             }
             "whisper_api" => {
-                let api = WhisperApi { http: http.clone(), api_key: s("key"), base_url: s("base_url"), model: s("model"), engine_name: s("engine") };
+                let api = WhisperApi { http: http.clone(), api_key: s("key"), base_url: s("base_url"), model: s("model"), engine_name: s("engine"), minimal_request: false, takes_language: false };
                 triple(api.transcribe(&languages, &audio(), "Japanese", "Japan", -0.8, 0.6, args["force_language"].as_bool().unwrap()))
             }
             "whisper_api_check" => json!(asr::check_whisper_api_key(&http, &s("key"), &s("base_url"))),

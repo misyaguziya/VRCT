@@ -31,6 +31,11 @@ impl Resources {
     pub fn sudachi(&self) -> PathBuf {
         self.dir.join("sudachi")
     }
+
+    /// The bundled speech.cpp server (speech.exe beside its speech.dll)
+    pub fn speech_exe(&self) -> PathBuf {
+        self.dir.join("speech").join("speech.exe")
+    }
 }
 
 pub struct Model {

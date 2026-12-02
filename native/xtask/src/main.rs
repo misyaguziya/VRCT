@@ -322,8 +322,8 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
 }
 
 /// The sidecar as installed: `<exe_name>` and `_internal` (CUDA DLLs with --cuda, ct2-rocm/ with --amd),
-/// the translators' settings, SudachiPy's resources and dictionary, the overlay's fonts, Silero VAD
-/// and the OCR models. Everything but the repository's files comes from fetch-native.
+/// the translators' settings, SudachiPy's resources and dictionary, the overlay's fonts, Silero VAD,
+/// speech.cpp and the OCR models. Everything but the repository's files comes from fetch-native.
 fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
     let built = native.join("target").join(if release { "release" } else { "debug" });
@@ -366,6 +366,12 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     }
     for dir in dll_dirs {
         copy_dlls(&third_party.join(dir), &internal)?;
+    }
+    // speech.cpp (an optional local speech-recognition engine): speech.exe beside its speech.dll
+    let speech = internal.join("speech");
+    fs::create_dir_all(&speech)?;
+    for name in ["speech.exe", "speech.dll"] {
+        fs::copy(third_party.join("speech-cpp").join(name), speech.join(name)).context("speech-cpp: run fetch-native")?;
     }
     if amd {
         let rocm = internal.join("ct2-rocm");

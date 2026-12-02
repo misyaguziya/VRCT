@@ -204,6 +204,34 @@
    ]
   },
   {
+   "name": "SELECTABLE_SPEECH_WEIGHT_TYPE_LIST",
+   "kind": "managed",
+   "type": null,
+   "allowed": null,
+   "readonly": true,
+   "serialize": false,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": [
+    "haas-ja-v1.0",
+    "qwen3-asr-1.7b"
+   ]
+  },
+  {
+   "name": "SELECTABLE_SPEECH_DEVICE_LIST",
+   "kind": "managed",
+   "type": null,
+   "allowed": null,
+   "readonly": true,
+   "serialize": false,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": [
+    "auto",
+    "cpu"
+   ]
+  },
+  {
    "name": "SELECTABLE_TRANSLATION_ENGINE_LIST",
    "kind": "managed",
    "type": null,
@@ -450,6 +478,22 @@
     "large-v3": false,
     "large-v3-turbo-int8": false,
     "large-v3-turbo": false
+   }
+  },
+  {
+   "name": "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT",
+   "kind": "managed",
+   "type": [
+    "dict"
+   ],
+   "allowed": null,
+   "readonly": false,
+   "serialize": false,
+   "immediate_save": false,
+   "mutable_tracking": true,
+   "default": {
+    "haas-ja-v1.0": false,
+    "qwen3-asr-1.7b": false
    }
   },
   {
@@ -1745,6 +1789,27 @@
    "default": "base"
   },
   {
+   "name": "SPEECH_LANGUAGE_MODELS",
+   "kind": "validated",
+   "validator": "_speech_language_models_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": {}
+  },
+  {
+   "name": "SELECTED_SPEECH_DEVICE",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": "callable",
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": "auto"
+  },
+  {
    "name": "SELECTED_PLAMO_MODEL",
    "kind": "managed",
    "type": [
@@ -2503,6 +2568,8 @@
   "SELECTED_RELEASE_CHANNEL",
   "CTRANSLATE2_WEIGHT_TYPE",
   "WHISPER_WEIGHT_TYPE",
+  "SPEECH_LANGUAGE_MODELS",
+  "SELECTED_SPEECH_DEVICE",
   "SELECTED_PLAMO_MODEL",
   "SELECTED_GEMINI_MODEL",
   "SELECTED_OPENAI_MODEL",

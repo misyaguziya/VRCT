@@ -1106,6 +1106,11 @@
    "handler": "setWhisperWeightType"
   },
   {
+   "endpoint": "/get/data/selectable_speech_weight_type_dict",
+   "during_init": true,
+   "handler": "getSelectableSpeechWeightTypeDict"
+  },
+  {
    "endpoint": "/get/data/selected_transcription_compute_type",
    "during_init": true,
    "handler": "getSelectedTranscriptionComputeType"
@@ -1119,6 +1124,46 @@
    "endpoint": "/run/download_whisper_weight",
    "during_init": true,
    "handler": "downloadWhisperWeight"
+  },
+  {
+   "endpoint": "/run/download_speech_weight",
+   "during_init": true,
+   "handler": "downloadSpeechWeight"
+  },
+  {
+   "endpoint": "/get/data/speech_language_models",
+   "during_init": true,
+   "handler": "getSpeechLanguageModels"
+  },
+  {
+   "endpoint": "/set/data/speech_language_models",
+   "during_init": true,
+   "handler": "setSpeechLanguageModels"
+  },
+  {
+   "endpoint": "/get/data/selectable_speech_language_models",
+   "during_init": true,
+   "handler": "getSelectableSpeechLanguageModels"
+  },
+  {
+   "endpoint": "/get/data/speech_server_state",
+   "during_init": true,
+   "handler": "getSpeechServerState"
+  },
+  {
+   "endpoint": "/get/data/selectable_speech_device_list",
+   "during_init": true,
+   "handler": "getSelectableSpeechDeviceList"
+  },
+  {
+   "endpoint": "/get/data/selected_speech_device",
+   "during_init": true,
+   "handler": "getSelectedSpeechDevice"
+  },
+  {
+   "endpoint": "/set/data/selected_speech_device",
+   "during_init": true,
+   "handler": "setSelectedSpeechDevice"
   },
   {
    "endpoint": "/get/data/model_catalog",
@@ -1944,6 +1989,11 @@
   "download_progress_whisper_weight": "/run/download_progress_whisper_weight",
   "downloaded_whisper_weight": "/run/downloaded_whisper_weight",
   "error_whisper_weight": "/run/error_whisper_weight",
+  "download_progress_speech_weight": "/run/download_progress_speech_weight",
+  "downloaded_speech_weight": "/run/downloaded_speech_weight",
+  "error_speech_weight": "/run/error_speech_weight",
+  "error_speech_server": "/run/error_speech_server",
+  "speech_server_state": "/run/speech_server_state",
   "selected_mic_host": "/run/selected_mic_host",
   "selected_mic_device": "/run/selected_mic_device",
   "selected_speaker_device": "/run/selected_speaker_device",

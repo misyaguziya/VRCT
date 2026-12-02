@@ -261,6 +261,10 @@ pub fn get_selectable_whisper_weight_type_dict(app: &App, _: Data) -> Result<Rep
     current(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT")
 }
 
+pub fn get_selectable_speech_weight_type_dict(app: &App, _: Data) -> Result<Reply> {
+    current(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT")
+}
+
 /// The transcription engines that are available
 pub fn get_transcription_engines(app: &App, _: Data) -> Result<Reply> {
     let status = app.config.get("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS");

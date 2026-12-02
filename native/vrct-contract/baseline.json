@@ -902,6 +902,60 @@
       "pushes": false
     },
     {
+      "name": "get selectable_speech_weight_type_dict",
+      "endpoint": "/get/data/selectable_speech_weight_type_dict",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speech_language_models",
+      "endpoint": "/get/data/speech_language_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_speech_language_models",
+      "endpoint": "/get/data/selectable_speech_language_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speech_server_state",
+      "endpoint": "/get/data/speech_server_state",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_speech_device_list",
+      "endpoint": "/get/data/selectable_speech_device_list",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selected_speech_device",
+      "endpoint": "/get/data/selected_speech_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get selected_transcription_compute_type",
       "endpoint": "/get/data/selected_transcription_compute_type",
       "data": null,
@@ -2623,6 +2677,84 @@
       "pushes": false
     },
     {
+      "name": "set speech_language_models",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models not a speech model",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "base"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "English": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models not an object",
+      "endpoint": "/set/data/speech_language_models",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models back",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {},
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "cpu",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device not a device",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "gpu",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set selected_speech_device back",
+      "endpoint": "/set/data/selected_speech_device",
+      "data": "auto",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "set selected_ctranslate2_weight_type",
       "endpoint": "/set/data/selected_ctranslate2_weight_type",
       "data": "m2m100_418M-ct2-int8",
@@ -3996,6 +4128,35 @@
       "pushes": false
     },
     {
+      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model a language is mapped to",
+      "endpoint": "/delete/data/model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "empty speech_language_models again",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {},
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "cancel weight download: none runs",
       "endpoint": "/run/cancel_weight_download",
       "data": "tiny",
@@ -4832,7 +4993,109 @@
       "large-v3-turbo": false
     },
     "/get/data/selected_whisper_weight_type": "base",
+    "/get/data/selectable_speech_weight_type_dict": {
+      "haas-ja-v1.0": false,
+      "qwen3-asr-1.7b": false
+    },
     "/get/data/selected_transcription_compute_type": "auto",
+    "/get/data/speech_language_models": {},
+    "/get/data/selectable_speech_language_models": {
+      "Japanese": [
+        "haas-ja-v1.0",
+        "qwen3-asr-1.7b"
+      ],
+      "Arabic": [
+        "qwen3-asr-1.7b"
+      ],
+      "Chinese Simplified": [
+        "qwen3-asr-1.7b"
+      ],
+      "Czech": [
+        "qwen3-asr-1.7b"
+      ],
+      "Danish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Dutch": [
+        "qwen3-asr-1.7b"
+      ],
+      "English": [
+        "qwen3-asr-1.7b"
+      ],
+      "Finnish": [
+        "qwen3-asr-1.7b"
+      ],
+      "French": [
+        "qwen3-asr-1.7b"
+      ],
+      "German": [
+        "qwen3-asr-1.7b"
+      ],
+      "Greek": [
+        "qwen3-asr-1.7b"
+      ],
+      "Hindi": [
+        "qwen3-asr-1.7b"
+      ],
+      "Hungarian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Indonesian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Italian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Korean": [
+        "qwen3-asr-1.7b"
+      ],
+      "Macedonian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Malay": [
+        "qwen3-asr-1.7b"
+      ],
+      "Persian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Polish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Portuguese": [
+        "qwen3-asr-1.7b"
+      ],
+      "Romanian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Russian": [
+        "qwen3-asr-1.7b"
+      ],
+      "Spanish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Swedish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Thai": [
+        "qwen3-asr-1.7b"
+      ],
+      "Turkish": [
+        "qwen3-asr-1.7b"
+      ],
+      "Vietnamese": [
+        "qwen3-asr-1.7b"
+      ]
+    },
+    "/get/data/speech_server_state": {
+      "state": "stopped",
+      "reason": null,
+      "models": {}
+    },
+    "/get/data/selectable_speech_device_list": [
+      "auto",
+      "cpu"
+    ],
+    "/get/data/selected_speech_device": "auto",
     "/get/data/model_catalog": [
       {
         "id": "tiny",
@@ -4931,6 +5194,53 @@
         "size": 3396636862,
         "license": "CC-BY-NC-4.0",
         "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
+      },
+      {
+        "id": "haas-ja-v1.0",
+        "family": "speech",
+        "size": 656381472,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+        "languages": [
+          "Japanese"
+        ]
+      },
+      {
+        "id": "qwen3-asr-1.7b",
+        "family": "speech",
+        "size": 2176109216,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+        "languages": [
+          "Arabic",
+          "Chinese Simplified",
+          "Czech",
+          "Danish",
+          "Dutch",
+          "English",
+          "Finnish",
+          "French",
+          "German",
+          "Greek",
+          "Hindi",
+          "Hungarian",
+          "Indonesian",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Macedonian",
+          "Malay",
+          "Persian",
+          "Polish",
+          "Portuguese",
+          "Romanian",
+          "Russian",
+          "Spanish",
+          "Swedish",
+          "Thai",
+          "Turkish",
+          "Vietnamese"
+        ]
       }
     ],
     "/get/data/model_list": [
@@ -5995,7 +6305,6 @@
       "status": 200,
       "result": [],
       "pushes": [
-        "/run/selected_speaker_device",
         "/run/software_update_info"
       ],
       "push_results": [],
@@ -6736,6 +7045,156 @@
       "endpoint": "/get/data/selected_whisper_weight_type",
       "status": 200,
       "result": "base",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_speech_weight_type_dict",
+      "endpoint": "/get/data/selectable_speech_weight_type_dict",
+      "status": 200,
+      "result": {
+        "haas-ja-v1.0": false,
+        "qwen3-asr-1.7b": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speech_language_models",
+      "endpoint": "/get/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_speech_language_models",
+      "endpoint": "/get/data/selectable_speech_language_models",
+      "status": 200,
+      "result": {
+        "Japanese": [
+          "haas-ja-v1.0",
+          "qwen3-asr-1.7b"
+        ],
+        "Arabic": [
+          "qwen3-asr-1.7b"
+        ],
+        "Chinese Simplified": [
+          "qwen3-asr-1.7b"
+        ],
+        "Czech": [
+          "qwen3-asr-1.7b"
+        ],
+        "Danish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Dutch": [
+          "qwen3-asr-1.7b"
+        ],
+        "English": [
+          "qwen3-asr-1.7b"
+        ],
+        "Finnish": [
+          "qwen3-asr-1.7b"
+        ],
+        "French": [
+          "qwen3-asr-1.7b"
+        ],
+        "German": [
+          "qwen3-asr-1.7b"
+        ],
+        "Greek": [
+          "qwen3-asr-1.7b"
+        ],
+        "Hindi": [
+          "qwen3-asr-1.7b"
+        ],
+        "Hungarian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Indonesian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Italian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Korean": [
+          "qwen3-asr-1.7b"
+        ],
+        "Macedonian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Malay": [
+          "qwen3-asr-1.7b"
+        ],
+        "Persian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Polish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Portuguese": [
+          "qwen3-asr-1.7b"
+        ],
+        "Romanian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Russian": [
+          "qwen3-asr-1.7b"
+        ],
+        "Spanish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Swedish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Thai": [
+          "qwen3-asr-1.7b"
+        ],
+        "Turkish": [
+          "qwen3-asr-1.7b"
+        ],
+        "Vietnamese": [
+          "qwen3-asr-1.7b"
+        ]
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speech_server_state",
+      "endpoint": "/get/data/speech_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null,
+        "models": {}
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_speech_device_list",
+      "endpoint": "/get/data/selectable_speech_device_list",
+      "status": 200,
+      "result": [
+        "auto",
+        "cpu"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selected_speech_device",
+      "endpoint": "/get/data/selected_speech_device",
+      "status": 200,
+      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -9140,6 +9599,116 @@
       "endpoint": "/set/data/selected_whisper_weight_type",
       "status": 200,
       "result": "base",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models not a speech model",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "Japanese": "base"
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "English": "haas-ja-v1.0"
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models not an object",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "haas-ja-v1.0",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models back",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 200,
+      "result": "cpu",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device not a device",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "gpu",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set selected_speech_device back",
+      "endpoint": "/set/data/selected_speech_device",
+      "status": 200,
+      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -11662,6 +12231,53 @@
           "size": 3396636862,
           "license": "CC-BY-NC-4.0",
           "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
+        },
+        {
+          "id": "haas-ja-v1.0",
+          "family": "speech",
+          "size": 656381472,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+          "languages": [
+            "Japanese"
+          ]
+        },
+        {
+          "id": "qwen3-asr-1.7b",
+          "family": "speech",
+          "size": 2176109216,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+          "languages": [
+            "Arabic",
+            "Chinese Simplified",
+            "Czech",
+            "Danish",
+            "Dutch",
+            "English",
+            "Finnish",
+            "French",
+            "German",
+            "Greek",
+            "Hindi",
+            "Hungarian",
+            "Indonesian",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Macedonian",
+            "Malay",
+            "Persian",
+            "Polish",
+            "Portuguese",
+            "Romanian",
+            "Russian",
+            "Spanish",
+            "Swedish",
+            "Thai",
+            "Turkish",
+            "Vietnamese"
+          ]
         }
       ],
       "pushes": [],
@@ -11725,6 +12341,46 @@
         "severity": "warning"
       },
       "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "delete model: the speech.cpp model a language is mapped to",
+      "endpoint": "/delete/data/model",
+      "status": 400,
+      "result": {
+        "error_code": "WEIGHT_IN_USE",
+        "message": "The model is selected or downloading",
+        "data": "haas-ja-v1.0",
+        "details": {},
+        "category": "weight",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "empty speech_language_models again",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [
+        "/run/speech_server_state"
+      ],
       "push_results": [],
       "ms": 0
     },

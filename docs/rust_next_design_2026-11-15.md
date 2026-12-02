@@ -13,7 +13,7 @@ UI デザイン: `docs/rust_next_ui_design_2026-11-15.html`（2026-11-15 時点�
 | P2.5 | 段階 1 済み（ログ窓の字幕の形）。段階 2〜4 は未着手 | 全部未（VR） |
 | P3 | 済み（`claude/rust-p3-amd-spike` を統合。CT2 4.9.0 と AMD 版。issue #128 で RX 7600 XT・RX 7900 XTX の受け入れ、2026-11-23 に完了とした） | RDNA4・RX 7800 XT の製品版、VRChat と同時・長時間は未 |
 | P4 | 済み（`claude/rust-p4-model-catalog`、未マージ。バックエンド。検証済みのモデルの一覧＝カタログ、再開・SHA-256 照合・中止・削除・取得元）。UI は `docs/model_catalog_ui_handover.md` | 実回線の取得・再開、プロキシ、ミラーは未 |
-| P5 | 評価済み（`docs/p5_engine_eval_2026-11-21.md`）。エンジンの追加は見送り、speech.cpp の考え方を Whisper に取り込む調査中（P5 の「見直し」） | — |
+| P5 | 評価済み（`docs/p5_engine_eval_2026-11-21.md`）。11 月に一度エンジンの追加を見送ったが、2026-12-01 に VRChat を動かした状態で測り直し（`docs/p5_engine_eval_vrchat_2026-12-01.md`）、言語ごとに speech.cpp のモデルを使える追加エンジンとして `feature/speechcpp-foundation` で実装（Haas-ja。実機で Whisper より大幅に速い）。UI は `docs/speechcpp_ui_handover.md` | 未 |
 | P6 | 評価済み（2026-11-25、P6 の「評価の結果」）。今の RapidOCR より良いエンジンは無く、差し替えない。行の並べ方を直した（16.0% → 13.9%） | — |
 
 `rust-full-backend` はまだ push していない。

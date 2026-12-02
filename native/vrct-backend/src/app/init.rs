@@ -1,7 +1,7 @@
 //! Start-up and shutdown (Controller.init / shutdown / updateConfigSettings): the weights, every
 //! engine's status, the services the settings turn on, then all /get/data/* values to the UI.
 use super::engines::{update_transcription_engine, update_translation_engine_and_engine_list};
-use super::features::{self, add_keywords, ctranslate2_weight_ok, whisper_weight_ok};
+use super::features::{self, add_keywords, ctranslate2_weight_ok, speech_weight_ok, whisper_weight_ok};
 use super::{audio, routes, App};
 use crate::asr;
 use crate::ipc;
@@ -30,12 +30,12 @@ fn connected_network(app: &App) -> bool {
 }
 
 /// downloadXWeight(weight_type, False) on its own thread; the receiver hears how it ended
-fn download_in_background(app: &App, whisper: bool, weight_type: String) -> mpsc::Receiver<Outcome> {
+fn download_in_background(app: &App, kind: &'static str, weight_type: String) -> mpsc::Receiver<Outcome> {
     let (done, rx) = mpsc::channel();
     let me = app.me();
     std::thread::spawn(move || {
         if let Some(app) = me.upgrade() {
-            let _ = done.send(features::download_weight(&app, whisper, &weight_type, true));
+            let _ = done.send(features::download_weight(&app, kind, &weight_type, true));
         }
     });
     rx
@@ -66,10 +66,10 @@ fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
         // the weight folders' names before v3.6 are not renamed any more (only v3.6.x is supported)
         ipc::log("Download CTranslate2 Model Weight");
         ct2_pre = Some(ctranslate2_weight_ok(app, &ct2_type()));
-        let ct2_job = (ct2_pre == Some(false)).then(|| download_in_background(app, false, ct2_type()));
+        let ct2_job = (ct2_pre == Some(false)).then(|| download_in_background(app, "ctranslate2", ct2_type()));
         ipc::log("Download Whisper Model Weight");
         whisper_pre = Some(whisper_weight_ok(app, &whisper_type()));
-        let whisper_job = (whisper_pre == Some(false)).then(|| download_in_background(app, true, whisper_type()));
+        let whisper_job = (whisper_pre == Some(false)).then(|| download_in_background(app, "whisper", whisper_type()));
         // a download changes the answer: checked again below
         let ran;
         (ran, ct2_cancelled) = wait_download(ct2_job, "CTranslate2");
@@ -93,11 +93,11 @@ fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
     if online && !(ct2 && whisper) {
         if !ct2 && !ct2_cancelled {
             ipc::log("CTranslate2 weight unavailable after first download; retrying once");
-            features::download_weight(app, false, &ct2_type(), true);
+            features::download_weight(app, "ctranslate2", &ct2_type(), true);
         }
         if !whisper && !whisper_cancelled {
             ipc::log("Whisper weight unavailable after first download; retrying once");
-            features::download_weight(app, true, &whisper_type(), true);
+            features::download_weight(app, "whisper", &whisper_type(), true);
         }
         (ct2, whisper) = std::thread::scope(|s| {
             let c = s.spawn(|| ct2 || ctranslate2_weight_ok(app, &ct2_type()));
@@ -465,6 +465,8 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     update_weight_dict(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), whisper,
                        &|t| whisper_weight_ok(app, t));
     update_transcription_engine(app, None)?;
+    // speech.cpp models: only checked, never downloaded here
+    update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 
     ipc::log("Set Transliteration");
     if app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI") || app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") {
@@ -593,6 +595,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     audio::shutdown(app);
+    app.speech.stop(app);
     stop_service(app, "OSC receive server", |a| a.model.osc.stop_receive());
     stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
     stop_service(app, "WebSocket server", |a| a.model.servers.stop_websocket());

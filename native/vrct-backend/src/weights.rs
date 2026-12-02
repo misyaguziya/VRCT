@@ -30,12 +30,18 @@ pub enum Family {
     Whisper,
     M2m100,
     Nllb,
+    /// speech.cpp's GGUF models
+    Speech,
 }
 
 impl Family {
     /// The weights folder (`weights/<kind>/<id>`) and the settings' name (`<KIND>_WEIGHT_TYPE`)
     pub fn kind(self) -> &'static str {
-        if self == Family::Whisper { "whisper" } else { "ctranslate2" }
+        match self {
+            Family::Whisper => "whisper",
+            Family::Speech => "speech",
+            Family::M2m100 | Family::Nllb => "ctranslate2",
+        }
     }
 
     pub fn name(self) -> &'static str {
@@ -43,6 +49,7 @@ impl Family {
             Family::Whisper => "whisper",
             Family::M2m100 => "m2m100",
             Family::Nllb => "nllb",
+            Family::Speech => "speech",
         }
     }
 }
@@ -69,6 +76,12 @@ pub struct CatalogModel {
     pub family: Family,
     /// CTranslate2: the key of languages.yml["CTranslate2"]
     pub languages: Option<String>,
+    /// speech.cpp: the VRCT languages (names of transcription_languages.json) it recognizes
+    pub speech_languages: Vec<String>,
+    /// speech.cpp: the name its server knows the model by (GGUF's own: a request must carry it, /v1/models lists it)
+    pub speech_name: Option<String>,
+    /// speech.cpp: the model takes a `language` (the Whisper column's code of the one candidate language); Haas-ja refuses it
+    pub takes_language: bool,
     pub license: String,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
@@ -131,6 +144,13 @@ fn parse_repo(v: &Value) -> Result<CatalogRepo> {
     Ok(CatalogRepo { repo, revision, files })
 }
 
+/// A name of transcription_languages.json
+fn known_language(name: &str) -> bool {
+    static LANGUAGES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    LANGUAGES.get_or_init(|| serde_json::from_str(include_str!("../../data/transcription_languages.json")).expect("transcription_languages.json"))
+        .get(name).is_some()
+}
+
 /// model_catalog.json, every entry checked (a bad one is refused, not skipped)
 pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
     let v: Value = serde_json::from_str(text)?;
@@ -148,11 +168,28 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             Some("whisper") => Family::Whisper,
             Some("m2m100") => Family::M2m100,
             Some("nllb") => Family::Nllb,
+            Some("speech") => Family::Speech,
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
+        let takes_language = match &m["takes_language"] {
+            Value::Null => false,
+            Value::Bool(b) if family == Family::Speech => *b,
+            _ => bail!("{id}: takes_language is a boolean of speech.cpp models"),
+        };
+        let (speech_languages, speech_name) = if family == Family::Speech {
+            let list = m["languages"].as_array().filter(|a| !a.is_empty());
+            let names: Option<Vec<String>> = list.and_then(|a| a.iter().map(|n| n.as_str().filter(|n| known_language(n)).map(String::from)).collect());
+            let name = m["speech_name"].as_str().filter(|n| !n.is_empty()).map(String::from);
+            match (names, name) {
+                (Some(names), Some(name)) => (names, Some(name)),
+                _ => bail!("{id}: speech.cpp models have languages (names of transcription_languages.json) and a speech_name"),
+            }
+        } else {
+            (vec![], None)
+        };
         let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
-        if (family == Family::Whisper) != (languages.is_none() && tokenizer.is_none()) {
+        if (family.kind() == "ctranslate2") == (languages.is_none() && tokenizer.is_none()) {
             bail!("{id}: CTranslate2 models (only) have languages and a tokenizer");
         }
         models.push(CatalogModel {
@@ -161,6 +198,9 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             id,
             family,
             languages,
+            speech_languages,
+            speech_name,
+            takes_language,
             tokenizer,
         });
     }
@@ -177,9 +217,14 @@ pub fn model(id: &str) -> Option<&'static CatalogModel> {
     catalog().iter().find(|m| m.id == id)
 }
 
+/// The catalog's speech.cpp model `id`
+pub fn speech_model(id: &str) -> Option<&'static CatalogModel> {
+    model(id).filter(|m| m.family == Family::Speech)
+}
+
 /// The catalog's CTranslate2 model `id`
 pub fn ctranslate2_model(id: &str) -> Result<&'static CatalogModel> {
-    model(id).filter(|m| m.family != Family::Whisper).ok_or_else(|| anyhow::anyhow!("unknown weight type {id}"))
+    model(id).filter(|m| m.family.kind() == "ctranslate2").ok_or_else(|| anyhow::anyhow!("unknown weight type {id}"))
 }
 
 /// The key of languages.yml["CTranslate2"] for a weight type (a name not in the catalog as it is)
@@ -244,6 +289,17 @@ pub fn write_verified(root: &Path) {
     if !stats.is_empty() {
         let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&json!({"verified_files": stats})).unwrap());
     }
+}
+
+/// A speech.cpp model is there: every file of the catalog at its size (a download cut short is not
+/// one; the SHA-256 is checked when it comes) and each .gguf starting with "GGUF"
+pub fn speech_loads(m: &CatalogModel, dir: &Path) -> bool {
+    m.weights.files.iter().all(|f| {
+        let path = f.path.split('/').fold(dir.to_path_buf(), |p, part| p.join(part));
+        let mut magic = [0u8; 4];
+        size_of(&path) == f.size
+            && (!f.path.ends_with(".gguf") || std::fs::File::open(&path).and_then(|mut file| file.read_exact(&mut magic)).is_ok() && &magic == b"GGUF")
+    })
 }
 
 /// checkWhisperWeight / checkCTranslate2Weight: the marker, else whether the model loads (then the marker is written)
@@ -529,7 +585,7 @@ mod tests {
 
     #[test]
     fn the_catalog_is_the_selectable_weight_types_in_their_order() {
-        for kind in ["whisper", "ctranslate2"] {
+        for kind in ["whisper", "ctranslate2", "speech"] {
             let upper = kind.to_uppercase();
             let catalog: Vec<&str> = catalog().iter().filter(|m| m.family.kind() == kind).map(|m| m.id.as_str()).collect();
             let list = crate::config::default_of(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_LIST")).unwrap();
@@ -543,7 +599,7 @@ mod tests {
     fn every_ctranslate2_model_has_a_language_table_and_its_tokenizer() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/translation_settings/languages/languages.yml");
         let yaml: serde_yaml::Value = serde_yaml::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        for m in catalog().iter().filter(|m| m.family != Family::Whisper) {
+        for m in catalog().iter().filter(|m| m.family.kind() == "ctranslate2") {
             let key = m.languages.as_deref().unwrap();
             assert!(yaml["CTranslate2"][key]["source"].is_mapping(), "{}: {key}", m.id);
             let files: Vec<&str> = m.tokenizer.as_ref().unwrap().files.iter().map(|f| f.path.as_str()).collect();
@@ -552,6 +608,35 @@ mod tests {
         }
         assert_eq!(languages_key("nllb-200-3.3B-ct2-int8"), "nllb-200-3.3B-ct2-int8");
         assert_eq!(languages_key("not-in-the-catalog"), "not-in-the-catalog");
+    }
+
+    /// A speech.cpp model is there when its files are whole: the catalog's size, and "GGUF" first
+    #[test]
+    fn a_speech_model_loads_only_when_its_files_are_whole() {
+        let m = model("haas-ja-v1.0").unwrap();
+        assert_eq!((m.family, m.family.kind(), m.languages.is_none(), m.tokenizer.is_none()), (Family::Speech, "speech", true, true));
+        assert_eq!((m.speech_languages.clone(), m.speech_name.as_deref()), (vec!["Japanese".to_string()], Some("Haas-ja-v1.0")));
+        assert!(speech_model("haas-ja-v1.0").is_some() && speech_model("base").is_none());
+        // only Qwen3-ASR takes a language
+        assert!(!m.takes_language && speech_model("qwen3-asr-1.7b").unwrap().takes_language);
+        assert!(ctranslate2_model("haas-ja-v1.0").is_err() && ctranslate2_model("base").is_err());
+        let (path, size) = (&m.weights.files[0].path, m.weights.files[0].size);
+        let dir = std::env::temp_dir().join(format!("vrct-speech-loads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!speech_loads(m, &dir), "no file");
+        let write = |len: u64, head: &[u8]| {
+            let mut file = std::fs::File::create(dir.join(path)).unwrap();
+            file.write_all(head).unwrap();
+            file.set_len(len).unwrap();
+        };
+        write(size - 1, b"GGUF");
+        assert!(!speech_loads(m, &dir), "cut short");
+        write(size, b"NOPE");
+        assert!(!speech_loads(m, &dir), "not a GGUF");
+        write(size, b"GGUF");
+        assert!(speech_loads(m, &dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -581,6 +666,21 @@ mod tests {
         assert!(parse_catalog(&catalog(&format!("{inner}, {inner}"))).is_err(), "the same id twice");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"gguf\"")).is_err(), "unknown family");
         assert!(parse_catalog(&one.replace("\"whisper\"", "\"nllb\"")).is_err(), "CTranslate2 without languages");
+        // a speech.cpp model has a non-empty array of known languages and the name its server knows it by
+        let speech = |extra: &str| one.replace("\"whisper\"", "\"speech\"").replace("\"license\"", &format!("{extra}, \"license\""));
+        let name = "\"speech_name\": \"X\"";
+        assert!(parse_catalog(&speech(&format!("\"languages\": [\"Japanese\"], {name}"))).is_ok());
+        for extra in [name.to_string(), format!("\"languages\": \"Japanese\", {name}"), format!("\"languages\": [], {name}"),
+                      format!("\"languages\": [\"Klingon\"], {name}"), format!("\"languages\": [1], {name}"),
+                      "\"languages\": [\"Japanese\"]".to_string(), "\"languages\": [\"Japanese\"], \"speech_name\": \"\"".to_string()] {
+            assert!(parse_catalog(&speech(&extra)).is_err(), "{extra}");
+        }
+        // takes_language: a boolean of speech.cpp models, false when absent
+        let base = format!("\"languages\": [\"Japanese\"], {name}");
+        assert!(parse_catalog(&speech(&format!("{base}, \"takes_language\": true"))).unwrap()[0].takes_language);
+        assert!(!parse_catalog(&speech(&format!("{base}, \"takes_language\": false"))).unwrap()[0].takes_language);
+        assert!(parse_catalog(&speech(&format!("{base}, \"takes_language\": \"yes\""))).is_err());
+        assert!(parse_catalog(&one.replace("\"license\"", "\"takes_language\": true, \"license\"")).is_err(), "not a speech.cpp model");
         assert!(parse_catalog(&one.replace("\"a/b\"", "\"../b\"")).is_err());
         assert!(parse_catalog(&one.replace("\"version\": 1", "\"version\": 2")).is_err());
     }

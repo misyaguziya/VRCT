@@ -10,6 +10,7 @@ pub mod hf_cache;
 pub mod ime_data;
 pub mod ipc;
 pub mod keywords;
+pub mod local_server;
 pub mod logs;
 pub mod net;
 pub mod obs;
