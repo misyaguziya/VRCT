@@ -1,50 +1,43 @@
 # speech.cpp（言語ごとの音声認識）の UI の引き継ぎ資料
 
-ローカルの音声認識エンジン speech.cpp を同梱し、**言語ごとに「その言語は speech.cpp のどのモデルで認識するか」を選べる**バックエンドができている
-（2026-12-01、`feature/speechcpp-foundation`。モデルの取得・削除と、言語ごとの振り分け、サーバーの状態の push）。UI はまだ無い。
-モデルの管理の作りは `docs/model_catalog_ui_handover.md` と同じなので、先にそちらを読むこと。この資料は差分だけを書く。
+2026-12-02 時点の `rust-full-backend` では、設定画面から言語ごとに speech.cpp の認識モデルを選べる。
+**Haas-ja v1.0 と Qwen3-ASR 1.7B を正式対応モデルとする。** 既定の割り当ては空（`{}`）で、割り当てのない言語は「音声認識」で選んだエンジンが処理する。
 
-設計の経緯は `docs/rust_next_design_2026-11-15.md` の P5 節。評価は `docs/p5_engine_eval_vrchat_2026-12-01.md`。
+モデル管理の共通仕様は[モデルカタログの引き継ぎ資料](model_catalog_ui_handover.md)、採用までの調査は[設計資料の P5 節](rust_next_design_2026-11-15.md)と[音声認識の比較結果](p5_engine_eval_vrchat_2026-12-01.md)を参照。
 
-## 1. 何ができて、何がまだか
+## 1. 対応モデルと設定手順
 
-- できた: speech.cpp のモデルをカタログに足した（family `speech`）。入れる・中止・削除は Whisper・CTranslate2 と同じ。
-  speech.cpp 本体（`speech.exe` と `speech.dll`）は VRCT に同梱した（`_internal/speech/`）。
-- できた: 設定 `SPEECH_LANGUAGE_MODELS`（言語 → speech.cpp のモデル。割り当てた言語だけを speech.cpp で認識する）、デバイスの選択
-  `SELECTED_SPEECH_DEVICE`、サーバーの状態 `speech_server_state`（push あり）。エンジンの選択（Google・Whisper など）は変わらない。
-- まだ: **UI**。`SPEECH_LANGUAGE_MODELS` は既定で空（`{}`）なので、UI が無い間は今の文字起こしと何も変わらない。
-- カタログに入っているのは今 1 つだけ（Haas-ja v1.0、日本語）。カタログには「Whisper より良いと確かめたモデル」だけを足す方針。
-  構造は複数のモデル・複数の言語を前提にしてある（モデルが増えても UI の作りは変わらない）。
-- 以前の `SPEECH_JAPANESE`（ON/OFF）と `SPEECH_WEIGHT_TYPE`（選択中のモデル）は**無くなった**（`/get/data/speech_japanese`、
-  `/set/enable|disable/speech_japanese`、`/get|set/data/selected_speech_weight_type`、`/run/error_speech_japanese` も同じ）。
-  モデルの「選択」は無く、言語ごとの割り当てがその代わり。未リリースなので移行は無い。
+| モデル | カタログ ID | VRCT で割り当てられる言語 | ダウンロード容量 |
+|---|---|---|---|
+| Haas-ja v1.0 | `haas-ja-v1.0` | 日本語 | 約 626 MiB |
+| Qwen3-ASR 1.7B | `qwen3-asr-1.7b` | 日本語・英語を含む 28 言語 | 約 2.18 GB |
 
-## 2. 今までと違うところ
+1. **設定 → 音声認識 →「言語ごとの認識エンジン（speech.cpp）」** を開く。現在のプリセットで使う言語や割り当て済みの言語が表示される。他の対応言語は「言語を追加」で表示できる。
+2. 言語の行でモデルを選ぶ。例えば日本語には Haas-ja、英語には Qwen を割り当てられる。取得済みならその場で割り当て、未取得ならダウンロード完了後に割り当てる。中止・失敗した場合は元の割り当てが残る。
+3. マイクでは「あなたの言語」、スピーカーでは「相手の言語」を確認する。対象の言語が唯一の候補のとき、最初の発話でモデルの起動が始まる。言語の行に「使用できます」と表示されてから、その後の発話をモデルが認識する。
+4. 割り当てを外すには、その言語の行で「（上で選んだエンジン）」の選択肢に戻す。モデルの取得・中止・削除は **設定 → モデル →「speech.cpp のモデル」** で行える。音声認識タブの「speech.cpp のモデル」行からもモデルタブを開ける。
 
-- **自動では入れない**。Whisper・CTranslate2 は起動時にオンラインなら取るが、speech.cpp のモデルは起動時に取らない。
-  ユーザーが押したときだけ `/run/download_speech_weight` で取る。起動時にすることは、入っているかの確認
-  （`selectable_speech_weight_type_dict` の更新）だけ。
-- 大きさは約 626 MiB（Haas-ja v1.0 は 656,381,472 バイト、1 ファイル）。
+## 2. モデルの取得と配置
+
+- speech.cpp 本体（`speech.exe` と `speech.dll`）は `_internal/speech/` に同梱する。モデルは各 1 ファイルの GGUF で、ユーザーが取得を指示したときに `/run/download_speech_weight` でダウンロードする。起動時は取得状況を確認する。
 - 「入っている」の確かめ方が違う: ファイルがカタログの大きさどおりにあり、先頭が `GGUF` であること
   （途中で切れたものは入っているとみなさない）。SHA-256 は取得のときだけ照合する。
 - 言語表・トークナイザーは無い。代わりにカタログの `languages` が、そのモデルが認識できる言語（VRCT の言語名）。
 
 ## 3. 起動時に一括で届く（6 件）
 
-他の設定とまとめて `/run/initialization_complete` に入る。`src-ui/logics/useReceiveRoutes.js` の受け手は UI を実装するときに足す
-（足すまでは起動のたびに「未知のエンドポイント」で `console.error` が出る）。
+他の設定とまとめて `/run/initialization_complete` に入る。フロント側の受信設定は [ui_config_setter.js](../src-ui/logics/configs/config_page_setter/ui_config_setter.js) の `Transcription` にある。
 
 | キー | 型 | 中身 |
 |---|---|---|
-| `/get/data/selectable_speech_weight_type_dict` | object | `{"haas-ja-v1.0": false}`。値は入っているか（起動時に確認した結果。取得が終わると true になる） |
+| `/get/data/selectable_speech_weight_type_dict` | object | 両方とも未取得の場合は `{"haas-ja-v1.0": false, "qwen3-asr-1.7b": false}`。取得したモデルは true になる |
 | `/get/data/speech_language_models` | object | 言語 → モデル id の割り当て。既定 `{}`。例 `{"Japanese": "haas-ja-v1.0"}` |
-| `/get/data/selectable_speech_language_models` | object | 言語 → その言語を認識できる speech.cpp のモデル id の配列（カタログの順）。今は `{"Japanese": ["haas-ja-v1.0"]}` |
-| `/get/data/speech_server_state` | object | サーバーの状態（5 章）。起動直後は `{"state": "stopped", "reason": null, "models": {}}` |
+| `/get/data/selectable_speech_language_models` | object | 言語 → 対応モデル id の配列（カタログ順）。抜粋 `{"Japanese": ["haas-ja-v1.0", "qwen3-asr-1.7b"], "English": ["qwen3-asr-1.7b"]}` |
+| `/get/data/speech_server_state` | object | サーバーの状態（5 章）。割り当てが空の起動直後は `{"state": "stopped", "reason": null, "models": {}}`。保存済みの割り当てがあれば、そのモデルも `stopped` で入る |
 | `/get/data/selectable_speech_device_list` | list | `["auto", "cpu"]` |
 | `/get/data/selected_speech_device` | string | 選んでいるデバイス。既定 `"auto"` |
 
-`selectable_speech_language_models` はカタログ全体から作るので、入っていないモデルも出る。UI は
-`selectable_speech_weight_type_dict`（入っているか）と組み合わせて、選択肢の横に「未取得」「ダウンロード」を出す。
+`selectable_speech_language_models` はカタログ全体から作る。UI は `selectable_speech_weight_type_dict` と組み合わせて取得済みを先に並べ、未取得の選択肢に容量と「選ぶと取得」を表示する。
 
 `/get/data/model_catalog` と `/get/data/model_list` には、speech.cpp のモデルも入る。
 
@@ -59,13 +52,13 @@
 ```
 
 - `languages`: **speech.cpp のモデルにだけ**付く（他の family には無い）。VRCT の言語名の配列。
-- カタログに `qwen3-asr-1.7b`（Qwen3-ASR 1.7B、約 2.2 GB、28 言語。実機での比較用）が増えた。同じ言語に複数のモデルが出るので、UI は言語ごとの選択肢をそのまま並べればよい。カタログの `takes_language`（言語を送るモデルか。Haas-ja は拒むので false）はバックエンド内部の項目で、API には出ない。
+- カタログの `takes_language` はバックエンド内部の項目。認識リクエストには、Qwen では割り当てた言語を指定し、Haas-ja では言語指定を省く。
 - `family`: 新しく `speech`（speech.cpp のモデル）。UI は「文字起こし（Whisper）」「翻訳」と分けて出す。
 - `in_use`: speech.cpp のモデルは、`SPEECH_LANGUAGE_MODELS` のどれかの言語に割り当てられている間だけ true。
   **その間は削除が `WEIGHT_IN_USE` で断られる**。割り当てを外せば削除できる（Whisper・CTranslate2 は今までどおり、選択中は断る）。
-  UI は、true の間は削除ボタンを無効にして「音声認識で使用中」と出すとよい。
+  モデルタブには割り当て先の言語が表示される。削除するには、そのモデルを使っているすべての言語の割り当てを外す。
 
-## 4. 叩けるもの
+## 4. 取得・設定の API
 
 | エンドポイント | 送るもの | 応答 |
 |---|---|---|
@@ -84,9 +77,9 @@
 
 次のどれかを含むと、全体が拒否される（`VALIDATION_CONFIG_VALUE_INVALID`、400、`data` は送った値。保存済みの割り当ては変わらない）:
 カタログに無いモデル id、speech.cpp 以外のモデル（Whisper・CTranslate2 の id）、そのモデルが認識できない言語
-（`selectable_speech_language_models` に無い組み合わせ）、object 以外。**モデルが入っていなくても割り当てられる**（その後に UI がダウンロードを案内する）。
+（`selectable_speech_language_models` に無い組み合わせ）、object 以外。**API は未取得モデルの割り当ても受け付ける**。音声認識タブから選ぶ場合は、取得が完了してから割り当てを送る。
 
-中止（`/run/cancel_weight_download`）・削除（`/delete/data/model`）・一覧（`/get/data/model_list`）は今のものがそのまま使える（id を送る）。
+中止（`/run/cancel_weight_download`）と削除（`/delete/data/model`）にはモデル id を送る。一覧は `/get/data/model_list` で取得する。
 Whisper・CTranslate2 の id を `/run/download_speech_weight` に送っても、逆も、何も始まらない（ログに出るだけ）。
 
 ## 5. サーバーの状態（`speech_server_state`）
@@ -127,10 +120,9 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
 そこで**割り当てに出てくるモデルごとに 1 つずつサーバーを起動する**（そのモデルの言語の発話が最初に来たとき）。`state` はそれらをまとめた値:
 
 - どれかが起動中なら `starting`。そうでなく 1 つでも動いていれば `ready`。
-- 動いているものが無く、失敗したものがあれば `unavailable`（その `reason`。複数なら先に失敗したもの）。
+- 動いているものが無く、失敗したものがあれば `unavailable`。各モデルの失敗理由は `models` で確認する。
 - 動いているものが無く、`model_missing` の状態なら `unavailable / model_missing`。それ以外は `stopped`。
-- **一部のモデルが入っていなくても**、他のサーバーが動いている（または起動中の）間は `state` も push も変わらない。
-  入っていないのは `selectable_speech_weight_type_dict` で分かるので、UI は割り当てた各行の横に「未取得」を出す。
+- 例えば Haas-ja が稼働中に、未取得の Qwen を割り当てた英語の発話が来ると、全体は `ready` のまま、Qwen の値が `unavailable / model_missing` に変わる。この変化も push される。
 
 ### モデルごとの値（`models`）
 
@@ -148,7 +140,6 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
 - 全体では `model_missing` は「動いているサーバーが無いとき」だけ出るが、`models` のほうは他のサーバーが動いていても、そのモデルの発話が要ったのにモデルが無ければ `unavailable / model_missing` になる。
   このため**全体が変わらなくても push が届く**（割り当てを変えて `models` の項目が増減したときも）。UI は `models` で各行の状態を出せる。
 - 割り当てが空で、サーバーも無ければ `models` は `{}`。
-  `model_missing` が出るのは「入っていないモデルの言語の発話が来て、動いているサーバーが 1 つも無い」ときだけ。
 - 割り当てを変えると、割り当てに無くなったモデルのサーバーだけ止まる（残るサーバーは動き続ける）。
   失敗していた（`unavailable`）モデルは、割り当てを変えると次の発話でやり直す（外して付け直しても、別の割り当てを足しても効く）。
 - デバイスを変えると全部止まり、次に必要になったときに新しいデバイスで起動する。
@@ -169,8 +160,7 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
  "details": {"weight_type": "haas-ja-v1.0", "reason": "network"}, "category": "weight", "severity": "error"}
 ```
 
-`reason` は `network` / `sha256` / `disk_space` / 無し（揃ったのに GGUF として読めなかった）。意味と UI の案は
-`docs/model_catalog_ui_handover.md` の 3 章と同じ。中止したときは何も push しない。
+`reason` は `network` / `sha256` / `disk_space` / 無し（揃ったのに GGUF として読めなかった）。モデルの行には理由に応じたエラーが表示される。ユーザーが取得を中止した場合、完了・失敗の push は届かない。
 
 ### error_speech_server
 
@@ -179,11 +169,10 @@ speech.cpp のサーバーは 1 つのサーバーに認識モデルを 1 つし
  "data": null, "details": {"reason": "model_missing"}, "category": "transcription", "severity": "warning"}
 ```
 
-HTTP の status は 400。`details.reason` は `speech_server_state` の `reason` と同じ。**使えない状態に入るたびに 1 回だけ**届く
-（`unavailable` に入った 1 回。同じ状態の間は繰り返さない）。どの reason でも文字起こしは続いている（選んでいるエンジンで）。
-トースト程度の通知でよい。
+エラー応答の status は 400。UI は `details.reason` に対応する通知を表示し、選択中のエンジンで文字起こしを続ける。
+未取得（`model_missing`）の通知は、そのモデルが必要になり、起動中・稼働中のサーバーがないときに 1 回届く。起動失敗とクラッシュの通知は該当モデルごとに届く。
 
-| reason | UI の案 |
+| reason | 確認すること |
 |---|---|
 | `model_missing` | モデルの取得を案内する（モデルが入ると、次の発話で自動的に起動する。設定をやり直さなくてよい） |
 | `start_failed` | 「speech.cpp を起動できませんでした。選択中のエンジンで認識します」。デバイスを `cpu` にすると直ることがある（GPU のドライバー） |
@@ -207,40 +196,24 @@ HTTP の status は 400。`details.reason` は `speech_server_state` の `reason
   含めて選んでいるエンジンが処理する。
 - [ASR-stats] のログでは、speech.cpp が答えた言語の時間の後ろに `@speech.cpp:<モデル id>` が付く。
 
-## 8. ライセンスの表示
+## 8. ライセンス
 
-- モデル（Haas-ja v1.0）: **Apache-2.0**（`license` に入っている）。表示だけ（同意は求めない）。
+- Haas-ja v1.0 と Qwen3-ASR 1.7B はいずれもカタログの `license` が **Apache-2.0**。モデル取得時の同意操作はない。
 - speech.cpp 本体は MIT。同梱の表記は `_internal/licenses/speech-cpp/`（speech.cpp・ggml・cpp-httplib・miniaudio）。
 
-## 9. 例
+## 9. API の使用例
 
-日本語を Haas-ja で認識する（モデルが入っていない状態から）:
+日本語に Haas-ja、英語に Qwen を割り当てる例。既存の割り当てがある場合は、それも含めて送る。
 
-```
-→ /get/data/selectable_speech_language_models        ← {"Japanese": ["haas-ja-v1.0"]}
-→ /run/download_speech_weight  "haas-ja-v1.0"          （進捗と完了は push）
-→ /set/data/speech_language_models  {"Japanese": "haas-ja-v1.0"}   ← {"Japanese": "haas-ja-v1.0"}
-  （割り当てた直後 → /run/speech_server_state {"state": "stopped", "reason": null, "models": {"haas-ja-v1.0": {"state": "stopped", "reason": null}}}
-   日本語を話す   → /run/speech_server_state {"state": "starting", "reason": null, "models": {"haas-ja-v1.0": {"state": "starting", "reason": null}}}
-                 → /run/speech_server_state {"state": "ready", "reason": null, "models": {"haas-ja-v1.0": {"state": "ready", "reason": null}}}）
-→ /set/data/speech_language_models  {}                  ← {}   （割り当てを外す。push: stopped。削除できるようになる）
+```text
+/run/download_speech_weight  "haas-ja-v1.0"
+/run/download_speech_weight  "qwen3-asr-1.7b"
 ```
 
-モデルを取る前に割り当てた場合、最初の日本語の発話で `error_speech_server`（`model_missing`）と
-`speech_server_state` `{"state": "unavailable", "reason": "model_missing", "models": {"haas-ja-v1.0": {"state": "unavailable", "reason": "model_missing"}}}` が 1 回ずつ届く。モデルが入ったあとの次の発話で `starting` になる。
+各モデルの `/run/downloaded_speech_weight` を受信したら、`/set/data/speech_language_models` に割り当てを送る。
 
-### ラベルの案
+```json
+{"Japanese": "haas-ja-v1.0", "English": "qwen3-asr-1.7b"}
+```
 
-| 場所 | 日本語 | English |
-|---|---|---|
-| 見出し | 言語ごとの音声認識モデル（speech.cpp） | Speech model per language (speech.cpp) |
-| 行 | 〈言語〉 … モデル: 〈未使用 / Haas-ja v1.0〉 | 〈Language〉 … Model: 〈None / Haas-ja v1.0〉 |
-| 補足 | その言語だけを話す設定のとき、高速で精度の高いローカルの認識を使います。モデルのダウンロードが必要です（約 626 MB） | Used when that language is the only one to recognize: fast, accurate and local. Requires downloading the model (about 626 MB) |
-| デバイス | speech.cpp の実行デバイス | Device for speech.cpp |
-| デバイスの選択肢 | 自動（GPU があれば GPU） / CPU | Auto (GPU if available) / CPU |
-| 状態 | 停止中 / 起動中 / 使用できます / 使えません | Stopped / Starting / Ready / Unavailable |
-| 使用中の削除 | 音声認識で使用中のため削除できません | In use for speech recognition |
-| モデル未取得のエラー | speech.cpp のモデルが未ダウンロードのため、選択中のエンジンで認識します | The speech.cpp model is not downloaded; the selected engine is used |
-| 起動失敗・停止のエラー | speech.cpp を使えませんでした。選択中のエンジンで認識します | speech.cpp could not be used; the selected engine is used |
-
-「その言語 1 つだけ」のときだけ効くことは、補足に書いておく（複数言語のときは今までのエンジン）。
+英語だけを認識する設定で発話すると、`/run/speech_server_state` の `models["qwen3-asr-1.7b"].state` が `starting`、続いて `ready` になる。その後の英語の発話は、`[ASR-stats]` の `@speech.cpp:qwen3-asr-1.7b` で確認できる。
