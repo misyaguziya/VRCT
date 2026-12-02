@@ -23,6 +23,7 @@ fn main() {
     // OUT_DIR = target/<profile>/build/vrct-ocr-<hash>/out (cargo 1.100: build/vrct-ocr/<hash>/out)
     let profile_dir = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(|p| p.parent()).unwrap();
     for dest_dir in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
+        std::fs::create_dir_all(&dest_dir).unwrap();
         for dll in &dlls {
             let dest = dest_dir.join(dll.file_name().unwrap());
             let stale = std::fs::metadata(&dest).map(|d| d.len() != dll.metadata().unwrap().len()).unwrap_or(true);

@@ -12,8 +12,9 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     // OUT_DIR = target/<profile>/build/vrct-whisper-<hash>/out (cargo 1.100: build/vrct-whisper/<hash>/out)
     let profile_dir = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(|p| p.parent()).unwrap();
-    for dest in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
-        let dest = dest.join(dll.file_name().unwrap());
+    for dest_dir in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let dest = dest_dir.join(dll.file_name().unwrap());
         if !dest.is_file() {
             std::fs::copy(&dll, dest).unwrap();
         }

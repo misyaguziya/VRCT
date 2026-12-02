@@ -61,6 +61,9 @@ fn main() {
     // OUT_DIR = target/<profile>/build/vrct-ct2-<hash>/out (cargo 1.100: build/vrct-ct2/<hash>/out)
     let profile_dir = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(|p| p.parent()).unwrap();
     let dirs = [profile_dir.to_path_buf(), profile_dir.join("deps"), profile_dir.join("examples")];
+    for dir in &dirs {
+        std::fs::create_dir_all(dir).unwrap();
+    }
     for entry in std::fs::read_dir(&dll_dir).unwrap().flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) {
