@@ -7,11 +7,17 @@ import { useTranscription } from "@logics_configs";
 
 export const WordFilter = () => {
     const { t } = useI18n();
-
-    const [input_value, setInputValue] = useState("");
     const { currentMicWordFilterList, updateMicWordFilterList, setMicWordFilterList } = useTranscription();
     const { currentIsOpenedMicWordFilterList, updateIsOpenedMicWordFilterList } = useStore_IsOpenedMicWordFilterList();
 
+    return <WordListEditor current={currentMicWordFilterList} updateList={updateMicWordFilterList}
+        setList={setMicWordFilterList} expanded={currentIsOpenedMicWordFilterList.data}
+        onExpand={() => updateIsOpenedMicWordFilterList(true)} label={t("config_page.transcription.mic_word_filter.label")} />;
+};
+
+export const WordListEditor = ({ current, updateList, setList, expanded = true, onExpand, label, placeholder }) => {
+    const { t } = useI18n();
+    const [input_value, setInputValue] = useState("");
     const listSectionRef = useRef(null);
     const shouldScrollToBottomRef = useRef(false);
 
@@ -36,7 +42,7 @@ export const WordFilter = () => {
                 }
             });
         }
-    }, [currentMicWordFilterList.data, currentIsOpenedMicWordFilterList.data]);
+    }, [current.data, expanded]);
 
     const onChangeEntry = (e) => {
         setInputValue(e.target.value);
@@ -48,57 +54,35 @@ export const WordFilter = () => {
     };
 
     const addWords = () => {
-        if (input_value === undefined) return;
-        let added = false;
-        updateMicWordFilterList((prev_list) => {
-            const input_value_array = input_value.split(",");
-            let updated_list = [...prev_list.data];
-            for (let each_input_value of input_value_array) {
-                each_input_value = each_input_value.trim();
-                if (each_input_value) {
-                    const exists = updated_list.find((item) => item === each_input_value);
-                    if (!exists) {
-                        updated_list = [...updated_list, each_input_value];
-                        added = true;
-                    }
-                }
-            }
-            if (added) {
-                setMicWordFilterList(updated_list);
-            }
-            return updated_list;
-        });
-
-        if (added) {
+        const words = input_value.split(",").map(word => word.trim()).filter(Boolean);
+        const next = [...new Set([...current.data, ...words])];
+        if (next.length > current.data.length) {
             shouldScrollToBottomRef.current = true;
+            updateList(next);
+            setList(next);
         }
-        updateIsOpenedMicWordFilterList(true);
+        onExpand?.();
         setInputValue("");
     };
 
-
-    const deleteAction = (target_item_value) => {
-        updateMicWordFilterList((prev_list) => {
-            const updated_list = prev_list.data.filter((item) => item !== target_item_value);
-            setMicWordFilterList(updated_list);
-            return updated_list;
-        });
+    const deleteAction = (word) => {
+        const next = current.data.filter(item => item !== word);
+        updateList(next);
+        setList(next);
     };
-
-
     return (
         <div className={styles.container}>
-            { currentIsOpenedMicWordFilterList.data && currentMicWordFilterList.data.length > 0 &&
+            { expanded && current.data.length > 0 &&
                 <div ref={setListSectionRef} className={styles.list_section_wrapper}>
                     {
-                        currentMicWordFilterList.data.map((item, index) => {
-                            return <WordFilterItem value={item} key={index} deleteAction={deleteAction}/>;
+                        current.data.map((item) => {
+                            return <WordFilterItem value={item} key={item} deleteAction={deleteAction}/>;
                         })
                     }
                 </div>
             }
             <div className={styles.entry_section_wrapper}>
-                <_Entry width="30rem" onChange={onChangeEntry} onEnterPressed={handleEnterPressed} ui_variable={input_value}/>
+                <_Entry width={placeholder ? "100%" : "30rem"} aria-label={label} placeholder={placeholder} onChange={onChangeEntry} onEnterPressed={handleEnterPressed} ui_variable={input_value}/>
                 <button className={styles.add_button} onClick={addWords}>{t("config_page.transcription.mic_word_filter.add_button_label")}</button>
             </div>
         </div>
@@ -108,13 +92,14 @@ export const WordFilter = () => {
 import DeleteSvg from "@images/cancel.svg?react";
 import clsx from "clsx";
 const WordFilterItem = (props) => {
+    const { t } = useI18n();
     const item_wrapper_class_names = clsx(styles["item_wrapper"]);
     const item_text_class_names = clsx(styles["item_text"]);
 
     return (
         <div className={item_wrapper_class_names}>
             <p className={item_text_class_names}>{props.value}</p>
-            <button className={clsx(styles.action_button, styles.delete)} onClick={() => props.deleteAction(props.value)}>
+            <button aria-label={t("config_page.transcription.mic_word_filter.remove_word", { word: props.value })} disabled={props.disabled} className={clsx(styles.action_button, styles.delete)} onClick={() => props.deleteAction(props.value)}>
                 <DeleteSvg className={styles.delete_svg}/>
             </button>
         </div>

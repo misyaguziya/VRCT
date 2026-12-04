@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useI18n } from "@useI18n";
 import clsx from "clsx";
 import styles from "./Vr.module.scss";
+import { SubtitleForm } from "./SubtitleForm";
 import { ui_configs } from "@ui_configs";
 import { Slider } from "../_components";
 import {
@@ -9,6 +10,7 @@ import {
     SwitchBoxContainer,
     CheckboxContainer,
     ActionButtonContainer,
+    SliderContainer,
 } from "../_templates/Templates";
 
 import {
@@ -21,6 +23,7 @@ import {
     useVr,
 } from "@logics_configs";
 import { useStdoutToPython } from "@useStdoutToPython";
+import { useSteamVrBindings, useVrPanelSteamVr } from "@logics_common";
 
 import RedoSvg from "@images/redo.svg?react";
 import CheckMarkSvg from "@images/check_mark.svg?react";
@@ -30,12 +33,125 @@ import LockSvg from "@images/lock.svg?react";
 import UnlockSvg from "@images/unlock.svg?react";
 import { randomIntMinMax } from "@utils";
 
+// VR UI is the main way to use VR; the classic subtitle overlay stays available behind the second tab
 export const Vr = () => {
     const { t } = useI18n();
+    const vr = useVr();
+    // Someone using only the classic overlay lands on it instead of a VR UI that is off
+    const [is_vr_ui_tab, setIsVrUiTab] = useState(() => vr.currentIsEnabledOverlayVrPanel.data === true
+        || !(vr.currentIsEnabledOverlaySmallLog.data === true || vr.currentIsEnabledOverlayLargeLog.data === true));
+
+    return (
+        <div className={styles.container}>
+            <PageSwitcherContainer
+                toggleFunction={() => setIsVrUiTab(!is_vr_ui_tab)}
+                is_selected={is_vr_ui_tab}
+                label_1={t("config_page.vr.tab_vr_ui")}
+                label_2={t("config_page.vr.tab_legacy_overlay")}
+                label="VR"
+            />
+            {is_vr_ui_tab ? <VrUiContainer /> : <LegacyOverlayContainer goVrUi={() => setIsVrUiTab(true)} />}
+            <CommonSettingsContainer />
+        </div>
+    );
+};
+
+const VrUiContainer = () => {
+    const { t } = useI18n();
+    const vr = useVr();
+    const { currentVrPanelSteamVr } = useVrPanelSteamVr();
+    const { asyncStdoutToPython } = useStdoutToPython();
+    const { currentSteamVrBindings, updateSteamVrBindings } = useSteamVrBindings();
+    const bindings = currentSteamVrBindings.data;
+    const is_on = vr.currentIsEnabledOverlayVrPanel.data === true;
+    const status = is_on && t(`config_page.vr.vr_panel.${currentVrPanelSteamVr.data ? "connected" : "waiting"}`);
+
+    return (
+        <div className={styles.groups}>
+            <CheckboxContainer
+                label={t("config_page.vr.vr_panel.label")}
+                desc={[t("config_page.vr.vr_panel.desc"), status].filter(Boolean).join("\n")}
+                variable={vr.currentIsEnabledOverlayVrPanel}
+                toggleFunction={vr.toggleIsEnabledOverlayVrPanel}
+            />
+            {/* everything below configures the VR UI itself, so it waits until the VR UI is on */}
+            <div className={clsx(styles.groups, { [styles.is_off]: !is_on })} inert={is_on ? undefined : ""}>
+                <div>
+                <SectionLabelComponent label={t("config_page.vr.section_log_window")} />
+                <SubtitleForm />
+                </div>
+
+                <div>
+                <SectionLabelComponent label={t("vr_panel.launcher")} />
+                <RadioButtonContainer
+                    label={t("vr_panel.launcher_hand")}
+                    desc={t("vr_panel.launcher_hand_desc")}
+                    name="overlay_vr_launcher_hand"
+                    checked_variable={vr.currentOverlayVrLauncherHand}
+                    selectFunction={vr.setOverlayVrLauncherHand}
+                    options={[
+                        { id: "LeftHand", label: t("vr_panel.anchor_left_hand") },
+                        { id: "RightHand", label: t("vr_panel.anchor_right_hand") },
+                    ]}
+                />
+                <CheckboxContainer
+                    label={t("vr_panel.launcher_auto_hide")}
+                    desc={t("vr_panel.launcher_auto_hide_desc")}
+                    variable={vr.currentOverlayVrLauncherAutoHide}
+                    toggleFunction={vr.toggleOverlayVrLauncherAutoHide}
+                />
+                <ActionButtonContainer
+                    label={t("config_page.vr.reset_launcher.label")}
+                    desc={t("config_page.vr.reset_launcher.desc")}
+                    IconComponent={RedoSvg}
+                    ClickedIconComponent={CheckMarkSvg}
+                    clicked_duration={1000}
+                    onclickFunction={() => asyncStdoutToPython("/run/vr_launcher_reset")}
+                />
+                </div>
+
+                <div>
+                <SectionLabelComponent label={t("config_page.vr.section_controls")} />
+                <SliderContainer
+                    setting_id="overlay_vr_laser_pitch"
+                    label={t("vr_panel.laser_pitch")}
+                    desc={t("vr_panel.laser_pitch_desc")}
+                    variable={vr.currentOverlayVrLaserPitch.data}
+                    setterFunction={vr.setOverlayVrLaserPitch}
+                    min={-30}
+                    max={30}
+                    step={1}
+                    valueLabelFormat="value°"
+                    show_label_values={[-30, -15, 0, 15, 30]}
+                    ariaLabel={t("vr_panel.laser_pitch")}
+                />
+                <CheckboxContainer
+                    label={t("vr_panel.tooltip_enabled")}
+                    desc={t("vr_panel.tooltip_enabled_desc")}
+                    variable={vr.currentOverlayVrTooltip}
+                    toggleFunction={vr.toggleOverlayVrTooltip}
+                />
+                {/* VR UI のコントローラの割り当て (既定の割り当てが無い機種、変えたいとき)。SteamVR の画面をデスクトップに開く */}
+                <ActionButtonContainer
+                    label={t("config_page.vr.steamvr_bindings.label")}
+                    desc={[t("config_page.vr.steamvr_bindings.desc"), bindings && t(`config_page.vr.steamvr_bindings.${bindings}`)].filter(Boolean).join("\n")}
+                    IconComponent={RedoSvg}
+                    ClickedIconComponent={CheckMarkSvg}
+                    clicked_duration={1000}
+                    onclickFunction={() => {
+                        updateSteamVrBindings("pending");
+                        asyncStdoutToPython("/run/steamvr_bindings");
+                    }}
+                />
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const LegacyOverlayContainer = ({ goVrUi }) => {
+    const { t } = useI18n();
     const [is_opened_small_settings, setIsOpenedSmallSettings] = useState(true);
-    const toggleIsOpenedSmallSettings = () => {
-        setIsOpenedSmallSettings(!is_opened_small_settings);
-    };
 
     const {
         currentIsEnabledOverlayLargeLog,
@@ -48,55 +164,51 @@ export const Vr = () => {
         setOverlaySmallLogSettings,
     } = useVr();
 
-
     // ロック中のオーバーレイは、位置・回転とロックを今のまま残す (初期化で動いたりロックが外れたりしないように)
     const defaultsKeepingLock = (defaults, current) => {
         if (!current?.locked) return defaults;
         const { x_pos, y_pos, z_pos, x_rotation, y_rotation, z_rotation, locked } = current;
         return { ...defaults, x_pos, y_pos, z_pos, x_rotation, y_rotation, z_rotation, locked };
     };
-    const restoreDefaultSettings = () => {
-        setOverlaySmallLogSettings(defaultsKeepingLock(ui_configs.overlay_small_log_default_settings, currentOverlaySmallLogSettings.data));
-        setOverlayLargeLogSettings(defaultsKeepingLock(ui_configs.overlay_large_log_default_settings, currentOverlayLargeLogSettings.data));
-    };
+    // Resets only the overlay shown, since the button sits under it
+    const restoreDefaultSettings = () => is_opened_small_settings
+        ? setOverlaySmallLogSettings(defaultsKeepingLock(ui_configs.overlay_small_log_default_settings, currentOverlaySmallLogSettings.data))
+        : setOverlayLargeLogSettings(defaultsKeepingLock(ui_configs.overlay_large_log_default_settings, currentOverlayLargeLogSettings.data));
 
     return (
-        <div className={styles.container}>
-            <div className={styles.wrapper}>
-                <PageSwitcherContainer
-                    toggleFunction={toggleIsOpenedSmallSettings}
-                    is_selected={is_opened_small_settings}
-                    label_1={t("config_page.vr.single_line")}
-                    label_2={t("config_page.vr.multi_lines")}
+        <div className={styles.wrapper}>
+            <p className={styles.legacy_note}>
+                {t("config_page.vr.legacy_note")}
+                <button className={styles.link} onClick={goVrUi}>{t("config_page.vr.go_vr_ui")}</button>
+            </p>
+            <PageSwitcherContainer
+                toggleFunction={() => setIsOpenedSmallSettings(!is_opened_small_settings)}
+                is_selected={is_opened_small_settings}
+                label_1={t("config_page.vr.single_line")}
+                label_2={t("config_page.vr.multi_lines")}
+            />
+            {is_opened_small_settings ? (
+                <OverlaySettingsContainer
+                    id="overlay_settings_small"
+                    ui_configs={ui_configs.overlay_small_log}
+                    default_ui_configs={ui_configs.overlay_small_log_default_settings}
+                    current_overlay_settings={currentOverlaySmallLogSettings.data}
+                    setOverlaySettings={setOverlaySmallLogSettings}
+                    current_is_enabled_overlay={currentIsEnabledOverlaySmallLog}
+                    toggle_is_enabled_overlay={toggleIsEnabledOverlaySmallLog}
                 />
-                {is_opened_small_settings ? (
-                    <OverlaySettingsContainer
-                        id="overlay_settings_small"
-                        ui_configs={ui_configs.overlay_small_log}
-                        default_ui_configs={ui_configs.overlay_small_log_default_settings}
-                        current_overlay_settings={currentOverlaySmallLogSettings.data}
-                        setOverlaySettings={setOverlaySmallLogSettings}
-                        current_is_enabled_overlay={currentIsEnabledOverlaySmallLog}
-                        toggle_is_enabled_overlay={toggleIsEnabledOverlaySmallLog}
-                    />
-                ) : (
-                    <OverlaySettingsContainer
-                        id="overlay_settings_large"
-                        ui_configs={ui_configs.overlay_large_log}
-                        default_ui_configs={ui_configs.overlay_large_log_default_settings}
-                        current_overlay_settings={currentOverlayLargeLogSettings.data}
-                        setOverlaySettings={setOverlayLargeLogSettings}
-                        current_is_enabled_overlay={currentIsEnabledOverlayLargeLog}
-                        toggle_is_enabled_overlay={toggleIsEnabledOverlayLargeLog}
-                    />
-                )}
-            </div>
-            <CommonSettingsContainer />
-            <VrUiBetaContainer />
-            <button
-                className={styles.restore_default_settings_button}
-                onClick={restoreDefaultSettings}
-            >
+            ) : (
+                <OverlaySettingsContainer
+                    id="overlay_settings_large"
+                    ui_configs={ui_configs.overlay_large_log}
+                    default_ui_configs={ui_configs.overlay_large_log_default_settings}
+                    current_overlay_settings={currentOverlayLargeLogSettings.data}
+                    setOverlaySettings={setOverlayLargeLogSettings}
+                    current_is_enabled_overlay={currentIsEnabledOverlayLargeLog}
+                    toggle_is_enabled_overlay={toggleIsEnabledOverlayLargeLog}
+                />
+            )}
+            <button className={styles.restore_default_settings_button} onClick={restoreDefaultSettings}>
                 {t("config_page.vr.restore_default_settings")}
             </button>
         </div>
@@ -199,21 +311,18 @@ const OverlaySettingsContainer = ({
 
 
 const PageSwitcherContainer = (props) => {
-    const toggle_button_class_names__position = clsx(styles.controller_type_switcher, {
-        [styles.is_selected]: props.is_selected,
-    });
-    const toggle_button_class_names__rotation = clsx(styles.controller_type_switcher, {
-        [styles.is_selected]: !props.is_selected,
-    });
+    const option = (is_selected, label) => (
+        <button type="button" aria-pressed={is_selected}
+            className={clsx(styles.controller_type_switcher, { [styles.is_selected]: is_selected })}
+            onClick={() => !is_selected && props.toggleFunction()}>
+            <p className={styles.controller_switcher_label}>{label}</p>
+        </button>
+    );
 
     return (
-        <div className={styles.controller_type_switch} onClick={() => props.toggleFunction()}>
-            <div className={toggle_button_class_names__position}>
-                <p className={styles.controller_switcher_label}>{props.label_1}</p>
-            </div>
-            <div className={toggle_button_class_names__rotation}>
-                <p className={styles.controller_switcher_label}>{props.label_2}</p>
-            </div>
+        <div className={styles.controller_type_switch} role="group" aria-label={props.label}>
+            {option(props.is_selected, props.label_1)}
+            {option(!props.is_selected, props.label_2)}
         </div>
     );
 };
@@ -552,57 +661,16 @@ const OtherControls = ({settings, onChangeFunction, ui_configs}) => {
 
 const CommonSettingsContainer = () => {
     const { t } = useI18n();
-    const {
-        currentOverlayShowOnlyTranslatedMessages,
-        toggleOverlayShowOnlyTranslatedMessages,
-        currentVoiceTypingMode,
-        toggleVoiceTypingMode,
-    } = useVr();
+    const { currentOverlayShowOnlyTranslatedMessages, toggleOverlayShowOnlyTranslatedMessages } = useVr();
 
     return (
         <div className={styles.common_container}>
             <SectionLabelComponent label={t("config_page.vr.common_settings")} />
             <CheckboxContainer
                 label={t("config_page.vr.overlay_show_only_translated_messages.label")}
+                desc={t("config_page.vr.overlay_show_only_translated_messages.desc")}
                 variable={currentOverlayShowOnlyTranslatedMessages}
                 toggleFunction={toggleOverlayShowOnlyTranslatedMessages}
-            />
-            <CheckboxContainer
-                label={t("config_page.vr.voice_typing_mode.label")}
-                desc={t("config_page.vr.voice_typing_mode.desc")}
-                variable={currentVoiceTypingMode}
-                toggleFunction={toggleVoiceTypingMode}
-            />
-        </div>
-    );
-};
-
-
-// 手首のランチャーとウィンドウ (β版機能)。字幕のオーバーレイの設定とは別にまとめる
-const VrUiBetaContainer = () => {
-    const { t } = useI18n();
-    const {
-        currentIsEnabledOverlayVrPanel,
-        toggleIsEnabledOverlayVrPanel,
-    } = useVr();
-    const { asyncStdoutToPython } = useStdoutToPython();
-
-    return (
-        <div className={styles.common_container}>
-            <SectionLabelComponent label={t("config_page.vr.vr_ui_beta")} />
-            <CheckboxContainer
-                label={t("config_page.vr.vr_panel.label")}
-                desc={t("config_page.vr.vr_panel.desc")}
-                variable={currentIsEnabledOverlayVrPanel}
-                toggleFunction={toggleIsEnabledOverlayVrPanel}
-            />
-            <ActionButtonContainer
-                label={t("config_page.vr.reset_launcher.label")}
-                desc={t("config_page.vr.reset_launcher.desc")}
-                IconComponent={RedoSvg}
-                ClickedIconComponent={CheckMarkSvg}
-                clicked_duration={1000}
-                onclickFunction={() => asyncStdoutToPython("/run/vr_launcher_reset")}
             />
         </div>
     );

@@ -92,18 +92,18 @@ VRCT 可以：
 
 ## 遙測（使用統計）
 
-VRCT 透過 [Aptabase](https://aptabase.com) 收集匿名遙測資料以協助改善應用程式。收集的資料包括應用程式啟動次數、使用時長、功能使用。不會收集任何可識別個人身份的資訊。
+VRCT 透過 [PostHog](https://posthog.com) 收集匿名遙測資料以協助改善應用程式。收集的資料包括應用程式啟動次數、使用時長、功能使用、使用的語言與模型、GPU 記憶體級別、錯誤類型，以及國家（由 IP 位址推測，不保存國家以外的位置資訊與 IP 位址本身）。不會收集任何可識別個人身份的資訊。
 
-您可以隨時在應用程式設定中停用遙測。詳情請參閱 [Aptabase 隱私權政策](https://aptabase.com/legal/privacy)。
+您可以隨時在應用程式設定中停用遙測。詳情請參閱 [PostHog 隱私權政策](https://posthog.com/privacy)。
 
 ## 授權條款
 
 VRCT 以 [MIT License](/LICENSE) 發布，但有一項例外：OCR 功能所使用的聊天氣泡偵測模型
-（`src-python/models/ocr/onnx/chatbox_yolox_tiny.onnx`）適用 **VRCT 專用授權**。
+（`native/data/ocr/chatbox_yolox_tiny.onnx`）適用 **VRCT 專用授權**。
 您可以將它作為 VRCT 的一部分執行，也可以在為了開發、修正或驗證 VRCT 而建立的分支中執行；
 分叉儲存庫並保留模型檔案沒有問題。不可以的是：把模型放進分支自己的發行版、用於 VRCT 以外的
 軟體、單獨再散布，或製作衍生模型。
-條款請見 [LICENSE.en.txt](/src-python/models/ocr/onnx/LICENSE.en.txt)，適用範圍請見
+條款請見 [LICENSE.en.txt](/native/data/ocr/LICENSE.en.txt)，適用範圍請見
 [NOTICE.md](/NOTICE.md)。沒有這個模型 VRCT 仍可建置與執行，只有氣泡偵測會停用
 （自行訓練的步驟見 [docs/ocr_yolo_training.md](/docs/ocr_yolo_training.md)）。
 

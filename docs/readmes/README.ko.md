@@ -93,19 +93,19 @@ VRCT는 다음과 같이 당신의 대화를 도와드려요.
 
 ## 텔레메트리 (사용 통계)
 
-VRCT는 [Aptabase](https://aptabase.com)를 통해 앱 개선을 위한 익명 텔레메트리 데이터를 수집합니다. 수집되는 데이터는 앱 시작 횟수, 세션 시간, 기능 사용입니다. 개인 식별 정보는 수집되지 않습니다.
+VRCT는 [PostHog](https://posthog.com)를 통해 앱 개선을 위한 익명 텔레메트리 데이터를 수집합니다. 수집되는 데이터는 앱 시작 횟수, 세션 시간, 기능 사용, 사용 언어와 모델, GPU 메모리 구분, 오류 종류, 국가(IP 주소로 추정하며, 국가 외의 위치 정보와 IP 주소 자체는 저장하지 않음)입니다. 개인 식별 정보는 수집되지 않습니다.
 
-앱 설정에서 언제든지 텔레메트리를 비활성화할 수 있습니다. 자세한 내용은 [Aptabase 개인정보 처리방침](https://aptabase.com/legal/privacy)을 참조하세요.
+앱 설정에서 언제든지 텔레메트리를 비활성화할 수 있습니다. 자세한 내용은 [PostHog 개인정보 처리방침](https://posthog.com/privacy)을 참조하세요.
 
 ## 라이선스
 
 VRCT는 [MIT License](/LICENSE)로 배포됩니다. 단 한 가지 예외가 있습니다. OCR 기능이 사용하는
-채팅 말풍선 검출 모델(`src-python/models/ocr/onnx/chatbox_yolox_tiny.onnx`)에는 **VRCT 전용
+채팅 말풍선 검출 모델(`native/data/ocr/chatbox_yolox_tiny.onnx`)에는 **VRCT 전용
 라이선스**가 적용됩니다. VRCT로 실행하는 것, 그리고 **VRCT의 개발·수정·검증을 위한 포크에서
 실행하는 것**은 자유이며, 저장소를 포크해 모델을 그대로 포함해도 됩니다.
 불가능한 것은 포크 자체의 릴리스 빌드에 모델을 동봉하는 것, VRCT 외의 소프트웨어로 가져가는 것,
 단독 재배포, 파생 모델 제작입니다.
-조문은 [LICENSE.en.txt](/src-python/models/ocr/onnx/LICENSE.en.txt), 범위는
+조문은 [LICENSE.en.txt](/native/data/ocr/LICENSE.en.txt), 범위는
 [NOTICE.md](/NOTICE.md)를 확인하세요. 모델 없이도 빌드와 실행이 가능하며 이 경우 말풍선 검출만
 비활성화됩니다(직접 학습하는 절차는 [docs/ocr_yolo_training.md](/docs/ocr_yolo_training.md)).
 

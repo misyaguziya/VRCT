@@ -5,9 +5,10 @@ import { getDefaultStore } from "jotai";
 
 import { dynamicStoreRegistry } from "@store";
 import { useStdoutToPython } from "@useStdoutToPython";
-import { useIsOpenedConfigPage } from "@logics_common";
+import { useIsOpenedConfigPage, useVrPanelSteamVr } from "@logics_common";
 import { useVr } from "@logics_configs";
 import { encodeOrdered, isRelayAllowed } from "../../../logics/common/vrPanelWire";
+import { VR_WINDOWS_PATH, configPageAfterVrPanelGone, rememberedVrWindows, vrPanelWindowWanted } from "../../../logics/common/vrPanelWindows";
 import { isLanguageMutation, rejectLanguageMutation } from "../../../logics/main/languageMutations";
 
 // VRパネル (vr_panel ウィンドウ) をこのウィンドウの完全なミラーにする。
@@ -22,6 +23,7 @@ const jotai = getDefaultStore();
 const WINDOW_REQUEST_PATHS = [
     "/run/vr_panel_windows",
     "/run/vr_panel_recall_log",
+    "/run/vr_panel_recall_keyboard",
     "/set/data/overlay_vr_panel_anchor",
     "/set/enable/overlay_vr_panel_locked",
     "/set/disable/overlay_vr_panel_locked",
@@ -29,6 +31,12 @@ const WINDOW_REQUEST_PATHS = [
     "/set/data/overlay_vr_panel_font_size",
     "/run/vr_panel_layout_rendered",
     "/run/vr_panel_tooltip",
+    "/set/data/overlay_vr_panel_form",
+    "/run/vr_panel_log_rendered",
+    // 字幕の形の文字の大きさ (操作バーの A−/A＋、部分更新)
+    "/set/data/overlay_vr_subtitle_settings",
+    // キーボードの歯車で深さを調整する間のトリガーの読み取り (設定ではない。止めると全状態を送り直してしまう)
+    "/get/data/keyboard_trigger_level",
 ];
 
 const atomEntries = () => Object.entries(dynamicStoreRegistry)
@@ -55,12 +63,15 @@ export const VrPanelSyncController = () => {
     const { currentIsOpenedConfigPage, setIsOpenedConfigPage } = useIsOpenedConfigPage();
     const { currentIsEnabledOverlayVrPanel } = useVr();
 
-    // VR画面のウィンドウは VR UI が ON の間だけ作る (OFF の間も動かしておくと、使わない人にも負荷がかかる)。
-    // 作られた VR画面は vr-panel-ready を送ってくるので、状態はそのときに送る
-    const is_vr_panel_enabled = currentIsEnabledOverlayVrPanel.data === true;
+    // VR画面のウィンドウは VR UI が ON で SteamVR に一度つながったら作り、VR UI を OFF にするまで残す (SteamVR を
+    // 使わない間に負荷をかけない。切れても作り直さない)。作られた VR画面は vr-panel-ready を送ってくるので、状態はそのときに送る
+    const { currentVrPanelSteamVr } = useVrPanelSteamVr();
+    const had_window = useRef(false);
+    had_window.current = vrPanelWindowWanted(had_window.current, currentIsEnabledOverlayVrPanel.data === true, currentVrPanelSteamVr.data === true);
+    const is_vr_panel_needed = had_window.current;
     useEffect(() => {
-        invoke("set_vr_panel_window", { open: is_vr_panel_enabled }).catch(console.error);
-    }, [is_vr_panel_enabled]);
+        invoke("set_vr_panel_window", { open: is_vr_panel_needed }).catch(console.error);
+    }, [is_vr_panel_needed]);
     const isOpenedConfigPageRef = useRef(currentIsOpenedConfigPage.data);
     isOpenedConfigPageRef.current = currentIsOpenedConfigPage.data;
     // VRのVR設定ウィンドウを開いているか (開いている間はVRからの送信を通す)
@@ -76,10 +87,10 @@ export const VrPanelSyncController = () => {
         }
     }, [currentIsOpenedConfigPage.data]);
 
-    // VR UI がOFFの間は、全atomの同期も VR画面からの要求の受付もしない (VR画面のウィンドウが無く、
-    // ログが数千件に育ってもメッセージごとに全件を直列化して送ることになるため)。ONになったら全状態を送る
+    // VR画面のウィンドウが無い間 (VR UI が OFF か SteamVR につながっていない) は、全atomの同期も VR画面からの
+    // 要求の受付もしない (ログが数千件に育ってもメッセージごとに全件を直列化して送ることになるため)。作られたら全状態を送る
     useEffect(() => {
-        if (!is_vr_panel_enabled) return undefined;
+        if (!is_vr_panel_needed) return undefined;
         const entries = atomEntries();
         const unsubscribes = entries.map(([name, atom]) =>
             jotai.sub(atom, () => emitState([[name, atom]]))
@@ -90,6 +101,10 @@ export const VrPanelSyncController = () => {
                 console.warn("[vr-panel] blocked request from the VR panel:", payload.path);
                 rejectLanguageMutation(payload.languageRequest, "blocked");
                 return;
+            }
+            // 開いている窓は覚えておく (VR 画面を作り直したときに開き直す)
+            if (payload.path === VR_WINDOWS_PATH) {
+                jotai.set(dynamicStoreRegistry.Atom_VrPanelWindows, { state: "ok", data: rememberedVrWindows(payload.value) });
             }
             // ウィンドウの開閉・呼び戻しと、ログの操作バー (固定先・ロック・不透明度) はメイン機能と関係ないので、
             // 設定画面を開いている間も通す
@@ -128,8 +143,14 @@ export const VrPanelSyncController = () => {
             unlistenReady.then(f => f());
             unlistenStdout.then(f => f());
             unlistenConfigPage.then(f => f());
+            // VR 画面の窓が無くなった (SteamVR の終了・VR UI の OFF): VR の設定ウィンドウが開いた設定画面は
+            // 「閉じた」がもう届かないので、ここで閉じる (メイン機能が止まったままにならない)
+            const config_page = configPageAfterVrPanelGone(isOpenedByVrRef.current);
+            isVrSettingsOpenRef.current = false;
+            isOpenedByVrRef.current = false;
+            if (config_page !== null) setIsOpenedConfigPage(config_page);
         };
-    }, [is_vr_panel_enabled]);
+    }, [is_vr_panel_needed]);
 
     return null;
 };

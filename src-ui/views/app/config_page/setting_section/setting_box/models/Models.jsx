@@ -1,0 +1,119 @@
+import { useEffect, useState } from "react";
+import { useI18n } from "@useI18n";
+import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
+import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
+import { speechAssignedLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
+import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
+import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
+import { TemplatesContainerWrapper } from "../_templates/Templates";
+import styles from "./Models.module.scss";
+
+// speech.cpp models have no single selection: "in use" comes from the row's in_use.
+const noSelection = { data: undefined, state: "ok" };
+
+export const Models = () => {
+    const { t, i18n } = useI18n();
+    const { catalog, list, cancel, remove, source, saveSource } = useModels();
+    const whisper = useTranscription();
+    const translation = useTranslation();
+    useRefreshModelListOnOpen();
+    const rowProps = { catalog, list, cancel, remove };
+
+    return (
+        <div className={styles.container}>
+            <p className={styles.lead}>{t("config_page.models.lead")}</p>
+            <ModelSection {...rowProps} settingId="whisper_models"
+                weights={whisper.currentWhisperWeightTypeStatus.data} selected={whisper.currentSelectedWhisperWeightType}
+                downloadStartFunction={id => {
+                    whisper.pendingWhisperWeightTypeStatus(id);
+                    whisper.downloadWhisperWeightTypeStatus(id);
+                }} />
+            <ModelSection {...rowProps} settingId="speech_models"
+                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
+                assigned={speechAssignedLanguages(whisper.currentSpeechLanguageModels.data)}
+                downloadStartFunction={id => {
+                    whisper.pendingSpeechWeightTypeStatus(id);
+                    whisper.downloadSpeechWeightTypeStatus(id);
+                }} />
+            <ModelSection {...rowProps} settingId="ctranslate2_models"
+                weights={translation.currentCTranslate2WeightTypeStatus.data} selected={translation.currentSelectedCTranslate2WeightType}
+                downloadStartFunction={id => {
+                    translation.pendingCTranslate2WeightTypeStatus(id);
+                    translation.downloadCTranslate2WeightTypeStatus(id);
+                }} />
+            <p className={styles.total} data-setting-id="total_size">
+                {t("config_page.models.total_size", { size: formatModelSize(getInstalledModelBytes(list), i18n.language) })}
+            </p>
+            <ModelSource source={source} saveSource={saveSource} />
+        </div>
+    );
+};
+
+const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, downloadStartFunction, cancel, remove }) => {
+    const { t, i18n } = useI18n();
+    const label = t(`config_page.models.${settingId}`);
+    return (
+        <section data-setting-id={settingId} aria-label={label}>
+            <SectionLabelComponent label={label} />
+            <ul className={styles.model_list}>
+                {weights.map(weight => {
+                    const model = catalog.find(item => item.id === weight.id);
+                    const status = list.find(item => item.id === weight.id);
+                    const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
+                    const state = getModelStatus(weight, status, selected.data);
+                    return (
+                        <li key={weight.id} className={styles.row}>
+                            <div className={styles.model_name}>
+                                {weight.id}
+                                {model?.license === "CC-BY-NC-4.0" && (
+                                    <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
+                                )}
+                                {model?.languages?.length > 0 && (
+                                    <span className={styles.languages}>{model.languages.join(", ")}</span>
+                                )}
+                                {assigned?.[weight.id] && (
+                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { languages: assigned[weight.id].join(", ") })}</span>
+                                )}
+                            </div>
+                            <span className={styles.size}>{size}</span>
+                            <span className={state === "in_use" ? styles.in_use : styles.status}>
+                                {t(`config_page.models.${state}`)}
+                            </span>
+                            <_DownloadButton option={weight} status={status} selected={selected}
+                                downloadStartFunction={downloadStartFunction} cancel={cancel} remove={remove} />
+                            {weight.error && (
+                                <p className={styles.error} role="alert">{t(`config_page.models.${weight.error}`, { size })}</p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
+    );
+};
+
+const ModelSource = ({ source, saveSource }) => {
+    const { t } = useI18n();
+    const [draft, setDraft] = useState(source.value);
+    useEffect(() => {
+        if (source.state === "ok") setDraft(source.value);
+    }, [source]);
+
+    const busy = source.state === "loading" || source.state === "pending";
+    const label = t("config_page.models.hf_endpoint.label");
+    return (
+        <TemplatesContainerWrapper setting_id="hf_endpoint" label={label}>
+            <LabelComponent label={label} desc={t("config_page.models.hf_endpoint.desc")} />
+            <div className={styles.source_controls}>
+                <EntryWithSaveButton variable={draft} state={busy ? "pending" : "ok"} label={t("config_page.models.hf_endpoint.url")}
+                    width="100%" onChangeFunction={setDraft} saveFunction={() => saveSource(draft)} />
+                <button type="button" className={styles.mirror} disabled={busy} onClick={() => setDraft("https://hf-mirror.com")}>
+                    {t("config_page.models.hf_endpoint.mirror")}
+                </button>
+                {["source_invalid", "error_request"].includes(source.state) && (
+                    <p className={styles.error} role="alert">{t(`config_page.models.${source.state}`)}</p>
+                )}
+            </div>
+        </TemplatesContainerWrapper>
+    );
+};

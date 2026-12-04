@@ -17,8 +17,8 @@
 ### 必須ソフトウェア
 
 - **Node.js** (npm含む)
-- **Python 3.x**
-- **Rust** (Tauri用)
+- **Python 3.x** (Rust のクレートのライセンス表 `tools/collect_rust_licenses.py` の生成用。開発・ビルド・リリースには不要)
+- **Rust** (Tauri とバックエンド用。MSVC ツールチェーン)
 - **Git**
 
 ### 推奨環境
@@ -42,31 +42,32 @@ cd VRCT
 npm install
 ```
 
-### 3. Python環境のセットアップ
+### 3. バックエンドの依存
 
-以下のコマンドで、CPU版とCUDA版の両方の仮想環境を作成します:
-
-```bash
-npm run setup-python
-```
-
-このコマンドは以下の処理を実行します:
-- `.venv` (CPU版) の作成と依存関係のインストール
-- `.venv_cuda` (CUDA版) の作成と依存関係のインストール
+バックエンドは Rust 製 (`native/vrct-backend`、出力は `VRCT-sidecar.exe`) です。
+DLL (CTranslate2・ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
+RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書いてあり、
+ビルド時に `cargo xtask fetch-native` が取得・検証して `native/third_party/` に置きます
+（`build-sidecar` の中で自動実行。手動の準備は不要）。
 
 > **注意**: CUDA版を使用する場合は、CUDA 12.8対応のNVIDIA GPUドライバーが必要です。
 > CUDA Toolkit のインストールは不要です。ctranslate2 が使う cuBLAS / cuDNN は
-> `requirements_cuda.txt` の `nvidia-*-cu12` wheel で入り、ビルド時に同梱されます。
+> `fetch-native --cuda` が `nvidia-*-cu12` wheel から取り出し、ビルド時に同梱されます。
 
 ## ビルドの種類
 
-VRCTでは、以下の2種類のビルドが可能です:
+VRCTには3つのエディションがあります。
 
 ### CPU版
 標準的なCPUで動作するバージョン。GPUは不要。
 
 ### CUDA版
 NVIDIA GPUを活用した高速処理版。CUDA対応GPUが必要。
+
+### AMD版
+Radeon RX 7000 / 9000 シリーズ、Ryzen AI 300 / Strix Halo の対応 iGPU（gfx1150 / gfx1151）で動作します。
+HIP ランタイム（`amdhip64_7.dll`）を含む最近の AMD Adrenalin ドライバーが必要です。
+ドライバーや GPU が対応していない場合は CPU で動作します。
 
 ## 開発ビルド
 
@@ -81,9 +82,8 @@ npm run dev
 このコマンドは以下を実行します:
 1. 実行中のプロセスを終了 (`task-kill`)
 2. ビルドファイルのクリーンアップ (`clean`)
-3. バージョン情報の更新 (`update-version`)
-4. Pythonバックエンドのビルド (`build-python`)
-5. ViteとTauriの開発サーバー起動
+3. バックエンドのビルド (`build-sidecar`)
+4. ViteとTauriの開発サーバー起動
 
 ### CUDA版の開発ビルド
 
@@ -91,7 +91,11 @@ npm run dev
 npm run dev-cuda
 ```
 
-CPU版と同様ですが、CUDA対応のPythonバックエンドをビルドします。
+CPU版と同様ですが、cuBLAS / cuDNN を同梱したバックエンドをビルドします (`build-sidecar-cuda`)。
+
+### AMD版の開発ビルド
+
+`npm run dev-amd` は `build-sidecar-amd` で ROCm ライブラリを配置してから開発サーバーを起動します。
 
 ### UIのみの開発
 
@@ -103,45 +107,32 @@ npm run dev-ui
 
 ### 高速開発ビルド（推奨: 日常検証用）
 
-PyInstaller によるバックエンド再パッケージを毎回スキップし、仮想環境の
-Python を直接 sidecar として起動する高速ループです。Python コードを
-修正した検証も、プロセス再起動だけで反映されます（数分 → 数秒）。
+インストーラー用の配置を毎回作らず、dev 用 sidecar ラッパーから、`native/` に配置した
+バックエンド（`native/target/sidecar-stage/VRCT-sidecar.exe`）を直接起動する高速ループです。
+バックエンドを作り直したときも、配置し直してアプリを再起動するだけで反映されます。
 
 ```bash
-# 標準環境: .venv/Scripts/python.exe
 npm run dev-fast
-
-# CUDA環境: .venv_cuda/Scripts/python.exe
-npm run dev-cuda-fast
 ```
 
-どちらのコマンドも以下を実行します:
+`dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます
+（設定ファイル・ログは `native/target/sidecar-stage/` に書かれます。`fetch-native` と `stage-sidecar` には CUDA 版なら `--cuda`、AMD 版なら `--amd` を付けます）:
+
+```bash
+cd native
+cargo xtask fetch-native
+cargo build -p vrct-backend --bin VRCT-sidecar
+cargo xtask stage-sidecar --out target\sidecar-stage
+```
+
+`dev-fast` は以下を実行します:
 
 1. 実行中のプロセスを終了 (`task-kill`)
 2. dev 用 sidecar ラッパー（`utils/dev_sidecar/`, Rust 製の薄いバイナリ）を
    ビルドして `src-tauri/bin/` に配置 (`sidecar-dev`)
 3. Vite と Tauri の開発サーバー起動 (`dev-ui`)
 
-前提:
-
-- 選択した仮想環境と依存関係が準備済みであること
-  - `dev-fast`: `.venv/Scripts/python.exe`
-  - `dev-cuda-fast`: `.venv_cuda/Scripts/python.exe`（`.venv` は不要）
-- Rust ツールチェーン (`cargo`) が使えること（既に Tauri で必要）
-
-各コマンドが `VRCT_DEV_VENV` を設定し、Tauri 経由で dev 用 sidecar に
-使用する環境を渡します。選択した環境が存在しない場合はエラーで停止し、
-別の仮想環境への自動切り替えは行いません。環境の有効化（activate）は不要です。
-
-配布 EXE と同一挙動になる根拠:
-
-- Python コード側は `_internal/...` バンドルパスと開発ツリー相対パスの
-  両対応が入っており、venv 直起動でもリソース探索が正しく解決される
-  （`src-python/models/overlay/overlay_image.py` ほか）
-- Tauri 側の sidecar 起動ロジックは共通のまま（EXE ファイル名は不変）
-
-依存ライブラリを追加/更新した場合や、配布形式そのものを確認したい場合は
-従来の `npm run dev` / `npm run build` を使ってください。
+配布形式そのものを確認したい場合は `npm run dev` / `npm run build` を使ってください。
 
 ## リリースビルド
 
@@ -179,9 +170,13 @@ npm run release-cuda
 - インストーラー: `src-tauri/target/release/bundle/nsis/`
 - ZIPファイル: `VRCT_cuda.zip` (release-cudaコマンド使用時)
 
-### 両バージョンの同時ビルド
+### AMD版のリリースビルド
 
-CPU版とCUDA版の両方をビルドする場合:
+`npm run build-amd` でインストーラーを生成します。`npm run release-amd` は同じビルドを行い、配布用の `VRCT_amd.zip` も生成します。
+
+### 全エディションのビルド
+
+CPU 版、CUDA 版、AMD 版を順にビルドして ZIP にまとめるには、次を実行します。
 
 ```bash
 npm run release-all
@@ -191,51 +186,52 @@ npm run release-all
 
 ### バージョン管理
 
-バージョンは `package.json` で一元管理され、以下のファイルに自動で同期されます:
+バージョンは `package.json` の `version` だけで決まります。書き写す手順はありません。
 
-```bash
-npm run update-version
-```
-
-更新されるファイル:
-- `src-tauri/tauri.conf.json`
-- `src-python/config.py`
+- Tauri（アプリ・NSISインストーラーの表示とメタデータ）: `src-tauri/tauri.conf.json` の `version` が `"../package.json"` を指していて、ビルド時に読む
+- バックエンド: ビルド時に `package.json` を読む (`native/vrct-backend/build.rs`)
+- CI: タグの版と `package.json` の版が違えばリリースを止める
 
 ### どこにバージョンを設定すればReleaseに反映されるか
 
-- **設定箇所**: `package.json` の `version` が唯一のソース・オブ・トゥルース。
-- **反映方法**: `npm run update-version`（`build`/`build-cuda`/`release`コマンド内でも自動実行）により、
-	- `src-tauri/tauri.conf.json` の `version` に同期（Tauri/NSISインストーラーの表示・メタデータに使用）
-	- `src-python/config.py` の `self._VERSION` に同期（ランタイム表示等に使用）
+- **設定箇所**: `package.json` の `version` だけ。
 - **成果物への影響**:
-	- インストーラー（NSIS）は `tauri.conf.json` の `version` を取り込み、プロダクトバージョンとして反映。
-	- ZIPパッケージ名はスクリプト既定では固定（`VRCT.zip`/`VRCT_cuda.zip`）。ファイル名にバージョンを含めたい場合は、`package.json` の `release` スクリプトを調整してください。
+	- インストーラー（NSIS）は `package.json` の `version` をプロダクトバージョンとして反映。
+	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`、`VRCT_cuda.zip`、`VRCT_amd.zip`）。
 
-### Pythonバックエンドのビルド
+### バックエンドのビルド
 
 #### CPU版
 
 ```bash
-npm run build-python
+npm run build-sidecar
 ```
 
-実行内容:
+実行内容 (`bat/build.bat`、`native/` で):
 
-- `.venv` 環境をアクティベート
-- PyInstallerで `spec/backend.spec` を使用してビルド
-- 出力先: `src-tauri/bin/`
+- `cargo xtask fetch-native` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
+- `cargo build --release -p vrct-backend --bin VRCT-sidecar`
+- `cargo xtask stage-sidecar --release` — exe と `_internal/` を `src-tauri/bin/` に配置
+
+`_internal/` の中身:
+
+- DLL (ctranslate2・onnxruntime・openvr_api・OpenBLAS・`rime.dll` など)
+- `translation_settings/`, `fonts/`, `sudachi/` (system.dic), `silero/`, `speech/` (speech.cpp), `ocr/` (YOLOX と RapidOCR のモデル)
+- `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
+- `licenses/` — 同梱物のライセンス。Rust のクレートの分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
+  （依存を変えたら `python tools/collect_rust_licenses.py native/vrct-backend` で作り直す）
 
 #### CUDA版
 
 ```bash
-npm run build-python-cuda
+npm run build-sidecar-cuda
 ```
 
-実行内容:
+CPU版の手順に `--cuda` を付けたもの (`bat/build_cuda.bat`)。cuBLAS / cuDNN の DLL が `_internal/` に加わります。
 
-- `.venv_cuda` 環境をアクティベート
-- PyInstallerで `spec/backend_cuda.spec` を使用してビルド
-- 出力先: `src-tauri/bin/`
+#### AMD版
+
+`npm run build-sidecar-amd`（`bat/build_amd.bat`）は `fetch-native` と `stage-sidecar` に `--amd` を指定します。実行ファイルは全版共通で、AMD 版には `_internal/ct2-rocm/` とそのライセンスが加わります。
 
 ### フロントエンドのビルド
 
@@ -285,11 +281,6 @@ jobs:
 				with:
 					node-version: '20'
 
-			- name: Setup Python
-				uses: actions/setup-python@v5
-				with:
-					python-version: '3.11'
-
 			- name: Setup Rust
 				uses: dtolnay/rust-toolchain@stable
 
@@ -297,21 +288,13 @@ jobs:
 				run: |
 					npm ci
 
-			- name: Setup Python envs (.venv/.venv_cuda)
-				run: |
-					npm run setup-python
-
-			- name: Sync versions from package.json
-				run: |
-					npm run update-version
-
 			- name: Build (CPU)
 				run: |
 					npm run build
 
 			- name: Package ZIP (CPU)
 				run: |
-					python utils/zip.py --zip_name VRCT.zip
+					cd native && cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
 
 			- name: Read version from package.json
 				id: pkg
@@ -341,11 +324,11 @@ jobs:
 ```
 
 ### ポイント
-- ビルド前に必ず `npm run update-version` を実行して、`tauri.conf.json` と `config.py` にバージョンを同期します。
+- バージョンは `package.json` だけを変えます（`tauri.conf.json` とバックエンドはビルド時にそこから読む）。
 - アーティファクトのパスは既定構成に合わせています：
 	- インストーラー: `src-tauri/target/release/bundle/nsis/`
 	- ZIP: ルート直下の `VRCT.zip`
-- CUDA版も同様にビルドする場合は、`npm run build-cuda` と `python utils/zip.py --zip_name VRCT_cuda.zip` を追加して、別アーティファクト名でアップロード・添付してください。
+- 実際の `.github/workflows/release.yml` は `npm run release-all` で全版を作り、3 つの ZIP と各 `.sha256` を Hugging Face の同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
 
 ## ユーティリティコマンド
 
@@ -370,18 +353,6 @@ npm run clean-soft
 
 こちらは `build/`, `dist/`, `src-tauri/bin/` のみを削除します。
 
-### PyInstaller のオプション環境変数
-
-`build-python` / `build-python-cuda` は以下の環境変数で挙動を切り替えられます:
-
-- `VRCT_PYINSTALLER_CLEAN=1` — PyInstaller に `--clean` を渡し、
-  Analysis キャッシュを破棄してからビルド（依存追加時・リリース前確認用）。
-  既定では付与しないので、2 回目以降のビルドは Analysis キャッシュが効いて
-  数倍速くなります。
-- `VRCT_PYINSTALLER_UPX=1` — 生成物を UPX で圧縮（配布サイズを最小化したい
-  リリース時のみ）。既定は無効。UPX 圧縮はビルド時間と初回起動時間の両方を
-  伸ばすため、開発中は無効を推奨します。
-
 ### プロセスの強制終了
 
 ```bash
@@ -395,38 +366,24 @@ VRCTに関連する実行中のプロセスを終了します。
 ```
 VRCT/
 ├── bat/                    # バッチスクリプト
-│   ├── build.bat          # CPU版Pythonビルド
-│   ├── build_cuda.bat     # CUDA版Pythonビルド
-│   ├── install.bat        # Python環境セットアップ
+│   ├── build.bat          # CPU版バックエンドのビルドと配置
+│   ├── build_cuda.bat     # CUDA版バックエンドのビルドと配置
+│   ├── build_amd.bat      # AMD版バックエンドのビルドと配置
 │   └── sidecar_dev.bat    # dev-fast用sidecarラッパービルド
-├── spec/                   # PyInstallerスペックファイル
-│   ├── backend.spec       # CPU版ビルド設定
-│   └── backend_cuda.spec  # CUDA版ビルド設定
-├── src-python/            # Pythonバックエンドソースコード
+├── native/                # Rust バックエンド (vrct-backend) とその部品、xtask
+│   ├── data/             # 配布に入れるデータ (翻訳設定・フォント・OCR モデルなど)
+│   └── third_party.toml  # 同梱する DLL・辞書・モデルの版と SHA-256
 ├── src-tauri/             # Tauriアプリケーション設定
-│   ├── bin/              # ビルド済みPythonバイナリ（生成）
+│   ├── bin/              # ビルド済みバックエンドと _internal（生成）
 │   └── target/           # Tauriビルド出力（生成）
 ├── src-ui/               # Reactフロントエンドソースコード
 ├── utils/                # ユーティリティスクリプト
-│   ├── clean.py         # クリーンアップスクリプト
-│   ├── dev_sidecar/     # dev-fast用のvenv直起動ラッパー(Rust)
-│   ├── task_kill.py     # プロセス終了スクリプト
-│   ├── update_version.py # バージョン更新スクリプト
-│   └── zip.py           # ZIPパッケージング
-├── package.json          # Node.js設定とバージョン管理
-├── requirements.txt      # Python依存関係（CPU版）
-└── requirements_cuda.txt # Python依存関係（CUDA版。requirements.txt + CUDAライブラリ）
+│   ├── clean.js         # クリーンアップスクリプト
+│   ├── dev_sidecar/     # dev-fast用の、配置済みバックエンドを起動するラッパー(Rust)
+└── package.json          # Node.js設定とバージョン管理 (版はここだけ)
 ```
 
 ## トラブルシューティング
-
-### Python環境のエラー
-
-仮想環境を再作成してください:
-
-```bash
-npm run setup-python
-```
 
 ### ビルドが失敗する
 
@@ -448,9 +405,8 @@ npm run build
 ### CUDA版が動作しない
 
 - NVIDIA GPUドライバーが最新か確認（CUDA Toolkit のインストールは不要）
-- `requirements_cuda.txt` の依存関係が正しくインストールされているか確認
-- `.venv_cuda/Lib/site-packages/nvidia/{cublas,cudnn}/bin/` にDLLがあるか確認。
-  ctranslate2 はGPU実行時にここの `cublas64_12.dll` / `cudnn64_9.dll` を
+- `_internal/` に `cublas64_12.dll` / `cudnn64_9.dll` などの CUDA の DLL があるか確認
+  (`build-sidecar-cuda` で入る)。ctranslate2 はGPU実行時にこれらを
   実行時ロードする。無ければGPUは計算デバイス一覧に出ない
 
 ### プロセスが残っている
@@ -463,21 +419,10 @@ npm run task-kill
 
 ## 参考情報
 
-### PyInstallerスペックファイル
-
-- `spec/backend.spec` - CPU版の設定
-- `spec/backend_cuda.spec` - CUDA版の設定
-
-これらのファイルでは、以下を設定しています:
-- エントリーポイント: `src-python/mainloop.py`
-- データファイル（フォント、プロンプト、言語ファイル等）のパス
-- 依存ライブラリのパス
-
 ### バージョン管理フロー
 
 1. `package.json` のバージョンを更新
-2. `npm run update-version` を実行
-3. 自動的に `tauri.conf.json` と `config.py` が更新される
+2. ビルドすれば、アプリ・インストーラー・バックエンドのすべてに反映される
 
 ## β版リリース
 
@@ -487,8 +432,7 @@ npm run task-kill
 ### リリース手順
 
 1. `package.json` の `version` を `3.5.0-beta.1` のようなpre-release識別子付きの値にする
-2. `npm run update-version` を実行(通常のビルド/リリースコマンド内で自動実行されるため手動実行は不要)
-3. `v3.5.0-beta.1` のようなタグを打ってpush
+2. `v3.5.0-beta.1` のようなタグを打ってpush
 
 ```bash
 git tag v3.5.0-beta.1
@@ -515,7 +459,7 @@ GitHub Releasesで配布されるsetup.exeは、実行時にHugging Faceから�
 チャンネル・バージョンの指定はGUI画面ではなく `/CHANNEL=` `/VERSION=` の
 CLI引数でのみ行えます(setup.exe自体はどのバージョン・チャンネルのものでも
 構いません)。setup.exeを単体でダブルクリックした場合はこれらの引数が付かない
-ため、CPU/GPU選択のみでビルド元チャンネルの最新版がインストールされます
+ため、CPU / NVIDIA GPU / AMD GPU の選択のみでビルド元チャンネルの最新版がインストールされます
 (GUI上に選択肢を増やさないための意図的な設計です)。VRCT本体のUpdaterタブ
 からの更新はこれらの引数を自動的に付与して起動します。
 
@@ -536,7 +480,7 @@ Hugging Face上に存在しない場合はダウンロードに失敗し、イ�
 
 ZIPファイルには以下が含まれます:
 - `VRCT.exe` - メインアプリケーション
-- `VRCT-sidecar.exe` - Pythonバックエンド
+- `VRCT-sidecar.exe` - バックエンド (Rust)
 - `_internal/` - 必要な依存ファイル
 
 ## ライセンス

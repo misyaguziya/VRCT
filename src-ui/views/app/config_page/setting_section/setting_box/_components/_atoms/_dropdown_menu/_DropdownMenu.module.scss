@@ -5,6 +5,9 @@
 }
 
 .dropdown_toggle_button {
+    display: block; // was a block <div>: keep its full width as a <button>
+    width: 100%;
+    text-align: start;
     position: relative;
     background-color: var(--dark_950_color);
     min-width: 20rem;
@@ -77,15 +80,17 @@
 }
 
 .value_button {
+    text-align: start;
     background-color: var(--dark_875_color);
     padding: 1.2rem;
     cursor: pointer;
-    &:hover {
+    &:hover:enabled {
         background-color: var(--dark_800_color);
     }
-    &:active {
+    &:active:enabled {
         background-color: var(--dark_900_color);
     }
+    &:disabled { opacity: 0.5; cursor: default; }
     &.is_selected {
         background-color: var(--dark_900_color);
         &:hover {

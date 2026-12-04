@@ -11,6 +11,7 @@ import MicSvg from "@images/mic.svg?react";
 import AppearanceSvg from "@images/mui_palette.svg?react";
 import TranslationSvg from "@images/translation.svg?react";
 import GraphicEqSvg from "@images/mui_graphic_eq.svg?react";
+import OpenFolderSvg from "@images/open_folder.svg?react";
 import HMDSvg from "@images/mui_head_mounted_device.svg?react";
 import DiscoverTuneSvg from "@images/mui_discover_tune.svg?react";
 import KeyboardAltSvg from "@images/mui_keyboard_alt.svg?react";
@@ -46,6 +47,7 @@ export const SidebarSection = () => {
                         <Tab tab_id="appearance" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
                         <Tab tab_id="translation" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
                         <Tab tab_id="transcription" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
+                        <Tab tab_id="models" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
                         <Tab tab_id="ocr" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
                         <Tab tab_id="vr" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
                         <Tab tab_id="others" isSmall={currentIsBreakPoint.data} isHovered={isHovered} />
@@ -70,6 +72,7 @@ export const TabIcon = ({ tab_id, className }) => {
         case "appearance": return <AppearanceSvg className={clsx(className, styles.mui_icon)} />;
         case "translation": return <TranslationSvg className={className} />;
         case "transcription": return <GraphicEqSvg className={clsx(className, styles.mui_icon)} />;
+        case "models": return <OpenFolderSvg className={className} />;
         case "ocr": return <ChatTranscribeSvg className={clsx(className, styles.mui_icon, styles.ocr_icon)} />;
         case "vr": return <HMDSvg className={clsx(className, styles.mui_icon)} />;
         case "others" : return <DiscoverTuneSvg className={clsx(className, styles.mui_icon)} />;
@@ -107,7 +110,7 @@ const Tab = (props) => {
     };
 
     return (
-        <div className={tab_container_class_names} onClick={onclickFunction}>
+        <button type="button" className={tab_container_class_names} onClick={onclickFunction} aria-label={getLabel()} aria-current={is_selected ? "page" : undefined}>
             <div className={styles.tab_icon_wrapper}>
                 <TabIcon tab_id={props.tab_id} className={styles.tab_icon} />
             </div>
@@ -115,6 +118,6 @@ const Tab = (props) => {
                 [styles.hide]: props.isSmall && !props.isHovered
             })}>{getLabel()}</p>
             <div className={switch_indicator_class_names}></div>
-        </div>
+        </button>
     );
 };
