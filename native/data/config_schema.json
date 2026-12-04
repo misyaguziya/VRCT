@@ -9,7 +9,7 @@
    "serialize": false,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "3.6.0-beta.1"
+   "default": "4.0.0-beta.1"
   },
   {
    "name": "PATH_LOCAL",
