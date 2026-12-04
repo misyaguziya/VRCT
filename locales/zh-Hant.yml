@@ -95,6 +95,7 @@ update_modal:
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
+    fetch_failed: "無法取得版本清單。請稍後再試。"
     change_col_current: "目前"
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"

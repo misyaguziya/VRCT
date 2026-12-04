@@ -95,6 +95,7 @@ update_modal:
     version_label: "インストールするバージョン"
     version_desc: "選択したチャンネルで公開されているリリースから選べます。"
     no_versions_available: "選択中のチャンネルには利用可能なバージョンがありません。"
+    fetch_failed: "バージョン一覧を取得できませんでした。しばらくしてからもう一度お試しください。"
     change_col_current: "現在"
     change_col_after: "インストール後"
     warn_downgrade: "{{from}} から {{to}} へのダウングレードになります。設定ファイルの互換性は保証されません。"

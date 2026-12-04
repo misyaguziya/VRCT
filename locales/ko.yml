@@ -95,6 +95,7 @@ update_modal:
     version_label: "설치할 버전"
     version_desc: "선택한 채널에 공개된 릴리스 중에서 선택할 수 있습니다."
     no_versions_available: "선택한 채널에서 사용할 수 있는 버전이 없습니다."
+    fetch_failed: "버전 목록을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요."
     change_col_current: "현재"
     change_col_after: "설치 후"
     warn_downgrade: "{{from}} → {{to}} 다운그레이드입니다. 설정 파일의 호환성은 보장되지 않습니다."

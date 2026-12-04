@@ -584,7 +584,8 @@ pub fn check_software_updated(app: &App) -> Result<()> {
 }
 
 pub fn list_available_releases(app: &App, _: Data) -> Result<Reply> {
-    let releases = updater(app, &print_log).list_available_releases();
+    // null (not []) when the list could not be fetched: the UI tells that from "none exist"
+    let Some(releases) = updater(app, &print_log).list_available_releases() else { return Ok(Reply::ok(Value::Null)) };
     Ok(Reply::ok(releases.iter().map(|r| json!({
         "tag": r.tag, "version": r.version, "is_prerelease": r.is_prerelease, "published_at": r.published_at,
     })).collect::<Vec<_>>()))
