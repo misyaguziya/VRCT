@@ -13,7 +13,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Get version from tag
         id: get_version
@@ -65,16 +65,14 @@ jobs:
           echo "VRCT_TELEMETRY_APP_KEY=$key" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22.15.0'
 
       - name: Set up Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          profile: minimal
-          override: true
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
       - name: Install dependencies
         run: npm install
@@ -130,32 +128,13 @@ jobs:
           Remove-Item -Recurse -Force $UPLOAD_DIR
 
       - name: Create GitHub Release
-        id: create_release
-        uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref }}
-          release_name: ${{ env.VERSION }}
-          draft: false
-          prerelease: ${{ steps.channel.outputs.is_beta }}
-
-      - name: Upload Release Asset (NSIS Installer)
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./src-tauri/target/release/bundle/nsis/VRCT_${{ env.VERSION }}_x64-setup.exe
-          asset_name: VRCT_${{ env.VERSION }}_x64-setup.exe
-          asset_content_type: application/octet-stream
-
-      - name: Upload Release Asset (SHA-256 checksum)
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ${{ steps.sha256.outputs.sha_path }}
-          asset_name: VRCT_${{ env.VERSION }}_x64-setup.exe.sha256
-          asset_content_type: text/plain
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ghArgs = @("release", "create", "${{ github.ref_name }}", "--verify-tag", "--title", "${{ env.VERSION }}")
+          if ("${{ steps.channel.outputs.is_beta }}" -eq "true") { $ghArgs += "--prerelease" }
+          $ghArgs += "./src-tauri/target/release/bundle/nsis/VRCT_${{ env.VERSION }}_x64-setup.exe"
+          $ghArgs += "${{ steps.sha256.outputs.sha_path }}"
+          gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
