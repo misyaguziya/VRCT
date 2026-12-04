@@ -95,6 +95,7 @@ update_modal:
     version_label: "Version to install"
     version_desc: "Pick from releases published on the selected channel."
     no_versions_available: "No releases are available on the selected channel yet."
+    fetch_failed: "Could not fetch the list of versions. Please try again later."
     change_col_current: "Current"
     change_col_after: "After install"
     warn_downgrade: "This is a downgrade from {{from}} to {{to}}. Config file compatibility is not guaranteed."

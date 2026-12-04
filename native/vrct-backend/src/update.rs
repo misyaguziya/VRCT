@@ -8,8 +8,8 @@ use std::cmp::Ordering;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const GITHUB_URL: &str = "https://api.github.com/repos/misyaguziya/VRCT/releases/latest";
 const GITHUB_RELEASES_LIST_URL: &str = "https://api.github.com/repos/misyaguziya/VRCT/releases";
@@ -22,6 +22,19 @@ const HF_REPO_BETA: &str = "ms-software/VRCT-beta";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(60);
 const SETUP_NAME: &str = "VRCT_setup.exe";
 const SHA256_SIDECAR_ATTEMPTS: usize = 3;
+/// The unauthenticated GitHub API allows 60 requests an hour per IP: check, list and resolve share one
+const RELEASES_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+/// Last good releases list in path_local, used when GitHub cannot be reached
+const RELEASES_CACHE_FILE: &str = "releases_cache.json";
+
+/// The releases list of the last successful request (the Updater is built per call, so it is static)
+static RELEASES_CACHE: Mutex<Option<(Instant, Vec<Value>)>> = Mutex::new(None);
+
+/// Forget the in-memory releases list (tests)
+#[doc(hidden)]
+pub fn reset_releases_cache() {
+    *RELEASES_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 // ---- PEP 440 (packaging.version) ------------------------------------------------------------
 
@@ -211,19 +224,55 @@ pub struct Updater<'a> {
 }
 
 impl Updater<'_> {
+    /// Every failure goes to error.log (a rate limit says when it resets)
     fn get_json(&self, url: &str) -> Result<Value> {
-        let response = self.http.get(url, &[], Some(HTTP_TIMEOUT))?;
-        if !response.status().is_success() {
-            bail!("HTTP {}", response.status());
+        let result = (|| {
+            let response = self.http.get(url, &[], Some(HTTP_TIMEOUT))?;
+            if !response.status().is_success() {
+                let reset = response.headers().get("x-ratelimit-reset").and_then(|v| v.to_str().ok());
+                match reset {
+                    Some(reset) => bail!("HTTP {} (X-RateLimit-Reset: {reset})", response.status()),
+                    None => bail!("HTTP {}", response.status()),
+                }
+            }
+            Ok(response.json()?)
+        })();
+        if let Err(e) = &result {
+            crate::logs::error(&format!("fetch {url}"), e);
         }
-        Ok(response.json()?)
+        result
     }
 
-    /// _fetchGithubReleases: all releases but drafts (objects only), newest first
+    /// _fetchGithubReleases: all releases but drafts (objects only), newest first. A list from the
+    /// last 10 minutes is reused; when the request fails, the file of the last good one is used.
     fn fetch_releases(&self) -> Result<Vec<Value>> {
-        let releases = self.get_json(GITHUB_RELEASES_LIST_URL)?;
-        let Some(list) = releases.as_array() else { return Ok(vec![]) };
-        Ok(list.iter().filter(|r| r.is_object() && !truthy(r.get("draft"))).cloned().collect())
+        if let Some((at, list)) = &*RELEASES_CACHE.lock().unwrap_or_else(|e| e.into_inner()) {
+            if at.elapsed() < RELEASES_CACHE_TTL {
+                return Ok(list.clone());
+            }
+        }
+        let releases = match self.get_json(GITHUB_RELEASES_LIST_URL) {
+            Ok(v) => v,
+            Err(e) => {
+                let file = self.settings.path_local.join(RELEASES_CACHE_FILE);
+                let saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
+                let Some(saved) = saved else { return Err(e) };
+                crate::logs::error("fetch releases", &format!("using the saved list {}", file.display()));
+                return Ok(saved);
+            }
+        };
+        let Some(list) = releases.as_array() else {
+            crate::logs::error("fetch releases", &"the response is not a list");
+            return Ok(vec![]);
+        };
+        let list: Vec<Value> = list.iter().filter(|r| r.is_object() && !truthy(r.get("draft"))).cloned().collect();
+        if let Err(e) = serde_json::to_vec(&list).map_err(anyhow::Error::from)
+            .and_then(|b| Ok(std::fs::write(self.settings.path_local.join(RELEASES_CACHE_FILE), b)?))
+        {
+            crate::logs::error("save releases", &e);
+        }
+        *RELEASES_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), list.clone()));
+        Ok(list)
     }
 
     fn beta_candidates(&self) -> Result<Vec<Value>> {
@@ -241,7 +290,7 @@ impl Updater<'_> {
             if self.settings.channel == "beta" {
                 Ok(self.beta_candidates()?.first().and_then(|r| r.get("name").cloned()))
             } else {
-                let latest = self.http.get(GITHUB_URL, &[], Some(HTTP_TIMEOUT))?.json::<Value>()?;
+                let latest = self.get_json(GITHUB_URL)?;
                 Ok(latest.get("name").cloned())
             }
         })();
@@ -259,10 +308,10 @@ impl Updater<'_> {
         (update, version)
     }
 
-    /// listAvailableReleases
-    pub fn list_available_releases(&self) -> Vec<ReleaseInfo> {
-        let Ok(releases) = self.fetch_releases() else { return vec![] };
-        releases
+    /// listAvailableReleases; None when the list could not be fetched (not the same as empty)
+    pub fn list_available_releases(&self) -> Option<Vec<ReleaseInfo>> {
+        let releases = self.fetch_releases().ok()?;
+        Some(releases
             .iter()
             .filter_map(|r| {
                 let version = r.get("name")?.as_str()?;
@@ -274,7 +323,7 @@ impl Updater<'_> {
                     published_at: py_str(r.get("published_at")),
                 })
             })
-            .collect()
+            .collect())
     }
 
     /// config.setupDownloadUrl(target_version, tag)

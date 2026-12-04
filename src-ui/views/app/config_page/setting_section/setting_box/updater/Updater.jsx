@@ -225,9 +225,11 @@ export const Updater = () => {
                     <LabelComponent
                         label={t("update_modal.version_label")}
                         desc={
-                            filtered_releases.length === 0 && currentAvailableReleases.state === "ok"
-                                ? t("update_modal.no_versions_available")
-                                : t("update_modal.version_desc")
+                            currentAvailableReleases.state === "error"
+                                ? t("update_modal.fetch_failed")
+                                : filtered_releases.length === 0 && currentAvailableReleases.state === "ok"
+                                    ? t("update_modal.no_versions_available")
+                                    : t("update_modal.version_desc")
                         }
                     />
                     <DropdownMenu
