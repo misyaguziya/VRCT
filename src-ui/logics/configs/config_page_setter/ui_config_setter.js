@@ -1,9 +1,11 @@
+import { transcriptionApiSettings } from "./transcriptionApis";
 import { createAtomWithHook } from "@store";
 import vr_layout from "../../../views/vr/vr_layout.json";
 
 import {
     ctranslate2_weight_type_status,
     whisper_weight_type_status,
+    speech_weight_type_status,
     ui_configs,
 } from "@ui_configs";
 
@@ -545,6 +547,31 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "speaker_max_phrases",
     },
     // Engines
+    ...transcriptionApiSettings,
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableTranscriptionEngines",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_list",
+        base_endpoint_name: "selectable_transcription_engines",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "CustomWhisperURL",
+        default_value: "",
+        ui_template_id: "input",
+        logics_template_id: "get_set",
+        base_endpoint_name: "custom_whisper_url",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "TranscriptionHintWords",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_set",
+        base_endpoint_name: "transcription_hint_words",
+    },
     {
         Category: "Transcription",
         Base_Name: "SelectedTranscriptionEngine",
@@ -594,6 +621,56 @@ export const SETTINGS_ARRAY = [
         ui_template_id: "select",
         logics_template_id: "get_set",
         base_endpoint_name: "selected_transcription_compute_device",
+    },
+    // speech.cpp (local fast recognition per language)
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechWeightTypeStatus",
+        default_value: speech_weight_type_status,
+        ui_template_id: "list",
+        logics_template_id: "weight_download_status",
+        base_endpoint_name: "speech_weight",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechLanguageModels",
+        default_value: {},
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "speech_language_models",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableSpeechLanguageModels",
+        default_value: {},
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "selectable_speech_language_models",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectableSpeechDeviceList",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "selectable_speech_device_list",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SelectedSpeechDevice",
+        default_value: "",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "selected_speech_device",
+    },
+    {
+        Category: "Transcription",
+        Base_Name: "SpeechServerState",
+        default_value: { state: "stopped", reason: null },
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        add_endpoint_run_array: ["from_backend"],
+        base_endpoint_name: "speech_server_state",
     },
     // Advanced
     {
@@ -744,13 +821,38 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "overlay_vr_panel_anchor",
     },
     {
-        // VR UIのログウィンドウのロック (掴めなくする)。操作バーで変える
+        // VR UIのログウィンドウのロック (掴めなくする。字幕の形ではレーザーも当たらない)。今の形の値。
+        // 操作バーで変える。形を変えたときもバックエンドから届く
         Category: "Vr",
         Base_Name: "OverlayVrPanelLocked",
         default_value: false,
         ui_template_id: "toggle",
         logics_template_id: "toggle_enable_disable",
+        add_endpoint_run_array: ["from_backend"],
         base_endpoint_name: "overlay_vr_panel_locked",
+    },
+    {
+        // VR UIのログウィンドウの形 (history: 履歴 / multi_line: 字幕・複数行 / single_line: 字幕・1行)。操作バーで変える
+        Category: "Vr",
+        Base_Name: "OverlayVrPanelForm",
+        default_value: "history",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "overlay_vr_panel_form",
+    },
+    {
+        // 字幕の形ごとの位置・大きさ・表示秒・消える秒・不透明度・文字の大きさ (訳文の px)・ロック。
+        // VR で動かしたときもバックエンドから届く
+        Category: "Vr",
+        Base_Name: "OverlayVrSubtitleSettings",
+        default_value: {
+            multi_line: { display_duration: 5, fadeout_duration: 2, opacity: 1.0, font_size: 27, tracker: "LeftHand", locked: false },
+            single_line: { display_duration: 5, fadeout_duration: 2, opacity: 1.0, font_size: 28, tracker: "HMD", locked: false },
+        },
+        ui_template_id: "object",
+        logics_template_id: "get_set",
+        add_endpoint_run_array: ["from_backend"],
+        base_endpoint_name: "overlay_vr_subtitle_settings",
     },
     {
         // VR UIのログの文字の大きさ (14〜28px)。操作バーの A−／A＋ で変える
@@ -800,12 +902,135 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "overlay_vr_tooltip",
     },
     {
-        // VR UIのログウィンドウの不透明度 (0.2〜1.0)。VR設定ウィンドウでだけ変える
+        // VRキーボードの表示 (辞書の準備・打った文字・変換の候補)。キーを押すたびの応答と、
+        // 辞書の準備が進んだときにバックエンドから届く
+        Category: "Vr",
+        Base_Name: "KeyboardState",
+        default_value: {
+            status: "preparing", progress: 0, text: "", after: "", composition: null, candidates: [],
+            highlighted: 0, converting: false, page: 0, last_page: false, syllable: null, length: 0,
+        },
+        ui_template_id: "object",
+        logics_template_id: "get_only",
+        add_endpoint_run_array: ["from_backend"],
+        base_endpoint_name: "keyboard_state",
+    },
+    {
+        // VRキーボードの言語 (ja / en / ko / zh)
+        Category: "Vr",
+        Base_Name: "KeyboardLanguage",
+        default_value: "ja",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_language",
+    },
+    {
+        // VRキーボードで何も変換していないときに Enter で送る先 (vrct: 翻訳してチャットボックスへ / paste: VRChat の入力欄へ貼る)
+        Category: "Vr",
+        Base_Name: "KeyboardSendTo",
+        default_value: "vrct",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_send_to",
+    },
+    {
+        // VRキーボードの中国語を簡体字にする (OFF: 繁体字)
+        Category: "Vr",
+        Base_Name: "IsEnabledKeyboardChineseSimplified",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "keyboard_chinese_simplified",
+    },
+    {
+        // VRキーボードのキーの音
+        Category: "Vr",
+        Base_Name: "IsEnabledKeyboardKeySound",
+        default_value: true,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "keyboard_key_sound",
+    },
+    {
+        // VRキーボードのキーの音の大きさ (0〜100%)。VR設定ウィンドウのキーボードで変える
+        Category: "Vr",
+        Base_Name: "KeyboardKeySoundVolume",
+        default_value: 100,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_key_sound_volume",
+    },
+    {
+        // VRキーボードで打っている間、VRChat に入力中を出す
+        Category: "Vr",
+        Base_Name: "IsEnabledKeyboardTypingIndicator",
+        default_value: true,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "keyboard_typing_indicator",
+    },
+    {
+        // VRキーボードのマイク: 聞き取った文を送らずに入力欄へ入れる (保存しない。キーボードを閉じると OFF)
+        Category: "Vr",
+        Base_Name: "IsEnabledKeyboardDictation",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "keyboard_dictation",
+    },
+    {
+        // VRキーボードの不透明度 (0.2〜1.0)。キーボードのタイトルバーで変える
+        Category: "Vr",
+        Base_Name: "KeyboardOpacity",
+        default_value: 1.0,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_opacity",
+    },
+    {
+        // VRキーボードのピン: 掴んでも動かない。キーボードのタイトルバーのピンで変える
+        Category: "Vr",
+        Base_Name: "KeyboardLocked",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "keyboard_locked",
+    },
+    {
+        // VRのレーザーを、コントローラの先端の向きから何度上に向けるか (-30〜30)。VR設定ウィンドウのランチャーで変える
+        Category: "Vr",
+        Base_Name: "OverlayVrLaserPitch",
+        default_value: 12,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "overlay_vr_laser_pitch",
+    },
+    {
+        // キーボードを開閉するコントローラのショートカット (off / stick_double / menu_long / menu_double)。VR設定ウィンドウのキーボードで変える
+        Category: "Vr",
+        Base_Name: "KeyboardShortcut",
+        default_value: "off",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_shortcut",
+    },
+    {
+        // キーが反応するトリガーの深さ (0: SteamVR に任せる、5〜95: その % で押す)。VR キーボードの歯車で変える
+        Category: "Vr",
+        Base_Name: "KeyboardTriggerDepth",
+        default_value: 0,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "keyboard_trigger_depth",
+    },
+    {
+        // VR UIのログウィンドウの不透明度 (0.2〜1.0)。今の形の値。形を変えたときもバックエンドから届く
         Category: "Vr",
         Base_Name: "OverlayVrPanelOpacity",
         default_value: 1.0,
         ui_template_id: "slider",
         logics_template_id: "get_set",
+        add_endpoint_run_array: ["from_backend"],
         base_endpoint_name: "overlay_vr_panel_opacity",
     },
     {

@@ -1,0 +1,244 @@
+# バックエンドが同梱するネイティブライブラリ。今の Python 版と同じバイナリを、同じ版の wheel から取り出す。
+# `cargo xtask fetch-native [--cuda | --amd]` が native/third_party/<name>/ に置く (git 管理外)。
+#
+# 版を上げるとき: version / wheel / sha256 を書き換える (sha256 は PyPI の JSON の digests.sha256)
+# → fetch-native → ビルド → 回帰テスト。CTranslate2 はヘッダーも同じ版のタグに合わせる。
+#
+# files はアーカイブ内のパス。末尾の * は前方一致 (DLL の名前に版やハッシュが入るもの)。
+
+[ctranslate2]
+version = "4.9.0"
+wheel = "ctranslate2-4.9.0-cp311-cp311-win_amd64.whl"
+sha256 = "a81306ee947ff9e8fdffd016c9131801c56472a89c50161a00dc802bd55d47b9"
+files = ["ctranslate2/ctranslate2.dll", "ctranslate2/libiomp5md.dll", "ctranslate2/cudnn64_9.dll"]
+# 受け口 (vrct-ct2 の shim) をコンパイルするための同じ版のヘッダー
+headers_url = "https://github.com/OpenNMT/CTranslate2/archive/refs/tags/v4.9.0.tar.gz"
+headers_sha256 = "f00d80d10d6ca46b310fa68fa23d36fb34b9cfc6758b6ae5242b3ba89e67a6f7"
+headers_dir = "CTranslate2-4.9.0/include/"
+license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.0/LICENSE"
+license_sha256 = "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb"
+
+[ctranslate2-rocm]
+version = "4.9.0"
+amd = true
+url = "https://github.com/OpenNMT/CTranslate2/releases/download/v4.9.0/rocm-python-wheels-Windows.zip"
+sha256 = "99cbc7210f035d04ed2f38aa653e79b2b1dcc90cb7503af72d880785b66b7f84"
+nested_wheel = "temp-windows/ctranslate2-4.9.0-cp311-cp311-win_amd64.whl"
+files = ["ctranslate2/ctranslate2.dll"]
+# dist-info は MIT の指定のみ。本文は CPU 版と同じタグから取る。
+licenses = ["ctranslate2-4.9.0.dist-info/METADATA"]
+license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.0/LICENSE"
+license_sha256 = "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb"
+
+[[ctranslate2-rocm.notices]]
+name = "hipcub-LICENSE.txt"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/hipcub/LICENSE.txt"
+sha256 = "af1b0bce89e2ab523e43a09ddb8a2e52838e8d772fe89d4c29e86965cb627bc1"
+
+[[ctranslate2-rocm.notices]]
+name = "spdlog-LICENSE"
+url = "https://raw.githubusercontent.com/gabime/spdlog/76fb40d95455f249bd70824ecfcae7a8f0930fa3/LICENSE"
+sha256 = "a7241a379cb98d37788f82c2fc2e484c3ae85dae881fd3406f0637644850926f"
+
+[rocm-libraries]
+version = "7.2.0.dev0"
+amd = true
+url = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2/rocm_sdk_libraries_custom-7.2.0.dev0-py3-none-win_amd64.whl"
+sha256 = "29a155b8f0da7b4ea05481ba665dc08749462a66bfc7cee27a6976bdea41f0cc"
+relative_to = "_rocm_sdk_libraries_custom/bin"
+files = [
+  "_rocm_sdk_libraries_custom/bin/hipblas.dll",
+  "_rocm_sdk_libraries_custom/bin/rocsolver.dll",
+  "_rocm_sdk_libraries_custom/bin/rocblas.dll",
+  "_rocm_sdk_libraries_custom/bin/libhipblaslt.dll",
+  "_rocm_sdk_libraries_custom/bin/rocblas/library/*",
+  "_rocm_sdk_libraries_custom/bin/hipblaslt/library/*",
+]
+# wheel にライセンス本文がないので、各部品の本文を ROCm のタグ rocm-7.2.0 から取る。
+licenses = ["rocm_sdk_libraries_custom-7.2.0.dev0.dist-info/METADATA"]
+
+[[rocm-libraries.notices]]
+name = "hipblas-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/hipblas/LICENSE.md"
+sha256 = "fec91d5fe42b9fef3e0d8088e769c113f8dd6eda614b6bc5a646feacb16c88a4"
+
+[[rocm-libraries.notices]]
+name = "rocblas-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/rocblas/LICENSE.md"
+sha256 = "b57f384b03b348ca6dc3694dafa3ed7e69003a910fcd9e402eca514f4d86af83"
+
+[[rocm-libraries.notices]]
+name = "rocsolver-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/rocsolver/LICENSE.md"
+sha256 = "a037bdde286c83bb33b905fbabe2aa4187553b7abe41ae281aa1b2dab89ef95a"
+
+[[rocm-libraries.notices]]
+name = "hipblaslt-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/hipblaslt/LICENSE.md"
+sha256 = "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+
+[[rocm-libraries.notices]]
+name = "hipblas-common-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/projects/hipblas-common/LICENSE.md"
+sha256 = "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+
+[[rocm-libraries.notices]]
+name = "tensile-LICENSE.md"
+url = "https://raw.githubusercontent.com/ROCm/rocm-libraries/5b515cf1bca9959fb434c2414cf79b42fe25e93b/shared/tensile/LICENSE.md"
+sha256 = "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+
+[numpy]
+# メル特徴量の行列積に使う OpenBLAS (numpy が呼んでいるものと同じ cblas_sgemm64_)
+version = "1.26.4"
+wheel = "numpy-1.26.4-cp311-cp311-win_amd64.whl"
+sha256 = "cd25bcecc4974d09257ffcd1f098ee778f7834c3ad767fe5db785be9a4aa9cb2"
+files = ["numpy.libs/libopenblas64_*"]
+licenses = ["numpy-1.26.4.dist-info/LICENSE.txt"]
+
+[onnxruntime]
+version = "1.30.0"
+wheel = "onnxruntime-1.30.0-cp311-cp311-win_amd64.whl"
+sha256 = "0edd0145a6e3fce8a1276491dc784d615e3c58bcb952c9b4e5c876d5c6a12ad7"
+files = ["onnxruntime/capi/onnxruntime.dll", "onnxruntime/capi/onnxruntime_providers_shared.dll"]
+licenses = ["onnxruntime/LICENSE", "onnxruntime/ThirdPartyNotices.txt"]
+
+[openvr]
+# Valve の OpenVR 1.26.7 の openvr_api.dll。今の Python 版の pyopenvr 1.26.701 が同梱しているものとバイト単位で同じ。
+# vrct-openvr が関数テーブルで呼ぶ (openvr_sys クレートは SDK 2.x をソースからビルドし、CMake と libclang が要るため使わない)
+version = "1.26.7"
+url = "https://github.com/ValveSoftware/openvr/raw/v1.26.7/bin/win64/openvr_api.dll"
+file = "openvr_api.dll"
+sha256 = "5e591aa3f4a991edcc8910921833edafa67a1b117849bbb4e235df9833bed7a3"
+license_url = "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.26.7/LICENSE"
+license_sha256 = "f56ff606104d4ef18e617921a75c73ad73b5a1a1d70c69590c29de16919e04ad"
+
+# 配布に同梱するデータ (stage-sidecar が _internal へ並べる)
+
+[librime]
+# VR キーボードの変換 (日本語・中国語)。RIME の公式ビルドの rime.dll。vrct-ime が実行時に読み込み関数の表で呼ぶ
+# (rime-api クレートは bindgen と libclang を要するため使わない)。安定版 1.17.0 は GPL-3.0 の時点の librime-octagram を
+# 組み込んでいるので、BSD-3-Clause に変わった後 (57d18b9) で作られた開発版 "latest" を使う (version-info.txt で確認)。
+# 組み込まれた部品の表記は vrct-ime/RIME_THIRD_PARTY_NOTICES.txt。"latest" は作り直すたびに差し替わるので、同じ 7z を
+# フォーク misyaguziya/librime のリリース vrct-7bc3fb0 に置いてそこから取る (中身は上流と同じ、SHA-256 も同じ)。
+# 次の安定版が出たらそれに替える。
+version = "latest-7bc3fb0"
+url = "https://github.com/misyaguziya/librime/releases/download/vrct-7bc3fb0/rime-7bc3fb0-Windows-msvc-x64.7z"
+sha256 = "ce4a792b941efdcbe567af020cce72c5fd02ba59ee69e800856962abc2bb0452"
+files = ["dist/lib/rime.dll"]
+
+[librime-opencc]
+# 同じビルドの依存に入っている OpenCC 1.1.9 の変換データ (繁体字・簡体字、Apache-2.0)
+version = "latest-7bc3fb0"
+url = "https://github.com/misyaguziya/librime/releases/download/vrct-7bc3fb0/rime-deps-7bc3fb0-Windows-msvc-x64.7z"
+sha256 = "22f6f05724e58934fd411c5bfc54cb945e2d492a4608bd9f5cbe2d05242f2969"
+files = ["share/opencc/*"]
+
+[sudachidict-full]
+# SudachiPy の辞書 (今の Python 版の sudachidict_full 20250825 と同じ system.dic。PyPI のものは
+# インストール時にこの zip を取ってくるだけなので、元の zip から取る)。Apache-2.0 (LICENSE-2.0.txt, LEGAL)
+version = "20250825"
+url = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip"
+sha256 = "7ce16d45e9ff0ccb70a3c8ba70346240ef246e6ad499cfab033fc2c1da4d19b4"
+files = ["sudachi-dictionary-20250825/system_full.dic"]
+licenses = ["sudachi-dictionary-20250825/LEGAL", "sudachi-dictionary-20250825/LICENSE-2.0.txt"]
+
+[faster-whisper]
+# Silero VAD v5 (faster-whisper が同梱しているもの)
+version = "1.1.1"
+wheel = "faster_whisper-1.1.1-py3-none-any.whl"
+sha256 = "5808dc334fb64fb4336921450abccfe5e313a859b31ba61def0ac7f639383d90"
+files = ["faster_whisper/assets/silero_encoder_v5.onnx", "faster_whisper/assets/silero_decoder_v5.onnx"]
+licenses = ["faster_whisper-1.1.1.dist-info/LICENSE"]
+
+[speech-cpp]
+# speech.cpp (ローカルの音声認識エンジン、MIT)。Windows の Vulkan 版のうち speech.exe と speech.dll だけを _internal/speech/ に置き、
+# VRCT が子プロセスとして起動する。speech.exe は ggml (speech.cpp のフォーク、MIT)・cpp-httplib (MIT)・miniaudio
+# (パブリックドメインか MIT-0 の選択) を組み込んでいるので、その表記も licenses/ に置く (ggml はサブモジュールの 2e032120 の LICENSE)
+version = "0.11.3"
+url = "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip"
+sha256 = "a62eb1f137626fca98c50a9d44129363299149776732e65b2631c66814e1f865"
+files = ["speech.exe", "speech.dll"]
+license_url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/LICENSE"
+license_sha256 = "688f8aca0abe167966d277ed00bd594a5a51b028a4fbc1516ff9de7ef05c521a"
+
+[[speech-cpp.notices]]
+name = "ggml-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/ggml/2e0321200c448d94b3528ff69e432125967a8430/LICENSE"
+sha256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+
+[[speech-cpp.notices]]
+name = "cpp-httplib-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/vendor/cpp-httplib/LICENSE"
+sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+
+[[speech-cpp.notices]]
+name = "miniaudio-LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.11.3/vendor/miniaudio/LICENSE"
+sha256 = "bde09ed161fef45da2194cba70601aab33ca6fdfe6eed2e3d95efd15b48561f9"
+
+[rapidocr]
+# RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)
+version = "3.9.2"
+wheel = "rapidocr-3.9.2-py3-none-any.whl"
+sha256 = "04d6b8d151f823d930bd91910555f57bea897c0c44fa6794267b94cf9c1ef9a0"
+files = ["rapidocr/models/PP-OCRv6_det_small.onnx", "rapidocr/models/PP-OCRv6_rec_small.onnx",
+         "rapidocr/models/ch_ppocr_mobile_v2.0_cls_mobile.onnx"]
+license_url = "https://raw.githubusercontent.com/RapidAI/RapidOCR/v3.9.2/LICENSE"
+license_sha256 = "3e0af25fdd06aa9586ae97adb00ea927ebe5a3805ac77d2d3a81ce5f55693333"
+
+# RapidOCR が実行時に取りに行く PP-OCRv5 のモデル (URL と SHA256 は rapidocr 3.9.2 の default_models.yaml)
+
+[rapidocr-ch-det-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx"
+file = "ch_PP-OCRv5_det_mobile.onnx"
+sha256 = "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae"
+
+[rapidocr-korean-rec-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx"
+file = "korean_PP-OCRv5_rec_mobile.onnx"
+sha256 = "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b"
+
+[rapidocr-cyrillic-rec-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx"
+file = "cyrillic_PP-OCRv5_rec_mobile.onnx"
+sha256 = "90f761b4bfcce0c8c561c0cb5c887b0971d3ec01c32164bdf7374a35b0982711"
+
+[rapidocr-th-rec-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/rec/th_PP-OCRv5_rec_mobile.onnx"
+file = "th_PP-OCRv5_rec_mobile.onnx"
+sha256 = "de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e"
+
+[rapidocr-arabic-rec-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/rec/arabic_PP-OCRv5_rec_mobile.onnx"
+file = "arabic_PP-OCRv5_rec_mobile.onnx"
+sha256 = "c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295"
+
+[rapidocr-devanagari-rec-v5]
+version = "3.9.2"
+url = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/rec/devanagari_PP-OCRv5_rec_mobile.onnx"
+file = "devanagari_PP-OCRv5_rec_mobile.onnx"
+sha256 = "d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e"
+
+# 以下は CUDA 版だけ (--cuda)。
+
+[nvidia-cublas-cu12]
+cuda = true
+version = "12.8.4.1"
+wheel = "nvidia_cublas_cu12-12.8.4.1-py3-none-win_amd64.whl"
+sha256 = "47e9b82132fa8d2b4944e708049229601448aaad7e6f296f630f2d1a32de35af"
+files = ["nvidia/cublas/bin/*"]
+licenses = ["nvidia_cublas_cu12-12.8.4.1.dist-info/License.txt"]
+
+[nvidia-cudnn-cu12]
+cuda = true
+version = "9.7.1.26"
+wheel = "nvidia_cudnn_cu12-9.7.1.26-py3-none-win_amd64.whl"
+sha256 = "7b805b9a4cf9f3da7c5f4ea4a9dff7baf62d1a612d6154a7e0d2ea51ed296241"
+files = ["nvidia/cudnn/bin/*"]
+
+licenses = ["nvidia_cudnn_cu12-9.7.1.26.dist-info/License.txt"]

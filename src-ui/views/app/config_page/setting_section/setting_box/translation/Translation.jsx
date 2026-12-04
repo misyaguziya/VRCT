@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useI18n } from "@useI18n";
 
 import {
@@ -9,7 +10,7 @@ import {
 import styles from "./Translation.module.scss";
 
 import {
-    DownloadModelsContainer,
+    ModelSelectorContainer,
     AuthKeyContainer,
     EntryWithSaveButtonContainer,
     DropdownMenuContainer,
@@ -17,6 +18,7 @@ import {
 } from "../_templates/Templates";
 
 import {
+    RadioButton,
     SectionLabelComponent,
 } from "../_components";
 
@@ -37,8 +39,7 @@ export const Translation = () => {
     return (
         <div className={styles.container}>
             <AITranslation_Container />
-            <ExternalTranslationAPI_Container />
-            <LocalLLM_Container />
+            <TranslationServices_Container />
         </div>
     );
 };
@@ -54,99 +55,66 @@ const AITranslation_Container = () => {
     );
 };
 
-const ExternalTranslationAPI_Container = () => {
+// One card per service; only the selected service's connection settings are shown, like the transcription API engines.
+const services = [
+    { id: "DeepL", tag: "api", key: "DeepL", Panel: () => <DeepLAuthKey_Box /> },
+    { id: "Plamo", tag: "api", key: "Plamo", Panel: () => <><PlamoAuthKey_Box /><PlamoModelContainer /></> },
+    { id: "Gemini", tag: "api", key: "Gemini", Panel: () => <><GeminiAuthKey_Box /><GeminiModelContainer /></> },
+    { id: "OpenAI", tag: "api", key: "OpenAI", Panel: () => <><OpenAIAuthKey_Box /><OpenAIModelContainer /></> },
+    { id: "Groq", tag: "api", key: "Groq", Panel: () => <><GroqAuthKey_Box /><GroqModelContainer /></> },
+    { id: "OpenRouter", tag: "api", key: "OpenRouter", Panel: () => <><OpenRouterAuthKey_Box /><OpenRouterModelContainer /></> },
+    { id: "LMStudio", tag: "local", connection: "LMStudio",
+        Panel: () => <><LMStudioConnectionCheck_Box /><LMStudioURL_Box /><LMStudioModelContainer /></> },
+    { id: "Ollama", tag: "local", connection: "Ollama", Panel: () => <><OllamaConnectionCheck_Box /><OllamaModelContainer /></> },
+    // No tag: the endpoint may be this PC or a remote server.
+    { id: "OpenAICompatible", key: "OpenAICompatible",
+        Panel: () => <><OpenAICompatibleURL_Box /><OpenAICompatibleAuthKey_Box /><OpenAICompatibleModelContainer /></> },
+];
+
+const TranslationServices_Container = () => {
     const { t } = useI18n();
+    const translation = useTranslation();
+    const llm = useLLMConnection();
+    const ready = service => service.key
+        ? Boolean(translation[`current${service.key}AuthKey`].data)
+        : Boolean(llm[`currentIs${service.connection}Connected`].data);
+    const [selected, setSelected] = useState(() => (services.find(ready) ?? services[0]).id);
+    const active = services.find(service => service.id === selected);
+    const tr = name => t(`config_page.translation.translation_services.${name}`);
+    const label = tr("label");
+    const name = id => tr(`services.${id}`);
+
     return (
-        <div>
-            <SectionLabelComponent label={t("config_page.translation.section_label_external_api")} />
-
-            <DeepLAuthKey_Box />
-
-            <PlamoAuthKey_Box />
-            <PlamoModelContainer />
-
-            <GeminiAuthKey_Box />
-            <GeminiModelContainer />
-
-            <OpenAIAuthKey_Box />
-            <OpenAIModelContainer />
-
-            <GroqAuthKey_Box />
-            <GroqModelContainer />
-
-            <OpenRouterAuthKey_Box />
-            <OpenRouterModelContainer />
-        </div>
-    );
-};
-
-const LocalLLM_Container = () => {
-    const { t } = useI18n();
-    return (
-        <div>
-            <SectionLabelComponent label={t("config_page.translation.section_label_local_llm")} />
-
-            <LMStudioConnectionCheck_Box />
-            <LMStudioURL_Box />
-            <LMStudioModelContainer />
-
-            <OllamaConnectionCheck_Box />
-            <OllamaModelContainer />
-
-            <OpenAICompatibleURL_Box />
-            <OpenAICompatibleAuthKey_Box />
-            <OpenAICompatibleModelContainer />
+        <div className={styles.services} data-setting-id="translation_services" data-setting-label={label}>
+            <SectionLabelComponent label={label} />
+            <p className={styles.desc}>{tr("desc")}</p>
+            <RadioButton cards name="translation_services" label={label}
+                checked_variable={{ data: selected, state: "ok" }} selectFunction={setSelected}
+                options={services.map(service => ({
+                    id: service.id, label: name(service.id), tag: service.tag && tr(`tags.${service.tag}`),
+                    desc: tr(`status.${ready(service) ? (service.key ? "ready" : "connected") : (service.key ? "needs_key" : "needs_connection")}`),
+                }))} />
+            <div className={styles.connection}>
+                <SectionLabelComponent label={t("config_page.translation.translation_services.connection", { service: name(active.id) })} />
+                <active.Panel />
+            </div>
         </div>
     );
 };
 
 const CTranslate2WeightType_Box = () => {
     const { t } = useI18n();
-    const {
-        currentCTranslate2WeightTypeStatus,
-        pendingCTranslate2WeightTypeStatus,
-        downloadCTranslate2WeightTypeStatus,
-
-        currentSelectedCTranslate2WeightType,
-        setSelectedCTranslate2WeightType,
-    } = useTranslation();
-
-    const selectFunction = (id) => {
-        setSelectedCTranslate2WeightType(id);
-    };
-
-    const downloadStartFunction = (id) => {
-        pendingCTranslate2WeightTypeStatus(id);
-        downloadCTranslate2WeightTypeStatus(id);
-    };
-
-
-    const c_translate2_weight_types_object = currentCTranslate2WeightTypeStatus.data.map(item => {
-        return {
-            ...item,
-            label: item.id,
-        };
-    });
-
+    const { currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType } = useTranslation();
 
     return (
-        <>
-            <DownloadModelsContainer
-                label={t(
-                    "config_page.translation.ctranslate2_weight_type.label",
-                    {ctranslate2: "CTranslate2"}
-                )}
-                desc={t(
-                    "config_page.translation.ctranslate2_weight_type.desc",
-                    {ctranslate2: "CTranslate2"}
-                )}
-                name="ctranslate2_weight_type"
-                options={c_translate2_weight_types_object}
-                checked_variable={currentSelectedCTranslate2WeightType}
-                selectFunction={selectFunction}
-                downloadStartFunction={downloadStartFunction}
-            />
-        </>
+        <ModelSelectorContainer
+            label={t("config_page.translation.ctranslate2_weight_type.label")}
+            desc={t("config_page.translation.ctranslate2_weight_type.desc")}
+            dropdown_id="ctranslate2_weight_type"
+            weights={currentCTranslate2WeightTypeStatus.data}
+            selected={currentSelectedCTranslate2WeightType}
+            selectFunction={setSelectedCTranslate2WeightType}
+        />
     );
 };
 

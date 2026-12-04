@@ -171,7 +171,7 @@ export const useSettingsLogics = (settingsArray, Category) => {
                 update((old_status) => {
                     return old_status.data.map((item) =>
                         payload.weight_type === item.id
-                            ? { ...item, progress: payload.progress * 100 }
+                            ? { ...item, progress: payload.progress * 100, is_pending: true, error: null }
                             : item
                     );
                 });
@@ -188,7 +188,7 @@ export const useSettingsLogics = (settingsArray, Category) => {
                 update((old_status) => {
                     return old_status.data.map((item) =>
                         id === item.id
-                            ? { ...item, is_pending: true }
+                            ? { ...item, is_pending: true, awaiting_idle: false, error: null }
                             : item
                     );
                 });
@@ -197,14 +197,18 @@ export const useSettingsLogics = (settingsArray, Category) => {
                 update((old_status) => {
                     return old_status.data.map((item) =>
                         id === item.id
-                            ? { ...item, is_downloaded: true, is_pending: false, progress: null }
+                            ? { ...item, is_downloaded: true, is_pending: false, progress: null, error: null, awaiting_idle: true }
                             : item
                     );
                 });
+                asyncStdoutToPython("/get/data/model_list");
             };
 
             result[`download${base}`] = (weight_type) => {
-                asyncStdoutToPython(`/run/download_${s.base_endpoint_name}`, weight_type);
+                return asyncStdoutToPython(`/run/download_${s.base_endpoint_name}`, weight_type).then(sent => {
+                    if (sent === false) update(old => old.data.map(item => item.id === weight_type
+                        ? { ...item, is_pending: false, error: "error_request" } : item));
+                });
             };
 
             continue;

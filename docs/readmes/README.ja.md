@@ -93,19 +93,19 @@ VRCTはあなたの会話を以下でサポートをします。
 
 ## テレメトリー（利用統計情報）
 
-VRCTは[Aptabase](https://aptabase.com)を通じて、アプリの改善のために匿名のテレメトリーデータを収集しています。収集されるデータは、起動回数、起動時間、使用機能です。個人を特定できる情報は一切収集されません。
+VRCTは[PostHog](https://posthog.com)を通じて、アプリの改善のために匿名のテレメトリーデータを収集しています。収集されるデータは、起動回数、起動時間、使用機能、使用言語とモデル、GPU メモリの区分、エラーの種類、国（送信元の IP アドレスから推定し、国以外の位置情報と IP アドレスは保存しません）です。個人を特定できる情報は一切収集されません。収集する項目の一覧は[テレメトリーで集めるもの](../telemetry.md)をご覧ください。
 
-テレメトリーはアプリの設定からいつでも無効化できます。詳細は[Aptabaseプライバシーポリシー](https://aptabase.com/legal/privacy)をご確認ください。
+テレメトリーはアプリの設定からいつでも無効化できます。詳細は[PostHogプライバシーポリシー](https://posthog.com/privacy)をご確認ください。
 
 ## ライセンス
 
 VRCT は [MIT License](/LICENSE) で公開しています。ただし OCR 機能が使うチャットボックス
-検出モデル（`src-python/models/ocr/onnx/chatbox_yolox_tiny.onnx`）は例外で、**VRCT 専用の
+検出モデル（`native/data/ocr/chatbox_yolox_tiny.onnx`）は例外で、**VRCT 専用の
 利用許諾**が適用されます。VRCT として、また **VRCT の開発・修正・検証のためのフォークとして**
 実行することは自由で、リポジトリをフォークしてモデルを含んだまま持っていて構いません。
 できないのは、フォーク独自のリリース版にモデルを同梱すること、VRCT 以外のソフトウェアへ
 持ち出すこと、単体での再配布、派生モデルの作成です。
-条文は [LICENSE.txt](/src-python/models/ocr/onnx/LICENSE.txt)、範囲は [NOTICE.md](/NOTICE.md) を
+条文は [LICENSE.txt](/native/data/ocr/LICENSE.txt)、範囲は [NOTICE.md](/NOTICE.md) を
 確認してください。モデルを持たない状態でもビルド・実行でき、その場合は吹き出し検出だけが
 無効になります（自前で学習する手順は [docs/ocr_yolo_training.md](/docs/ocr_yolo_training.md)）。
 

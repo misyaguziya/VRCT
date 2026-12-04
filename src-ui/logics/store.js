@@ -144,6 +144,8 @@ export const { atomInstance: Atom_IsBackendReady, useHook: useStore_IsBackendRea
 export const { atomInstance: Atom_IsVrctAvailable, useHook: useStore_IsVrctAvailable } = createAtomWithHook(true, "IsVrctAvailable");
 export const { atomInstance: Atom_IsOscAvailable, useHook: useStore_IsOscAvailable } = createAtomWithHook(true, "IsOscAvailable");
 export const { atomInstance: Atom_ComputeMode, useHook: useStore_ComputeMode } = createAtomWithHook("cpu", "ComputeMode");
+// インストール済みの版 ("cpu" | "cuda" | "amd")。GPU を使えず CPU で動くときも COMPUTE_MODE と違い版のまま
+export const { atomInstance: Atom_InstalledEdition, useHook: useStore_InstalledEdition } = createAtomWithHook(null, "InstalledEdition");
 export const { atomInstance: Atom_IsOpenedConfigPage, useHook: useStore_IsOpenedConfigPage } = createAtomWithHook(false, "IsOpenedConfigPage");
 export const { atomInstance: Atom_MainFunctionsStateMemory, useHook: useStore_MainFunctionsStateMemory } = createAtomWithHook({
     transcription_send: false,
@@ -220,6 +222,18 @@ export const { atomInstance: Atom_MicThresholdCheckStatus, useHook: useStore_Mic
 export const { atomInstance: Atom_VrPanelLogOutOfView, useHook: useStore_VrPanelLogOutOfView } = createAtomWithHook(false, "VrPanelLogOutOfView", {is_state_ok: true});
 // VR UI のランチャーの起動演出 ("idle" 通常 / "pending" 最初に出すのを待つ / "playing" 演出中)。atom なので VR ウィンドウへも同期される
 export const { atomInstance: Atom_VrPanelLauncherIntro, useHook: useStore_VrPanelLauncherIntro } = createAtomWithHook("idle", "VrPanelLauncherIntro", {is_state_ok: true});
+// SteamVR につながっているか (VR UI の画面とキーボードの辞書は、ON かつつながっている間だけ用意する)
+export const { atomInstance: Atom_VrPanelSteamVr, useHook: useStore_VrPanelSteamVr } = createAtomWithHook(false, "VrPanelSteamVr", {is_state_ok: true});
+// VR 画面で開いていた窓 ({log, keyboard})。メインが覚え、作り直した VR 画面が開き直す (logics/common/vrPanelWindows.js)
+export const { atomInstance: Atom_VrPanelWindows, useHook: useStore_VrPanelWindows } = createAtomWithHook({ log: false, keyboard: false }, "VrPanelWindows", {is_state_ok: true});
+// SteamVR のボタン設定を開いた結果 ("pending" / "requested" / "not_running" / "not_ready" / "failed"。null: まだ押していない)
+export const { atomInstance: Atom_SteamVrBindings, useHook: useStore_SteamVrBindings } = createAtomWithHook(null, "SteamVrBindings", {is_state_ok: true});
+// トリガーの今の押し込み (%、読めないときは null)。キーボードの歯車で「キーが反応する深さ」を調整する間だけ読む
+export const { atomInstance: Atom_KeyboardTriggerLevel, useHook: useStore_KeyboardTriggerLevel } = createAtomWithHook(null, "KeyboardTriggerLevel", {is_state_ok: true});
+// コントローラのショートカットが押された時刻 (ms。VR 画面がキーボードを開閉する)。atom なので VR ウィンドウへも同期される
+export const { atomInstance: Atom_VrPanelKeyboardShortcut, useHook: useStore_VrPanelKeyboardShortcut } = createAtomWithHook(0, "VrPanelKeyboardShortcut", {is_state_ok: true});
+// VRキーボードで最後に送った結果 ({to, pasted, at})。VR画面が、貼れずにコピーだけしたことを知らせる
+export const { atomInstance: Atom_KeyboardSendResult, useHook: useStore_KeyboardSendResult } = createAtomWithHook(null, "KeyboardSendResult", {is_state_ok: true});
 export const { atomInstance: Atom_SpeakerThresholdCheckStatus, useHook: useStore_SpeakerThresholdCheckStatus } = createAtomWithHook(false, "SpeakerThresholdCheckStatus", {is_state_ok: true});
 
 export const { atomInstance: Atom_SelectableFontFamilyList, useHook: useStore_SelectableFontFamilyList } = createAtomWithHook({}, "SelectableFontFamilyList");

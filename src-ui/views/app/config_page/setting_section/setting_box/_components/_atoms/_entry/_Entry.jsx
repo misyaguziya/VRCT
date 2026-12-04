@@ -40,6 +40,7 @@ const _Entry = forwardRef((props, ref) => {
             <div className={input_wrapper_class_names}>
                 <input
                     type={props.type || "text"}
+                    aria-label={props["aria-label"]}
                     inputMode={props.inputMode}
                     ref={inputRef}
                     placeholder={props.placeholder ? props.placeholder : ""}

@@ -1,0 +1,25 @@
+.controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.8rem;
+    max-width: 100%;
+    color: var(--dark_400_color);
+    font-size: 1.3rem;
+    overflow-wrap: anywhere;
+    :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
+}
+
+.link {
+    color: var(--primary_200_color);
+    text-decoration: underline;
+    text-underline-offset: 0.2rem;
+}
+
+.primary {
+    color: var(--dark_basic_text_color);
+    background: var(--primary_600_color);
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.4rem;
+    &:hover { background: var(--primary_500_color); }
+}

@@ -3,3 +3,16 @@
     flex-direction: column;
     gap: 6.4rem;
 }
+.engine, .connection { display: grid; gap: 1.2rem; }
+.engine { margin-top: 1.2rem; }
+.warning { color: var(--warning_color); font-size: 1.2rem; line-height: 1.6; padding: 0 2rem; }
+.action, .setup {
+    color: var(--dark_basic_text_color);
+    background: var(--dark_800_color);
+    border-radius: 0.4rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 1.3rem;
+    &:hover:enabled { background: var(--dark_750_color); }
+    &:disabled { opacity: 0.45; }
+}
+.setup { align-self: flex-end; margin: 0 0.8rem 0.6rem; font-size: 1.2rem; }
