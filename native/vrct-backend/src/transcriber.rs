@@ -81,11 +81,22 @@ pub struct Transcriber {
 /// What a candidate language gave: (text, confidence, no need to try the others)
 type Heard = (String, f64, bool);
 
-/// TRANSCRIPTION_HINT_WORDS as Whisper's initial prompt, joined the way the language writes lists
+/// TRANSCRIPTION_HINT_WORDS as Whisper's initial prompt: the words, joined the way the language
+/// writes lists, inside a sentence. Whisper reads the prompt as what was said just before, so a bare
+/// list made it skip an utterance that begins with the last word ("シイナさん、おはよう" with the
+/// hint "シイナ" came out "おはよう" on base). Other languages use the English sentence.
 fn whisper_initial_prompt(words: &[&str], language: &str) -> Option<String> {
-    let separator = if matches!(language, "ja" | "zh" | "yue") { "、" } else { ", " };
     let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
-    (!words.is_empty()).then(|| words.join(separator))
+    if words.is_empty() {
+        return None;
+    }
+    Some(match language {
+        "ja" => format!("次の言葉が出てきます：{}。では始めます。", words.join("、")),
+        "zh" => format!("接下来会出现这些词：{}。现在开始。", words.join("、")),
+        "yue" => format!("接落嚟會出現呢啲詞：{}。而家開始。", words.join("、")),
+        "ko" => format!("다음 단어가 나옵니다: {}. 시작하겠습니다.", words.join(", ")),
+        _ => format!("These words may come up: {}. Here we go.", words.join(", ")),
+    })
 }
 
 impl Transcriber {
@@ -416,16 +427,18 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     #[test]
-    fn whisper_hint_words_use_the_candidate_language_separator() {
+    fn whisper_hint_words_go_in_a_sentence_of_the_candidate_language() {
         let words = ["A", "B"];
-        for language in ["ja", "zh", "yue"] {
-            assert_eq!(whisper_initial_prompt(&words, language).as_deref(), Some("A、B"));
-        }
-        assert_eq!(whisper_initial_prompt(&words, "en").as_deref(), Some("A, B"));
+        assert_eq!(whisper_initial_prompt(&words, "ja").as_deref(), Some("次の言葉が出てきます：A、B。では始めます。"));
+        assert_eq!(whisper_initial_prompt(&words, "zh").as_deref(), Some("接下来会出现这些词：A、B。现在开始。"));
+        assert_eq!(whisper_initial_prompt(&words, "ko").as_deref(), Some("다음 단어가 나옵니다: A, B. 시작하겠습니다."));
+        assert_eq!(whisper_initial_prompt(&words, "en").as_deref(), Some("These words may come up: A, B. Here we go."));
+        // a language without its own sentence
+        assert_eq!(whisper_initial_prompt(&words, "fr").as_deref(), Some("These words may come up: A, B. Here we go."));
         assert_eq!(whisper_initial_prompt(&[], "ja"), None);
         // blank words are not hints
         assert_eq!(whisper_initial_prompt(&["", " "], "ja"), None);
-        assert_eq!(whisper_initial_prompt(&["", " A "], "en").as_deref(), Some("A"));
+        assert_eq!(whisper_initial_prompt(&["", " A "], "en").as_deref(), Some("These words may come up: A. Here we go."));
     }
 
     /// A server answering the requests with `statuses` in order (200 has Google's "nothing heard")

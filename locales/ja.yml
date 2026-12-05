@@ -277,7 +277,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "ヒント語"
-            desc: "フレンドの名前や用語を数十語まで登録すると、Whisper が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。"
+            desc: "フレンドの名前や用語を数十語まで登録すると、Whisper が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。あいさつなどの普段の言葉は登録しないでください。その言葉が文字起こしから抜けることがあります。"
             placeholder: "語を入力（カンマで区切って複数追加）"
         section_label_mic: "マイク"
         section_label_speaker: "スピーカー"

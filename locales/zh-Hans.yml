@@ -277,7 +277,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "提示词"
-            desc: "可为本机 Whisper 添加几十个以内的人名或术语，帮助识别麦克风和扬声器中的语音。如果噪声被识别为提示词，请减少提示词或启用 VAD。"
+            desc: "可为本机 Whisper 添加几十个以内的人名或术语，帮助识别麦克风和扬声器中的语音。如果噪声被识别为提示词，请减少提示词或启用 VAD。请勿添加问候语等日常用语，否则这些词可能会从转写结果中漏掉。"
             placeholder: "输入词语，多个词用逗号分隔"
         section_label_mic: "麦克风"
         section_label_speaker: "扬声器"

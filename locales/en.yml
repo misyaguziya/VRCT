@@ -277,7 +277,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "Hint words"
-            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD."
+            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
             placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"

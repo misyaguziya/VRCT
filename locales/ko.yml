@@ -277,7 +277,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "힌트 단어"
-            desc: "로컬 Whisper가 이름과 용어를 더 잘 인식하도록 수십 개 이내로 등록하세요. 마이크와 스피커에 함께 적용됩니다. 잡음이 등록한 단어로 인식되면 단어 수를 줄이거나 VAD를 켜세요."
+            desc: "로컬 Whisper가 이름과 용어를 더 잘 인식하도록 수십 개 이내로 등록하세요. 마이크와 스피커에 함께 적용됩니다. 잡음이 등록한 단어로 인식되면 단어 수를 줄이거나 VAD를 켜세요. 인사말 같은 일상적인 말은 등록하지 마세요. 그 말이 받아쓰기에서 빠질 수 있습니다."
             placeholder: "쉼표로 구분해 단어 입력"
         section_label_mic: "마이크"
         section_label_speaker: "스피커"
