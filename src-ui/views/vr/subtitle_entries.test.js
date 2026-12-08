@@ -25,6 +25,11 @@ test("multiple lines show the last five sent and received", () => {
     assert.deepEqual(subtitleEntries(logs, "multi_line", false).map(e => e.id), [3, 4, 5, 6, 7]);
 });
 
+test("multiple lines mark OCR received entries", () => {
+    const logs = [log(1, "received"), log(2, "received", { source: "ocr" })];
+    assert.deepEqual(subtitleEntries(logs, "multi_line", false).map(e => [e.id, e.is_ocr]), [[1, false], [2, true]]);
+});
+
 test("one line shows the last received that is not from the chat bubbles", () => {
     const logs = [log(1, "received"), log(2, "received", { source: "ocr" }), log(3, "sent")];
     assert.deepEqual(subtitleEntries(logs, "single_line", false).map(e => e.id), [1]);
