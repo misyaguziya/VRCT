@@ -3,9 +3,14 @@
 //! the lists hold "NoHost" / "NoDevice" as in Python.
 use crate::config::{DeviceLists, RUST_HOST_NAME};
 use std::sync::{Mutex, OnceLock};
+use vrct_audio::devices::{application_exe, list_apps, DeviceInfo, LOOPBACK_SUFFIX};
 
 pub const NO_HOST: &str = "NoHost";
 pub const NO_DEVICE: &str = "NoDevice";
+
+pub fn valid_speaker(name: &str, listed: &[String]) -> bool {
+    application_exe(name).is_some() || listed.iter().any(|n| n == name)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -17,6 +22,18 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn loopbacks(&self) -> impl Iterator<Item = &String> {
+        self.speaker.iter().filter(|n| n.ends_with(LOOPBACK_SUFFIX))
+    }
+
+    fn replace_apps(&mut self, apps: Vec<DeviceInfo>) {
+        self.speaker.retain(|n| n.ends_with(LOOPBACK_SUFFIX));
+        self.speaker.extend(apps.into_iter().map(|app| app.name));
+        if self.speaker.is_empty() {
+            self.speaker.push(NO_DEVICE.into());
+        }
+    }
+
     fn empty() -> Self {
         Self {
             mic: vec![(NO_HOST.into(), vec![NO_DEVICE.into()])],
@@ -58,6 +75,7 @@ fn read() -> Snapshot {
             if !d.loopbacks.is_empty() {
                 s.speaker = d.loopbacks.into_iter().map(|i| i.name).collect();
             }
+            s.replace_apps(d.apps);
         }
         Err(e) => crate::logs::error("list devices", &e),
     }
@@ -70,7 +88,16 @@ pub fn snapshot() -> Snapshot {
 
 /// update(): the devices read again
 pub fn update() -> Snapshot {
-    let s = read();
-    *current().lock().unwrap() = s.clone();
-    s
+    let mut s = current().lock().unwrap();
+    *s = read();
+    s.clone()
+}
+
+pub fn refresh_speaker_apps() -> Vec<String> {
+    let mut s = current().lock().unwrap();
+    match list_apps() {
+        Ok(apps) => s.replace_apps(apps),
+        Err(e) => crate::logs::error("list audio sessions", &e),
+    }
+    s.speaker.clone()
 }

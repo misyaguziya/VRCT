@@ -195,14 +195,20 @@ impl Session {
             return (device != NO_DEVICE).then_some(device);
         }
         let snapshot = devices::snapshot();
-        let (name, listed) = match self.kind {
+        let (name, valid) = match self.kind {
             Kind::Mic => {
                 let host = app.config.get_str("SELECTED_MIC_HOST");
-                (app.config.get_str("SELECTED_MIC_DEVICE"), snapshot.mic_devices(&host).cloned().unwrap_or_default())
+                let name = app.config.get_str("SELECTED_MIC_DEVICE");
+                let valid = snapshot.mic_devices(&host).is_some_and(|devices| devices.contains(&name));
+                (name, valid)
             }
-            Kind::Speaker => (app.config.get_str("SELECTED_SPEAKER_DEVICE"), snapshot.speaker.clone()),
+            Kind::Speaker => {
+                let name = app.config.get_str("SELECTED_SPEAKER_DEVICE");
+                let valid = devices::valid_speaker(&name, &snapshot.speaker);
+                (name, valid)
+            }
         };
-        (name != NO_DEVICE && listed.contains(&name)).then_some(name)
+        (name != NO_DEVICE && valid).then_some(name)
     }
 
     /// reconfigure: Some(true) on, Some(false) off, None as is. Nothing happens when the
@@ -319,6 +325,9 @@ impl Session {
 /// The default device to move to when `device` does not open: (host, device), or None when there
 /// is no other device
 fn default_device(kind: Kind, device: &str) -> Option<(String, String)> {
+    if kind == Kind::Speaker && vrct_audio::devices::application_exe(device).is_some() {
+        return None;
+    }
     let s = devices::snapshot();
     let default = match kind {
         Kind::Mic => s.default_mic,
@@ -730,6 +739,7 @@ pub struct Monitor {
     flags: Mutex<Flags>,
     /// prev_*: the lists last told to the UI (empty at first, as in Python)
     prev: Mutex<Snapshot>,
+    last_speaker_list: Mutex<Vec<String>>,
     running: Mutex<Option<Running>>,
     notified: Arc<(Mutex<bool>, Condvar)>,
     tracker: Mutex<Option<ActiveEndpointTracker>>,
@@ -746,6 +756,7 @@ impl Default for Monitor {
                 default_speaker: NO_DEVICE.into(),
             }),
             running: Mutex::new(None),
+            last_speaker_list: Mutex::new(vec![NO_DEVICE.into()]),
             notified: Arc::default(),
             tracker: Mutex::new(None),
         }
@@ -812,15 +823,19 @@ fn monitoring(me: Weak<App>, stop: Arc<AtomicBool>) {
         if mic_auto {
             enqueue(&app, &app.audio.mic_worker, None, stop_access_mic);
         }
-        if speaker_auto {
+        let now = devices::update();
+        let restart_speaker = speaker_auto && (was_notified || {
+            let prev = app.audio.monitor.prev.lock().unwrap();
+            prev.default_speaker != now.default_speaker || prev.loopbacks().ne(now.loopbacks())
+        });
+        if restart_speaker {
             enqueue(&app, &app.audio.speaker_worker, None, stop_access_speaker);
         }
-        let now = devices::update();
         notice_changes(&app, &now, mic_auto, speaker_auto);
         if mic_auto {
             enqueue(&app, &app.audio.mic_worker, None, restart_access_mic);
         }
-        if speaker_auto {
+        if restart_speaker {
             enqueue(&app, &app.audio.speaker_worker, None, restart_access_speaker);
         }
     }
@@ -836,6 +851,7 @@ fn notice_changes(app: &App, now: &Snapshot, mic_auto: bool, speaker_auto: bool)
     let host_list = hosts(&prev) != hosts(now);
     let mic_list = prev.mic != now.mic;
     let speaker_list = prev.speaker != now.speaker;
+    let loopbacks_changed = prev.loopbacks().ne(now.loopbacks());
     *prev = now.clone();
     drop(prev);
     let log = |r: Result<()>| {
@@ -855,8 +871,11 @@ fn notice_changes(app: &App, now: &Snapshot, mic_auto: bool, speaker_auto: bool)
     if mic_list {
         log(update_mic_device_list(app));
     }
+    if loopbacks_changed {
+        log(sync_speaker_selection(app));
+    }
     if speaker_list {
-        log(update_speaker_device_list(app));
+        log(speaker_device_list(app, false).map(drop));
     }
 }
 
@@ -975,9 +994,14 @@ fn update_mic_device_list(app: &App) -> Result<()> {
     app.run(200, "selectable_mic_device_list", json!(mic_device_list(app)))
 }
 
-fn update_speaker_device_list(app: &App) -> Result<()> {
-    sync_speaker_selection(app)?;
-    app.run(200, "selectable_speaker_device_list", json!(devices::snapshot().speaker))
+fn speaker_device_list(app: &App, refresh_apps: bool) -> Result<Vec<String>> {
+    let mut last = app.audio.monitor.last_speaker_list.lock().unwrap();
+    let names = if refresh_apps { devices::refresh_speaker_apps() } else { devices::snapshot().speaker };
+    if *last != names {
+        app.run(200, "selectable_speaker_device_list", json!(names))?;
+        last.clone_from(&names);
+    }
+    Ok(names)
 }
 
 /// _getAvailableDefaultMicSelection: the default microphone, else the first one
@@ -994,7 +1018,7 @@ fn fallback_speaker(s: &Snapshot) -> Option<String> {
     if s.default_speaker != NO_DEVICE && s.speaker.contains(&s.default_speaker) {
         return Some(s.default_speaker.clone());
     }
-    s.speaker.iter().find(|n| *n != NO_DEVICE).cloned()
+    s.loopbacks().next().cloned()
 }
 
 /// _synchronizeMicSelectionAfterDeviceUpdate
@@ -1027,7 +1051,7 @@ fn sync_mic_selection(app: &App) -> Result<()> {
 fn sync_speaker_selection(app: &App) -> Result<()> {
     let s = devices::snapshot();
     let device = app.config.get_str("SELECTED_SPEAKER_DEVICE");
-    if device != NO_DEVICE && s.speaker.contains(&device) {
+    if device != NO_DEVICE && devices::valid_speaker(&device, &s.speaker) {
         return Ok(());
     }
     if let Some(d) = fallback_speaker(&s) {
@@ -1095,7 +1119,7 @@ fn on_active_speaker(app: &App, endpoint: Option<String>) {
     let target = endpoint.trim();
     let loopback = format!("{target}{}", vrct_audio::devices::LOOPBACK_SUFFIX);
     let found = s.speaker.iter().find(|n| n.trim() == loopback)
-        .or_else(|| s.speaker.iter().find(|n| !n.trim().is_empty() && n.trim().starts_with(target)));
+        .or_else(|| s.loopbacks().find(|n| n.trim().starts_with(target)));
     let Some(device) = found.cloned() else { return };
     if let Err(e) = update_selected_speaker_device(app, &device) {
         logs::error("active speaker", &format!("{e:#}"));
@@ -1119,7 +1143,8 @@ fn apply_auto_mic_select(app: &App) -> Result<()> {
 
 fn apply_auto_speaker_select(app: &App) -> Result<()> {
     let s = devices::update();
-    update_speaker_device_list(app)?;
+    sync_speaker_selection(app)?;
+    speaker_device_list(app, false)?;
     update_selected_speaker_device(app, &s.default_speaker)?;
     {
         let mut tracker = app.audio.monitor.tracker.lock().unwrap();
@@ -1219,8 +1244,8 @@ pub fn get_mic_device_list(app: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(json!(mic_device_list(app))))
 }
 
-pub fn get_speaker_device_list(_: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(json!(devices::snapshot().speaker)))
+pub fn get_speaker_device_list(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(json!(speaker_device_list(app, true)?)))
 }
 
 /// setSelectedMicHost: the device kept when the host has it, else the host's first
@@ -1420,6 +1445,18 @@ mod tests {
         // the speaker the same
         assert_eq!(set_enable_transcription_receive(&app, None).unwrap(), Reply::ok(false));
         assert_eq!(pushes()[0].2["error_code"], json!("DEVICE_NO_SPEAKER"));
+    }
+
+    #[test]
+    fn missing_application_remains_the_selected_capture() {
+        let app = app();
+        let name = "Offline.exe [Application]";
+        app.config.set("SELECTED_SPEAKER_DEVICE", json!(name)).unwrap();
+        sync_speaker_selection(&app).unwrap();
+        assert!(pushes().is_empty());
+        assert_eq!(app.config.get_str("SELECTED_SPEAKER_DEVICE"), name);
+        assert_eq!(default_device(Kind::Speaker, name), None);
+        assert_eq!(app.audio.speaker.lock().unwrap().resolve_device(&app, None).as_deref(), Some(name));
     }
 
     #[test]
