@@ -100,18 +100,14 @@ pub fn add_history(app: &App, source: &str, text: &str) {
 // ------------------------------------------------------------------------------ translation
 
 /// changeTranslatorCTranslate2Model: the selected weight on the selected device
-pub fn load_ctranslate2(app: &App) -> Result<()> {
+fn load_ctranslate2(app: &App) -> Result<Ct2Translator> {
     let device = app.config.get("SELECTED_TRANSLATION_COMPUTE_DEVICE");
     let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
     let mut compute_type = app.config.get_str("SELECTED_TRANSLATION_COMPUTE_TYPE");
     if compute_type == "auto" {
         compute_type = crate::compute::best_compute_type(&device).into();
     }
-    let mut translator = app.model.translator.write().unwrap();
-    translator.ctranslate2 = None;
-    translator.ctranslate2 = Some(Ct2Translator::load(&app.config.env().path_local, &app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"),
-                                                      &name, index as i32, &compute_type)?);
-    Ok(())
+    Ct2Translator::load(&app.config.env().path_local, &app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"), &name, index as i32, &compute_type)
 }
 
 /// The kind of a translation failure for telemetry, from the error text.
@@ -135,37 +131,49 @@ fn failure_kind(text: &str) -> &'static str {
 }
 
 /// getTranslate: the engine, else CTranslate2 (retried 2 s while it fails with a model loaded).
-fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &str, message: &str) -> Translation {
+pub(super) fn translate_one(app: &App, engine: &str, source: &str, target: &str, country: &str, message: &str) -> Translation {
     let weight_type = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let history = app.model.translation_history.lock().unwrap().clone();
-    let first = app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history);
-    if matches!(first, Translation::Text(_)) {
-        return first;
+    let offline = engine == "CTranslate2";
+    let report = |reason: &str| app.model.telemetry.track_error_detail("TRANSLATION_FAILED",
+        &json!({"engine": engine, "reason": failure_kind(reason)}));
+    if !offline {
+        let history = app.model.translation_history.lock().unwrap().clone();
+        match app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history) {
+            text @ Translation::Text(_) => return text,
+            Translation::Failed(reason) => report(&reason),
+            Translation::Unsupported => {}
+        }
     }
-    if let Translation::Failed(reason) = &first {
-        app.model.telemetry.track_error_detail("TRANSLATION_FAILED", &json!({"engine": engine, "reason": failure_kind(reason)}));
+
+    // The same offline backend handles direct requests and fallback from a web engine.
+    if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+        let result = app.llama.translate(app, source, target, message);
+        if let Translation::Failed(reason) = &result {
+            if offline { report(reason); }
+            logs::error("translate", reason);
+        }
+        return result;
     }
-    let mut result = first;
-    for _ in 0..20 {
+    let mut attempts = if offline { 1 } else { 20 };
+    loop {
         let translator = app.model.translator.read().unwrap();
-        result = translator.translate("CTranslate2", &weight_type, source, target, country, message, &[]);
-        match &result {
-            Translation::Text(_) | Translation::Unsupported => break,
-            Translation::Failed(_) if translator.ctranslate2.is_none() => break,
-            Translation::Failed(_) => {}
+        let result = translator.translate("CTranslate2", &weight_type, source, target, country, message, &[]);
+        let Translation::Failed(reason) = &result else { return result };
+        attempts -= 1;
+        if attempts == 0 || translator.ctranslate2.is_none() {
+            if offline {
+                report(reason);
+            }
+            logs::error("translate", reason);
+            return result;
         }
         drop(translator);
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Translation::Failed(reason) = &result {
-        logs::error("translate", reason);
-    }
-    result
 }
 
 /// getInputTranslate / getOutputTranslate: one result per enabled target.
-fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> Vec<Translation> {
-    let engine = crate::pyjson::py_str(&of_tab(app, "SELECTED_TRANSLATION_ENGINES"));
+fn translate(app: &App, engine: &str, input: bool, message: &str, source: Option<&str>) -> Vec<Translation> {
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let (source, targets) = if input {
         let source = source.map_or_else(|| text(&your_language(app)["language"]), String::from);
@@ -181,13 +189,13 @@ fn translate(app: &App, input: bool, message: &str, source: Option<&str>) -> Vec
         (source, vec![(text(&your["language"]), text(&your["country"]))])
     };
     if targets.len() <= 1 {
-        return targets.iter().map(|(language, country)| translate_one(app, &engine, &source, language, country, message)).collect();
+        return targets.iter().map(|(language, country)| translate_one(app, engine, &source, language, country, message)).collect();
     }
     // the targets at once, as Python's pool (a cloud engine is mostly waiting on the network); the
     // results in the targets' order
     std::thread::scope(|s| {
         let running: Vec<_> = targets.iter()
-            .map(|(language, country)| s.spawn(|| translate_one(app, &engine, &source, language, country, message)))
+            .map(|(language, country)| s.spawn(|| translate_one(app, engine, &source, language, country, message)))
             .collect();
         running.into_iter().map(|t| t.join().unwrap_or_else(|_| Translation::Failed("translation thread panicked".into()))).collect()
     })
@@ -250,14 +258,23 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
     let mut translation = vec![];
     if app.config.get_bool("ENABLE_TRANSLATION") {
         let t = Instant::now();
-        let results = translate(app, spec.input, message, language);
+        let selected_tab = tab(app);
+        let engine = crate::pyjson::py_str(&app.config.get("SELECTED_TRANSLATION_ENGINES")[&selected_tab]);
+        // Settings can change while a server request is in flight. Only an unchanged
+        // CT2 primary can mark the offline engine unavailable.
+        let offline = engine == "CTranslate2";
+        let ct2_primary = offline && app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
+        let ct2_weight = ct2_primary.then(|| app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"));
+        let results = translate(app, &engine, spec.input, message, language);
         translated = results.iter().any(|r| matches!(r, Translation::Text(_)));
         let failed = results.iter().any(|r| matches!(r, Translation::Failed(_)));
         translation = results.into_iter().map(|r| match r {
             Translation::Text(text) => text,
             _ => message.to_owned(),
         }).collect();
-        if failed {
+        let can_disable = !offline || ct2_weight.is_some_and(|weight| app.config.get_str("SELECTED_LLAMA_MODEL").is_empty()
+            && weight == app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"));
+        if failed && can_disable && tab(app) == selected_tab && of_tab(app, "SELECTED_TRANSLATION_ENGINES") == engine {
             change_to_ctranslate2_process(app)?;
             app.run_error("error_translation_engine", "TRANSLATION_ENGINE_LIMIT", Value::Null)?;
         }
@@ -409,30 +426,39 @@ fn vram_error(error: &anyhow::Error) -> Option<String> {
     (text.contains("CUDA out of memory") || text.contains("CUBLAS_STATUS_ALLOC_FAILED")).then_some(text)
 }
 
-/// setEnableTranslation: the CTranslate2 model loads first when none is loaded or its settings changed
-pub fn set_enable_translation(app: &App, _: Option<Value>) -> Result<Reply> {
-    if app.config.get("ENABLE_TRANSLATION") != json!(false) {
-        return current(app, "ENABLE_TRANSLATION");
+/// Release the old model before allocating another. Selecting a GGUF only releases it.
+fn configure_ct2_slot<T>(slot: &mut Option<T>, selected: bool, changed: bool, load: impl FnOnce() -> Result<T>) -> Result<()> {
+    if !selected {
+        *slot = None;
+    } else if changed || slot.is_none() {
+        *slot = None;
+        *slot = Some(load()?);
     }
-    let loaded = app.model.translator.read().unwrap().ctranslate2.is_some();
-    if loaded && !app.model.translator_changed.load(Ordering::SeqCst) {
-        app.config.set("ENABLE_TRANSLATION", json!(true))?;
-        return current(app, "ENABLE_TRANSLATION");
+    Ok(())
+}
+
+pub(super) fn configure_ctranslate2(app: &App, selected: bool) -> Result<bool> {
+    if !selected && app.model.translator.read().unwrap().ctranslate2.is_none() {
+        return Ok(true);
     }
-    match load_ctranslate2(app) {
-        Ok(()) => {
-            app.model.translator_changed.store(false, Ordering::SeqCst);
-            app.config.set("ENABLE_TRANSLATION", json!(true))?;
-        }
-        Err(e) => match vram_error(&e) {
-            Some(message) => {
+    let mut translator = app.model.translator.write().unwrap();
+    let changed = app.model.translator_changed.swap(false, Ordering::SeqCst);
+    match configure_ct2_slot(&mut translator.ctranslate2, selected, changed, || load_ctranslate2(app)) {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            if let Some(message) = vram_error(&e) {
                 ipc::log("VRAM error detected, reverting device setting");
-                // run_mapping has no "error_translation_enable_vram_overflow": this fails as the KeyError did
                 app.run_error("error_translation_enable_vram_overflow", "TRANSLATION_VRAM_ENABLE", json!(message))?;
+            } else {
+                logs::error("load CTranslate2", &format!("{e:#}"));
             }
-            None => logs::error("load CTranslate2", &format!("{e:#}")),
-        },
+            Ok(false)
+        }
     }
+}
+
+pub fn set_enable_translation(app: &App, _: Option<Value>) -> Result<Reply> {
+    app.llama.prepare_translation(app, true)?;
     current(app, "ENABLE_TRANSLATION")
 }
 
@@ -443,6 +469,16 @@ mod tests {
     use std::net::UdpSocket;
     use std::sync::Arc;
     use vrchat_osc::rosc::{self, OscPacket, OscType};
+
+    #[test]
+    fn switching_offline_models_releases_ct2_and_loads_it_again_when_restored() {
+        let mut slot = Some("old CT2");
+        configure_ct2_slot(&mut slot, false, false, || panic!("CT2 loaded alongside GGUF")).unwrap();
+        assert!(slot.is_none());
+        configure_ct2_slot(&mut slot, true, false, || Ok("selected CT2")).unwrap();
+        assert_eq!(slot, Some("selected CT2"));
+        configure_ct2_slot(&mut slot, true, false, || panic!("unchanged CT2 loaded twice")).unwrap();
+    }
 
     #[test]
     fn translation_failure_kinds() {

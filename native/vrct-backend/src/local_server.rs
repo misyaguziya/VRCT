@@ -1,5 +1,4 @@
-//! A local HTTP server VRCT starts and owns as a child process (speech.cpp's `serve`; llama.cpp's
-//! server later): a free port on 127.0.0.1, started without a window, put in a Windows job object
+//! A local HTTP server VRCT starts and owns as a child process (speech.cpp and llama.cpp): a free port on 127.0.0.1, started without a window, put in a Windows job object
 //! so that it dies with VRCT whatever way VRCT ends, and waited for until its health URL answers 200.
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{Read, Write};
@@ -22,6 +21,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 /// A GPU's first run compiles its kernels
 const SPEECH_READY_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const LLAMA_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct LocalServer {
     child: Child,
@@ -71,6 +71,12 @@ impl LocalServer {
     /// the process ends first (with its exit status) or does not answer within `ready_timeout` (then
     /// it is killed).
     pub fn start(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path) -> Result<LocalServer> {
+        Self::start_while(exe, args, health_path, ready_timeout, log, &|| true)
+    }
+
+    fn start_while(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path,
+                   wanted: &dyn Fn() -> bool) -> Result<LocalServer> {
+        anyhow::ensure!(wanted(), "server start cancelled");
         // ponytail: another process may take the port between here and the server's bind; the server then ends and the error says so
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("find a free port")?.local_addr()?.port();
         if let Some(parent) = log.parent() {
@@ -91,6 +97,7 @@ impl LocalServer {
         server.job = kill_on_close_job(&server.child)?;
         let deadline = Instant::now() + ready_timeout;
         loop {
+            anyhow::ensure!(wanted(), "server start cancelled");
             if let Some(status) = server.child.try_wait()? {
                 bail!("{} ended before it was ready ({status})", exe.display());
             }
@@ -144,4 +151,34 @@ pub fn start_speech_server(exe: &Path, model: &Path, device: &str, log: &Path) -
     let args = ["serve".to_string(), model.to_string_lossy().into_owned(), "--port".into(), "{port}".into(), "--device".into(),
                 device.into(), "--threads".into(), "4".into()];
     LocalServer::start(exe, &args, "/health", SPEECH_READY_TIMEOUT, log).map_err(|e| anyhow!("speech.cpp server: {e:#}"))
+}
+
+fn llama_device_args(device: &str) -> &'static [&'static str] {
+    if device == "cpu" {
+        &["-ngl", "0", "--device", "none"]
+    } else {
+        // ponytail: let Vulkan pick the GPU. CT2 and Vulkan indices can differ on multi-GPU
+        // systems. To pin an adapter, match hardware IDs and pass the matched llama --device.
+        &["-ngl", "999"]
+    }
+}
+
+pub fn start_llama_server(exe: &Path, model: &Path, device: &str, log: &Path, wanted: &dyn Fn() -> bool) -> Result<LocalServer> {
+    let mut args = vec!["-m".into(), model.to_string_lossy().into_owned()];
+    args.extend(["--host", "127.0.0.1", "--port", "{port}", "-c", "4096", "--threads", "4", "--no-webui"].map(String::from));
+    args.extend(llama_device_args(device).iter().copied().map(String::from));
+    LocalServer::start_while(exe, &args, "/health", LLAMA_READY_TIMEOUT, log, wanted).context("llama.cpp server")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_compute_device_selects_llama_offload() {
+        assert_eq!(llama_device_args("cpu"), ["-ngl", "0", "--device", "none"]);
+        for gpu in ["cuda", "amd"] {
+            assert_eq!(llama_device_args(gpu), ["-ngl", "999"]);
+        }
+    }
 }

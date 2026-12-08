@@ -634,11 +634,13 @@ pub fn update_amd_software(app: &App, data: Data) -> Result<Reply> {
 // ------------------------------------------------------------------------------------ weights
 
 /// ctranslate2.Translator(path, compute_type=getBestComputeType("cpu", 0)) loads
-fn ct2_loads(path: &std::path::Path) -> bool {
-    let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
-                                         compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
-                                         inter_threads: 1, intra_threads: 0 };
-    vrct_ct2::Translator::new(path, &config).is_ok()
+fn ct2_loads(app: &App, m: &weights::CatalogModel, path: &std::path::Path) -> bool {
+    app.llama.with_ct2_selected(app, || {
+        let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
+                                             compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
+                                             inter_threads: 1, intra_threads: 0 };
+        vrct_ct2::Translator::new(path, &config).is_ok()
+    }).unwrap_or_else(|| weights::weight_files_match(m, path))
 }
 
 /// WhisperModel(path, "cpu", 0, "int8") loads
@@ -649,7 +651,7 @@ fn whisper_loads(path: &std::path::Path) -> bool {
 /// checkCTranslate2Weight: the verified marker, else whether it loads on the CPU
 pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
     let Ok(m) = weights::ctranslate2_model(weight_type) else { return false };
-    weights::check(&m.dir(&app.config.env().path_local), &ct2_loads)
+    weights::check(&m.dir(&app.config.env().path_local), &|p| ct2_loads(app, m, p))
 }
 
 /// checkWhisperWeight
@@ -657,13 +659,13 @@ pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
     weights::check(&app.config.env().path_local.join("weights").join("whisper").join(weight_type), &whisper_loads)
 }
 
-/// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::speech_loads)
+/// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::gguf_loads)
 pub fn speech_weight_ok(app: &App, weight_type: &str) -> bool {
-    weights::speech_model(weight_type).is_some_and(|m| speech_model_ok(app, m))
+    weights::speech_model(weight_type).is_some_and(|m| gguf_model_ok(app, m))
 }
 
-pub fn speech_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
-    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::speech_loads(m, p))
+pub fn gguf_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
+    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::gguf_loads(m, p))
 }
 
 /// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
@@ -725,6 +727,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
     let (title, code) = match kind {
         "whisper" => ("Whisper", "WEIGHT_WHISPER_DOWNLOAD"),
         "speech" => ("speech.cpp", "WEIGHT_SPEECH_DOWNLOAD"),
+        "llama" => ("llama.cpp", "WEIGHT_LLAMA_DOWNLOAD"),
         _ => ("CTranslate2", "WEIGHT_CTRANSLATE2_DOWNLOAD"),
     };
     let Some(m) = weights::model(weight_type).filter(|m| m.family.kind() == kind) else {
@@ -766,8 +769,8 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         let endpoint = app.config.get_str("HF_ENDPOINT");
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
             "whisper" => &whisper_loads,
-            "speech" => &|p| weights::speech_loads(m, p),
-            _ => &ct2_loads,
+            "speech" | "llama" => &|p| weights::gguf_loads(m, p),
+            _ => &|p| ct2_loads(&app, m, p),
         };
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
             weights::download_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
@@ -777,7 +780,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             weights::Outcome::Done => {
                 let ok = match kind {
                     "whisper" => whisper_weight_ok(&app, &m.id),
-                    "speech" => speech_weight_ok(&app, &m.id),
+                    "speech" | "llama" => gguf_model_ok(&app, m),
                     _ => ctranslate2_weight_ok(&app, &m.id),
                 };
                 if ok {
@@ -818,6 +821,11 @@ pub fn download_speech_weight(app: &App, data: Data) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
+pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
+    download_weight(app, "llama", &py_str(&data_or_null(data)), false);
+    Ok(Reply::ok(true))
+}
+
 /// The catalog: the models that can be downloaded (`size`: the bytes of all their files; `languages`:
 /// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
@@ -850,6 +858,9 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
 /// The model is the one its family's setting selects; a speech.cpp model is in use while
 /// SPEECH_LANGUAGE_MODELS names it for a language
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
+    if m.family == weights::Family::Llama {
+        return app.config.get_str("SELECTED_LLAMA_MODEL") == m.id;
+    }
     if m.family == weights::Family::Speech {
         return app.config.get("SPEECH_LANGUAGE_MODELS").as_object().is_some_and(|t| t.values().any(|v| *v == m.id));
     }
@@ -1110,12 +1121,24 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 16);
+        assert_eq!(catalog.as_array().unwrap().len(), 18);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
         assert_eq!(haas["languages"], json!(["Japanese"]));
         assert!(nllb.get("languages").is_none());
+    }
+
+    #[test]
+    fn llama_weight_uses_its_own_download_and_error_endpoint() {
+        let root = super::super::test_server(|_| (404, b"not found".to_vec()));
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        assert_eq!(download_weight(&app, "llama", "base", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "llama", "hy-mt3-1.8b", true), weights::Outcome::Failed("network"));
+        let printed = ipc::take_printed();
+        let error = printed.iter().find(|p| p["endpoint"] == "/run/error_llama_weight").unwrap();
+        assert_eq!(error["result"]["error_code"], "WEIGHT_LLAMA_DOWNLOAD");
+        assert_eq!(error["result"]["details"]["weight_type"], "hy-mt3-1.8b");
     }
 
     /// A speech.cpp model is its own family: the other families' ids are refused, a failure is told

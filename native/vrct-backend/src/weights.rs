@@ -32,6 +32,13 @@ pub enum Family {
     Nllb,
     /// speech.cpp's GGUF models
     Speech,
+    Llama,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PromptStyle {
+    Hy,
+    Plamo,
 }
 
 impl Family {
@@ -40,6 +47,7 @@ impl Family {
         match self {
             Family::Whisper => "whisper",
             Family::Speech => "speech",
+            Family::Llama => "llama",
             Family::M2m100 | Family::Nllb => "ctranslate2",
         }
     }
@@ -50,6 +58,7 @@ impl Family {
             Family::M2m100 => "m2m100",
             Family::Nllb => "nllb",
             Family::Speech => "speech",
+            Family::Llama => "llama",
         }
     }
 }
@@ -76,6 +85,7 @@ pub struct CatalogModel {
     pub family: Family,
     /// CTranslate2: the key of languages.yml["CTranslate2"]
     pub languages: Option<String>,
+    pub prompt_style: Option<PromptStyle>,
     /// speech.cpp: the VRCT languages (names of transcription_languages.json) it recognizes
     pub speech_languages: Vec<String>,
     /// speech.cpp: the name its server knows the model by (GGUF's own: a request must carry it, /v1/models lists it)
@@ -169,6 +179,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             Some("m2m100") => Family::M2m100,
             Some("nllb") => Family::Nllb,
             Some("speech") => Family::Speech,
+            Some("llama") => Family::Llama,
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
@@ -189,12 +200,29 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             (vec![], None)
         };
         let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
-        if (family.kind() == "ctranslate2") == (languages.is_none() && tokenizer.is_none()) {
-            bail!("{id}: CTranslate2 models (only) have languages and a tokenizer");
+        let ct2 = family.kind() == "ctranslate2";
+        if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family == Family::Llama) {
+            bail!("{id}: invalid tokenizer or language table for {}", family.name());
         }
+        let weights = parse_repo(m).map_err(|e| e.context(id.clone()))?;
+        let prompt_style = match (family, &m["prompt_style"]) {
+            (Family::Llama, style) => {
+                if weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf") {
+                    bail!("{id}: llama.cpp models require one GGUF");
+                }
+                Some(match style.as_str() {
+                    Some("hy") => PromptStyle::Hy,
+                    Some("plamo") => PromptStyle::Plamo,
+                    _ => bail!("{id}: unknown prompt style {style}"),
+                })
+            }
+            (_, Value::Null) => None,
+            _ => bail!("{id}: unexpected prompt style"),
+        };
         models.push(CatalogModel {
             license: m["license"].as_str().unwrap_or("").to_string(),
-            weights: parse_repo(m).map_err(|e| e.context(id.clone()))?,
+            weights,
+            prompt_style,
             id,
             family,
             languages,
@@ -227,9 +255,11 @@ pub fn ctranslate2_model(id: &str) -> Result<&'static CatalogModel> {
     model(id).filter(|m| m.family.kind() == "ctranslate2").ok_or_else(|| anyhow::anyhow!("unknown weight type {id}"))
 }
 
-/// The key of languages.yml["CTranslate2"] for a weight type (a name not in the catalog as it is)
-pub fn languages_key(weight_type: &str) -> &str {
-    model(weight_type).and_then(|m| m.languages.as_deref()).unwrap_or(weight_type)
+/// Section and model key in languages.yml for the offline translation model.
+pub fn offline_language_table(weight_type: &str) -> (&'static str, &str) {
+    let model = model(weight_type);
+    let section = if model.is_some_and(|m| m.family == Family::Llama) { "LlamaCpp" } else { "CTranslate2" };
+    (section, model.and_then(|m| m.languages.as_deref()).unwrap_or(weight_type))
 }
 
 // ------------------------------------------------------------------------ the verified marker
@@ -291,9 +321,17 @@ pub fn write_verified(root: &Path) {
     }
 }
 
-/// A speech.cpp model is there: every file of the catalog at its size (a download cut short is not
+/// Check catalog weights on disk without instantiating the native translator.
+pub fn weight_files_match(m: &CatalogModel, dir: &Path) -> bool {
+    m.weights.files.iter().all(|file| {
+        let path = dir.join(&file.path);
+        size_of(&path) == file.size && sha256_of(&path).is_ok_and(|hash| hash == file.sha256)
+    })
+}
+
+/// A GGUF model is there: every file of the catalog at its size (a download cut short is not
 /// one; the SHA-256 is checked when it comes) and each .gguf starting with "GGUF"
-pub fn speech_loads(m: &CatalogModel, dir: &Path) -> bool {
+pub fn gguf_loads(m: &CatalogModel, dir: &Path) -> bool {
     m.weights.files.iter().all(|f| {
         let path = f.path.split('/').fold(dir.to_path_buf(), |p, part| p.join(part));
         let mut magic = [0u8; 4];
@@ -585,7 +623,7 @@ mod tests {
 
     #[test]
     fn the_catalog_is_the_selectable_weight_types_in_their_order() {
-        for kind in ["whisper", "ctranslate2", "speech"] {
+        for kind in ["whisper", "ctranslate2", "speech", "llama"] {
             let upper = kind.to_uppercase();
             let catalog: Vec<&str> = catalog().iter().filter(|m| m.family.kind() == kind).map(|m| m.id.as_str()).collect();
             let list = crate::config::default_of(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_LIST")).unwrap();
@@ -606,8 +644,27 @@ mod tests {
             let expected: &[&str] = if m.family == Family::M2m100 { &["sentencepiece.bpe.model", "vocab.json"] } else { &["tokenizer.json"] };
             assert_eq!(files, expected, "{}", m.id);
         }
-        assert_eq!(languages_key("nllb-200-3.3B-ct2-int8"), "nllb-200-3.3B-ct2-int8");
-        assert_eq!(languages_key("not-in-the-catalog"), "not-in-the-catalog");
+        assert_eq!(offline_language_table("nllb-200-3.3B-ct2-int8"), ("CTranslate2", "nllb-200-3.3B-ct2-int8"));
+        assert_eq!(offline_language_table("not-in-the-catalog"), ("CTranslate2", "not-in-the-catalog"));
+    }
+
+    #[test]
+    fn llama_models_require_one_gguf_a_prompt_and_a_language_table() {
+        let mut catalog: Value = serde_json::from_str(CATALOG).unwrap();
+        let hy = model("hy-mt3-1.8b").unwrap();
+        let plamo = model("plamo-3-translate-0.8b").unwrap();
+        assert_eq!((hy.family, hy.prompt_style, hy.size()), (Family::Llama, Some(PromptStyle::Hy), 1_348_432_160));
+        assert_eq!((plamo.family, plamo.prompt_style, plamo.size()), (Family::Llama, Some(PromptStyle::Plamo), 573_126_848));
+        for m in [hy, plamo] {
+            assert_eq!(offline_language_table(&m.id), ("LlamaCpp", m.id.as_str()));
+            assert_eq!(m.dir(Path::new("root")), Path::new("root").join("weights/llama").join(&m.id));
+        }
+        let entry = catalog["models"].as_array_mut().unwrap().pop().unwrap();
+        for (key, value) in [("prompt_style", json!("other")), ("languages", Value::Null), ("files", json!([]))] {
+            let mut bad = entry.clone();
+            bad[key] = value;
+            assert!(parse_catalog(&json!({"version":1, "models":[bad]}).to_string()).is_err(), "{key}");
+        }
     }
 
     /// A speech.cpp model is there when its files are whole: the catalog's size, and "GGUF" first
@@ -624,18 +681,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vrct-speech-loads-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!speech_loads(m, &dir), "no file");
+        assert!(!gguf_loads(m, &dir), "no file");
         let write = |len: u64, head: &[u8]| {
             let mut file = std::fs::File::create(dir.join(path)).unwrap();
             file.write_all(head).unwrap();
             file.set_len(len).unwrap();
         };
         write(size - 1, b"GGUF");
-        assert!(!speech_loads(m, &dir), "cut short");
+        assert!(!gguf_loads(m, &dir), "cut short");
         write(size, b"NOPE");
-        assert!(!speech_loads(m, &dir), "not a GGUF");
+        assert!(!gguf_loads(m, &dir), "not a GGUF");
         write(size, b"GGUF");
-        assert!(speech_loads(m, &dir));
+        assert!(gguf_loads(m, &dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

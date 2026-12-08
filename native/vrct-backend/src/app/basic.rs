@@ -229,7 +229,12 @@ fn translator_setting(app: &App, name: &str, data: Data) -> Result<Reply> {
 }
 
 pub fn set_ctranslate2_weight_type(app: &App, data: Data) -> Result<Reply> {
-    translator_setting(app, "CTRANSLATE2_WEIGHT_TYPE", data)
+    let before = app.config.get("CTRANSLATE2_WEIGHT_TYPE");
+    let reply = translator_setting(app, "CTRANSLATE2_WEIGHT_TYPE", data)?;
+    if before != reply.result {
+        super::engines::offline_model_changed(app)?;
+    }
+    Ok(reply)
 }
 
 pub fn set_selected_translation_compute_type(app: &App, data: Data) -> Result<Reply> {
@@ -248,7 +253,9 @@ fn compute_device(app: &App, device: &str, kind: &str, data: Data) -> Result<Rep
 }
 
 pub fn set_selected_translation_compute_device(app: &App, data: Data) -> Result<Reply> {
-    let reply = compute_device(app, "setSelectedTranslationComputeDevice", "TRANSLATION", data)?;
+    let (reply, _) = super::llama::update_selection(app, "SELECTED_TRANSLATION_COMPUTE_DEVICE", || {
+        compute_device(app, "setSelectedTranslationComputeDevice", "TRANSLATION", data)
+    })?;
     app.model.translator_changed.store(true, Ordering::SeqCst);
     Ok(reply)
 }

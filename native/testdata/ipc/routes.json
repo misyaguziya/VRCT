@@ -1166,6 +1166,36 @@
    "handler": "setSelectedSpeechDevice"
   },
   {
+   "endpoint": "/get/data/selectable_llama_models",
+   "during_init": true,
+   "handler": "getSelectableLlamaModels"
+  },
+  {
+   "endpoint": "/get/data/selectable_llama_weight_type_dict",
+   "during_init": true,
+   "handler": "getSelectableLlamaWeightTypeDict"
+  },
+  {
+   "endpoint": "/run/download_llama_weight",
+   "during_init": true,
+   "handler": "downloadLlamaWeight"
+  },
+  {
+   "endpoint": "/get/data/selected_llama_model",
+   "during_init": true,
+   "handler": "getSelectedLlamaModel"
+  },
+  {
+   "endpoint": "/set/data/selected_llama_model",
+   "during_init": true,
+   "handler": "setSelectedLlamaModel"
+  },
+  {
+   "endpoint": "/get/data/llama_server_state",
+   "during_init": true,
+   "handler": "getLlamaServerState"
+  },
+  {
    "endpoint": "/get/data/model_catalog",
    "during_init": true,
    "handler": "getModelCatalog"
@@ -1994,6 +2024,11 @@
   "error_speech_weight": "/run/error_speech_weight",
   "error_speech_server": "/run/error_speech_server",
   "speech_server_state": "/run/speech_server_state",
+  "download_progress_llama_weight": "/run/download_progress_llama_weight",
+  "downloaded_llama_weight": "/run/downloaded_llama_weight",
+  "error_llama_weight": "/run/error_llama_weight",
+  "error_llama_server": "/run/error_llama_server",
+  "llama_server_state": "/run/llama_server_state",
   "selected_mic_host": "/run/selected_mic_host",
   "selected_mic_device": "/run/selected_mic_device",
   "selected_speaker_device": "/run/selected_speaker_device",
@@ -2156,6 +2191,9 @@
   "getOcrWindowTitle": "OCR_WINDOW_TITLE",
   "getOcrPollIntervalMs": "OCR_POLL_INTERVAL_MS",
   "getOcrMinConfidence": "OCR_MIN_CONFIDENCE",
-  "getOcrBubbleMinTextLength": "OCR_BUBBLE_MIN_TEXT_LENGTH"
+  "getOcrBubbleMinTextLength": "OCR_BUBBLE_MIN_TEXT_LENGTH",
+  "getSelectableLlamaModels": "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
+  "getSelectableLlamaWeightTypeDict": "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
+  "getSelectedLlamaModel": "SELECTED_LLAMA_MODEL"
  }
 }

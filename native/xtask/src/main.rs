@@ -310,6 +310,13 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+/// fetch-native has already selected the server imports and the CPU/Vulkan plugins.
+fn stage_llama(from: &Path, dest: &Path) -> Result<()> {
+    fs::create_dir_all(dest)?;
+    fs::copy(from.join("llama-server.exe"), dest.join("llama-server.exe")).context("llama-cpp: run fetch-native")?;
+    copy_dlls(from, dest)
+}
+
 /// Copies the DLLs of a third_party folder (fetch-native's) into `dest`
 fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
     for entry in fs::read_dir(from).with_context(|| format!("{}: run `cargo xtask fetch-native` first", from.display()))? {
@@ -373,6 +380,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     for name in ["speech.exe", "speech.dll"] {
         fs::copy(third_party.join("speech-cpp").join(name), speech.join(name)).context("speech-cpp: run fetch-native")?;
     }
+    stage_llama(&third_party.join("llama-cpp"), &internal.join("llama"))?;
     if amd {
         let rocm = internal.join("ct2-rocm");
         fs::create_dir_all(&rocm)?;
@@ -423,6 +431,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
             copy_dir(&path.join("licenses"), &licenses.join(&name))?;
         }
     }
+    copy_dir(&native.join("data/llama_licenses"), &licenses.join("llama-cpp"))?;
     fs::create_dir_all(&licenses)?;
     for (from, to) in [("vrct-backend/THIRD_PARTY_LICENSES.txt", "rust-crates.txt"),
                        ("vrct-audio/SPEECH_RECOGNITION_LICENSE.txt", "speech_recognition.txt"),
