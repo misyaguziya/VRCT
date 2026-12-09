@@ -54,7 +54,10 @@ ASR_ENGINES = {
 }
 MT_ENGINES = {
     "nllb-600m": ("ct2", "nllb-200-distilled-600M-ct2-int8"),
-    "hy-mt1.5-1.8b": ("llama", "models/HY-MT1.5-1.8B-Q4_K_M.gguf"),
+    "hy-mt1.5-1.8b": ("hy", "models/HY-MT1.5-1.8B-Q4_K_M.gguf"),
+    "hy-mt3-1.8b": ("hy3", "models/Hy-MT3-1.8B-Q4_K_M.gguf"),
+    "hy-mt3-1.8b-q8": ("hy3", "models/Hy-MT3-1.8B-Q8_0.gguf"),
+    "plamo3-0.8b": ("plamo", "models/plamo-3-translate-0.8b-Q4_K_M.gguf"),
 }
 
 
@@ -295,24 +298,39 @@ def mt_ct2(root, weights, model, device, items, env, out):
     return data["load_ms"], data["items"]
 
 
-def hy_prompt(item):
+def hy_prompt(item, kind):
     english, chinese = HY_NAMES[item["target"]]
     if "zh" in (item["source"], item["target"]):
         return f"将以下文本翻译为{chinese}，注意只需要输出翻译后的结果，不要额外解释：\n\n{item['text']}"
+    if kind == "hy3":
+        # Hy-MT3's model card
+        return (f"Translate the following text into {english}. Note that you should only output the translated "
+                f"result without any additional explanation:\n\n{item['text']}")
     return f"Translate the following segment into {english}, without additional explanation.\n\n{item['text']}"
 
 
-def mt_llama(root, model, device, items, env, out):
+def plamo_prompt(item):
+    # PFML3 with the target fixed (the model card's recommendation for apps); llama.cpp adds the BOS
+    return (f"<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>{item['text']}"
+            f"<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>{item['target']}<|plamo:msg|>")
+
+
+def mt_llama(root, kind, model, device, items, env, out):
     layers = ["-ngl", "999"] if device == "gpu" else ["-ngl", "0", "--device", "none"]
     server = Server([str(root / "bin/llama/llama-server.exe"), "-m", str(root / model), "--port", "{port}",
                      "-c", "4096", *layers], "/health", out.with_suffix(".log"))
-    url = f"http://127.0.0.1:{server.port}/v1/chat/completions"
+    base = f"http://127.0.0.1:{server.port}/v1"
     try:
         def one(item):
-            body = {"messages": [{"role": "user", "content": hy_prompt(item)}], "max_tokens": 512, "seed": 0,
-                    # the model card's settings
+            if kind == "plamo":
+                body = {"prompt": plamo_prompt(item), "max_tokens": 512, "temperature": 0,
+                        "stop": ["<|plamo:tag|>", "<|plamo:bos|>"]}
+                r = post(f"{base}/completions", json.dumps(body).encode(), "application/json")
+                return r["choices"][0]["text"].strip()
+            body = {"messages": [{"role": "user", "content": hy_prompt(item, kind)}], "max_tokens": 512, "seed": 0,
+                    # the model card's settings (the same for HY-MT1.5 and Hy-MT3 1.8B)
                     "temperature": 0.7, "top_k": 20, "top_p": 0.6, "repeat_penalty": 1.05}
-            r = post(url, json.dumps(body).encode(), "application/json")
+            r = post(f"{base}/chat/completions", json.dumps(body).encode(), "application/json")
             return r["choices"][0]["message"]["content"].strip()
         return server.load_ms, timed(items, one)
     finally:
@@ -428,7 +446,7 @@ def main():
                                 sys.exit("--vrct-weights is needed for nllb")
                             load_ms, rows = mt_ct2(root, args.vrct_weights, model, device, mt_items, env, out)
                         else:
-                            load_ms, rows = mt_llama(root, model, device, mt_items, env, out)
+                            load_ms, rows = mt_llama(root, kind, model, device, mt_items, env, out)
                 except (Exception, SystemExit) as exc:
                     startup_error = f"{type(exc).__name__}: {exc}"
                     print(f"  failed to start {name} ({device}): {startup_error}", flush=True)
