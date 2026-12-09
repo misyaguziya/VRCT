@@ -17,6 +17,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import urllib.request
@@ -26,10 +27,10 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 NATIVE = REPO / "native"
 EVAL_LOCAL = NATIVE / "target/release/examples/eval_local.exe"
-SPEECH = "bin/speech-0.11.3/speech.exe"
+SPEECH = "bin/speech-0.15.0/speech.exe"
 LANGS = ["ja", "en", "ko", "zh"]
 # 誤認識を見るための、何も話していない音声 (空が正解)
-QUIET = ["silence", "noise", "tone"]
+QUIET = ["silence", "noise", "tone", "hum", "click", "breath"]
 MT_DIRECTIONS = [("ja", "en"), ("en", "ja"), ("ko", "ja"), ("zh", "ja"), ("ja", "ko"), ("ja", "zh")]
 NLLB_CODES = {"ja": "jpn_Jpan", "en": "eng_Latn", "ko": "kor_Hang", "zh": "zho_Hans"}
 HY_NAMES = {"ja": ("Japanese", "日语"), "en": ("English", "英语"), "ko": ("Korean", "韩语"), "zh": ("Chinese", "中文")}
@@ -44,6 +45,9 @@ ASR_ENGINES = {
     "whisper-turbo": ("ct2", "weights/whisper/large-v3-turbo-int8", LANGS),
     "qwen3-asr-0.6b": ("speech", "models/Qwen3-ASR-0.6B-Q8_0.gguf", LANGS),
     "qwen3-asr-1.7b": ("speech", "models/Qwen3-ASR-1.7B-Q8_0.gguf", LANGS),
+    "cohere-transcribe-2.0": ("speech", "models/cohere-transcribe-2.1B-v2.0-Q8_0.gguf", LANGS),
+    "cohere-transcribe-2.0-q4k": ("speech", "models/cohere-transcribe-2.1B-v2.0-Q4_K.gguf", LANGS),
+    "cohere-transcribe-2.0-nano": ("speech", "models/cohere-transcribe-456M-v2.0-Q8_0.gguf", LANGS),
     "parakeet-ja": ("speech", "models/parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf", ["ja"]),
     "reazonspeech-v2": ("speech", "models/reazonspeech-nemo-619M-v2-Q8_0.gguf", ["ja"]),
     "haas-ja": ("speech", "models/Haas-616M-ja-v1.0-Q8_0.gguf", ["ja"]),
@@ -61,7 +65,7 @@ def load_inputs(root, limit):
     ids = fleurs["ids"][:limit] if limit else fleurs["ids"]
     asr = [{"id": f"{lang}-{i}", "wav": str(root / "data/fleurs" / lang / f"{i}.wav"), "language": lang,
             "ref": fleurs["text"][lang][i]} for lang in LANGS for i in ids]
-    asr += [{"id": f"quiet-{name}", "wav": str(NATIVE / "testdata/whisper/audio" / f"{name}.wav"), "language": "ja",
+    asr += [{"id": f"quiet-{name}", "wav": str(root / "data/quiet" / f"{name}.wav"), "language": "ja",
              "ref": ""} for name in QUIET]
     mt = [{"id": f"{s}>{t}-{i}", "text": fleurs["text"][s][i], "source": s, "target": t, "ref": fleurs["text"][t][i]}
           for s, t in MT_DIRECTIONS for i in ids]
@@ -150,15 +154,20 @@ class Server:
         self.log = open(log, "w", encoding="utf-8")
         started = time.perf_counter()
         self.process = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)
-        wait_ready(f"http://127.0.0.1:{self.port}{health}", self.process)
+        try:
+            wait_ready(f"http://127.0.0.1:{self.port}{health}", self.process)
+        except BaseException:
+            self.stop()
+            raise
         self.load_ms = (time.perf_counter() - started) * 1000
 
     def stop(self):
-        self.process.terminate()
-        try:
-            self.process.wait(30)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(30)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
         self.log.close()
 
 
@@ -200,6 +209,46 @@ def timed(items, one):
     return out
 
 
+class GpuMemorySampler:
+    """Sample total GPU memory while a single engine runs, including the user's background processes."""
+
+    def __init__(self):
+        self.before_mb = None
+        self.peak_mb = None
+        self.stop_event = threading.Event()
+        self.thread = None
+
+    @staticmethod
+    def sample_mb():
+        try:
+            result = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                                    capture_output=True, text=True, timeout=5, check=False)
+            values = [int(line.strip()) for line in result.stdout.splitlines() if line.strip().isdigit()]
+            return max(values) if values else None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    def _sample_loop(self):
+        while not self.stop_event.wait(0.25):
+            value = self.sample_mb()
+            if value is not None:
+                self.peak_mb = value if self.peak_mb is None else max(self.peak_mb, value)
+
+    def start(self):
+        self.before_mb = self.sample_mb()
+        self.peak_mb = self.before_mb
+        self.thread = threading.Thread(target=self._sample_loop, name="gpu-memory-sampler", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(timeout=6)
+        value = self.sample_mb()
+        if value is not None:
+            self.peak_mb = value if self.peak_mb is None else max(self.peak_mb, value)
+
+
 def run_eval_local(args, items, env):
     # the mel features look for OpenBLAS next to the exe (as in the installed folder), not on PATH
     for dll in (NATIVE / "target/release").glob("*.dll"):
@@ -221,14 +270,16 @@ def asr_ct2(root, model, device, items, env, out):
 
 def asr_speech(root, model, device, items, env, out):
     server = Server([str(root / SPEECH), "serve", str(root / model), "--port", "{port}",
-                     "--device", device], "/health", out.with_suffix(".log"))
+                     "--device", device, "--threads", "4"], "/health", out.with_suffix(".log"))
     url = f"http://127.0.0.1:{server.port}/v1/audio/transcriptions"
     try:
-        # only Qwen3-ASR takes a language (the Japanese-only models refuse the option)
-        takes_language = "Qwen3-ASR" in model
+        # Qwen3-ASR and Cohere Transcribe are multilingual and take the selected language.
+        takes_language = "Qwen3-ASR" in model or "cohere-transcribe-" in model
 
         def one(item):
-            fields = {"language": item["language"]} if takes_language else {}
+            fields = {"response_format": "verbose_json"}
+            if takes_language:
+                fields["language"] = item["language"]
             body, ctype = multipart(fields, "file", item["wav"])
             return post(url, body, ctype).get("text", "")
         return server.load_ms, timed(items, one)
@@ -292,12 +343,24 @@ def summarize(results, asr_items, mt_items):
             cells = []
             for lang in LANGS:
                 rs = [r for r in rows if r["id"].startswith(lang + "-")]
-                cells.append(f"{error_rate([(r['text'], refs[r['id']]['ref']) for r in rs], lang == 'en'):.1%} "
-                             f"({latency(rs)})" if rs else "-")
+                if not rs:
+                    cells.append("-")
+                elif data.get("startup_error"):
+                    cells.append("起動失敗")
+                else:
+                    cells.append(f"{error_rate([(r['text'], refs[r['id']]['ref']) for r in rs], lang == 'en'):.1%} "
+                                 f"({latency(rs)})")
             quiet = [r for r in rows if r["id"].startswith("quiet-")]
-            heard = ", ".join(f"{r['id'][6:]}: {r['text'].strip()[:20]}" for r in quiet if r["text"].strip()) or "なし"
-            asr_rows.append(f"| {data['engine']} | {data['device']} | {data['load_ms'] / 1000:.1f} s | "
-                            + " | ".join(cells) + f" | {heard} | {errors} |")
+            heard = ("起動失敗" if data.get("startup_error") else
+                     ", ".join(f"{r['id'][6:]}: {r['text'].strip()[:20]}" for r in quiet if r["text"].strip()) or "なし")
+            vram = "-"
+            if data.get("gpu_memory_peak_mb") is not None:
+                before = data.get("gpu_memory_before_mb")
+                peak = data["gpu_memory_peak_mb"]
+                vram = f"{peak} MiB" + (f" (+{peak - before})" if before is not None else "")
+            load = f"{data['load_ms'] / 1000:.1f} s" if data.get("load_ms") is not None else "起動失敗"
+            asr_rows.append(f"| {data['engine']} | {data['device']} | {load} | "
+                            + " | ".join(cells) + f" | {vram} | {heard} | {errors} |")
         else:
             cells = []
             for s, t in MT_DIRECTIONS:
@@ -307,8 +370,8 @@ def summarize(results, asr_items, mt_items):
                            + " | ".join(cells) + f" | {errors} |")
     if asr_rows:
         lines += ["## 文字起こし (FLEURS test、各言語の件数は refs.json)", "",
-                  "| エンジン | デバイス | 読み込み | ja | en | ko | zh | 無音で出た文字 | 失敗 |",
-                  "|---|---|---|---|---|---|---|---|---|", *asr_rows, ""]
+                  "| エンジン | デバイス | 読み込み | ja | en | ko | zh | VRAM 最大 (全体) | 無音・雑音で出た文字 | 失敗 |",
+                  "|---|---|---|---|---|---|---|---|---|---|", *asr_rows, ""]
     if mt_rows:
         head = " | ".join(f"{s}→{t}" for s, t in MT_DIRECTIONS)
         lines += ["## 翻訳 (FLEURS の同じ文を正解に chrF)", "", f"| エンジン | デバイス | 読み込み | {head} | 失敗 |",
@@ -331,7 +394,7 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     results = root / args.results
-    results.mkdir(exist_ok=True)
+    results.mkdir(parents=True, exist_ok=True)
     asr_items, mt_items = load_inputs(root, args.limit)
     if not args.summary_only:
         env = dict(os.environ)
@@ -348,20 +411,37 @@ def main():
             for device in args.devices.split(","):
                 out = results / f"{name}-{device}.json"
                 print(f"{task} {name} {device} ...", flush=True)
-                if task == "asr":
-                    kind, model, langs = engine
-                    items = [i for i in asr_items if i["language"] in langs]
-                    run = asr_ct2 if kind == "ct2" else asr_speech
-                    load_ms, rows = run(root, model, device, items, env, out)
-                else:
-                    kind, model = engine
-                    if kind == "ct2":
-                        if not args.vrct_weights:
-                            sys.exit("--vrct-weights is needed for nllb")
-                        load_ms, rows = mt_ct2(root, args.vrct_weights, model, device, mt_items, env, out)
+                sampler = GpuMemorySampler() if device == "gpu" else None
+                if sampler:
+                    sampler.start()
+                startup_error = None
+                try:
+                    if task == "asr":
+                        kind, model, langs = engine
+                        items = [i for i in asr_items if i["language"] in langs]
+                        run = asr_ct2 if kind == "ct2" else asr_speech
+                        load_ms, rows = run(root, model, device, items, env, out)
                     else:
-                        load_ms, rows = mt_llama(root, model, device, mt_items, env, out)
+                        kind, model = engine
+                        if kind == "ct2":
+                            if not args.vrct_weights:
+                                sys.exit("--vrct-weights is needed for nllb")
+                            load_ms, rows = mt_ct2(root, args.vrct_weights, model, device, mt_items, env, out)
+                        else:
+                            load_ms, rows = mt_llama(root, model, device, mt_items, env, out)
+                except (Exception, SystemExit) as exc:
+                    startup_error = f"{type(exc).__name__}: {exc}"
+                    print(f"  failed to start {name} ({device}): {startup_error}", flush=True)
+                    load_ms = None
+                    rows = [{"id": item["id"], "text": "", "ms": 0, "error": startup_error}
+                            for item in (items if task == "asr" else mt_items)]
+                finally:
+                    if sampler:
+                        sampler.stop()
                 out.write_text(json.dumps({"task": task, "engine": name, "device": device, "load_ms": load_ms,
+                                           "gpu_memory_before_mb": sampler.before_mb if sampler else None,
+                                           "gpu_memory_peak_mb": sampler.peak_mb if sampler else None,
+                                           "startup_error": startup_error,
                                            "items": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
     summarize(results, asr_items, mt_items)
 
