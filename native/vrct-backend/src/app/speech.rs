@@ -15,7 +15,7 @@
 //! installed and starts it, or the table changes), else "stopped". The push goes out when the aggregate or
 //! any model changes.
 use super::basic::validated;
-use super::features::speech_model_ok;
+use super::features::gguf_model_ok;
 use super::App;
 use crate::asr::{ApiError, WhisperApi, SERVER_UNAVAILABLE, TIMEOUT};
 use crate::errors;
@@ -211,7 +211,7 @@ impl SpeechCpp {
             self.crashed(g, app, model);
             return None;
         }
-        if !speech_model_ok(app, model) {
+        if !gguf_model_ok(app, model) {
             g.missing_models.insert(model.id.clone());
             // another model's server running is no reason to tell: it is told when no server runs
             if g.slots.iter().all(|s| matches!(s.phase, Phase::Failed(_))) && !std::mem::replace(&mut g.missing, true) {

@@ -193,6 +193,14 @@
    "user_action_required": false
   },
   {
+   "code": "TRANSLATION_LLAMA_UNAVAILABLE",
+   "has_metadata": true,
+   "category": "translation",
+   "message": "llama.cpp could not be used for translation",
+   "severity": "warning",
+   "user_action_required": false
+  },
+  {
    "code": "WEIGHT_CTRANSLATE2_DOWNLOAD",
    "has_metadata": true,
    "category": "weight",
@@ -213,6 +221,14 @@
    "has_metadata": true,
    "category": "weight",
    "message": "speech.cpp weight download error",
+   "severity": "error",
+   "user_action_required": true
+  },
+  {
+   "code": "WEIGHT_LLAMA_DOWNLOAD",
+   "has_metadata": true,
+   "category": "weight",
+   "message": "llama.cpp weight download error",
    "severity": "error",
    "user_action_required": true
   },

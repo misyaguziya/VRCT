@@ -68,3 +68,42 @@ data = "http://hf-mirror.com"
 name = "set hf_endpoint back to the default"
 endpoint = "/set/data/hf_endpoint"
 data = "https://huggingface.co"
+
+[[case]]
+name = "get selectable_llama_weight_type_dict"
+endpoint = "/get/data/selectable_llama_weight_type_dict"
+rule = "shape"  # Which GGUF files have been downloaded varies by installation.
+
+[[case]]
+name = "get selectable_llama_models"
+endpoint = "/get/data/selectable_llama_models"
+
+[[case]]
+name = "get selected_llama_model"
+endpoint = "/get/data/selected_llama_model"
+
+[[case]]
+name = "get llama_server_state"
+endpoint = "/get/data/llama_server_state"
+
+[[case]]
+name = "select the local GGUF with translation off"
+endpoint = "/set/data/selected_llama_model"
+data = "hy-mt3-1.8b"
+
+[[case]]
+name = "enable GGUF translation without loading CTranslate2"
+endpoint = "/set/enable/translation"
+
+[[case]]
+name = "disable translation with the GGUF still selected"
+endpoint = "/set/disable/translation"
+
+[[case]]
+name = "restore the CTranslate2 selection"
+endpoint = "/set/data/selected_llama_model"
+data = ""
+
+[[case]]
+name = "clearing the GGUF stops its server"
+endpoint = "/get/data/llama_server_state"

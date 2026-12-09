@@ -176,6 +176,16 @@ name = "miniaudio-LICENSE"
 url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.15.0/vendor/miniaudio/LICENSE"
 sha256 = "bde09ed161fef45da2194cba70601aab33ca6fdfe6eed2e3d95efd15b48561f9"
 
+# Runtime imports of llama-server.exe, plus the dynamically loaded Vulkan and CPU backends.
+# The binary's embedded third-party notices are saved by running b12584's "llama.exe licenses".
+[llama-cpp]
+version = "b12584"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b12584/llama-b12584-bin-win-vulkan-x64.zip"
+sha256 = "362094a7b2ed5df7c1146238a848356686703794621f1088ef12976719562fbe"
+files = ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll",
+         "ggml.dll", "ggml-base.dll", "ggml-cpu-*", "ggml-vulkan.dll", "libomp.dll"]
+licenses = ["LICENSE*"]
+
 [rapidocr]
 # RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)
 version = "3.9.2"

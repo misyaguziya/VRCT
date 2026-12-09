@@ -747,3 +747,284 @@ Groq_API:
 OpenRouter_API:
   source: *openai_langs
   target: *openai_langs
+
+LlamaCpp:
+  hy-mt3-1.8b:
+    source: &hy_languages
+      Afrikaans: "Afrikaans"
+      Albanian: "Albanian"
+      Amharic: "Amharic"
+      Arabic: "Arabic"
+      Armenian: "Armenian"
+      Assamese: "Assamese"
+      Azerbaijani: "Azerbaijani"
+      Bashkir: "Bashkir"
+      Basque: "Basque"
+      Belarusian: "Belarusian"
+      Bengali: "Bengali"
+      Bulgarian: "Bulgarian"
+      Burmese: "Burmese"
+      Catalan: "Catalan"
+      Cebuano: "Cebuano"
+      Central Kurdish (Sorani): "Central Kurdish"
+      Chinese Simplified: "Chinese"
+      Chinese Traditional: "Traditional Chinese"
+      Croatian: "Croatian"
+      Czech: "Czech"
+      Danish: "Danish"
+      Dutch: "Dutch"
+      English: "English"
+      Esperanto: "Esperanto"
+      Estonian: "Estonian"
+      Filipino: "Filipino"
+      Finnish: "Finnish"
+      French: "French"
+      Galician: "Galician"
+      Georgian: "Georgian"
+      German: "German"
+      Greek: "Greek"
+      Gujarati: "Gujarati"
+      Haitian Creole: "Haitian Creole"
+      Haitian creole: "Haitian Creole"
+      Hebrew: "Hebrew"
+      Hindi: "Hindi"
+      Hungarian: "Hungarian"
+      Icelandic: "Icelandic"
+      Indonesian: "Indonesian"
+      Irish: "Irish"
+      Italian: "Italian"
+      Japanese: "Japanese"
+      Javanese: "Javanese"
+      Kannada: "Kannada"
+      Kazakh: "Cyrillic Kazakh"
+      Khmer: "Khmer"
+      Kiswahili: "Swahili"
+      Korean: "Korean"
+      Kurdish: "Kurdish"
+      Kyrgyz: "Kyrgyz"
+      Lao: "Lao"
+      Latvian: "Latvian"
+      Lithuanian: "Lithuanian"
+      Luxembourgish: "Luxembourgish"
+      Macedonian: "Macedonian"
+      Malagasy: "Malagasy"
+      Malay: "Malay"
+      Malayalam: "Malayalam"
+      Maltese: "Maltese"
+      Marathi: "Marathi"
+      Mongolian: "Cyrillic Mongolian"
+      Myanmar: "Burmese"
+      Nepali: "Nepali"
+      Norwegian: "Norwegian"
+      Norwegian Nynorsk: "Norwegian Nynorsk"
+      Nynorsk: "Norwegian Nynorsk"
+      Odia: "Odia"
+      Pashto: "Pashto"
+      Persian: "Persian"
+      Persian/Farsi: "Persian"
+      Polish: "Polish"
+      Portuguese: "Portuguese"
+      Punjabi: "Punjabi"
+      Eastern Panjabi: "Punjabi"
+      Romanian: "Romanian"
+      Russian: "Russian"
+      Sanskrit: "Sanskrit"
+      Scottish Gaelic: "Scottish Gaelic"
+      Serbian: "Serbian"
+      Sindhi: "Sindhi"
+      Sinhala: "Sinhala"
+      Slovak: "Slovak"
+      Slovenian: "Slovenian"
+      Somali: "Somali"
+      Spanish: "Spanish"
+      Sundanese: "Sundanese"
+      Swahili: "Swahili"
+      Swedish: "Swedish"
+      Tagalog: "Filipino"
+      Tajik: "Tajik"
+      Tamil: "Tamil"
+      Tatar: "Tatar"
+      Telugu: "Telugu"
+      Thai: "Thai"
+      Tibetan: "Tibetan"
+      Turkish: "Turkish"
+      Turkmen: "Turkmen"
+      Ukrainian: "Ukrainian"
+      Urdu: "Urdu"
+      Uyghur: "Uyghur"
+      Uzbek: "Uzbek"
+      Vietnamese: "Vietnamese"
+      Waray: "Waray"
+      Welsh: "Welsh"
+      Yiddish: "Yiddish"
+      Yue Chinese: "Cantonese"
+    target: *hy_languages
+    target_zh:
+      Afrikaans: 南非荷兰语
+      Albanian: 阿尔巴尼亚语
+      Amharic: 阿姆哈拉语
+      Arabic: 阿拉伯语
+      Armenian: 亚美尼亚语
+      Assamese: 阿萨姆语
+      Azerbaijani: 阿塞拜疆语
+      Bashkir: 巴什基尔语
+      Basque: 巴斯克语
+      Belarusian: 白俄罗斯语
+      Bengali: 孟加拉语
+      Bulgarian: 保加利亚语
+      Burmese: 缅甸语
+      Catalan: 加泰罗尼亚语
+      Cebuano: 宿务语
+      Central Kurdish (Sorani): 中库尔德语
+      Chinese Simplified: 中文
+      Chinese Traditional: 繁体中文
+      Croatian: 克罗地亚语
+      Czech: 捷克语
+      Danish: 丹麦语
+      Dutch: 荷兰语
+      English: 英语
+      Esperanto: 世界语
+      Estonian: 爱沙尼亚语
+      Filipino: 菲律宾语
+      Finnish: 芬兰语
+      French: 法语
+      Galician: 加利西亚语
+      Georgian: 格鲁吉亚语
+      German: 德语
+      Greek: 希腊语
+      Gujarati: 古吉拉特语
+      Haitian Creole: 海地克里奥尔语
+      Haitian creole: 海地克里奥尔语
+      Hebrew: 希伯来语
+      Hindi: 印地语
+      Hungarian: 匈牙利语
+      Icelandic: 冰岛语
+      Indonesian: 印尼语
+      Irish: 爱尔兰语
+      Italian: 意大利语
+      Japanese: 日语
+      Javanese: 爪哇语
+      Kannada: 卡纳达语
+      Kazakh: 西里尔哈萨克语
+      Khmer: 高棉语
+      Kiswahili: 斯瓦希里语
+      Korean: 韩语
+      Kurdish: 库尔德语
+      Kyrgyz: 吉尔吉斯语
+      Lao: 老挝语
+      Latvian: 拉脱维亚语
+      Lithuanian: 立陶宛语
+      Luxembourgish: 卢森堡语
+      Macedonian: 马其顿语
+      Malagasy: 马达加斯加语
+      Malay: 马来语
+      Malayalam: 马拉雅拉姆语
+      Maltese: 马耳他语
+      Marathi: 马拉地语
+      Mongolian: 西里尔蒙古语
+      Myanmar: 缅甸语
+      Nepali: 尼泊尔语
+      Norwegian: 挪威语
+      Norwegian Nynorsk: 新挪威语
+      Nynorsk: 新挪威语
+      Odia: 奥里亚语
+      Pashto: 普什图语
+      Persian: 波斯语
+      Persian/Farsi: 波斯语
+      Polish: 波兰语
+      Portuguese: 葡萄牙语
+      Punjabi: 旁遮普语
+      Eastern Panjabi: 旁遮普语
+      Romanian: 罗马尼亚语
+      Russian: 俄语
+      Sanskrit: 梵语
+      Scottish Gaelic: 苏格兰盖尔语
+      Serbian: 塞尔维亚语
+      Sindhi: 信德语
+      Sinhala: 僧伽罗语
+      Slovak: 斯洛伐克语
+      Slovenian: 斯洛文尼亚语
+      Somali: 索马里语
+      Spanish: 西班牙语
+      Sundanese: 巽他语
+      Swahili: 斯瓦希里语
+      Swedish: 瑞典语
+      Tagalog: 菲律宾语
+      Tajik: 塔吉克语
+      Tamil: 泰米尔语
+      Tatar: 鞑靼语
+      Telugu: 泰卢固语
+      Thai: 泰语
+      Tibetan: 藏语
+      Turkish: 土耳其语
+      Turkmen: 土库曼语
+      Ukrainian: 乌克兰语
+      Urdu: 乌尔都语
+      Uyghur: 维吾尔语
+      Uzbek: 乌兹别克语
+      Vietnamese: 越南语
+      Waray: 瓦瑞语
+      Welsh: 威尔士语
+      Yiddish: 意第绪语
+      Yue Chinese: 粤语
+  plamo-3-translate-0.8b:
+    source: &plamo_languages
+      Arabic: "ar"
+      Armenian: "hy"
+      Azerbaijani: "az"
+      Basque: "eu"
+      Belarusian: "be"
+      Bengali: "bn"
+      Bulgarian: "bg"
+      Burmese: "my"
+      Catalan: "ca"
+      Cebuano: "ceb"
+      Chinese Simplified: "zh-hans"
+      Chinese Traditional: "zh-hant"
+      Croatian: "hr"
+      Dutch: "nl"
+      English: "en"
+      Estonian: "et"
+      Filipino: "tl"
+      French: "fr"
+      Georgian: "ka"
+      German: "de"
+      Gujarati: "gu"
+      Hebrew: "he"
+      Hindi: "hi"
+      Hungarian: "hu"
+      Indonesian: "id"
+      Italian: "it"
+      Japanese: "ja"
+      Javanese: "jv"
+      Kazakh: "kk"
+      Khmer: "km"
+      Kiswahili: "sw"
+      Korean: "ko"
+      Latvian: "lv"
+      Lithuanian: "lt"
+      Malay: "ms"
+      Malayalam: "ml"
+      Marathi: "mr"
+      Myanmar: "my"
+      Nepali: "ne"
+      Persian: "fa"
+      Persian/Farsi: "fa"
+      Polish: "pl"
+      Punjabi: "pa"
+      Eastern Panjabi: "pa"
+      Russian: "ru"
+      Serbian: "sr"
+      Sinhala: "si"
+      Slovak: "sk"
+      Slovenian: "sl"
+      Spanish: "es"
+      Swahili: "sw"
+      Tagalog: "tl"
+      Tamil: "ta"
+      Telugu: "te"
+      Thai: "th"
+      Urdu: "ur"
+      Uzbek: "uz"
+      Vietnamese: "vi"
+    target: *plamo_languages

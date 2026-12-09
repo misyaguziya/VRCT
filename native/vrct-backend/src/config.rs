@@ -231,6 +231,7 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
         "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
+        "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
         "SELECTED_SPEECH_DEVICE" => in_list("SELECTABLE_SPEECH_DEVICE_LIST"),
         "SELECTED_PLAMO_MODEL" => in_populated("SELECTABLE_PLAMO_MODEL_LIST"),
         "SELECTED_GEMINI_MODEL" => in_populated("SELECTABLE_GEMINI_MODEL_LIST"),
@@ -767,6 +768,27 @@ mod tests {
             transcription_lang: json!({"Japanese": {"Japan": {"Google": "ja-JP"}}, "English": {"United States": {"Google": "en-US"}}}),
             new_token: || "token".into(),
         }
+    }
+
+    #[test]
+    fn offline_engine_and_model_survive_config_reload() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-offline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config::new(env(&dir));
+        let engines = config.get("SELECTED_TRANSLATION_ENGINES");
+        let mut obsolete = engines.clone();
+        obsolete["1"] = json!("LlamaCpp");
+        config.set("SELECTED_TRANSLATION_ENGINES", obsolete).unwrap();
+        assert_eq!(config.get("SELECTED_TRANSLATION_ENGINES"), engines);
+        for id in ["hy-mt3-1.8b", ""] {
+            config.set("SELECTED_LLAMA_MODEL", json!(id)).unwrap();
+            config.save_to_file().unwrap();
+            let restored = Config::new(env(&dir));
+            restored.load();
+            assert_eq!(restored.get("SELECTED_LLAMA_MODEL"), id);
+            assert_eq!(restored.get("SELECTED_TRANSLATION_ENGINES"), engines);
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

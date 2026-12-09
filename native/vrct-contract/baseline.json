@@ -4200,6 +4200,87 @@
       "rule": "exact",
       "expect_status": null,
       "pushes": false
+    },
+    {
+      "name": "get selectable_llama_weight_type_dict",
+      "endpoint": "/get/data/selectable_llama_weight_type_dict",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_llama_models",
+      "endpoint": "/get/data/selectable_llama_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selected_llama_model",
+      "endpoint": "/get/data/selected_llama_model",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get llama_server_state",
+      "endpoint": "/get/data/llama_server_state",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "select the local GGUF with translation off",
+      "endpoint": "/set/data/selected_llama_model",
+      "data": "hy-mt3-1.8b",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "enable GGUF translation without loading CTranslate2",
+      "endpoint": "/set/enable/translation",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "disable translation with the GGUF still selected",
+      "endpoint": "/set/disable/translation",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore the CTranslate2 selection",
+      "endpoint": "/set/data/selected_llama_model",
+      "data": "",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "clearing the GGUF stops its server",
+      "endpoint": "/get/data/llama_server_state",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
     }
   ],
   "init": {
@@ -5141,6 +5222,19 @@
       "cpu"
     ],
     "/get/data/selected_speech_device": "auto",
+    "/get/data/selectable_llama_models": [
+      "hy-mt3-1.8b",
+      "plamo-3-translate-0.8b"
+    ],
+    "/get/data/selectable_llama_weight_type_dict": {
+      "hy-mt3-1.8b": false,
+      "plamo-3-translate-0.8b": false
+    },
+    "/get/data/selected_llama_model": "",
+    "/get/data/llama_server_state": {
+      "state": "stopped",
+      "reason": null
+    },
     "/get/data/model_catalog": [
       {
         "id": "tiny",
@@ -5355,6 +5449,20 @@
           "Vietnamese",
           "Chinese Simplified"
         ]
+      },
+      {
+        "id": "hy-mt3-1.8b",
+        "family": "llama",
+        "size": 1348432160,
+        "license": "Apache-2.0",
+        "repo": "tencent/Hy-MT3-1.8B-GGUF"
+      },
+      {
+        "id": "plamo-3-translate-0.8b",
+        "family": "llama",
+        "size": 573126848,
+        "license": "PLaMo Community License",
+        "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
       }
     ],
     "/get/data/model_list": [
@@ -12506,6 +12614,20 @@
             "Vietnamese",
             "Chinese Simplified"
           ]
+        },
+        {
+          "id": "hy-mt3-1.8b",
+          "family": "llama",
+          "size": 1348432160,
+          "license": "Apache-2.0",
+          "repo": "tencent/Hy-MT3-1.8B-GGUF"
+        },
+        {
+          "id": "plamo-3-translate-0.8b",
+          "family": "llama",
+          "size": 573126848,
+          "license": "PLaMo Community License",
+          "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
         }
       ],
       "pushes": [],
@@ -12660,6 +12782,111 @@
       "endpoint": "/set/data/hf_endpoint",
       "status": 200,
       "result": "https://huggingface.co",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_llama_weight_type_dict",
+      "endpoint": "/get/data/selectable_llama_weight_type_dict",
+      "status": 200,
+      "result": {
+        "hy-mt3-1.8b": false,
+        "plamo-3-translate-0.8b": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_llama_models",
+      "endpoint": "/get/data/selectable_llama_models",
+      "status": 200,
+      "result": [
+        "hy-mt3-1.8b",
+        "plamo-3-translate-0.8b"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selected_llama_model",
+      "endpoint": "/get/data/selected_llama_model",
+      "status": 200,
+      "result": "",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get llama_server_state",
+      "endpoint": "/get/data/llama_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "select the local GGUF with translation off",
+      "endpoint": "/set/data/selected_llama_model",
+      "status": 200,
+      "result": "hy-mt3-1.8b",
+      "pushes": [
+        "/run/selected_translation_engines",
+        "/run/translation_engines",
+        "/run/selectable_language_list"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "enable GGUF translation without loading CTranslate2",
+      "endpoint": "/set/enable/translation",
+      "status": 200,
+      "result": true,
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/error_llama_server"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "disable translation with the GGUF still selected",
+      "endpoint": "/set/disable/translation",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore the CTranslate2 selection",
+      "endpoint": "/set/data/selected_llama_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/selected_translation_engines",
+        "/run/translation_engines",
+        "/run/selectable_language_list"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "clearing the GGUF stops its server",
+      "endpoint": "/get/data/llama_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0

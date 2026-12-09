@@ -36,7 +36,8 @@ pub fn translation_engines(app: &App) -> Result<Vec<String>> {
     let your_language = at(your, "1")?;
     for t in target.as_object().into_iter().flat_map(|m| m.values()) {
         if your_language["language"] == t["language"] && t["enable"] == json!(true) {
-            engines = if at(&status, "CTranslate2")? == &json!(true) { vec!["CTranslate2".into()] } else { vec![] };
+            engines.retain(|engine| engine == "CTranslate2");
+            break;
         }
     }
     Ok(engines)
@@ -80,6 +81,16 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
     }
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
     app.run(200, "translation_engines", json!(selectable))
+}
+
+/// A change to either offline model can change the available engine and language choices.
+pub(super) fn offline_model_changed(app: &App) -> Result<()> {
+    let ct2 = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
+    let installed = app.config.get("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT")[&ct2] == true;
+    let available = installed || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
+    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "CTranslate2", json!(available));
+    update_translation_engine_and_engine_list(app)?;
+    app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))
 }
 
 /// fallbackUnsupportedLanguagesForEngine: the tab's languages `engine` cannot speak back to a

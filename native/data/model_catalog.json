@@ -308,6 +308,30 @@
       "files": [
         {"path": "cohere-transcribe-456M-v2.0-Q8_0.gguf", "size": 493259520, "sha256": "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672"}
       ]
+    },
+    {
+      "id": "hy-mt3-1.8b",
+      "family": "llama",
+      "languages": "hy-mt3-1.8b",
+      "prompt_style": "hy",
+      "license": "Apache-2.0",
+      "repo": "tencent/Hy-MT3-1.8B-GGUF",
+      "revision": "02969629feae5b30a9c084179517a5de188f8862",
+      "files": [
+        {"path": "Hy-MT3-1.8B-Q4_K_M.gguf", "size": 1348432160, "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942"}
+      ]
+    },
+    {
+      "id": "plamo-3-translate-0.8b",
+      "family": "llama",
+      "languages": "plamo-3-translate-0.8b",
+      "prompt_style": "plamo",
+      "license": "PLaMo Community License",
+      "repo": "pfnet/plamo-3-translate-0.8b-GGUF",
+      "revision": "7de4409f84a9d70e3a5e87b81e84883d49f77b58",
+      "files": [
+        {"path": "plamo-3-translate-0.8b-Q4_K_M.gguf", "size": 573126848, "sha256": "70891ec70dc7ab4205745a38307867c2881b99239f20327927633abfe4bc9ec6"}
+      ]
     }
   ]
 }
