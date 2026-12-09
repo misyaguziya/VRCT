@@ -87,7 +87,6 @@ Initial setup, basic functions, and other features are also described.
 
 ## Author
 - [みしゃ(misyaguzi)](https://github.com/misyaguziya) (Main Development)
-- [しいな(Shiina_12siy)](https://twitter.com/Shiina_12siy) (UI/UX, UI multilingual support)
 - [レラ](https://github.com/soumt-r) (Technical Advisor)
 - [どね](https://twitter.com/done_vrc) (Logo Design)
 
