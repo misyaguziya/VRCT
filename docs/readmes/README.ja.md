@@ -87,7 +87,6 @@ VRCTはあなたの会話を以下でサポートをします。
 
 ## Author
 - [みしゃ(misyaguzi)](https://github.com/misyaguziya) (メイン開発)
-- [しいな(Shiina_12siy)](https://twitter.com/Shiina_12siy) (UI/UX, UI多言語対応)
 - [レラ](https://github.com/soumt-r) (テクニカルサポート)
 - [どね](https://twitter.com/done_vrc) (ロゴデザイン)
 
