@@ -102,6 +102,9 @@ export const whisper_weight_type_status = [
 
 export const speech_weight_type_status = [
     { id: "haas-ja-v1.0", capacity: "626MB"},
+    { id: "cohere-transcribe-2.0", capacity: "2.29GB"},
+    { id: "cohere-transcribe-2.0-q4k", capacity: "1.22GB"},
+    { id: "cohere-transcribe-2.0-nano", capacity: "493MB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
 

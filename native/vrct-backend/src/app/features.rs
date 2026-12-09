@@ -1110,7 +1110,7 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 18);
+        assert_eq!(catalog.as_array().unwrap().len(), 19);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
@@ -1119,6 +1119,12 @@ mod tests {
         assert_eq!((cohere["family"].clone(), cohere["license"].clone(), cohere["size"].clone()),
                    (json!("speech"), json!("Apache-2.0"), json!(2_294_619_296_u64)));
         assert_eq!(cohere["languages"].as_array().unwrap().len(), 14);
+        let cohere_q4k = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-q4k").unwrap();
+        assert_eq!((cohere_q4k["family"].clone(), cohere_q4k["license"].clone(), cohere_q4k["size"].clone()),
+                   (json!("speech"), json!("Apache-2.0"), json!(1_223_161_888_u64)));
+        assert_eq!(cohere_q4k["languages"].as_array().unwrap().len(), 14);
+        let cohere_nano = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-nano").unwrap();
+        assert_eq!((cohere_nano["family"].clone(), cohere_nano["size"].clone()), (json!("speech"), json!(493_259_520_u64)));
         assert!(nllb.get("languages").is_none());
     }
 

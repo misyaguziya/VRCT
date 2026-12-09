@@ -46,7 +46,7 @@ ASR_ENGINES = {
     "qwen3-asr-0.6b": ("speech", "models/Qwen3-ASR-0.6B-Q8_0.gguf", LANGS),
     "qwen3-asr-1.7b": ("speech", "models/Qwen3-ASR-1.7B-Q8_0.gguf", LANGS),
     "cohere-transcribe-2.0": ("speech", "models/cohere-transcribe-2.1B-v2.0-Q8_0.gguf", LANGS),
-    "cohere-transcribe-2.0-q4": ("speech", "models/cohere-transcribe-2.1B-v2.0-Q4_K.gguf", LANGS),
+    "cohere-transcribe-2.0-q4k": ("speech", "models/cohere-transcribe-2.1B-v2.0-Q4_K.gguf", LANGS),
     "cohere-transcribe-2.0-nano": ("speech", "models/cohere-transcribe-456M-v2.0-Q8_0.gguf", LANGS),
     "parakeet-ja": ("speech", "models/parakeet-tdt_ctc-0.6B-ja-Q8_0.gguf", ["ja"]),
     "reazonspeech-v2": ("speech", "models/reazonspeech-nemo-619M-v2-Q8_0.gguf", ["ja"]),

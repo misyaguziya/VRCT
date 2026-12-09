@@ -284,6 +284,19 @@
       ]
     },
     {
+      "id": "cohere-transcribe-2.0-q4k",
+      "family": "speech",
+      "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
+      "speech_name": "Cohere Transcribe 2.0",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+      "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
+      "files": [
+        {"path": "cohere-transcribe-2.1B-v2.0-Q4_K.gguf", "size": 1223161888, "sha256": "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2"}
+      ]
+    },
+    {
       "id": "cohere-transcribe-2.0-nano",
       "family": "speech",
       "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],

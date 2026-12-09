@@ -354,6 +354,9 @@ config_page:
             traits:
                 ja_fast: "Japanese only, fast"
                 multilingual: "{{count}} languages"
+                cohere_q8: "{{count}} languages · Q8_0 · ~2.9 GB VRAM"
+                cohere_q4k: "{{count}} languages · Q4_K · ~1.8 GB VRAM"
+                cohere_nano: "Nano · {{count}} languages · Q8_0 · ~1.0 GB VRAM"
             row:
                 used: "Language in use"
                 unused: "Language not in use now"

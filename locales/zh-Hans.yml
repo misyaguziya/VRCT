@@ -354,6 +354,9 @@ config_page:
             traits:
                 ja_fast: "仅限日语・高速"
                 multilingual: "{{count}} 种语言"
+                cohere_q8: "{{count}} 种语言 · Q8_0 · 显存约 2.9GB"
+                cohere_q4k: "{{count}} 种语言 · Q4_K · 显存约 1.8GB"
+                cohere_nano: "Nano · {{count}} 种语言 · Q8_0 · 显存约 1.0GB"
             row:
                 used: "使用中的语言"
                 unused: "当前未使用的语言"

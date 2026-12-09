@@ -32,6 +32,9 @@ export const speechModelChoices = (supportedIds, weights) => {
 const speechModelNames = {
     "haas-ja-v1.0": { name: "Haas-ja v1.0", trait: "ja_fast" },
     "qwen3-asr-1.7b": { name: "Qwen3-ASR 1.7B", trait: "multilingual" },
+    "cohere-transcribe-2.0": { name: "Cohere Transcribe 2.0 Q8_0", trait: "cohere_q8" },
+    "cohere-transcribe-2.0-q4k": { name: "Cohere Transcribe 2.0 Q4_K", trait: "cohere_q4k" },
+    "cohere-transcribe-2.0-nano": { name: "Cohere Transcribe 2.0 Nano Q8_0", trait: "cohere_nano" },
 };
 export const speechModelInfo = (id, languageCount = 0) => {
     const known = speechModelNames[id];

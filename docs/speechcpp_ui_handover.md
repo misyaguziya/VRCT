@@ -1,18 +1,21 @@
 # speech.cpp（言語ごとの音声認識）の UI の引き継ぎ資料
 
 2026-12-09 時点の `rust-full-backend` では、設定画面から言語ごとに speech.cpp の認識モデルを選べる。
-**speech.cpp v0.15.0 のカタログに Haas-ja v1.0、Qwen3-ASR 1.7B、Cohere Transcribe 2.0、Cohere Transcribe 2.0 Nano がある。** 既定の割り当ては空（`{}`）で、割り当てのない言語は「音声認識」で選んだエンジンが処理する。
+**speech.cpp v0.15.0 のカタログに Haas-ja v1.0、Qwen3-ASR 1.7B、Cohere Transcribe 2.0 の Q8_0・Q4_K、Nano Q8_0 がある。** 既定の割り当ては空（`{}`）で、割り当てのない言語は「音声認識」で選んだエンジンが処理する。
 
 モデル管理の共通仕様は[モデルカタログの引き継ぎ資料](model_catalog_ui_handover.md)、採用までの調査は[設計資料の P5 節](rust_next_design_2026-11-15.md)と[音声認識の比較結果](p5_engine_eval_vrchat_2026-12-01.md)を参照。
 
 ## 1. 対応モデルと設定手順
 
-| モデル | カタログ ID | VRCT で割り当てられる言語 | ダウンロード容量 |
-|---|---|---|---|
-| Haas-ja v1.0 | `haas-ja-v1.0` | 日本語 | 約 626 MiB |
-| Qwen3-ASR 1.7B | `qwen3-asr-1.7b` | 日本語・英語を含む 28 言語 | 約 2.18 GB |
-| Cohere Transcribe 2.0 | `cohere-transcribe-2.0` | 日本語・英語を含む 14 言語 | 約 2.29 GB |
-| Cohere Transcribe 2.0 Nano | `cohere-transcribe-2.0-nano` | 日本語・英語を含む 14 言語 | 約 493 MB |
+| モデル | カタログ ID | VRCT で割り当てられる言語 | ダウンロード容量 | VRAM 増分の目安 |
+|---|---|---|---|---|
+| Haas-ja v1.0 | `haas-ja-v1.0` | 日本語 | 約 626 MiB | — |
+| Qwen3-ASR 1.7B | `qwen3-asr-1.7b` | 日本語・英語を含む 28 言語 | 約 2.18 GB | — |
+| Cohere Transcribe 2.0 Q8_0 | `cohere-transcribe-2.0` | 日本語・英語を含む 14 言語 | 約 2.29 GB | 約 2.9 GB |
+| Cohere Transcribe 2.0 Q4_K | `cohere-transcribe-2.0-q4k` | 日本語・英語を含む 14 言語 | 約 1.22 GB | 約 1.8 GB |
+| Cohere Transcribe 2.0 Nano Q8_0 | `cohere-transcribe-2.0-nano` | 日本語・英語を含む 14 言語 | 約 493 MB | 約 1.0 GB |
+
+VRAM は `docs/p5_engine_eval_cohere_2026-12-09.md` で測った、モデル起動直前との差分の目安。
 
 Cohere の対応言語は Arabic、German、Greek、English、Spanish、French、Italian、Japanese、Korean、Dutch、Polish、Portuguese、Vietnamese、Chinese Simplified。短い発話の精度を保つため、割り当て先の言語をリクエストに送る。
 

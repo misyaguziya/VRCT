@@ -216,6 +216,7 @@
     "haas-ja-v1.0",
     "qwen3-asr-1.7b",
     "cohere-transcribe-2.0",
+    "cohere-transcribe-2.0-q4k",
     "cohere-transcribe-2.0-nano"
    ]
   },
@@ -497,6 +498,7 @@
     "haas-ja-v1.0": false,
     "qwen3-asr-1.7b": false,
     "cohere-transcribe-2.0": false,
+    "cohere-transcribe-2.0-q4k": false,
     "cohere-transcribe-2.0-nano": false
    }
   },

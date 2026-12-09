@@ -4,6 +4,7 @@ import {
     usedSpeechLanguages, speechRowLanguages, addableSpeechLanguages, speechModelChoices, speechModelInfo,
     resolvePendingSpeech, speechRowStatus, speechAssignedLanguages,
 } from "./usedSpeechLanguages.js";
+import { speech_weight_type_status } from "../../ui_configs.js";
 
 const slot = (language, enable = true) => ({ language, country: "x", enable });
 
@@ -44,6 +45,24 @@ test("model info uses the known name and falls back to the id", () => {
     assert.equal(speechModelInfo("haas-ja-v1.0", 1).trait, "ja_fast");
     assert.deepEqual(speechModelInfo("new-model", 1), { name: "new-model", trait: null, count: 1 });
     assert.equal(speechModelInfo("new-model", 5).trait, "multilingual");
+});
+
+test("Cohere models have distinct names, traits, and download sizes", () => {
+    assert.deepEqual([
+        speechModelInfo("cohere-transcribe-2.0", 14),
+        speechModelInfo("cohere-transcribe-2.0-q4k", 14),
+        speechModelInfo("cohere-transcribe-2.0-nano", 14),
+    ].map(({ name, trait }) => [name, trait]), [
+        ["Cohere Transcribe 2.0 Q8_0", "cohere_q8"],
+        ["Cohere Transcribe 2.0 Q4_K", "cohere_q4k"],
+        ["Cohere Transcribe 2.0 Nano Q8_0", "cohere_nano"],
+    ]);
+    const capacities = Object.fromEntries(speech_weight_type_status.map(({ id, capacity }) => [id, capacity]));
+    assert.deepEqual([
+        capacities["cohere-transcribe-2.0"],
+        capacities["cohere-transcribe-2.0-q4k"],
+        capacities["cohere-transcribe-2.0-nano"],
+    ], ["2.29GB", "1.22GB", "493MB"]);
 });
 
 test("pending: installed becomes a whole-object assignment, others wait or drop", () => {
