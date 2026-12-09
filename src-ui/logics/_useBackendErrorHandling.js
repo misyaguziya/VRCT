@@ -143,6 +143,13 @@ export const _useBackendErrorHandling = () => {
                 showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
                 return;
             }
+            case "TRANSLATION_LLAMA_UNAVAILABLE": {
+                // llama.cpp のオフライン翻訳が使えない (理由は設定の翻訳タブにも出る)
+                const reason = result?.details?.reason;
+                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                showNotification_Error(is_known_reason ? t(`common_error.llama_unavailable_${reason}`) : message, { category_id: error_code });
+                return;
+            }
             case "TRANSCRIPTION_SEND_DISABLED_VRAM":
                 updateTranscriptionSendStatus(data);
                 showNotification_Error(message, { category_id: error_code });
@@ -186,6 +193,9 @@ export const _useBackendErrorHandling = () => {
                 return;
             case "WEIGHT_SPEECH_DOWNLOAD":
                 showNotification_Error(t("common_error.failed_download_weight_speech"), { category_id: error_code });
+                return;
+            case "WEIGHT_LLAMA_DOWNLOAD":
+                showNotification_Error(t("common_error.failed_download_weight_llama"), { category_id: error_code });
                 return;
 
             // ============================================================================

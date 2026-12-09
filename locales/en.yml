@@ -16,6 +16,10 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 weight download error."
     failed_download_weight_whisper: "Whisper weight download error."
     failed_download_weight_speech: "speech.cpp model download error."
+    failed_download_weight_llama: "llama.cpp model download error."
+    llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
+    llama_unavailable_start_failed: "Offline translation (llama.cpp) could not be started. Try setting the AI translation device to CPU."
+    llama_unavailable_crashed: "Offline translation (llama.cpp) stopped and could not be restarted."
     speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so the selected engine is used."
     speech_unavailable_start_failed: "speech.cpp could not be started. The selected engine is used instead."
     speech_unavailable_crashed: "speech.cpp stopped. Continuing with the selected engine."
@@ -217,6 +221,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI Compatible"
 
+        offline_model:
+            label: "Offline Translation Model"
+            desc: "Translates on this PC without the internet."
+            groups:
+                quality: "High accuracy (GPU recommended)"
+                light: "Light (fast on CPU)"
+            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
+            option_downloading: "{{label}} (downloading)"
+            state:
+                stopped: "Starts when translation is needed"
+                starting: "Starting…"
+                ready: "Ready"
+            reason:
+                model_missing: "Not downloaded"
+                start_failed: "Could not start (try CPU as the device)"
+                crashed: "Stopped unexpectedly"
+                unknown: "Not available"
+            plamo_desc: "This translation uses PLaMo 3 Translate by Preferred Networks, under the PLaMo Community License."
+            manage_models:
+                label: "Offline translation models"
+                desc: "Download, cancel and delete models and check their sizes in the Models tab."
         ctranslate2_weight_type:
             label: "CTranslate2 Model"
             desc: "You can choose the translation model when using the CTranslate2 translation engine."
@@ -401,6 +426,7 @@ config_page:
         whisper_models: "Transcription (Whisper) models"
         speech_models: "speech.cpp models"
         ctranslate2_models: "Translation (CTranslate2) models"
+        offline_translation_models: "Translation models (offline)"
         in_use: "In use"
         downloaded: "Downloaded"
         not_downloaded: "Not downloaded"

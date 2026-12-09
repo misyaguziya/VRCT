@@ -16,6 +16,10 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 モデルのダウンロードに失敗しました。"
     failed_download_weight_whisper: "Whisper モデルのダウンロードに失敗しました。"
     failed_download_weight_speech: "speech.cpp モデルのダウンロードに失敗しました。"
+    failed_download_weight_llama: "llama.cpp モデルのダウンロードに失敗しました。"
+    llama_unavailable_model_missing: "オフライン翻訳のモデルが取得されていません。設定の「モデル」で取得してください。"
+    llama_unavailable_start_failed: "オフライン翻訳（llama.cpp）を起動できませんでした。AI翻訳の処理デバイスを CPU にすると直ることがあります。"
+    llama_unavailable_crashed: "オフライン翻訳（llama.cpp）が停止し、起動し直せませんでした。"
     speech_unavailable_model_missing: "speech.cpp のモデルが取得されていないため、選んでいるエンジンで認識します。"
     speech_unavailable_start_failed: "speech.cpp を起動できませんでした。選んでいるエンジンで認識します。"
     speech_unavailable_crashed: "speech.cpp が停止しました。選んでいるエンジンで続けています。"
@@ -217,6 +221,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 互換"
 
+        offline_model:
+            label: "オフライン翻訳のモデル"
+            desc: "インターネットを使わずに、この PC で翻訳します。"
+            groups:
+                quality: "高精度（GPU 推奨）"
+                light: "軽い（CPU でも速い）"
+            option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
+            option_downloading: "{{label}}（取得中）"
+            state:
+                stopped: "翻訳が必要になると起動します"
+                starting: "起動中…"
+                ready: "使用できます"
+            reason:
+                model_missing: "モデルが未取得です"
+                start_failed: "起動できませんでした（処理デバイスを CPU にすると直ることがあります）"
+                crashed: "停止しました"
+                unknown: "使用できません"
+            plamo_desc: "この翻訳には Preferred Networks の PLaMo 3 Translate を、PLaMo Community License のもとで使っています。"
+            manage_models:
+                label: "オフライン翻訳のモデル管理"
+                desc: "モデルの取得・中止・削除と容量の確認は「モデル」タブで行えます。"
         ctranslate2_weight_type:
             label: "CTranslate2 のモデルタイプ"
             desc: "翻訳エンジン「CTranslate2」で翻訳する際に、使用する翻訳モデルを選択できます。"
@@ -401,6 +426,7 @@ config_page:
         whisper_models: "音声認識モデル（Whisper）"
         speech_models: "speech.cpp のモデル"
         ctranslate2_models: "翻訳モデル（CTranslate2）"
+        offline_translation_models: "翻訳モデル（オフライン）"
         in_use: "使用中"
         downloaded: "ダウンロード済み"
         not_downloaded: "未ダウンロード"

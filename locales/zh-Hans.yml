@@ -16,6 +16,10 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 模型下载失败。"
     failed_download_weight_whisper: "Whisper 模型下载失败。"
     failed_download_weight_speech: "speech.cpp 模型下载失败。"
+    failed_download_weight_llama: "llama.cpp 模型下载失败。"
+    llama_unavailable_model_missing: "尚未下载离线翻译模型。请在设置的“模型”中下载。"
+    llama_unavailable_start_failed: "无法启动离线翻译（llama.cpp）。将 AI 翻译的处理设备改为 CPU 可能会解决。"
+    llama_unavailable_crashed: "离线翻译（llama.cpp）已停止，且无法重新启动。"
     speech_unavailable_model_missing: "尚未下载 speech.cpp 模型，因此使用所选引擎进行识别。"
     speech_unavailable_start_failed: "无法启动 speech.cpp，将使用所选引擎进行识别。"
     speech_unavailable_crashed: "speech.cpp 已停止，正在使用所选引擎继续。"
@@ -217,6 +221,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 兼容"
 
+        offline_model:
+            label: "离线翻译模型"
+            desc: "无需联网，在此电脑上翻译。"
+            groups:
+                quality: "高精度（推荐 GPU）"
+                light: "轻量（CPU 上也很快）"
+            option_not_installed: "{{label}}（未下载 {{size}}，选择即下载）"
+            option_downloading: "{{label}}（下载中）"
+            state:
+                stopped: "需要翻译时启动"
+                starting: "启动中…"
+                ready: "可以使用"
+            reason:
+                model_missing: "模型未下载"
+                start_failed: "无法启动（可尝试将处理设备改为 CPU）"
+                crashed: "已停止"
+                unknown: "无法使用"
+            plamo_desc: "此翻译依据 PLaMo Community License 使用 Preferred Networks 的 PLaMo 3 Translate。"
+            manage_models:
+                label: "离线翻译模型管理"
+                desc: "可在“模型”标签页下载、取消、删除模型并查看大小。"
         ctranslate2_weight_type:
             label: "选择离线翻译模型"
             desc: "可以选择用于离线翻译的翻译模型"
@@ -401,6 +426,7 @@ config_page:
         whisper_models: "语音识别模型（Whisper）"
         speech_models: "speech.cpp 模型"
         ctranslate2_models: "翻译模型（CTranslate2）"
+        offline_translation_models: "翻译模型（离线）"
         in_use: "使用中"
         downloaded: "已下载"
         not_downloaded: "未下载"

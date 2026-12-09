@@ -6,6 +6,7 @@ import {
     ctranslate2_weight_type_status,
     whisper_weight_type_status,
     speech_weight_type_status,
+    llama_weight_type_status,
     ui_configs,
 } from "@ui_configs";
 
@@ -218,6 +219,40 @@ export const SETTINGS_ARRAY = [
         ui_template_id: "select",
         logics_template_id: "get_set",
         base_endpoint_name: "selected_ctranslate2_weight_type",
+    },
+    // llama.cpp offline translation. An empty selection means CTranslate2.
+    {
+        Category: "Translation",
+        Base_Name: "LlamaWeightTypeStatus",
+        default_value: llama_weight_type_status,
+        ui_template_id: "list",
+        logics_template_id: "weight_download_status",
+        base_endpoint_name: "llama_weight",
+    },
+    {
+        Category: "Translation",
+        Base_Name: "SelectedLlamaModel",
+        default_value: "",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "selected_llama_model",
+    },
+    {
+        Category: "Translation",
+        Base_Name: "SelectableLlamaModels",
+        default_value: [],
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "selectable_llama_models",
+    },
+    {
+        Category: "Translation",
+        Base_Name: "LlamaServerState",
+        default_value: { state: "stopped", reason: null },
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        add_endpoint_run_array: ["from_backend"],
+        base_endpoint_name: "llama_server_state",
     },
     {
         Category: "Translation",

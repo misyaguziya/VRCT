@@ -16,6 +16,10 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 모델 다운로드에 실패했습니다."
     failed_download_weight_whisper: "Whisper 모델 다운로드에 실패했습니다."
     failed_download_weight_speech: "speech.cpp 모델 다운로드에 실패했습니다."
+    failed_download_weight_llama: "llama.cpp 모델 다운로드에 실패했습니다."
+    llama_unavailable_model_missing: "오프라인 번역 모델이 다운로드되지 않았습니다. 설정의 '모델'에서 다운로드하세요."
+    llama_unavailable_start_failed: "오프라인 번역(llama.cpp)을 시작할 수 없습니다. AI 번역 처리 장치를 CPU로 바꾸면 해결될 수 있습니다."
+    llama_unavailable_crashed: "오프라인 번역(llama.cpp)이 중지되었고 다시 시작할 수 없었습니다."
     speech_unavailable_model_missing: "speech.cpp 모델이 다운로드되지 않아 선택한 엔진으로 인식합니다."
     speech_unavailable_start_failed: "speech.cpp를 시작하지 못했습니다. 선택한 엔진으로 인식합니다."
     speech_unavailable_crashed: "speech.cpp가 중지되었습니다. 선택한 엔진으로 계속합니다."
@@ -217,6 +221,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 호환"
 
+        offline_model:
+            label: "오프라인 번역 모델"
+            desc: "인터넷 없이 이 PC에서 번역합니다."
+            groups:
+                quality: "고정밀 (GPU 권장)"
+                light: "가벼움 (CPU에서도 빠름)"
+            option_not_installed: "{{label}} (미다운로드 {{size}}, 선택하면 다운로드)"
+            option_downloading: "{{label}} (다운로드 중)"
+            state:
+                stopped: "번역이 필요할 때 시작됩니다"
+                starting: "시작 중…"
+                ready: "사용 가능"
+            reason:
+                model_missing: "모델이 다운로드되지 않았습니다"
+                start_failed: "시작할 수 없습니다 (처리 장치를 CPU로 바꿔 보세요)"
+                crashed: "중지되었습니다"
+                unknown: "사용할 수 없습니다"
+            plamo_desc: "이 번역은 Preferred Networks의 PLaMo 3 Translate를 PLaMo Community License에 따라 사용합니다."
+            manage_models:
+                label: "오프라인 번역 모델 관리"
+                desc: "모델 다운로드·취소·삭제와 용량 확인은 '모델' 탭에서 할 수 있습니다."
         ctranslate2_weight_type:
             label: "CTranslate2 모델 종류"
             desc: "번역 엔진 'CTranslate2'로 번역할 때 사용할 번역 모델을 선택할 수 있습니다."
@@ -401,6 +426,7 @@ config_page:
         whisper_models: "음성 인식 모델(Whisper)"
         speech_models: "speech.cpp 모델"
         ctranslate2_models: "번역 모델(CTranslate2)"
+        offline_translation_models: "번역 모델 (오프라인)"
         in_use: "사용 중"
         downloaded: "다운로드 완료"
         not_downloaded: "다운로드 안 함"
