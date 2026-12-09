@@ -4995,20 +4995,28 @@
     "/get/data/selected_whisper_weight_type": "base",
     "/get/data/selectable_speech_weight_type_dict": {
       "haas-ja-v1.0": false,
-      "qwen3-asr-1.7b": false
+      "qwen3-asr-1.7b": false,
+      "cohere-transcribe-2.0": false,
+      "cohere-transcribe-2.0-nano": false
     },
     "/get/data/selected_transcription_compute_type": "auto",
     "/get/data/speech_language_models": {},
     "/get/data/selectable_speech_language_models": {
       "Japanese": [
         "haas-ja-v1.0",
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Arabic": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Chinese Simplified": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Czech": [
         "qwen3-asr-1.7b"
@@ -5017,22 +5025,32 @@
         "qwen3-asr-1.7b"
       ],
       "Dutch": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "English": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Finnish": [
         "qwen3-asr-1.7b"
       ],
       "French": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "German": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Greek": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Hindi": [
         "qwen3-asr-1.7b"
@@ -5044,10 +5062,14 @@
         "qwen3-asr-1.7b"
       ],
       "Italian": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Korean": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Macedonian": [
         "qwen3-asr-1.7b"
@@ -5059,10 +5081,14 @@
         "qwen3-asr-1.7b"
       ],
       "Polish": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Portuguese": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Romanian": [
         "qwen3-asr-1.7b"
@@ -5071,7 +5097,9 @@
         "qwen3-asr-1.7b"
       ],
       "Spanish": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ],
       "Swedish": [
         "qwen3-asr-1.7b"
@@ -5083,7 +5111,9 @@
         "qwen3-asr-1.7b"
       ],
       "Vietnamese": [
-        "qwen3-asr-1.7b"
+        "qwen3-asr-1.7b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano"
       ]
     },
     "/get/data/speech_server_state": {
@@ -5240,6 +5270,52 @@
           "Thai",
           "Turkish",
           "Vietnamese"
+        ]
+      },
+      {
+        "id": "cohere-transcribe-2.0",
+        "family": "speech",
+        "size": 2294619296,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+        "languages": [
+          "Arabic",
+          "German",
+          "Greek",
+          "English",
+          "Spanish",
+          "French",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Dutch",
+          "Polish",
+          "Portuguese",
+          "Vietnamese",
+          "Chinese Simplified"
+        ]
+      },
+      {
+        "id": "cohere-transcribe-2.0-nano",
+        "family": "speech",
+        "size": 493259520,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+        "languages": [
+          "Arabic",
+          "German",
+          "Greek",
+          "English",
+          "Spanish",
+          "French",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Dutch",
+          "Polish",
+          "Portuguese",
+          "Vietnamese",
+          "Chinese Simplified"
         ]
       }
     ],
@@ -7055,7 +7131,9 @@
       "status": 200,
       "result": {
         "haas-ja-v1.0": false,
-        "qwen3-asr-1.7b": false
+        "qwen3-asr-1.7b": false,
+        "cohere-transcribe-2.0": false,
+        "cohere-transcribe-2.0-nano": false
       },
       "pushes": [],
       "push_results": [],
@@ -7077,13 +7155,19 @@
       "result": {
         "Japanese": [
           "haas-ja-v1.0",
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Arabic": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Chinese Simplified": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Czech": [
           "qwen3-asr-1.7b"
@@ -7092,22 +7176,32 @@
           "qwen3-asr-1.7b"
         ],
         "Dutch": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "English": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Finnish": [
           "qwen3-asr-1.7b"
         ],
         "French": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "German": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Greek": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Hindi": [
           "qwen3-asr-1.7b"
@@ -7119,10 +7213,14 @@
           "qwen3-asr-1.7b"
         ],
         "Italian": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Korean": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Macedonian": [
           "qwen3-asr-1.7b"
@@ -7134,10 +7232,14 @@
           "qwen3-asr-1.7b"
         ],
         "Polish": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Portuguese": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Romanian": [
           "qwen3-asr-1.7b"
@@ -7146,7 +7248,9 @@
           "qwen3-asr-1.7b"
         ],
         "Spanish": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ],
         "Swedish": [
           "qwen3-asr-1.7b"
@@ -7158,7 +7262,9 @@
           "qwen3-asr-1.7b"
         ],
         "Vietnamese": [
-          "qwen3-asr-1.7b"
+          "qwen3-asr-1.7b",
+          "cohere-transcribe-2.0",
+          "cohere-transcribe-2.0-nano"
         ]
       },
       "pushes": [],
@@ -12277,6 +12383,52 @@
             "Thai",
             "Turkish",
             "Vietnamese"
+          ]
+        },
+        {
+          "id": "cohere-transcribe-2.0",
+          "family": "speech",
+          "size": 2294619296,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+          "languages": [
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese Simplified"
+          ]
+        },
+        {
+          "id": "cohere-transcribe-2.0-nano",
+          "family": "speech",
+          "size": 493259520,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+          "languages": [
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese Simplified"
           ]
         }
       ],

@@ -835,8 +835,10 @@ mod tests {
             assert_eq!(get_speech_language_models_value(&app), json!({"Japanese": HAAS}));
         }
         assert_eq!(set_speech_language_models(&app, None).unwrap().status, 400);
-        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["Japanese"], json!([HAAS, "qwen3-asr-1.7b"]));
-        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["English"], json!(["qwen3-asr-1.7b"]));
+        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["Japanese"],
+                   json!([HAAS, "qwen3-asr-1.7b", "cohere-transcribe-2.0", "cohere-transcribe-2.0-nano"]));
+        assert_eq!(get_selectable_speech_language_models(&app, None).unwrap().result["English"],
+                   json!(["qwen3-asr-1.7b", "cohere-transcribe-2.0", "cohere-transcribe-2.0-nano"]));
         assert_eq!(get_speech_server_state(&app, None).unwrap().result,
                    json!({"state": "stopped", "reason": null, "models": {HAAS: {"state": "stopped", "reason": null}}}));
     }

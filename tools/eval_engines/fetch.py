@@ -13,7 +13,9 @@ import csv
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
+import random
 import shutil
 import struct
 import sys
@@ -24,6 +26,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+NATIVE = REPO / "native"
 CHUNK = 1 << 20
 
 
@@ -158,6 +161,45 @@ def fetch_fleurs(root, spec):
                                    encoding="utf-8")
 
 
+def write_quiet_audio(root):
+    """Copy the existing silence/noise/tone fixtures and add deterministic hum/click/breath cases."""
+    out = root / "data/quiet"
+    out.mkdir(parents=True, exist_ok=True)
+    source = NATIVE / "testdata/whisper/audio"
+    for name in ("silence", "noise", "tone"):
+        shutil.copy2(source / f"{name}.wav", out / f"{name}.wav")
+
+    rate, seconds = 16000, 3
+    rng = random.Random(20261209)
+    samples = [round(2600 * math.sin(2 * math.pi * 60 * i / rate)
+                     + 500 * math.sin(2 * math.pi * 120 * i / rate)) for i in range(rate * seconds)]
+    _write_pcm16_wav(out / "hum.wav", samples, rate)
+
+    samples = [0] * (rate * seconds)
+    for t in (0.25, 0.75, 1.25, 1.75, 2.25, 2.75):
+        at = round(t * rate)
+        for offset, value in enumerate((7000, -5000, 2800, -1200, 500)):
+            samples[at + offset] = value
+    _write_pcm16_wav(out / "click.wav", samples, rate)
+
+    samples = []
+    for i in range(rate * seconds):
+        phase = (i / rate) % 1.0
+        envelope = max(0.0, math.sin(math.pi * phase)) ** 2 if phase < 0.55 else 0.0
+        # A soft, breath-like fricative noise without speech, with three repeated exhalations.
+        samples.append(round(max(-32768, min(32767, rng.gauss(0, 700) * envelope))))
+    _write_pcm16_wav(out / "breath.wav", samples, rate)
+
+
+def _write_pcm16_wav(path, samples, rate):
+    pcm = array.array("h", samples)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True, type=Path, help="where the evaluation files go (outside the repository)")
@@ -172,6 +214,7 @@ def main():
     fetch_whisper(root, manifest["whisper_from_catalog"])
     if not args.skip_fleurs:
         fetch_fleurs(root, manifest["fleurs"])
+        write_quiet_audio(root)
 
 
 if __name__ == "__main__":

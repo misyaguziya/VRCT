@@ -214,7 +214,9 @@
    "mutable_tracking": false,
    "default": [
     "haas-ja-v1.0",
-    "qwen3-asr-1.7b"
+    "qwen3-asr-1.7b",
+    "cohere-transcribe-2.0",
+    "cohere-transcribe-2.0-nano"
    ]
   },
   {
@@ -493,7 +495,9 @@
    "mutable_tracking": true,
    "default": {
     "haas-ja-v1.0": false,
-    "qwen3-asr-1.7b": false
+    "qwen3-asr-1.7b": false,
+    "cohere-transcribe-2.0": false,
+    "cohere-transcribe-2.0-nano": false
    }
   },
   {

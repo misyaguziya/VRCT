@@ -2,10 +2,10 @@
   "_comment": "P5 の評価で使う外部の物。版と SHA-256 (TSV は git の blob SHA-1) を固定する。fetch.py が読む。",
   "files": [
     {
-      "dest": "bin/speech-0.11.3-windows-x64-vulkan.zip",
-      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.3/speech-0.11.3-windows-x64-vulkan.zip",
-      "sha256": "a62eb1f137626fca98c50a9d44129363299149776732e65b2631c66814e1f865",
-      "extract": "bin/speech-0.11.3"
+      "dest": "bin/speech-0.15.0-windows-x64-vulkan.zip",
+      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.15.0/speech-0.15.0-windows-x64-vulkan.zip",
+      "sha256": "4322a98d96471169854b02666b4fe6443a7af09fca818fbb4a37425cd47947ed",
+      "extract": "bin/speech-0.15.0"
     },
     {
       "dest": "bin/llama-b12584-bin-win-vulkan-x64.zip",
@@ -37,6 +37,21 @@
       "dest": "models/Haas-616M-ja-v1.0-Q8_0.gguf",
       "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/resolve/6b965d5007ba780585de51549d57a8c1c0d67c7e/Haas-616M-ja-v1.0-Q8_0.gguf",
       "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb"
+    },
+    {
+      "dest": "models/cohere-transcribe-2.1B-v2.0-Q8_0.gguf",
+      "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/resolve/2216e3e003943341daeebb0bdcd82cf9f749c188/cohere-transcribe-2.1B-v2.0-Q8_0.gguf",
+      "sha256": "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a"
+    },
+    {
+      "dest": "models/cohere-transcribe-2.1B-v2.0-Q4_K.gguf",
+      "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/resolve/2216e3e003943341daeebb0bdcd82cf9f749c188/cohere-transcribe-2.1B-v2.0-Q4_K.gguf",
+      "sha256": "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2"
+    },
+    {
+      "dest": "models/cohere-transcribe-456M-v2.0-Q8_0.gguf",
+      "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/resolve/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/cohere-transcribe-456M-v2.0-Q8_0.gguf",
+      "sha256": "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672"
     },
     {
       "dest": "models/HY-MT1.5-1.8B-Q4_K_M.gguf",
