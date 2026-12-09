@@ -6525,7 +6525,7 @@
       "name": "get available_releases",
       "endpoint": "/get/data/available_releases",
       "status": 200,
-      "result": [],
+      "result": null,
       "pushes": [
         "/run/software_update_info"
       ],
