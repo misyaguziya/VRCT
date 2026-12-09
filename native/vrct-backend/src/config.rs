@@ -484,7 +484,7 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
         }
         "SELECTED_SPEAKER_DEVICE" => {
             let device = v.as_str()?;
-            if device == "NoDevice" || (c.env.devices)().speaker.iter().any(|n| n == device) { Some(v.clone()) } else { None }
+            (device == "NoDevice" || crate::devices::valid_speaker(device, &(c.env.devices)().speaker)).then(|| v.clone())
         }
         "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
             let mut device = v.clone();
@@ -863,6 +863,8 @@ mod tests {
         c.set("SELECTED_MIC_DEVICE", json!("Microphone (Realtek High Defini")).unwrap();
         assert_eq!(c.get("SELECTED_MIC_DEVICE"), json!("Microphone (Realtek High Definition Audio)"));
         assert!(c.set("SELECTED_SPEAKER_DEVICE", json!("nope")).is_err());
+        c.set("SELECTED_SPEAKER_DEVICE", json!("Offline.exe [Application]")).unwrap();
+        assert_eq!(c.get("SELECTED_SPEAKER_DEVICE"), json!("Offline.exe [Application]"));
         c.set("SELECTED_YOUR_LANGUAGES", json!({"1": {"1": {"language": "English", "country": "United States", "enable": false}}})).unwrap();
         c.set("SELECTED_YOUR_LANGUAGES", json!({"1": {"1": {"language": "Klingon", "country": "x", "enable": true}}, "9": {"1": {}}})).unwrap();
         assert_eq!(c.get("SELECTED_YOUR_LANGUAGES"),
