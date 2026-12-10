@@ -371,7 +371,7 @@ config_page:
                 speaker: "扬声器"
         transcription_compute_device:
             label: "AI 语音识别使用的处理设备"
-            note: "AI 转写 (本地)（Whisper・speech.cpp）都会使用此设备。"
+            note: "Whisper 和 speech.cpp 在本地转写时都使用此设备。"
         transcription_routes:
             label: "当前识别"
             line: "{{side}}：{{target}}"
@@ -382,7 +382,7 @@ config_page:
             label: "扬声器使用其他引擎"
             desc: "关闭时，麦克风和扬声器使用同一引擎识别。打开后可为扬声器单独选择引擎。"
         local_transcription_model:
-            label: "AI 转写 (本地) 模型"
+            label: "本地 AI 转写模型"
             desc: "在本机上进行识别的模型。Whisper 模型支持所有语言，麦克风和扬声器共用。speech.cpp 模型支持的语言较少但速度快，不支持的语言使用下方的备用引擎识别。"
             all_languages: "所有语言"
             not_installed: "{{label}}（未下载）"

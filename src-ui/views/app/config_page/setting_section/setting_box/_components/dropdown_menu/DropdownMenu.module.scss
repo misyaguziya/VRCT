@@ -4,7 +4,9 @@
     display: flex;
     flex-direction: row;
     gap: 2.4rem;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
     &.is_break_point {
         width: 100%;
         justify-content: space-between;
@@ -14,6 +16,8 @@
 .wrapper {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
     gap: 1.2rem;
 }
 
@@ -21,9 +25,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
-    white-space: nowrap;
-    max-width: 28rem;
-    flex-shrink: 0;
+    min-width: min(20rem, 100%);
+    max-width: min(28rem, 100%);
     &.is_disabled {
         pointer-events: none;
     }
@@ -34,5 +37,5 @@
     padding-right: 0.4rem;
     font-size: 1.4rem;
     color: var(--dark_500_color);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }

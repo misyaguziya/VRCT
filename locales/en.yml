@@ -371,7 +371,7 @@ config_page:
                 speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
-            note: "Used by AI Transcription (Local) (both Whisper and speech.cpp)."
+            note: "Whisper and speech.cpp both use this device for local transcription."
         transcription_routes:
             label: "Current recognition"
             line: "{{side}}: {{target}}"
@@ -382,7 +382,7 @@ config_page:
             label: "Use a different engine for the speaker"
             desc: "When off, the mic and the speaker use the same engine. Turn on to choose a separate engine for the speaker."
         local_transcription_model:
-            label: "AI Transcription (Local) model"
+            label: "Local AI transcription model"
             desc: "The model that recognizes speech on this PC. Whisper models support all languages and are shared by the mic and the speaker. speech.cpp models are faster but support fewer languages; other languages use the fallback engine below."
             all_languages: "all languages"
             not_installed: "{{label}} (not downloaded)"

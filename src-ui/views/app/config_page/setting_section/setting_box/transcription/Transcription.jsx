@@ -329,7 +329,7 @@ const TranscriptionRoutes_Box = () => {
 
 const ModelsLink = ({ link }) => link;
 
-// AI Transcription (Local) model of each side on it: a Whisper weight (shared by the sides) or a speech.cpp model
+// Each side using local AI transcription can use the shared Whisper weight or a speech.cpp model.
 const LocalModel_Box = () => {
     const { t } = useI18n();
     const tr = useTranscription();

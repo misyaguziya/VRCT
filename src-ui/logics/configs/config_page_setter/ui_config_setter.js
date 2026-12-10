@@ -685,7 +685,7 @@ export const SETTINGS_ARRAY = [
         logics_template_id: "weight_download_status",
         base_endpoint_name: "speech_weight",
     },
-    // AI Transcription (Local) model of each side: "" for the Whisper weight, else a speech.cpp model
+    // For local AI transcription, an empty speech model selects the shared Whisper weight.
     {
         Category: "Transcription",
         Base_Name: "MicSpeechModel",

@@ -371,7 +371,7 @@ config_page:
                 speaker: "스피커"
         transcription_compute_device:
             label: "AI 음성 인식 처리 장치"
-            note: "AI 음성 인식 (로컬)(Whisper·speech.cpp) 모두에 사용됩니다."
+            note: "Whisper와 speech.cpp는 로컬에서 음성을 인식할 때 이 장치를 사용합니다."
         transcription_routes:
             label: "현재 인식"
             line: "{{side}}: {{target}}"
@@ -382,7 +382,7 @@ config_page:
             label: "스피커는 다른 엔진 사용"
             desc: "끄면 마이크와 스피커를 같은 엔진으로 인식합니다. 켜면 스피커용 엔진을 따로 고를 수 있습니다."
         local_transcription_model:
-            label: "AI 음성 인식 (로컬) 모델"
+            label: "로컬 AI 음성 인식 모델"
             desc: "이 PC에서 인식하는 모델입니다. Whisper 모델은 모든 언어를 지원하며 마이크와 스피커가 공유합니다. speech.cpp 모델은 지원 언어가 적지만 빠릅니다. 지원하지 않는 언어는 아래의 예비 엔진으로 인식합니다."
             all_languages: "모든 언어"
             not_installed: "{{label}} (미다운로드)"

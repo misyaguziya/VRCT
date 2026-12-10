@@ -9,8 +9,8 @@ import { _DownloadButton } from "../_components/_atoms/_download_button/_Downloa
 import { TemplatesContainerWrapper } from "../_templates/Templates";
 import styles from "./Models.module.scss";
 
-// AI Transcription (Local) models have no single selection (each side has its own): "in use" comes from
-// the row's in_use, and the sides that use a model from the routes.
+// Each side selects its own local AI transcription model. The row's in_use flag marks active models,
+// and the routes identify the sides using them.
 const noSelection = { data: undefined, state: "ok" };
 
 export const Models = () => {
