@@ -45,6 +45,22 @@ name = "empty speech_language_models again"
 endpoint = "/set/data/speech_language_models"
 data = {}
 
+# スピーカーだけの割り当てでも「使用中」
+[[case]]
+name = "map Japanese to the speech.cpp model for the speaker only"
+endpoint = "/set/data/speaker_speech_language_models"
+data = { Japanese = "haas-ja-v1.0" }
+
+[[case]]
+name = "delete model: the speech.cpp model the speaker maps a language to"
+endpoint = "/delete/data/model"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "empty speaker_speech_language_models again"
+endpoint = "/set/data/speaker_speech_language_models"
+data = {}
+
 [[case]]
 name = "cancel weight download: none runs"
 endpoint = "/run/cancel_weight_download"

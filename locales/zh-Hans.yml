@@ -23,6 +23,7 @@ common_error:
     speech_unavailable_model_missing: "尚未下载 speech.cpp 模型，因此使用所选引擎进行识别。"
     speech_unavailable_start_failed: "无法启动 speech.cpp，将使用所选引擎进行识别。"
     speech_unavailable_crashed: "speech.cpp 已停止，正在使用所选引擎继续。"
+    speech_not_assigned: "{{side}}的语言已变为“{{language}}”，但该语言没有为{{side}}分配 speech.cpp 模型，因此使用所选的语音识别引擎。可在语音识别设置中分配。"
     failed_update_software: "安装程序下载失败。请稍后再试。"
     failed_update_software_verify: "下载的安装程序与公布的校验和不一致，已取消更新。"
     translation_limit: "已达到翻译引擎使用限制或临时受到使用限制。"
@@ -372,8 +373,17 @@ config_page:
             label: "按语言设置识别引擎（speech.cpp）"
             intro:
                 label: "在本机用高速模型识别"
-                desc: "此处设置的语言将由本机的高速模型（speech.cpp）识别，其他语言使用上方所选的引擎。仅当该语言是唯一候选时才生效（麦克风为“你的语言”，扬声器为“对方的语言”）。Whisper 的过滤器（avg_logprob / no_speech_prob）不适用。\n选择尚未下载的模型时，会先下载再分配。"
+                desc: "此处设置的语言将由本机的高速模型（speech.cpp）识别，其他语言使用上方所选的引擎。仅当该语言是唯一候选时才生效（麦克风为“你的语言”，扬声器为“对方的语言”）。Whisper 的过滤器（avg_logprob / no_speech_prob）不适用。\n选择尚未下载的模型时，会先下载再分配。\n左侧为麦克风的模型，右侧为扬声器的模型。扬声器保持“与麦克风相同”时，交换语言后模型也会跟随语言。"
             engine_option: "{{engine}}（上方所选的引擎）"
+            speaker_same: "与麦克风相同（{{model}}）"
+            sides:
+                mic: "麦克风"
+                speaker: "扬声器"
+            routes:
+                label: "当前识别"
+                line: "{{side}}（{{language}}）：{{target}}"
+                multiple: "{{side}}：有多个语言，因此使用上方所选的引擎"
+                not_assigned: "{{engine}} ・ 该语言未为{{side}}分配模型"
             option_not_installed: "{{label}}（未下载 {{size}}，选择后下载）"
             option_downloading: "{{label}}（下载中）"
             traits:
@@ -383,7 +393,9 @@ config_page:
                 cohere_q4k: "{{count}} 种语言 · Q4_K · 显存约 1.8GB"
                 cohere_nano: "Nano · {{count}} 种语言 · Q8_0 · 显存约 1.0GB"
             row:
-                used: "使用中的语言"
+                used_mic: "麦克风使用中"
+                used_speaker: "扬声器使用中"
+                used_both: "麦克风和扬声器使用中"
                 unused: "当前未使用的语言"
             add_language:
                 label: "添加语言"
@@ -434,6 +446,7 @@ config_page:
         downloading: "下载中"
         downloading_model: "正在下载 {{model}} {{progress}}"
         assigned_to: "已分配：{{languages}}"
+        assigned_side: "{{language}}（{{sides}}）"
         download_other: "下载其他模型 →"
         no_models: "还没有模型。"
         download_in_models: "前往模型选项卡下载"

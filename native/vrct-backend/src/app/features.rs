@@ -856,7 +856,7 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
 }
 
 /// The model is the one its family's setting selects; a speech.cpp model is in use while
-/// SPEECH_LANGUAGE_MODELS names it for a language. A selected llama.cpp model replaces the
+/// SPEECH_LANGUAGE_MODELS or SPEAKER_SPEECH_LANGUAGE_MODELS names it for a language. A selected llama.cpp model replaces the
 /// CTranslate2 one as the offline translator.
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
     let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
@@ -866,7 +866,7 @@ fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
         _ => {}
     }
     if m.family == weights::Family::Speech {
-        return app.config.get("SPEECH_LANGUAGE_MODELS").as_object().is_some_and(|t| t.values().any(|v| *v == m.id));
+        return super::speech::assigned_models(app).contains(&m.id);
     }
     app.config.get_str(&format!("{}_WEIGHT_TYPE", m.family.kind().to_uppercase())) == m.id
 }
@@ -1212,6 +1212,11 @@ mod tests {
         let whisper = delete_model(&app, Some(json!(app.config.get_str("WHISPER_WEIGHT_TYPE")))).unwrap();
         assert_eq!(whisper.result["error_code"], json!("WEIGHT_IN_USE"));
         super::super::speech::set_speech_language_models(&app, Some(json!({}))).unwrap();
+        assert_eq!(in_use(&app), json!(false));
+        // the speaker's own table counts too
+        super::super::speech::set_speaker_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
+        assert_eq!(in_use(&app), json!(true));
+        super::super::speech::set_speaker_speech_language_models(&app, Some(json!({}))).unwrap();
         assert_eq!(in_use(&app), json!(false));
         let deleted = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!(deleted.status, 200);

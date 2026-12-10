@@ -171,6 +171,7 @@ pub fn set_selected_target_languages(app: &App, data: Data) -> Result<Reply> {
 /// The tab's source and first target swapped
 pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Reply> {
     let tab = tab(app);
+    let speech = super::speech::routes(app);
     let mut your = app.config.get("SELECTED_YOUR_LANGUAGES");
     let mut target = app.config.get("SELECTED_TARGET_LANGUAGES");
     let your_first = at(at(&your, &tab)?, "1")?.clone();
@@ -179,6 +180,7 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     target[&tab]["1"] = your_first;
     set_selected_your_languages(app, Some(your))?;
     set_selected_target_languages(app, Some(target))?;
+    super::speech::tell_unassigned(app, &speech);
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 

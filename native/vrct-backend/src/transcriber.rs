@@ -641,7 +641,7 @@ mod tests {
         app.speech.set_start(start);
         set_speech_language_models(&app, Some(serde_json::json!({"Japanese": HAAS}))).unwrap();
         let mut t = google(&google_root);
-        t.speech = Some(Box::new(Route(app.me())));
+        t.speech = Some(Box::new(Route(app.me(), false)));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!(hits(&google_hits), 1);
         while app.speech.pid(HAAS).is_none() {
@@ -714,7 +714,7 @@ mod tests {
         set_speech_language_models(&app, Some(serde_json::json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
         let mut t = google(&google_root);
         t.last_sample = wav[data..].to_vec();
-        t.speech = Some(Box::new(Route(app.me())));
+        t.speech = Some(Box::new(Route(app.me(), false)));
         // the first need starts the server (a GPU's first run compiles its kernels): meanwhile Google
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         assert_eq!(google_hits.load(Ordering::SeqCst), 1);

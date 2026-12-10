@@ -344,6 +344,27 @@ name = "set speech_language_models back"
 endpoint = "/set/data/speech_language_models"
 data = {}
 
+# スピーカーだけの割り当て: モデル、または "" (選んでいるエンジン)。無い言語はマイクと同じ
+[[case]]
+name = "set speaker_speech_language_models"
+endpoint = "/set/data/speaker_speech_language_models"
+data = { Japanese = "", English = "qwen3-asr-1.7b" }
+
+[[case]]
+name = "set speech_language_models empty for the microphone is refused"
+endpoint = "/set/data/speech_language_models"
+data = { Japanese = "" }
+
+[[case]]
+name = "set speaker_speech_language_models a language the model does not recognize"
+endpoint = "/set/data/speaker_speech_language_models"
+data = { English = "haas-ja-v1.0" }
+
+[[case]]
+name = "set speaker_speech_language_models back"
+endpoint = "/set/data/speaker_speech_language_models"
+data = {}
+
 [[case]]
 name = "set selected_speech_device"
 endpoint = "/set/data/selected_speech_device"

@@ -920,6 +920,15 @@
       "pushes": false
     },
     {
+      "name": "get speaker_speech_language_models",
+      "endpoint": "/get/data/speaker_speech_language_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get selectable_speech_language_models",
       "endpoint": "/get/data/selectable_speech_language_models",
       "data": null,
@@ -2728,6 +2737,49 @@
       "pushes": false
     },
     {
+      "name": "set speaker_speech_language_models",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "data": {
+        "Japanese": "",
+        "English": "qwen3-asr-1.7b"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speech_language_models empty for the microphone is refused",
+      "endpoint": "/set/data/speech_language_models",
+      "data": {
+        "Japanese": ""
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speaker_speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "data": {
+        "English": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speaker_speech_language_models back",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "data": {},
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "set selected_speech_device",
       "endpoint": "/set/data/selected_speech_device",
       "data": "cpu",
@@ -4157,6 +4209,35 @@
       "pushes": false
     },
     {
+      "name": "map Japanese to the speech.cpp model for the speaker only",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "data": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model the speaker maps a language to",
+      "endpoint": "/delete/data/model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "empty speaker_speech_language_models again",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "data": {},
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "cancel weight download: none runs",
       "endpoint": "/run/cancel_weight_download",
       "data": "tiny",
@@ -5083,6 +5164,7 @@
     },
     "/get/data/selected_transcription_compute_type": "auto",
     "/get/data/speech_language_models": {},
+    "/get/data/speaker_speech_language_models": {},
     "/get/data/selectable_speech_language_models": {
       "Japanese": [
         "haas-ja-v1.0",
@@ -7289,6 +7371,15 @@
     {
       "name": "get speech_language_models",
       "endpoint": "/get/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speaker_speech_language_models",
+      "endpoint": "/get/data/speaker_speech_language_models",
       "status": 200,
       "result": {},
       "pushes": [],
@@ -9938,6 +10029,67 @@
     {
       "name": "set speech_language_models back",
       "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_language_models",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "status": 200,
+      "result": {
+        "Japanese": "",
+        "English": "qwen3-asr-1.7b"
+      },
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speech_language_models empty for the microphone is refused",
+      "endpoint": "/set/data/speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "Japanese": ""
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_language_models a language the model does not recognize",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "English": "haas-ja-v1.0"
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_language_models back",
+      "endpoint": "/set/data/speaker_speech_language_models",
       "status": 200,
       "result": {},
       "pushes": [
@@ -12726,6 +12878,46 @@
     {
       "name": "empty speech_language_models again",
       "endpoint": "/set/data/speech_language_models",
+      "status": 200,
+      "result": {},
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "map Japanese to the speech.cpp model for the speaker only",
+      "endpoint": "/set/data/speaker_speech_language_models",
+      "status": 200,
+      "result": {
+        "Japanese": "haas-ja-v1.0"
+      },
+      "pushes": [
+        "/run/speech_server_state"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "delete model: the speech.cpp model the speaker maps a language to",
+      "endpoint": "/delete/data/model",
+      "status": 400,
+      "result": {
+        "error_code": "WEIGHT_IN_USE",
+        "message": "The model is selected or downloading",
+        "data": "haas-ja-v1.0",
+        "details": {},
+        "category": "weight",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "empty speaker_speech_language_models again",
+      "endpoint": "/set/data/speaker_speech_language_models",
       "status": 200,
       "result": {},
       "pushes": [

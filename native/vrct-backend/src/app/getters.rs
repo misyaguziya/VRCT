@@ -85,6 +85,7 @@ getters! {
     get_selectable_llama_weight_type_dict => "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
     get_selected_llama_model => "SELECTED_LLAMA_MODEL",
     get_speech_language_models => "SPEECH_LANGUAGE_MODELS",
+    get_speaker_speech_language_models => "SPEAKER_SPEECH_LANGUAGE_MODELS",
     get_selectable_speech_device_list => "SELECTABLE_SPEECH_DEVICE_LIST",
     get_selected_speech_device => "SELECTED_SPEECH_DEVICE",
     get_selected_transcription_compute_type => "SELECTED_TRANSCRIPTION_COMPUTE_TYPE",

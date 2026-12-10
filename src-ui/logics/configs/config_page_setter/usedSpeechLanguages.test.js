@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
     usedSpeechLanguages, speechRowLanguages, addableSpeechLanguages, speechModelChoices, speechModelInfo,
-    resolvePendingSpeech, speechRowStatus, speechAssignedLanguages,
+    resolvePendingSpeech, speechRowStatus, speechAssignedLanguages, speechSideModel, speechLanguageSides, speechRoutes,
 } from "./usedSpeechLanguages.js";
 import { speech_weight_type_status } from "../../ui_configs.js";
 
@@ -85,7 +85,38 @@ test("row status reads the per-model state and ignores stopped, unassigned and a
     assert.equal(speechRowStatus({ state: "ready", reason: null }, "m"), null);
 });
 
-test("assigned languages are grouped by model id", () => {
-    assert.deepEqual(speechAssignedLanguages({ Japanese: "q", English: "q", Korean: "h" }), { q: ["Japanese", "English"], h: ["Korean"] });
-    assert.deepEqual(speechAssignedLanguages(undefined), {});
+test("assigned languages are grouped by model id with the sides", () => {
+    assert.deepEqual(speechAssignedLanguages({ Japanese: "q", English: "q", Korean: "h" }), {
+        q: [{ language: "Japanese", sides: ["mic", "speaker"] }, { language: "English", sides: ["mic", "speaker"] }],
+        h: [{ language: "Korean", sides: ["mic", "speaker"] }],
+    });
+    // the speaker's own entries: another model, none (""), or a language only the speaker has
+    assert.deepEqual(speechAssignedLanguages({ Japanese: "h", English: "q" }, { Japanese: "q", English: "", Korean: "q" }), {
+        h: [{ language: "Japanese", sides: ["mic"] }],
+        q: [{ language: "Japanese", sides: ["speaker"] }, { language: "English", sides: ["mic"] }, { language: "Korean", sides: ["speaker"] }],
+    });
+    assert.deepEqual(speechAssignedLanguages(undefined, undefined), {});
+});
+
+test("a side's model: the speaker's own entry first, '' for none, else the microphone's", () => {
+    const mic = { Japanese: "h" };
+    assert.equal(speechSideModel(mic, {}, "Japanese", "speaker"), "h");
+    assert.equal(speechSideModel(mic, { Japanese: "" }, "Japanese", "speaker"), null);
+    assert.equal(speechSideModel(mic, { Japanese: "q" }, "Japanese", "speaker"), "q");
+    assert.equal(speechSideModel(mic, { Japanese: "q" }, "Japanese", "mic"), "h");
+    assert.equal(speechSideModel(mic, {}, "English", "mic"), null);
+});
+
+test("sides of each language and what each side goes to, also after a swap", () => {
+    const mic = { Japanese: "h" };
+    assert.deepEqual(speechLanguageSides({ 1: slot("Japanese") }, { 1: slot("English"), 2: slot("Japanese"), 3: slot("Korean", false) }),
+        { Japanese: ["mic", "speaker"], English: ["speaker"] });
+    assert.deepEqual(speechRoutes({ 1: slot("Japanese") }, { 1: slot("English") }, mic, {}), [
+        { side: "mic", language: "Japanese", multiple: false, model: "h" },
+        { side: "speaker", language: "English", multiple: false, model: null }]);
+    // swapped, with none for Japanese on the speaker: neither side has a model
+    assert.deepEqual(speechRoutes({ 1: slot("English") }, { 1: slot("Japanese") }, mic, { Japanese: "" }).map(r => r.model), [null, null]);
+    // several targets: the selected engine
+    assert.deepEqual(speechRoutes({ 1: slot("Japanese") }, { 1: slot("English"), 2: slot("Japanese") }, mic, {})[1],
+        { side: "speaker", language: null, multiple: true, model: null });
 });

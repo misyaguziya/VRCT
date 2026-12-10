@@ -675,6 +675,15 @@ export const SETTINGS_ARRAY = [
         base_endpoint_name: "speech_language_models",
     },
     {
+        // the speaker's own assignments: language -> model id, "" for the selected engine; absent = same as the microphone
+        Category: "Transcription",
+        Base_Name: "SpeakerSpeechLanguageModels",
+        default_value: {},
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "speaker_speech_language_models",
+    },
+    {
         Category: "Transcription",
         Base_Name: "SelectableSpeechLanguageModels",
         default_value: {},

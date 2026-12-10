@@ -61,6 +61,44 @@ export const speechRowStatus = (serverState, modelId) => {
     return status && status.state !== "stopped" ? status : null;
 };
 
-// model id -> languages assigned to it (for the Models tab).
-export const speechAssignedLanguages = assigned =>
-    Object.entries(assigned ?? {}).reduce((result, [language, id]) => ({ ...result, [id]: [...(result[id] ?? []), language] }), {});
+const SIDES = ["mic", "speaker"];
+const enabledLanguages = slots => [...new Set(Object.values(slots ?? {}).filter(slot => slot?.enable).map(slot => slot.language))];
+
+// The model a side recognizes a language with: the speaker's own entry ("" = none) before the microphone's.
+// null = the selected engine.
+export const speechSideModel = (micTable, speakerTable, language, side) => {
+    const own = side === "speaker" ? speakerTable?.[language] : undefined;
+    return (own ?? micTable?.[language]) || null;
+};
+
+// language -> the sides that hear it now: your languages on the microphone, targets on the speaker.
+export const speechLanguageSides = (yourLanguages, targetLanguages) => {
+    const sides = {};
+    enabledLanguages(yourLanguages).forEach(language => { sides[language] = ["mic"]; });
+    enabledLanguages(targetLanguages).forEach(language => { sides[language] = [...(sides[language] ?? []), "speaker"]; });
+    return sides;
+};
+
+// What each side goes to now (as the backend decides): speech.cpp only when it has exactly one language
+// and a model for it on that side; else the selected engine (model null, `multiple` when it has several).
+export const speechRoutes = (yourLanguages, targetLanguages, micTable, speakerTable) =>
+    [[SIDES[0], yourLanguages], [SIDES[1], targetLanguages]].map(([side, slots]) => {
+        const languages = enabledLanguages(slots);
+        const language = languages.length === 1 ? languages[0] : null;
+        return { side, language, multiple: languages.length > 1, model: language ? speechSideModel(micTable, speakerTable, language, side) : null };
+    });
+
+// model id -> [{ language, sides }] it is assigned to (for the Models tab).
+export const speechAssignedLanguages = (micTable, speakerTable) => {
+    const result = {};
+    const languages = new Set([...Object.keys(micTable ?? {}), ...Object.keys(speakerTable ?? {})]);
+    languages.forEach(language => SIDES.forEach(side => {
+        const id = speechSideModel(micTable, speakerTable, language, side);
+        if (!id) return;
+        const entries = result[id] ??= [];
+        const entry = entries.find(item => item.language === language);
+        if (entry) entry.sides.push(side);
+        else entries.push({ language, sides: [side] });
+    }));
+    return result;
+};

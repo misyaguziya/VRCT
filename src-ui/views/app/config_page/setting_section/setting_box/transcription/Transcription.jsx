@@ -6,7 +6,7 @@ import { genNumObjArray } from "@utils";
 import { useStore_SelectedConfigTabId, useStore_SelectedPresetTabNumber, useStore_SelectedYourLanguages, useStore_SelectedTargetLanguages } from "@store";
 import {
     usedSpeechLanguages, speechRowLanguages, addableSpeechLanguages, speechModelChoices, speechModelInfo,
-    resolvePendingSpeech, speechRowStatus,
+    resolvePendingSpeech, speechRowStatus, speechLanguageSides, speechRoutes, speechSideModel,
 } from "@logics_configs/config_page_setter/usedSpeechLanguages";
 import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
@@ -20,6 +20,7 @@ import {
     WordFilterContainer,
     ModelSelectorContainer,
     DropdownMenuContainer,
+    MultiDropdownMenuContainer,
     SliderContainer,
     LabelOnlyContainer,
     TemplatesContainerWrapper,
@@ -294,16 +295,41 @@ const WhisperWeightType_Box = () => {
 };
 
 // speech.cpp (per-language local recognition). Independent of the selected transcription engine.
+// Each language has a model for the microphone (SpeechLanguageModels) and one for the speaker
+// (SpeakerSpeechLanguageModels: absent = same as the microphone, "" = the selected engine).
 const NOT_SET_MODEL_ID = "default";
-// language -> model id waiting for its download; kept outside the component so it survives a tab switch
-const pendingSpeechAssignmentsAtom = atom({});
+const SAME_AS_MIC_ID = "same_as_mic";
+// side -> language -> model id waiting for its download; kept outside the component so it survives a tab switch
+const pendingSpeechAssignmentsAtom = atom({ mic: {}, speaker: {} });
+
+const useSpeechTables = () => {
+    const transcription = useTranscription();
+    return {
+        mic: { table: transcription.currentSpeechLanguageModels, set: transcription.setSpeechLanguageModels },
+        speaker: { table: transcription.currentSpeakerSpeechLanguageModels, set: transcription.setSpeakerSpeechLanguageModels },
+    };
+};
+
+// A model's display name, and the label of the selected engine as a choice
+const useSpeechModelNames = () => {
+    const { t } = useI18n();
+    const { catalog } = useModels();
+    const { currentSelectedTranscriptionEngine } = useTranscription();
+    const engine = currentSelectedTranscriptionEngine.data;
+    return {
+        modelName: id => speechModelInfo(id, catalog.find(model => model.id === id)?.languages?.length).name,
+        engineLabel: t("config_page.transcription.speech.engine_option", {
+            engine: t(`config_page.transcription.select_transcription_engine.engines.${engine}`, { defaultValue: engine }),
+        }),
+    };
+};
 
 const Speech_Container = () => {
     const { t } = useI18n();
     const {
-        currentSelectableSpeechLanguageModels, currentSpeechWeightTypeStatus, currentSpeechLanguageModels,
-        setSpeechLanguageModels, currentSpeechServerState,
+        currentSelectableSpeechLanguageModels, currentSpeechWeightTypeStatus, currentSpeechServerState,
     } = useTranscription();
+    const tables = useSpeechTables();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
     const { currentSelectedPresetTabNumber } = useStore_SelectedPresetTabNumber();
     const { currentSelectedYourLanguages } = useStore_SelectedYourLanguages();
@@ -311,19 +337,32 @@ const Speech_Container = () => {
     const [pending, setPending] = useAtom(pendingSpeechAssignmentsAtom);
     const [added, setAdded] = useState([]);
     const tab = currentSelectedPresetTabNumber.data;
+    const [your, target] = [currentSelectedYourLanguages.data?.[tab], currentSelectedTargetLanguages.data?.[tab]];
     const selectable = currentSelectableSpeechLanguageModels.data;
-    const used = usedSpeechLanguages(currentSelectedYourLanguages.data?.[tab], currentSelectedTargetLanguages.data?.[tab], selectable);
-    const rows = speechRowLanguages({ used, assigned: currentSpeechLanguageModels.data, pending, added, selectable });
+    const used = usedSpeechLanguages(your, target, selectable);
+    const sides = speechLanguageSides(your, target);
+    const rows = speechRowLanguages({
+        used, assigned: { ...tables.mic.table.data, ...tables.speaker.table.data },
+        pending: { ...pending.mic, ...pending.speaker }, added, selectable,
+    });
     const addable = addableSpeechLanguages(selectable, rows);
     const hasModels = currentSpeechWeightTypeStatus.data.some(weight => weight.is_downloaded);
     const label = t("config_page.transcription.speech.label");
 
-    // Assign a model chosen before its download once the download has finished.
+    // Assign a model chosen before its download once the download has finished (each side's own table).
     useEffect(() => {
-        if (Object.keys(pending).length === 0) return;
-        const resolved = resolvePendingSpeech(pending, currentSpeechWeightTypeStatus.data, currentSpeechLanguageModels.data);
-        if (resolved.assignments) setSpeechLanguageModels(resolved.assignments);
-        if (Object.keys(resolved.pending).length !== Object.keys(pending).length) setPending(resolved.pending);
+        const next = { ...pending };
+        let changed = false;
+        for (const side of ["mic", "speaker"]) {
+            if (Object.keys(pending[side]).length === 0) continue;
+            const resolved = resolvePendingSpeech(pending[side], currentSpeechWeightTypeStatus.data, tables[side].table.data);
+            if (resolved.assignments) tables[side].set(resolved.assignments);
+            if (Object.keys(resolved.pending).length !== Object.keys(pending[side]).length) {
+                next[side] = resolved.pending;
+                changed = true;
+            }
+        }
+        if (changed) setPending(next);
     }, [pending, currentSpeechWeightTypeStatus.data]);
 
     return (
@@ -334,7 +373,8 @@ const Speech_Container = () => {
                 label={t("config_page.transcription.speech.intro.label")}
                 desc={t("config_page.transcription.speech.intro.desc")}
             />
-            {rows.map(language => <SpeechLanguageModel_Box key={language} language={language} used={used.includes(language)} />)}
+            {rows.length > 0 && <SpeechRoutes_Box your={your} target={target} />}
+            {rows.map(language => <SpeechLanguageModel_Box key={language} language={language} sides={sides[language] ?? []} />)}
             {addable.length > 0 && (
                 <DropdownMenuContainer
                     dropdown_id="speech_add_language"
@@ -366,28 +406,46 @@ const Speech_Container = () => {
     );
 };
 
-const SpeechLanguageModel_Box = ({ language, used }) => {
+// What the microphone and the speaker recognize with now, as the backend routes them: a side left
+// without a model for its language (e.g. after swapping the languages) says so here.
+const SpeechRoutes_Box = ({ your, target }) => {
+    const { t } = useI18n();
+    const tables = useSpeechTables();
+    const { modelName, engineLabel } = useSpeechModelNames();
+    const { currentSelectableSpeechLanguageModels } = useTranscription();
+    const prefix = "config_page.transcription.speech";
+    const lines = speechRoutes(your, target, tables.mic.table.data, tables.speaker.table.data).map(route => {
+        const side = t(`${prefix}.sides.${route.side}`);
+        if (route.multiple) return t(`${prefix}.routes.multiple`, { side });
+        if (!route.language) return null;
+        const supported = (currentSelectableSpeechLanguageModels.data?.[route.language]?.length ?? 0) > 0;
+        const targetLabel = route.model ? modelName(route.model)
+            : supported ? t(`${prefix}.routes.not_assigned`, { engine: engineLabel, side }) : engineLabel;
+        return t(`${prefix}.routes.line`, { side, language: route.language, target: targetLabel });
+    }).filter(Boolean);
+    return <LabelOnlyContainer setting_id="speech_routes" label={t(`${prefix}.routes.label`)} desc={lines.join("\n")} />;
+};
+
+const SpeechLanguageModel_Box = ({ language, sides }) => {
     const { t, i18n } = useI18n();
     const {
-        currentSpeechLanguageModels,
-        setSpeechLanguageModels,
         currentSelectableSpeechLanguageModels,
         currentSpeechWeightTypeStatus,
-        currentSelectedTranscriptionEngine,
         currentSpeechServerState,
         pendingSpeechWeightTypeStatus,
         downloadSpeechWeightTypeStatus,
     } = useTranscription();
+    const tables = useSpeechTables();
     const { catalog } = useModels();
+    const { modelName, engineLabel } = useSpeechModelNames();
     const [pending, setPending] = useAtom(pendingSpeechAssignmentsAtom);
 
-    const assigned = currentSpeechLanguageModels.data[language];
-    const waiting = pending[language];
     const weights = currentSpeechWeightTypeStatus.data;
     const choices = speechModelChoices(currentSelectableSpeechLanguageModels.data[language] ?? [], weights);
     const prefix = "config_page.transcription.speech";
+    const micTable = tables.mic.table.data;
+    const speakerTable = tables.speaker.table.data;
 
-    const modelName = id => speechModelInfo(id, catalog.find(model => model.id === id)?.languages?.length).name;
     const modelSize = id => formatModelSize(catalog.find(model => model.id === id)?.size ?? 0, i18n.language);
     const modelLabel = ({ id, status }) => {
         const info = speechModelInfo(id, catalog.find(model => model.id === id)?.languages?.length);
@@ -395,29 +453,59 @@ const SpeechLanguageModel_Box = ({ language, used }) => {
         if (status === "installed") return base;
         return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: modelSize(id) });
     };
+    const models = Object.fromEntries(choices.map(choice => [choice.id, modelLabel(choice)]));
 
-    const engine = currentSelectedTranscriptionEngine.data;
-    const list = { [NOT_SET_MODEL_ID]: t(`${prefix}.engine_option`, { engine: t(`config_page.transcription.select_transcription_engine.engines.${engine}`, { defaultValue: engine }) }) };
-    choices.forEach(choice => { list[choice.id] = modelLabel(choice); });
-
-    const selectFunction = ({ selected_id }) => {
-        const { [language]: _removed, ...others } = currentSpeechLanguageModels.data;
-        setPending(({ [language]: _waiting, ...rest }) => rest);
-        if (selected_id === NOT_SET_MODEL_ID) return setSpeechLanguageModels(others);
+    // The speaker's entry: removed = same as the microphone, "" = the selected engine, else a model id.
+    const select = side => ({ selected_id }) => {
+        const { table, set } = tables[side];
+        const { [language]: _removed, ...others } = table.data;
+        setPending(old => {
+            const { [language]: _waiting, ...rest } = old[side];
+            return { ...old, [side]: rest };
+        });
+        if (selected_id === SAME_AS_MIC_ID) return set(others);
+        if (selected_id === NOT_SET_MODEL_ID) return set(side === "speaker" ? { ...others, [language]: "" } : others);
         const choice = choices.find(item => item.id === selected_id);
-        if (choice?.status === "installed") return setSpeechLanguageModels({ ...others, [language]: selected_id });
+        if (choice?.status === "installed") return set({ ...others, [language]: selected_id });
         // Not installed yet: download it, then assign it when it arrives (see Speech_Container)
         if (choice?.status === "missing") {
             pendingSpeechWeightTypeStatus(selected_id);
             downloadSpeechWeightTypeStatus(selected_id);
         }
-        setPending(old => ({ ...old, [language]: selected_id }));
+        setPending(old => ({ ...old, [side]: { ...old[side], [language]: selected_id } }));
     };
 
-    // What to say after "used / unused": download progress, a download error, or the server status of the assigned model
+    const micModel = micTable[language];
+    const speakerOwn = speakerTable[language];
+    const micSelected = pending.mic[language] ?? micModel ?? NOT_SET_MODEL_ID;
+    const speakerSelected = pending.speaker[language] ?? (speakerOwn === undefined ? SAME_AS_MIC_ID : speakerOwn || NOT_SET_MODEL_ID);
+    const dropdowns = [
+        {
+            dropdown_id: `speech_language_model_${language}`,
+            secondary_label: t(`${prefix}.sides.mic`),
+            label: `${language} ${t(`${prefix}.sides.mic`)}`,
+            selected_id: micSelected,
+            list: { [NOT_SET_MODEL_ID]: engineLabel, ...models },
+            selectFunction: select("mic"),
+            state: tables.mic.table.state,
+        },
+        {
+            dropdown_id: `speech_speaker_language_model_${language}`,
+            secondary_label: t(`${prefix}.sides.speaker`),
+            label: `${language} ${t(`${prefix}.sides.speaker`)}`,
+            selected_id: speakerSelected,
+            list: { [SAME_AS_MIC_ID]: t(`${prefix}.speaker_same`, { model: micModel ? modelName(micModel) : engineLabel }), [NOT_SET_MODEL_ID]: engineLabel, ...models },
+            selectFunction: select("speaker"),
+            state: tables.speaker.table.state,
+        },
+    ];
+
+    // What to say after the sides in use: download progress, a download error, or the server status of the assigned models
+    const waiting = pending.mic[language] ?? pending.speaker[language];
     const waitingWeight = weights.find(weight => weight.id === waiting);
     const failedWeight = weights.find(weight => weight.error && choices.some(choice => choice.id === weight.id));
-    const rowStatus = speechRowStatus(currentSpeechServerState.data, assigned);
+    const assignedIds = [...new Set(["mic", "speaker"].map(side => speechSideModel(micTable, speakerTable, language, side)).filter(Boolean))];
+    const rowStatus = assignedIds.map(id => speechRowStatus(currentSpeechServerState.data, id)).find(Boolean);
     let detail = null;
     if (waitingWeight) {
         detail = t("config_page.models.downloading_model", { model: modelName(waiting), progress: `${Math.round(waitingWeight.progress ?? 0)}%` });
@@ -428,19 +516,10 @@ const SpeechLanguageModel_Box = ({ language, used }) => {
     } else if (rowStatus) {
         detail = t(`${prefix}.state.${rowStatus.state}`, { defaultValue: rowStatus.state });
     }
-    const desc = [t(`${prefix}.row.${used ? "used" : "unused"}`), detail].filter(Boolean).join(" ・ ");
+    const usedKey = sides.length === 2 ? "used_both" : sides.length === 1 ? `used_${sides[0]}` : "unused";
+    const desc = [t(`${prefix}.row.${usedKey}`), detail].filter(Boolean).join(" ・ ");
 
-    return (
-        <DropdownMenuContainer
-            dropdown_id={`speech_language_model_${language}`}
-            label={language}
-            desc={desc}
-            selected_id={waiting ?? assigned ?? NOT_SET_MODEL_ID}
-            list={list}
-            selectFunction={selectFunction}
-            state={currentSpeechLanguageModels.state}
-        />
-    );
+    return <MultiDropdownMenuContainer setting_id={`speech_language_model_${language}`} label={language} desc={desc} dropdown_settings={dropdowns} />;
 };
 
 const SpeechDevice_Box = () => {

@@ -1,4 +1,6 @@
-//! Speech through speech.cpp: SPEECH_LANGUAGE_MODELS names, per language, the model that recognizes it.
+//! Speech through speech.cpp: SPEECH_LANGUAGE_MODELS names, per language, the model that recognizes it;
+//! SPEAKER_SPEECH_LANGUAGE_MODELS overrides it for the speaker (a model, or "" for none: the selected
+//! engine), a language it does not name being the same as the microphone (`assigned`).
 //! Each model has a `speech.exe serve` of its own (a server takes one recognition model), started in
 //! the background the first time an utterance needs it (the model installed). Until it is ready, and
 //! whenever it cannot be used, the selected engine takes the utterance: the transcriber asks `api()`
@@ -9,13 +11,14 @@
 //! starts, else "ready" while one runs, else "unavailable" when one failed (start_failed / crashed) or
 //! an utterance needed a model that is not installed while no server ran (model_missing), else "stopped".
 //! Beside it, `models` has the state of each model on its own: every model that has a server or that
-//! SPEECH_LANGUAGE_MODELS names. A model with a server is that server's state (Starting: "starting",
+//! either table names. A model with a server is that server's state (Starting: "starting",
 //! Running: "ready", Failed: "unavailable" with its reason). One without a server is "unavailable" /
 //! "model_missing" once an utterance needed it and it was not installed (until its next utterance finds it
 //! installed and starts it, or the table changes), else "stopped". The push goes out when the aggregate or
 //! any model changes.
 use super::basic::validated;
 use super::features::gguf_model_ok;
+use super::audio::Kind;
 use super::App;
 use crate::asr::{ApiError, WhisperApi, SERVER_UNAVAILABLE, TIMEOUT};
 use crate::errors;
@@ -95,10 +98,9 @@ impl Slot {
 }
 
 impl Inner {
-    /// The state of every model that has a slot or that `table` (SPEECH_LANGUAGE_MODELS) names
-    fn models(&self, table: &Value) -> BTreeMap<String, State> {
-        let named = table.as_object().into_iter().flat_map(|t| t.values()).filter_map(Value::as_str);
-        let mut models: BTreeMap<String, State> = named.map(|id| (id.to_string(), STOPPED)).collect();
+    /// The state of every model that has a slot or that is `named` (by either table)
+    fn models(&self, named: &BTreeSet<String>) -> BTreeMap<String, State> {
+        let mut models: BTreeMap<String, State> = named.iter().map(|id| (id.clone(), STOPPED)).collect();
         for id in &self.missing_models {
             if let Some(m) = models.get_mut(id) {
                 *m = State("unavailable", Some("model_missing"));
@@ -173,17 +175,17 @@ impl SpeechCpp {
     }
 
     fn view(g: &Inner, app: &App) -> Value {
-        state_json(g.state(), g.models(&app.config.get("SPEECH_LANGUAGE_MODELS")))
+        state_json(g.state(), g.models(&assigned_models(app)))
     }
 
     pub fn state_json(&self, app: &App) -> Value {
         Self::view(&self.inner.lock().unwrap(), app)
     }
 
-    /// The API of the server of the model SPEECH_LANGUAGE_MODELS names for `language`, None when the
+    /// The API of the server of the model `assigned` to `language` on that side, None when the
     /// selected engine takes the utterance (see `serve`)
-    pub fn api(&self, app: &App, language: &str) -> Option<WhisperApi> {
-        let model = app.config.get("SPEECH_LANGUAGE_MODELS")[language].as_str().and_then(weights::speech_model)?;
+    pub fn api(&self, app: &App, speaker: bool, language: &str) -> Option<WhisperApi> {
+        let model = weights::speech_model(&assigned(app, speaker, language)?)?;
         self.serve(app, model)
     }
 
@@ -363,13 +365,51 @@ impl SpeechCpp {
     }
 }
 
-/// The transcriber's way to the app's servers
-pub struct Route(pub Weak<App>);
+/// The model speech.cpp recognizes `language` with on that side (None: the selected engine does):
+/// the speaker's own table first (a model, or "" for none), else the microphone's
+pub fn assigned(app: &App, speaker: bool, language: &str) -> Option<String> {
+    let own = if speaker { app.config.get("SPEAKER_SPEECH_LANGUAGE_MODELS")[language].as_str().map(String::from) } else { None };
+    own.or_else(|| app.config.get("SPEECH_LANGUAGE_MODELS")[language].as_str().map(String::from)).filter(|id| !id.is_empty())
+}
+
+/// Every model either table names (in use: kept, listed in the state, not deleted)
+pub fn assigned_models(app: &App) -> BTreeSet<String> {
+    TABLES.iter().flat_map(|k| app.config.get(k).as_object().cloned().unwrap_or_default().into_values())
+        .filter_map(|v| v.as_str().filter(|id| !id.is_empty()).map(String::from)).collect()
+}
+
+const TABLES: [&str; 2] = ["SPEECH_LANGUAGE_MODELS", "SPEAKER_SPEECH_LANGUAGE_MODELS"];
+
+/// For the microphone and the speaker: (the language, its model) when its utterances go to speech.cpp
+/// (one candidate language with a model assigned on that side)
+pub fn routes(app: &App) -> [Option<(String, String)>; 2] {
+    [Kind::Mic, Kind::Speaker].map(|kind| match super::audio::candidates(app, kind).as_slice() {
+        [(language, _)] => assigned(app, kind == Kind::Speaker, language).map(|m| (language.clone(), m)),
+        _ => None,
+    })
+}
+
+/// After the languages changed (the swap): a side that went to speech.cpp `before` and now goes to the
+/// selected engine is told (never silently), with its new language
+pub fn tell_unassigned(app: &App, before: &[Option<(String, String)>; 2]) {
+    let after = routes(app);
+    for (i, kind) in [Kind::Mic, Kind::Speaker].into_iter().enumerate() {
+        let (Some((_, model)), None) = (&before[i], &after[i]) else { continue };
+        let language = match super::audio::candidates(app, kind).as_slice() { [(l, _)] => json!(l), _ => Value::Null };
+        ipc::log(format!("speech.cpp: the {} no longer has a model for {language} (was {model}); the selected engine is used", kind.label()));
+        let details = json!({"source": kind.label(), "language": language, "model": model});
+        let reply = errors::error_response("TRANSCRIPTION_SPEECH_NOT_ASSIGNED", Value::Null, Some(details), None);
+        push(app, reply.status, "error_speech_server", reply.result);
+    }
+}
+
+/// The transcriber's way to the app's servers, for the microphone or the speaker (`.1`)
+pub struct Route(pub Weak<App>, pub bool);
 
 impl SpeechRoute for Route {
     fn api(&self, language: &str) -> Option<WhisperApi> {
         let app = self.0.upgrade()?;
-        app.speech.api(&app, language)
+        app.speech.api(&app, self.1, language)
     }
 
     fn done(&self, api: &WhisperApi, failure: Option<&ApiError>) {
@@ -381,15 +421,23 @@ impl SpeechRoute for Route {
 
 // ----------------------------------------------------------------------------------- handlers
 
-/// The table is set: the servers of models it does not name stop, a failed one is tried again at the next need
-pub fn set_speech_language_models(app: &App, data: Data) -> Result<Reply> {
-    let before = app.config.get("SPEECH_LANGUAGE_MODELS");
-    let reply = validated(app, "SPEECH_LANGUAGE_MODELS", data.unwrap_or(Value::Null))?;
-    let table = app.config.get("SPEECH_LANGUAGE_MODELS");
-    if reply.status == 200 && table != before {
-        app.speech.retain(app, |id| table.as_object().is_some_and(|t| t.values().any(|v| v == id)));
+/// A table is set: the servers of models neither table names stop, a failed one is tried again at the next need
+fn set_table(app: &App, key: &str, data: Data) -> Result<Reply> {
+    let before = app.config.get(key);
+    let reply = validated(app, key, data.unwrap_or(Value::Null))?;
+    if reply.status == 200 && app.config.get(key) != before {
+        let named = assigned_models(app);
+        app.speech.retain(app, |id| named.contains(id));
     }
     Ok(reply)
+}
+
+pub fn set_speech_language_models(app: &App, data: Data) -> Result<Reply> {
+    set_table(app, "SPEECH_LANGUAGE_MODELS", data)
+}
+
+pub fn set_speaker_speech_language_models(app: &App, data: Data) -> Result<Reply> {
+    set_table(app, "SPEAKER_SPEECH_LANGUAGE_MODELS", data)
 }
 
 /// {language: the speech.cpp models of the catalog that recognize it, in the catalog's order}, installed or not
@@ -563,9 +611,9 @@ mod tests {
         let _model = fake::Model::install(&app);
         let (start, count) = fake::starter(&["ok"]);
         app.speech.set_start(start);
-        assert!(app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
         map(&app, json!({"Japanese": HAAS}));
-        assert!(app.speech.api(&app, "English").is_none());
+        assert!(app.speech.api(&app, false, "English").is_none());
         assert_eq!(count.load(Ordering::SeqCst), 0);
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "stopped", "reason": null}));
         assert_eq!(pushes(&app), (vec![], vec![]));
@@ -580,7 +628,7 @@ mod tests {
         app.speech.set_start(start);
         map(&app, json!({"Japanese": HAAS}));
         pushes(&app);
-        assert!(app.speech.api(&app, "Japanese").is_none() && app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none() && app.speech.api(&app, false, "Japanese").is_none());
         let (states, errors) = pushes(&app);
         assert_eq!(states, [state("unavailable", json!("model_missing"))]);
         assert_eq!(errors.len(), 1, "{errors:?}");
@@ -591,8 +639,8 @@ mod tests {
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "unavailable", "reason": "model_missing"}));
         // once it is installed the server starts, with no change of the table
         let _model = fake::Model::install(&app);
-        assert!(app.speech.api(&app, "Japanese").is_none());
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert_eq!(pushes(&app), (vec![state("starting", Value::Null), state("ready", Value::Null)], vec![]));
         app.speech.stop(&app);
@@ -609,10 +657,10 @@ mod tests {
         map(&app, json!({"Japanese": HAAS}));
         assert_eq!(pushes(&app), (vec![], vec![]));
         // not ready: the selected engine takes this one
-        assert!(app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "starting", "reason": null}));
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
-        let api = app.speech.api(&app, "Japanese").unwrap();
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
+        let api = app.speech.api(&app, false, "Japanese").unwrap();
         // the request carries the name the server knows the model by
         assert!(api.minimal_request && !api.takes_language && api.model == "Haas-ja-v1.0" && api.api_key.is_empty() && api.base_url.starts_with("http://127.0.0.1:"));
         assert_eq!(api.engine_name, "speech.cpp:haas-ja-v1.0");
@@ -629,12 +677,12 @@ mod tests {
         assert_eq!(app.speech.pid(HAAS), None);
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "stopped", "reason": null}));
         assert_eq!(set_selected_speech_device(&app, Some(json!("gpu"))).unwrap().status, 400);
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
         assert_eq!(count.load(Ordering::SeqCst), 2);
         // the table empty: stopped, and nothing starts
         assert_eq!(map(&app, json!({})).result, json!({}));
         assert_eq!(app.speech.pid(HAAS), None);
-        assert!(app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
         assert_eq!(count.load(Ordering::SeqCst), 2);
         let (states, errors) = pushes(&app);
         assert_eq!(states, [state("starting", Value::Null), state("ready", Value::Null), state("stopped", Value::Null),
@@ -720,7 +768,7 @@ mod tests {
         assert_eq!(seen(&app), [json!({HAAS: "stopped"})]);
         assert_eq!(get_speech_server_state(&app, None).unwrap().result["models"], json!({HAAS: {"state": "stopped", "reason": null}}));
         // the model is not installed: needed, it is model_missing (and the aggregate with it)
-        assert!(app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
         assert_eq!(seen(&app), [json!({HAAS: "unavailable/model_missing"})]);
         let pushed = app.speech.state_json(&app);
         assert_eq!(pushed, json!({"state": "unavailable", "reason": "model_missing", "models": {HAAS: {"state": "unavailable", "reason": "model_missing"}}}));
@@ -728,9 +776,9 @@ mod tests {
         let _haas = fake::Model::install(&app);
         map(&app, json!({"Japanese": HAAS, "English": QWEN}));
         seen(&app);
-        assert!(app.speech.api(&app, "Japanese").is_none());
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
-        assert!(app.speech.api(&app, "English").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none());
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
+        assert!(app.speech.api(&app, false, "English").is_none());
         assert_eq!(seen(&app), [json!({HAAS: "starting", QWEN: "stopped"}), json!({HAAS: "ready", QWEN: "stopped"}), json!({HAAS: "ready", QWEN: "unavailable/model_missing"})]);
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "ready", "reason": null}));
         // the table changes: the entries go with it (the old need is forgotten)
@@ -748,9 +796,9 @@ mod tests {
         let (start, count) = fake::starter(&["ok"]);
         app.speech.set_start(start);
         map(&app, json!({"Japanese": HAAS}));
-        app.speech.api(&app, "Japanese");
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
-        let api = app.speech.api(&app, "Japanese").unwrap();
+        app.speech.api(&app, false, "Japanese");
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
+        let api = app.speech.api(&app, false, "Japanese").unwrap();
         // not a crash
         app.speech.done(&app, &api, Some(&SERVER_ERROR));
         assert!(app.speech.pid(HAAS).is_some());
@@ -758,16 +806,16 @@ mod tests {
         app.speech.done(&app, &api, Some(&SERVER_UNAVAILABLE));
         assert_eq!(app.speech.pid(HAAS), None);
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "starting", "reason": null}));
-        wait_for("the restarted server", || app.speech.api(&app, "Japanese").is_some());
+        wait_for("the restarted server", || app.speech.api(&app, false, "Japanese").is_some());
         assert_eq!(count.load(Ordering::SeqCst), 2);
-        let api = app.speech.api(&app, "Japanese").unwrap();
+        let api = app.speech.api(&app, false, "Japanese").unwrap();
         // a request that worked: a later failure is a first one again
         app.speech.done(&app, &api, None);
         assert!(!app.speech.restarted(HAAS));
         app.speech.done(&app, &api, Some(&SERVER_UNAVAILABLE));
-        wait_for("the second restart", || app.speech.api(&app, "Japanese").is_some());
+        wait_for("the second restart", || app.speech.api(&app, false, "Japanese").is_some());
         assert_eq!(count.load(Ordering::SeqCst), 3);
-        let api = app.speech.api(&app, "Japanese").unwrap();
+        let api = app.speech.api(&app, false, "Japanese").unwrap();
         // and the one after it, with nothing served in between
         assert_eq!(pushes(&app).1.len(), 0);
         app.speech.done(&app, &api, Some(&TIMEOUT));
@@ -775,7 +823,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0]["details"], json!({"reason": "crashed"}));
         assert_eq!(states.last(), Some(&state("unavailable", json!("crashed"))));
-        assert!(app.speech.api(&app, "Japanese").is_none() && app.speech.api(&app, "Japanese").is_none());
+        assert!(app.speech.api(&app, false, "Japanese").is_none() && app.speech.api(&app, false, "Japanese").is_none());
         assert_eq!((count.load(Ordering::SeqCst), app.speech.failed(HAAS)), (3, Some("crashed")));
         assert_eq!(pushes(&app), (vec![], vec![]));
         // the table changed and back: a new run
@@ -783,8 +831,8 @@ mod tests {
         assert_eq!(app.speech.failed(HAAS), None);
         assert_eq!(agg(&app.speech.state_json(&app)), json!({"state": "stopped", "reason": null}));
         map(&app, json!({"Japanese": HAAS}));
-        app.speech.api(&app, "Japanese");
-        wait_for("the server", || app.speech.api(&app, "Japanese").is_some());
+        app.speech.api(&app, false, "Japanese");
+        wait_for("the server", || app.speech.api(&app, false, "Japanese").is_some());
         assert_eq!(count.load(Ordering::SeqCst), 4);
         app.speech.stop(&app);
     }
@@ -801,10 +849,10 @@ mod tests {
         }));
         map(&app, json!({"Japanese": HAAS}));
         pushes(&app);
-        app.speech.api(&app, "Japanese");
+        app.speech.api(&app, false, "Japanese");
         wait_for("the failure", || app.speech.failed(HAAS).is_some());
         for _ in 0..3 {
-            assert!(app.speech.api(&app, "Japanese").is_none());
+            assert!(app.speech.api(&app, false, "Japanese").is_none());
         }
         assert_eq!(count.load(Ordering::SeqCst), 1);
         let (states, errors) = pushes(&app);
@@ -814,7 +862,7 @@ mod tests {
         // a change of the table tries again
         map(&app, json!({}));
         map(&app, json!({"Japanese": HAAS}));
-        app.speech.api(&app, "Japanese");
+        app.speech.api(&app, false, "Japanese");
         wait_for("the second failure", || count.load(Ordering::SeqCst) == 2 && app.speech.failed(HAAS).is_some());
     }
 
@@ -841,6 +889,86 @@ mod tests {
                    json!(["qwen3-asr-1.7b", "cohere-transcribe-2.0", "cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0-nano"]));
         assert_eq!(get_speech_server_state(&app, None).unwrap().result,
                    json!({"state": "stopped", "reason": null, "models": {HAAS: {"state": "stopped", "reason": null}}}));
+    }
+
+    /// The speaker's own table: a language it names (a model, or "" for none) is its own, any other
+    /// is the microphone's; "" only there. Both tables' models are listed, kept and in use
+    #[test]
+    fn the_speaker_has_its_own_table_over_the_microphones() {
+        let app = super::super::test_app(9);
+        map(&app, json!({"Japanese": HAAS, "English": QWEN}));
+        let speaker = |t: Value| set_speaker_speech_language_models(&app, Some(t)).unwrap();
+        assert_eq!(speaker(json!({"Japanese": ""})).status, 200);
+        assert_eq!((assigned(&app, false, "Japanese"), assigned(&app, true, "Japanese")), (Some(HAAS.into()), None));
+        assert_eq!(assigned(&app, true, "English"), Some(QWEN.into()));
+        assert_eq!(speaker(json!({"Japanese": QWEN})).status, 200);
+        assert_eq!(assigned(&app, true, "Japanese"), Some(QWEN.into()));
+        // checked as the microphone's table is ("" allowed only here)
+        for bad in [json!({"English": HAAS}), json!({"Japanese": "base"}), json!({"Japanese": null}), json!("Japanese")] {
+            assert_eq!(speaker(bad.clone()).status, 400, "{bad}");
+        }
+        assert_eq!(map(&app, json!({"Japanese": ""})).status, 400);
+        assert_eq!(app.config.get("SPEAKER_SPEECH_LANGUAGE_MODELS"), json!({"Japanese": QWEN}));
+        // a model only the speaker's table names: listed, and in use
+        map(&app, json!({}));
+        assert_eq!(per_model(&app.speech.state_json(&app)), json!({QWEN: "stopped"}));
+        assert_eq!(assigned_models(&app), BTreeSet::from([QWEN.to_string()]));
+        speaker(json!({}));
+        assert_eq!(app.speech.state_json(&app)["models"], json!({}));
+    }
+
+    /// The microphone and the speaker each go to the server of their own model for the same language
+    #[test]
+    fn the_microphone_and_the_speaker_use_their_own_models() {
+        let app = super::super::test_app(9);
+        let _haas = fake::Model::install(&app);
+        let _qwen = fake::Model::install_of(&app, weights::model(QWEN).unwrap());
+        let (start, count) = fake::starter(&["ok"]);
+        app.speech.set_start(start);
+        map(&app, json!({"Japanese": HAAS}));
+        set_speaker_speech_language_models(&app, Some(json!({"Japanese": QWEN}))).unwrap();
+        wait_for("the microphone's server", || app.speech.api(&app, false, "Japanese").is_some());
+        wait_for("the speaker's server", || app.speech.api(&app, true, "Japanese").is_some());
+        assert_eq!(app.speech.api(&app, false, "Japanese").unwrap().engine_name, format!("speech.cpp:{HAAS}"));
+        assert_eq!(app.speech.api(&app, true, "Japanese").unwrap().engine_name, format!("speech.cpp:{QWEN}"));
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        // none on the speaker: its server stops, the microphone's goes on
+        let pid = app.speech.pid(HAAS);
+        set_speaker_speech_language_models(&app, Some(json!({"Japanese": ""}))).unwrap();
+        assert_eq!((app.speech.pid(HAAS), app.speech.pid(QWEN)), (pid, None));
+        assert!(app.speech.api(&app, true, "Japanese").is_none());
+        app.speech.stop(&app);
+    }
+
+    /// The swap: a side that went to speech.cpp and now has no model for its new language is told
+    /// (TRANSCRIPTION_SPEECH_NOT_ASSIGNED with the side and the language); one that keeps a model is not
+    #[test]
+    fn a_side_left_without_a_model_by_the_swap_is_told() {
+        let app = super::super::test_app(9);
+        let swap = |app: &App| super::super::engines::swap_your_language_and_target_language(app, None).unwrap();
+        // the defaults: you Japanese, the target English
+        map(&app, json!({"Japanese": HAAS}));
+        pushes(&app);
+        assert_eq!(routes(&app), [Some(("Japanese".into(), HAAS.into())), None]);
+        swap(&app);
+        // the microphone hears English now (no model), the speaker Japanese (the microphone's model)
+        assert_eq!(routes(&app), [None, Some(("Japanese".into(), HAAS.into()))]);
+        let told = pushes(&app).1;
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["error_code"], json!("TRANSCRIPTION_SPEECH_NOT_ASSIGNED"));
+        assert_eq!(told[0]["details"], json!({"source": "mic", "language": "English", "model": HAAS}));
+        // none on the speaker for Japanese: back, the microphone has it again and the speaker loses nothing
+        set_speaker_speech_language_models(&app, Some(json!({"Japanese": ""}))).unwrap();
+        assert_eq!(routes(&app), [None, None]);
+        swap(&app);
+        assert_eq!(pushes(&app).1, Vec::<Value>::new());
+        // the speaker's English has a model of its own; swapped, neither side has one for its new language
+        set_speaker_speech_language_models(&app, Some(json!({"Japanese": "", "English": QWEN}))).unwrap();
+        assert_eq!(routes(&app), [Some(("Japanese".into(), HAAS.into())), Some(("English".into(), QWEN.into()))]);
+        swap(&app);
+        let told: Vec<Value> = pushes(&app).1.into_iter().map(|t| t["details"].clone()).collect();
+        assert_eq!(told, [json!({"source": "mic", "language": "English", "model": HAAS}),
+                          json!({"source": "speaker", "language": "Japanese", "model": QWEN})]);
     }
 
     fn get_speech_language_models_value(app: &App) -> Value {

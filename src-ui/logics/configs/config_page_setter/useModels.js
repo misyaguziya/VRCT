@@ -21,12 +21,13 @@ export const useRefreshModelListOnOpen = () => {
     const { currentSelectedWhisperWeightType } = getStoreHook("SelectedWhisperWeightType")();
     const { currentSelectedCTranslate2WeightType } = getStoreHook("SelectedCTranslate2WeightType")();
     const { currentSpeechLanguageModels } = getStoreHook("SpeechLanguageModels")();
+    const { currentSpeakerSpeechLanguageModels } = getStoreHook("SpeakerSpeechLanguageModels")();
     const { currentSelectedLlamaModel } = getStoreHook("SelectedLlamaModel")();
     const { asyncStdoutToPython } = useStdoutToPython();
     useEffect(() => {
         if (currentIsOpenedConfigPage.data) asyncStdoutToPython(listPath);
     }, [currentIsOpenedConfigPage.data, currentSelectedWhisperWeightType.data, currentSelectedCTranslate2WeightType.data,
-        currentSpeechLanguageModels.data, currentSelectedLlamaModel.data]);
+        currentSpeechLanguageModels.data, currentSpeakerSpeechLanguageModels.data, currentSelectedLlamaModel.data]);
 };
 
 export const useModels = () => {

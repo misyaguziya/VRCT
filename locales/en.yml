@@ -23,6 +23,7 @@ common_error:
     speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so the selected engine is used."
     speech_unavailable_start_failed: "speech.cpp could not be started. The selected engine is used instead."
     speech_unavailable_crashed: "speech.cpp stopped. Continuing with the selected engine."
+    speech_not_assigned: "The {{side}} now hears {{language}}, which has no speech.cpp model for the {{side}}, so the selected transcription engine is used. You can assign one in the Transcription settings."
     failed_update_software: "Failed to download the installer. Please try again later."
     failed_update_software_verify: "The downloaded installer did not match its published checksum, so the update was cancelled."
     translation_limit: "Translation engine limit reached or temporarily restricted."
@@ -372,8 +373,17 @@ config_page:
             label: "Recognition engine per language (speech.cpp)"
             intro:
                 label: "Recognize with a fast model on this PC"
-                desc: "Languages set here are recognized by a fast model on this PC (speech.cpp). Other languages use the engine selected above. It applies when that language is the only candidate (your language for the mic, the target language for the speaker). The Whisper filters (avg_logprob / no_speech_prob) do not apply.\nChoosing a model that is not downloaded yet downloads it and assigns it."
+                desc: "Languages set here are recognized by a fast model on this PC (speech.cpp). Other languages use the engine selected above. It applies when that language is the only candidate (your language for the mic, the target language for the speaker). The Whisper filters (avg_logprob / no_speech_prob) do not apply.\nChoosing a model that is not downloaded yet downloads it and assigns it.\nThe left menu is the microphone's model, the right one the speaker's. Keep the speaker on \"Same as microphone\" and the model follows the language when you swap languages."
             engine_option: "{{engine}} (engine selected above)"
+            speaker_same: "Same as microphone ({{model}})"
+            sides:
+                mic: "Microphone"
+                speaker: "Speaker"
+            routes:
+                label: "Recognition now"
+                line: "{{side}} ({{language}}): {{target}}"
+                multiple: "{{side}}: several languages, so the engine selected above"
+                not_assigned: "{{engine}} - no model assigned to this language for the {{side}}"
             option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
             option_downloading: "{{label}} (downloading)"
             traits:
@@ -383,7 +393,9 @@ config_page:
                 cohere_q4k: "{{count}} languages · Q4_K · ~1.8 GB VRAM"
                 cohere_nano: "Nano · {{count}} languages · Q8_0 · ~1.0 GB VRAM"
             row:
-                used: "Language in use"
+                used_mic: "In use on the microphone"
+                used_speaker: "In use on the speaker"
+                used_both: "In use on the microphone and speaker"
                 unused: "Language not in use now"
             add_language:
                 label: "Add a language"
@@ -434,6 +446,7 @@ config_page:
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
         assigned_to: "Assigned: {{languages}}"
+        assigned_side: "{{language}} ({{sides}})"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"

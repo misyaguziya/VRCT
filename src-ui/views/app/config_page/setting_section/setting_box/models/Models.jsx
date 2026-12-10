@@ -31,7 +31,9 @@ export const Models = () => {
                 }} />
             <ModelSection {...rowProps} settingId="speech_models"
                 weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
-                assigned={speechAssignedLanguages(whisper.currentSpeechLanguageModels.data)}
+                assigned={Object.fromEntries(Object.entries(speechAssignedLanguages(whisper.currentSpeechLanguageModels.data,
+                    whisper.currentSpeakerSpeechLanguageModels.data)).map(([id, entries]) => [id, entries.map(({ language, sides }) =>
+                    t("config_page.models.assigned_side", { language, sides: sides.map(side => t(`config_page.transcription.speech.sides.${side}`)).join("/") }))]))}
                 downloadStartFunction={id => {
                     whisper.pendingSpeechWeightTypeStatus(id);
                     whisper.downloadSpeechWeightTypeStatus(id);

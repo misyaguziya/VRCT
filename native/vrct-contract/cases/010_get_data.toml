@@ -422,6 +422,10 @@ name = "get speech_language_models"
 endpoint = "/get/data/speech_language_models"
 
 [[case]]
+name = "get speaker_speech_language_models"
+endpoint = "/get/data/speaker_speech_language_models"
+
+[[case]]
 name = "get selectable_speech_language_models"
 endpoint = "/get/data/selectable_speech_language_models"
 

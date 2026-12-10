@@ -24,7 +24,7 @@ import { ui_configs } from "./ui_configs";
 
 export const _useBackendErrorHandling = () => {
     const { t } = useI18n();
-    const { showNotification_Error } = useNotificationStatus();
+    const { showNotification_Error, showNotification_Warning } = useNotificationStatus();
     const { updateIsSoftwareUpdating } = useIsSoftwareUpdating();
 
     const transcription = useTranscription();
@@ -141,6 +141,13 @@ export const _useBackendErrorHandling = () => {
                 const reason = result?.details?.reason;
                 const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
                 showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
+                return;
+            }
+            case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {
+                // 言語の入れ替えで、speech.cpp で認識していた側の新しい言語にモデルが無い。選んでいるエンジンで認識する
+                const { source, language } = result?.details ?? {};
+                const side = t(`config_page.transcription.speech.sides.${source}`, { defaultValue: source ?? "" });
+                showNotification_Warning(t("common_error.speech_not_assigned", { side, language: language ?? "" }), { category_id: error_code });
                 return;
             }
             case "TRANSLATION_LLAMA_UNAVAILABLE": {

@@ -433,8 +433,10 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
             dict_structure(v, &structure).then(|| v.clone())
         }
         // {language: speech.cpp model}: a model of the catalog that recognizes the language (installed or not)
-        "SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
-            model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
+        // SPEAKER_SPEECH_LANGUAGE_MODELS: the same, or "" for none on the speaker (the selected engine)
+        "SPEECH_LANGUAGE_MODELS" | "SPEAKER_SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
+            (name == "SPEAKER_SPEECH_LANGUAGE_MODELS" && model == "")
+                || model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
         }).then(|| v.clone()),
         "MIC_WORD_FILTER" | "TRANSCRIPTION_HINT_WORDS" => {
             let mut seen = Vec::<&str>::new();

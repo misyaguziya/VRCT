@@ -1141,6 +1141,16 @@
    "handler": "setSpeechLanguageModels"
   },
   {
+   "endpoint": "/get/data/speaker_speech_language_models",
+   "during_init": true,
+   "handler": "getSpeakerSpeechLanguageModels"
+  },
+  {
+   "endpoint": "/set/data/speaker_speech_language_models",
+   "during_init": true,
+   "handler": "setSpeakerSpeechLanguageModels"
+  },
+  {
    "endpoint": "/get/data/selectable_speech_language_models",
    "during_init": true,
    "handler": "getSelectableSpeechLanguageModels"

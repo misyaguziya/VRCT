@@ -23,6 +23,7 @@ common_error:
     speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此使用所選引擎進行辨識。"
     speech_unavailable_start_failed: "無法啟動 speech.cpp，將使用所選引擎進行辨識。"
     speech_unavailable_crashed: "speech.cpp 已停止，正在使用所選引擎繼續。"
+    speech_not_assigned: "{{side}}的語言已變為「{{language}}」，但該語言沒有為{{side}}分配 speech.cpp 模型，因此使用所選的語音辨識引擎。可在語音辨識設定中分配。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -372,8 +373,17 @@ config_page:
             label: "依語言設定辨識引擎（speech.cpp）"
             intro:
                 label: "在本機用高速模型辨識"
-                desc: "此處設定的語言將由本機的高速模型（speech.cpp）辨識，其他語言使用上方所選的引擎。僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用。\n選擇尚未下載的模型時，會先下載再分配。"
+                desc: "此處設定的語言將由本機的高速模型（speech.cpp）辨識，其他語言使用上方所選的引擎。僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用。\n選擇尚未下載的模型時，會先下載再分配。\n左側為麥克風的模型，右側為喇叭的模型。喇叭保持「與麥克風相同」時，交換語言後模型也會跟隨語言。"
             engine_option: "{{engine}}（上方所選的引擎）"
+            speaker_same: "與麥克風相同（{{model}}）"
+            sides:
+                mic: "麥克風"
+                speaker: "喇叭"
+            routes:
+                label: "目前辨識"
+                line: "{{side}}（{{language}}）：{{target}}"
+                multiple: "{{side}}：有多個語言，因此使用上方所選的引擎"
+                not_assigned: "{{engine}} ・ 該語言未為{{side}}分配模型"
             option_not_installed: "{{label}}（未下載 {{size}}，選擇後下載）"
             option_downloading: "{{label}}（下載中）"
             traits:
@@ -383,7 +393,9 @@ config_page:
                 cohere_q4k: "{{count}} 種語言 · Q4_K · VRAM 約 1.8GB"
                 cohere_nano: "Nano · {{count}} 種語言 · Q8_0 · VRAM 約 1.0GB"
             row:
-                used: "使用中的語言"
+                used_mic: "麥克風使用中"
+                used_speaker: "喇叭使用中"
+                used_both: "麥克風和喇叭使用中"
                 unused: "目前未使用的語言"
             add_language:
                 label: "新增語言"
@@ -434,6 +446,7 @@ config_page:
         downloading: "下載中"
         downloading_model: "正在下載 {{model}} {{progress}}"
         assigned_to: "已分配：{{languages}}"
+        assigned_side: "{{language}}（{{sides}}）"
         download_other: "下載其他模型 →"
         no_models: "目前還沒有模型。"
         download_in_models: "前往模型分頁下載"

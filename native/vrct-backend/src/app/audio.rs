@@ -122,7 +122,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Kind::Mic => "mic",
             Kind::Speaker => "speaker",
@@ -431,13 +431,13 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
     let mut transcriber = Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
                                            int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
                                            app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, http);
-    // a one-language utterance goes to speech.cpp when SPEECH_LANGUAGE_MODELS names a model for it and its server is ready (asked at each utterance)
-    transcriber.speech = Some(Box::new(super::speech::Route(app.me())));
+    // a one-language utterance goes to speech.cpp when a model is assigned to it on this side and its server is ready (asked at each utterance)
+    transcriber.speech = Some(Box::new(super::speech::Route(app.me(), kind == Kind::Speaker)));
     Ok(transcriber)
 }
 
 /// The candidate languages: yours for the microphone, the targets for the speaker (enabled ones)
-fn candidates(app: &App, kind: Kind) -> Vec<(String, String)> {
+pub(super) fn candidates(app: &App, kind: Kind) -> Vec<(String, String)> {
     let setting = if kind == Kind::Mic { "SELECTED_YOUR_LANGUAGES" } else { "SELECTED_TARGET_LANGUAGES" };
     let tab = py_str(&app.config.get("SELECTED_TAB_NO"));
     app.config.get(setting).get(&tab).and_then(Value::as_object).into_iter().flatten()

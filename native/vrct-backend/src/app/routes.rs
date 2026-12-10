@@ -253,6 +253,8 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/run/download_speech_weight", r(true, h::download_speech_weight)),
         ("/get/data/speech_language_models", r(true, h::get_speech_language_models)),
         ("/set/data/speech_language_models", r(true, h::set_speech_language_models)),
+        ("/get/data/speaker_speech_language_models", r(true, h::get_speaker_speech_language_models)),
+        ("/set/data/speaker_speech_language_models", r(true, h::set_speaker_speech_language_models)),
         ("/get/data/selectable_speech_language_models", r(true, h::get_selectable_speech_language_models)),
         ("/get/data/speech_server_state", r(true, h::get_speech_server_state)),
         ("/get/data/selectable_speech_device_list", r(true, h::get_selectable_speech_device_list)),

@@ -23,6 +23,7 @@ common_error:
     speech_unavailable_model_missing: "speech.cpp 모델이 다운로드되지 않아 선택한 엔진으로 인식합니다."
     speech_unavailable_start_failed: "speech.cpp를 시작하지 못했습니다. 선택한 엔진으로 인식합니다."
     speech_unavailable_crashed: "speech.cpp가 중지되었습니다. 선택한 엔진으로 계속합니다."
+    speech_not_assigned: "{{side}}의 언어가 {{language}}(으)로 바뀌었지만 이 언어에는 {{side}}용 speech.cpp 모델이 할당되지 않아 선택한 음성 인식 엔진으로 인식합니다. 음성 인식 설정에서 할당할 수 있습니다."
     failed_update_software: "설치 프로그램 다운로드에 실패했습니다. 잠시 후 다시 시도해 주세요."
     failed_update_software_verify: "다운로드한 설치 프로그램이 공개된 체크섬과 일치하지 않아 업데이트를 중단했습니다."
     translation_limit: "번역 엔진 사용 제한에 도달했거나 일시적으로 이용 제한이 걸렸습니다."
@@ -372,8 +373,17 @@ config_page:
             label: "언어별 인식 엔진 (speech.cpp)"
             intro:
                 label: "이 PC의 빠른 모델로 인식"
-                desc: "여기서 설정한 언어는 이 PC의 빠른 모델(speech.cpp)로 인식합니다. 설정하지 않은 언어는 위에서 선택한 엔진으로 인식합니다. 그 언어가 유일한 후보일 때만 적용됩니다(마이크는 내 언어, 스피커는 상대 언어). Whisper용 필터(avg_logprob / no_speech_prob)는 적용되지 않습니다.\n다운로드하지 않은 모델을 선택하면 다운로드한 뒤 할당합니다."
+                desc: "여기서 설정한 언어는 이 PC의 빠른 모델(speech.cpp)로 인식합니다. 설정하지 않은 언어는 위에서 선택한 엔진으로 인식합니다. 그 언어가 유일한 후보일 때만 적용됩니다(마이크는 내 언어, 스피커는 상대 언어). Whisper용 필터(avg_logprob / no_speech_prob)는 적용되지 않습니다.\n다운로드하지 않은 모델을 선택하면 다운로드한 뒤 할당합니다.\n왼쪽은 마이크, 오른쪽은 스피커의 모델입니다. 스피커를 '마이크와 동일'로 두면 언어를 바꿔도 모델이 언어를 따라갑니다."
             engine_option: "{{engine}} (위에서 선택한 엔진)"
+            speaker_same: "마이크와 동일 ({{model}})"
+            sides:
+                mic: "마이크"
+                speaker: "스피커"
+            routes:
+                label: "현재 인식"
+                line: "{{side}} ({{language}}): {{target}}"
+                multiple: "{{side}}: 언어가 여러 개이므로 위에서 선택한 엔진"
+                not_assigned: "{{engine}} ・ 이 언어에는 {{side}}용 모델이 할당되지 않음"
             option_not_installed: "{{label}} (미취득 {{size}}, 선택하면 다운로드)"
             option_downloading: "{{label}} (다운로드 중)"
             traits:
@@ -383,7 +393,9 @@ config_page:
                 cohere_q4k: "{{count}}개 언어 · Q4_K · VRAM 약 1.8GB"
                 cohere_nano: "Nano · {{count}}개 언어 · Q8_0 · VRAM 약 1.0GB"
             row:
-                used: "사용 중인 언어"
+                used_mic: "마이크에서 사용 중"
+                used_speaker: "스피커에서 사용 중"
+                used_both: "마이크와 스피커에서 사용 중"
                 unused: "지금은 사용하지 않는 언어"
             add_language:
                 label: "언어 추가"
@@ -434,6 +446,7 @@ config_page:
         downloading: "다운로드 중"
         downloading_model: "{{model}} 다운로드 중 {{progress}}"
         assigned_to: "할당: {{languages}}"
+        assigned_side: "{{language}} ({{sides}})"
         download_other: "다른 모델 다운로드 →"
         no_models: "아직 모델이 없습니다."
         download_in_models: "모델 탭에서 다운로드"

@@ -193,6 +193,14 @@
    "user_action_required": false
   },
   {
+   "code": "TRANSCRIPTION_SPEECH_NOT_ASSIGNED",
+   "has_metadata": true,
+   "category": "transcription",
+   "message": "No speech.cpp model is assigned to this language on this side; the selected transcription engine is used",
+   "severity": "warning",
+   "user_action_required": false
+  },
+  {
    "code": "TRANSLATION_LLAMA_UNAVAILABLE",
    "has_metadata": true,
    "category": "translation",

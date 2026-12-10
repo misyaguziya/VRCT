@@ -1846,6 +1846,14 @@
    "default": {}
   },
   {
+   "name": "SPEAKER_SPEECH_LANGUAGE_MODELS",
+   "kind": "validated",
+   "validator": "_speech_language_models_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": {}
+  },
+  {
    "name": "SELECTED_SPEECH_DEVICE",
    "kind": "managed",
    "type": [
@@ -2619,6 +2627,7 @@
   "SELECTED_LLAMA_MODEL",
   "WHISPER_WEIGHT_TYPE",
   "SPEECH_LANGUAGE_MODELS",
+  "SPEAKER_SPEECH_LANGUAGE_MODELS",
   "SELECTED_SPEECH_DEVICE",
   "SELECTED_PLAMO_MODEL",
   "SELECTED_GEMINI_MODEL",
