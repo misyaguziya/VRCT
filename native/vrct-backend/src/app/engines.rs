@@ -188,7 +188,8 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     let target_first = at(at(&target, &tab)?, "1")?.clone();
     your[&tab]["1"] = target_first;
     target[&tab]["1"] = your_first;
-    set_selected_your_languages(app, Some(your))?;
+    // both languages in place before the plans follow: half a swap would send a side to its fallback
+    app.config.set("SELECTED_YOUR_LANGUAGES", your)?;
     set_selected_target_languages(app, Some(target))?;
     // a Deepgram side may not know its new language
     if fallback_unsupported_languages_for_transcription_engine(app)? {

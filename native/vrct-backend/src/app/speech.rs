@@ -992,6 +992,16 @@ mod tests {
         let app = super::super::test_app(9);
         let swap = |app: &App| super::super::engines::swap_your_language_and_target_language(app, None).unwrap();
         local(&app, Kind::Mic, HAAS);
+        local(&app, Kind::Speaker, HAAS);
+        app.config.set("SPEAKER_SPEECH_MODEL", json!("")).unwrap();
+        publish_routes(&app);
+        app.speech.pushed.lock().unwrap().clear();
+        // mic Haas-ja, speaker Whisper weight: never seen half swapped (speaker Haas-ja on English)
+        swap(&app);
+        let routes: Vec<Value> = app.speech.pushed.lock().unwrap().iter().filter(|(n, _)| n == "transcription_routes").map(|(_, r)| r.clone()).collect();
+        assert_eq!(routes, vec![routes_json(&app)]);
+        assert_eq!(routes[0]["speaker"]["route"], json!("speech"));
+        swap(&app);
         local(&app, Kind::Speaker, QWEN);
         swap(&app);
         assert_eq!((app.config.get_str("MIC_SPEECH_MODEL"), app.config.get_str("SPEAKER_SPEECH_MODEL")), (QWEN.into(), HAAS.into()));

@@ -12002,8 +12002,6 @@
         "/run/mic_speech_model",
         "/run/speaker_speech_model",
         "/run/selected_translation_engines",
-        "/run/translation_engines",
-        "/run/selected_translation_engines",
         "/run/translation_engines"
       ],
       "push_results": [
@@ -12026,22 +12024,6 @@
           "endpoint": "/run/speaker_speech_model",
           "status": 200,
           "result": ""
-        },
-        {
-          "endpoint": "/run/selected_translation_engines",
-          "status": 200,
-          "result": {
-            "1": "CTranslate2",
-            "2": "CTranslate2",
-            "3": "CTranslate2"
-          }
-        },
-        {
-          "endpoint": "/run/translation_engines",
-          "status": 200,
-          "result": [
-            "CTranslate2"
-          ]
         },
         {
           "endpoint": "/run/selected_translation_engines",
