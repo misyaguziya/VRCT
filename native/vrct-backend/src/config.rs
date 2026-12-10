@@ -233,6 +233,9 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
         "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
         "SELECTED_SPEECH_DEVICE" => in_list("SELECTABLE_SPEECH_DEVICE_LIST"),
+        // a side's local transcription model: "" for the Whisper weight, else a speech.cpp model of the catalog (installed or not)
+        "MIC_SPEECH_MODEL" | "SPEAKER_SPEECH_MODEL" => v == "" || v.as_str().and_then(crate::weights::speech_model).is_some(),
+        "TRANSCRIPTION_FALLBACK_ENGINE" => v.as_str().is_some_and(|e| crate::app::speech::FALLBACK_ENGINES.contains(&e)),
         "SELECTED_PLAMO_MODEL" => in_populated("SELECTABLE_PLAMO_MODEL_LIST"),
         "SELECTED_GEMINI_MODEL" => in_populated("SELECTABLE_GEMINI_MODEL_LIST"),
         "SELECTED_OPENAI_MODEL" => in_populated("SELECTABLE_OPENAI_MODEL_LIST"),
@@ -432,12 +435,6 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
                                    "translation": {"prefix": "str", "separator": "str", "suffix": "str"}, "translation_first": "bool"});
             dict_structure(v, &structure).then(|| v.clone())
         }
-        // {language: speech.cpp model}: a model of the catalog that recognizes the language (installed or not)
-        // SPEAKER_SPEECH_LANGUAGE_MODELS: the same, or "" for none on the speaker (the selected engine)
-        "SPEECH_LANGUAGE_MODELS" | "SPEAKER_SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
-            (name == "SPEAKER_SPEECH_LANGUAGE_MODELS" && model == "")
-                || model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
-        }).then(|| v.clone()),
         "MIC_WORD_FILTER" | "TRANSCRIPTION_HINT_WORDS" => {
             let mut seen = Vec::<&str>::new();
             for s in v.as_array()?.iter().filter_map(Value::as_str) {
@@ -511,6 +508,22 @@ fn migrate(data: &mut Map<String, Value>) {
     if let Some(engine) = data.get("SELECTED_TRANSCRIPTION_ENGINE").cloned() {
         for key in ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"] {
             data.entry(key).or_insert_with(|| engine.clone());
+        }
+    }
+    // the speech.cpp tables of 4.0.0-beta.1 ({language: model}; the speaker's over the microphone's, "" for
+    // none) -> a model per side: a side whose one candidate language on the selected tab went to speech.cpp
+    // keeps that model, as local transcription. The rest of the tables is dropped.
+    let mic_table = data.remove("SPEECH_LANGUAGE_MODELS").unwrap_or(Value::Null);
+    let speaker_table = data.remove("SPEAKER_SPEECH_LANGUAGE_MODELS").unwrap_or(Value::Null);
+    let tab = data.get("SELECTED_TAB_NO").and_then(Value::as_str).unwrap_or("1").to_string();
+    for (x, setting, own) in [("MIC", "SELECTED_YOUR_LANGUAGES", &Value::Null), ("SPEAKER", "SELECTED_TARGET_LANGUAGES", &speaker_table)] {
+        let enabled: Vec<&str> = data.get(setting).and_then(|s| s.get(&tab)).and_then(Value::as_object).into_iter().flatten()
+            .filter(|(_, v)| v["enable"] == json!(true)).filter_map(|(_, v)| v["language"].as_str()).collect();
+        let [language] = enabled[..] else { continue };
+        let model = own.get(language).or_else(|| mic_table.get(language)).and_then(Value::as_str).unwrap_or_default();
+        if !model.is_empty() && !data.contains_key(&format!("{x}_SPEECH_MODEL")) {
+            data.insert(format!("{x}_SPEECH_MODEL"), json!(model));
+            data.insert(format!("{x}_TRANSCRIPTION_ENGINE"), json!("Whisper"));
         }
     }
 }
@@ -800,6 +813,41 @@ mod tests {
         let config = Config::new(env(&dir));
         config.load();
         assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 4.0.0-beta.1's speech.cpp tables: a side whose one language on the selected tab went to speech.cpp keeps
+    /// that model as local transcription (the speaker's table first, "" for none); the others keep their engine
+    #[test]
+    fn the_speech_tables_become_a_model_per_side() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-speech-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |text: &str| {
+            std::fs::write(dir.join("config.json"), text).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            ["MIC_TRANSCRIPTION_ENGINE", "MIC_SPEECH_MODEL", "SPEAKER_TRANSCRIPTION_ENGINE", "SPEAKER_SPEECH_MODEL"].map(|k| config.get_str(k))
+        };
+        let languages = r#""SELECTED_TAB_NO": "2",
+            "SELECTED_YOUR_LANGUAGES": {"2": {"1": {"language": "Japanese", "country": "Japan", "enable": true}}},
+            "SELECTED_TARGET_LANGUAGES": {"2": {"1": {"language": "English", "country": "United States", "enable": true},
+                                               "2": {"language": "Korean", "country": "South Korea", "enable": false}}}"#;
+        // the microphone's Japanese and English: both sides
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEECH_LANGUAGE_MODELS": {{"Japanese": "haas-ja-v1.0", "English": "qwen3-asr-1.7b"}}}}"#)),
+                   ["Whisper", "haas-ja-v1.0", "Whisper", "qwen3-asr-1.7b"].map(String::from));
+        // the speaker's own: "" is none (its engine stays), a model is its own
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEECH_LANGUAGE_MODELS": {{"Japanese": "haas-ja-v1.0", "English": "qwen3-asr-1.7b"}},
+            "SPEAKER_SPEECH_LANGUAGE_MODELS": {{"English": ""}}}}"#)), ["Whisper", "haas-ja-v1.0", "Google", ""].map(String::from));
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEAKER_SPEECH_LANGUAGE_MODELS": {{"English": "cohere-transcribe-2.0"}}}}"#)), ["Google", "", "Whisper", "cohere-transcribe-2.0"].map(String::from));
+        // two enabled targets did not go to speech.cpp: kept as they were
+        let two = languages.replace(r#""enable": false"#, r#""enable": true"#);
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {two},
+            "SPEECH_LANGUAGE_MODELS": {{"English": "qwen3-asr-1.7b"}}}}"#)), ["Google", "", "Google", ""].map(String::from));
+        let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!saved.contains("SPEECH_LANGUAGE_MODELS"), "{saved}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

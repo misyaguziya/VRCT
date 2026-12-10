@@ -1151,29 +1151,39 @@
    "handler": "downloadSpeechWeight"
   },
   {
-   "endpoint": "/get/data/speech_language_models",
+   "endpoint": "/get/data/mic_speech_model",
    "during_init": true,
-   "handler": "getSpeechLanguageModels"
+   "handler": "getMicSpeechModel"
   },
   {
-   "endpoint": "/set/data/speech_language_models",
+   "endpoint": "/set/data/mic_speech_model",
    "during_init": true,
-   "handler": "setSpeechLanguageModels"
+   "handler": "setMicSpeechModel"
   },
   {
-   "endpoint": "/get/data/speaker_speech_language_models",
+   "endpoint": "/get/data/speaker_speech_model",
    "during_init": true,
-   "handler": "getSpeakerSpeechLanguageModels"
+   "handler": "getSpeakerSpeechModel"
   },
   {
-   "endpoint": "/set/data/speaker_speech_language_models",
+   "endpoint": "/set/data/speaker_speech_model",
    "during_init": true,
-   "handler": "setSpeakerSpeechLanguageModels"
+   "handler": "setSpeakerSpeechModel"
   },
   {
-   "endpoint": "/get/data/selectable_speech_language_models",
+   "endpoint": "/get/data/transcription_fallback_engine",
    "during_init": true,
-   "handler": "getSelectableSpeechLanguageModels"
+   "handler": "getTranscriptionFallbackEngine"
+  },
+  {
+   "endpoint": "/set/data/transcription_fallback_engine",
+   "during_init": true,
+   "handler": "setTranscriptionFallbackEngine"
+  },
+  {
+   "endpoint": "/get/data/transcription_routes",
+   "during_init": true,
+   "handler": "getTranscriptionRoutes"
   },
   {
    "endpoint": "/get/data/speech_server_state",
@@ -2054,6 +2064,11 @@
   "error_speech_weight": "/run/error_speech_weight",
   "error_speech_server": "/run/error_speech_server",
   "speech_server_state": "/run/speech_server_state",
+  "transcription_routes": "/run/transcription_routes",
+  "mic_transcription_engine": "/run/mic_transcription_engine",
+  "speaker_transcription_engine": "/run/speaker_transcription_engine",
+  "mic_speech_model": "/run/mic_speech_model",
+  "speaker_speech_model": "/run/speaker_speech_model",
   "download_progress_llama_weight": "/run/download_progress_llama_weight",
   "downloaded_llama_weight": "/run/downloaded_llama_weight",
   "error_llama_weight": "/run/error_llama_weight",

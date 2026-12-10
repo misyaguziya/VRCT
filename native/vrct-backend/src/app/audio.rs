@@ -129,7 +129,7 @@ impl Kind {
         }
     }
 
-    fn x(self) -> &'static str {
+    pub(super) fn x(self) -> &'static str {
         match self {
             Kind::Mic => "MIC",
             Kind::Speaker => "SPEAKER",
@@ -167,6 +167,8 @@ pub struct Session {
     active_device: Option<String>,
     generation: u64,
     gate: Arc<ErrorGate>,
+    /// how the running transcription was made (a change of it starts the session again)
+    plan: Option<super::speech::Plan>,
 }
 
 static GENERATIONS: AtomicU64 = AtomicU64::new(0);
@@ -182,7 +184,7 @@ enum Event {
 impl Session {
     fn new(kind: Kind) -> Self {
         Self { kind, transcript: false, energy: false, recorder: None, transcribing: None, active_device: None, generation: 0,
-               gate: Arc::default() }
+               gate: Arc::default(), plan: None }
     }
 
     fn running(&self) -> bool {
@@ -286,10 +288,12 @@ impl Session {
         if !self.transcript {
             return Ok(());
         }
-        let transcriber = match create_transcriber(app, kind, &recorder) {
+        let plan = super::speech::plan(app, kind);
+        let transcriber = match create_transcriber(app, kind, &recorder, &plan) {
             Ok(t) => t,
             Err(e) => return Err(fail(self, Failure { code: "TRANSCRIBER_INIT_ERROR", stage: "asr" }, e)),
         };
+        self.plan = Some(plan);
         let stop = Arc::new(AtomicBool::new(false));
         let (me, generation, flag) = (app.me(), self.generation, stop.clone());
         let thread = std::thread::Builder::new().name(format!("{}-transcription", kind.label()))
@@ -318,8 +322,33 @@ impl Session {
         self.active_device = None;
         self.transcript = false;
         self.energy = false;
+        self.plan = None;
         timed_out
     }
+
+    /// The transcription started again when its plan is not the one the settings give now
+    fn follow_plan(&mut self, app: &App) {
+        if self.transcribing.is_none() || self.plan.as_ref() == Some(&super::speech::plan(app, self.kind)) {
+            return;
+        }
+        let energy = self.energy;
+        self.stop();
+        (self.transcript, self.energy) = (true, energy);
+        let device = self.resolve_device(app, None);
+        match self.start(app, device) {
+            Ok(()) if self.kind == Kind::Mic => apply_mute(app, self),
+            Ok(()) => {}
+            Err(e) => logs::error(&format!("restart {} transcription", self.kind.label()), &format!("{e:#}")),
+        }
+    }
+}
+
+/// After a change of the engines, the speech.cpp models or the languages: a running transcription that
+/// would now be made otherwise is started again on its worker, and the routes are told
+pub(super) fn follow_transcription_plans(app: &App) {
+    enqueue(app, &app.audio.mic_worker, Some("mic_follow_plan"), |a| a.audio.mic.lock().unwrap().follow_plan(a));
+    enqueue(app, &app.audio.speaker_worker, Some("speaker_follow_plan"), |a| a.audio.speaker.lock().unwrap().follow_plan(a));
+    super::speech::publish_routes(app);
 }
 
 /// The default device to move to when `device` does not open: (host, device), or None when there
@@ -396,12 +425,11 @@ fn auth(app: &App, engine: &str) -> String {
     app.config.get("TRANSCRIPTION_AUTH_KEYS").get(engine).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// _create_transcriber: Whisper only when its weight loads (else Google)
-fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Transcriber> {
-    let x = kind.x();
+/// The engine named `engine` (_create_transcriber): Whisper only when its weight loads (else Google)
+fn engine_named(app: &App, engine: &str) -> Result<Engine> {
     let s = |name: &str| app.config.get(name).as_str().unwrap_or_default().to_string();
     let http = app.model.http.clone();
-    let engine = match app.config.get_str(&format!("{x}_TRANSCRIPTION_ENGINE")).as_str() {
+    Ok(match engine {
         "Whisper" if whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE")) => {
             let device = app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE");
             let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
@@ -418,22 +446,47 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
                 "OpenAI_Whisper" => ("https://api.openai.com/v1".into(), s("SELECTED_OPENAI_WHISPER_MODEL")),
                 _ => (s("TRANSCRIPTION_CUSTOM_URL"), s("SELECTED_CUSTOM_WHISPER_MODEL")),
             };
-            Engine::Api(crate::asr::WhisperApi { http: http.clone(), api_key: auth(app, engine), base_url, model, engine_name: engine.into(), minimal_request: false, takes_language: false })
+            Engine::Api(crate::asr::WhisperApi { http, api_key: auth(app, engine), base_url, model, engine_name: engine.into(), minimal_request: false, takes_language: false })
         }
         "Deepgram" => {
             let model = s("SELECTED_DEEPGRAM_MODEL");
             let languages = app.config.get("DEEPGRAM_MODEL_LANGUAGES").get(&model).and_then(Value::as_array)
                 .map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-            Engine::Deepgram(crate::asr::Deepgram { http: http.clone(), api_key: auth(app, "Deepgram"), model, model_languages: languages })
+            Engine::Deepgram(crate::asr::Deepgram { http, api_key: auth(app, "Deepgram"), model, model_languages: languages })
         }
         _ => Engine::Google,
+    })
+}
+
+/// _create_transcriber, as the side's plan says: its engine, its speech.cpp model (the server is started
+/// here and not waited for; a model that is not installed or a server that failed is an error), or the
+/// fallback engine (told), or none
+fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder, plan: &super::speech::Plan) -> Result<Transcriber> {
+    use super::speech::Plan;
+    let x = kind.x();
+    let engine = match plan {
+        Plan::Engine(engine) => engine_named(app, engine)?,
+        Plan::Speech { model, language, country } => {
+            let model = crate::weights::speech_model(model).ok_or_else(|| anyhow!("unknown speech.cpp model {model}"))?;
+            // a server that failed before is tried again by a session that starts
+            app.speech.follow_sides(app);
+            if let Err(Some(reason)) = app.speech.serve(app, model) {
+                return Err(anyhow!("speech.cpp {}: {reason}", model.id));
+            }
+            Engine::Speech(Box::new(super::speech::Handle { app: app.me(), model, name: format!("speech.cpp:{}", model.id),
+                                                            candidate: (language.clone(), country.clone()) }))
+        }
+        Plan::Fallback { engine, .. } => {
+            super::speech::tell_fallback(app, kind, plan);
+            match engine {
+                Some(engine) => engine_named(app, engine)?,
+                None => Engine::Idle,
+            }
+        }
     };
-    let mut transcriber = Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
-                                           int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
-                                           app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, http);
-    // a one-language utterance goes to speech.cpp when a model is assigned to it on this side and its server is ready (asked at each utterance)
-    transcriber.speech = Some(Box::new(super::speech::Route(app.me(), kind == Kind::Speaker)));
-    Ok(transcriber)
+    Ok(Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
+                        int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
+                        app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, app.model.http.clone()))
 }
 
 /// The side's engine and its model, as telemetry may send them: the Whisper weight, the API's model
@@ -441,7 +494,7 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
 pub(super) fn transcription_engine_and_model(app: &App, kind: Kind) -> (String, String) {
     let engine = app.config.get_str(&format!("{}_TRANSCRIPTION_ENGINE", kind.x()));
     let model = match engine.as_str() {
-        "Whisper" => app.config.get_str("WHISPER_WEIGHT_TYPE"),
+        "Whisper" => super::speech::side_model(app, kind).map_or_else(|| app.config.get_str("WHISPER_WEIGHT_TYPE"), |m| m.id.clone()),
         "Groq_Whisper" => app.config.get_str("SELECTED_GROQ_WHISPER_MODEL"),
         "OpenAI_Whisper" => app.config.get_str("SELECTED_OPENAI_WHISPER_MODEL"),
         "Custom_Whisper" => "custom".into(),

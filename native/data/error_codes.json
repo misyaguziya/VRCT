@@ -188,7 +188,7 @@
    "code": "TRANSCRIPTION_SPEECH_UNAVAILABLE",
    "has_metadata": true,
    "category": "transcription",
-   "message": "speech.cpp could not be used; the selected transcription engine is used instead",
+   "message": "speech.cpp could not be used; transcription stops on the side that uses it",
    "severity": "warning",
    "user_action_required": false
   },
@@ -196,7 +196,7 @@
    "code": "TRANSCRIPTION_SPEECH_NOT_ASSIGNED",
    "has_metadata": true,
    "category": "transcription",
-   "message": "No speech.cpp model is assigned to this language on this side; the selected transcription engine is used",
+   "message": "The speech.cpp model of this side does not recognize its language; the fallback engine is used, or nothing is transcribed",
    "severity": "warning",
    "user_action_required": false
   },

@@ -929,8 +929,8 @@
       "pushes": false
     },
     {
-      "name": "get speech_language_models",
-      "endpoint": "/get/data/speech_language_models",
+      "name": "get mic_speech_model",
+      "endpoint": "/get/data/mic_speech_model",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -938,8 +938,8 @@
       "pushes": false
     },
     {
-      "name": "get speaker_speech_language_models",
-      "endpoint": "/get/data/speaker_speech_language_models",
+      "name": "get speaker_speech_model",
+      "endpoint": "/get/data/speaker_speech_model",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -947,8 +947,17 @@
       "pushes": false
     },
     {
-      "name": "get selectable_speech_language_models",
-      "endpoint": "/get/data/selectable_speech_language_models",
+      "name": "get transcription_fallback_engine",
+      "endpoint": "/get/data/transcription_fallback_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get transcription_routes",
+      "endpoint": "/get/data/transcription_routes",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -2704,41 +2713,44 @@
       "pushes": false
     },
     {
-      "name": "set speech_language_models",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "name": "set mic_speech_model",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set mic_speech_model not a speech model",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "base",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models not a speech model",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "base"
-      },
+      "name": "set speaker_speech_model",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "qwen3-asr-1.7b",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "English": "haas-ja-v1.0"
-      },
+      "name": "transcription_routes with both models (mic: Japanese on Haas-ja, speaker: English on Qwen3)",
+      "endpoint": "/get/data/transcription_routes",
+      "data": null,
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models not an object",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "set speaker_speech_model the microphone's (Haas-ja does not recognize English: the fallback)",
+      "endpoint": "/set/data/speaker_speech_model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
       "rule": "exact",
@@ -2746,52 +2758,54 @@
       "pushes": false
     },
     {
-      "name": "set speech_language_models back",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {},
+      "name": "transcription_routes with the speaker on the fallback",
+      "endpoint": "/get/data/transcription_routes",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set transcription_fallback_engine none",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set transcription_fallback_engine Deepgram is refused",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "Deepgram",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speaker_speech_language_models",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "data": {
-        "Japanese": "",
-        "English": "qwen3-asr-1.7b"
-      },
+      "name": "set transcription_fallback_engine back",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "Whisper",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models empty for the microphone is refused",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": ""
-      },
+      "name": "set mic_speech_model back",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speaker_speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "data": {
-        "English": "haas-ja-v1.0"
-      },
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set speaker_speech_language_models back",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "data": {},
+      "name": "set speaker_speech_model back",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4243,18 +4257,25 @@
       "pushes": false
     },
     {
-      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "name": "both sides on local transcription (the delete below must be refused)",
+      "endpoint": "/set/data/selected_transcription_engine",
+      "data": "Whisper",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "delete model: the speech.cpp model a language is mapped to",
+      "name": "the microphone uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model the microphone uses",
       "endpoint": "/delete/data/model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
@@ -4263,27 +4284,25 @@
       "pushes": false
     },
     {
-      "name": "empty speech_language_models again",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {},
+      "name": "the microphone back to the Whisper weight",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "map Japanese to the speech.cpp model for the speaker only",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "data": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "name": "the speaker uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "haas-ja-v1.0",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "delete model: the speech.cpp model the speaker maps a language to",
+      "name": "delete model: the speech.cpp model the speaker uses",
       "endpoint": "/delete/data/model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
@@ -4292,9 +4311,9 @@
       "pushes": false
     },
     {
-      "name": "empty speaker_speech_language_models again",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "data": {},
+      "name": "the speaker back to the Whisper weight",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -5228,136 +5247,24 @@
       "cohere-transcribe-2.0-nano": false
     },
     "/get/data/selected_transcription_compute_type": "auto",
-    "/get/data/speech_language_models": {},
-    "/get/data/speaker_speech_language_models": {},
-    "/get/data/selectable_speech_language_models": {
-      "Japanese": [
-        "haas-ja-v1.0",
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Arabic": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Chinese Simplified": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Czech": [
-        "qwen3-asr-1.7b"
-      ],
-      "Danish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Dutch": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "English": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Finnish": [
-        "qwen3-asr-1.7b"
-      ],
-      "French": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "German": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Greek": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Hindi": [
-        "qwen3-asr-1.7b"
-      ],
-      "Hungarian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Indonesian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Italian": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Korean": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Macedonian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Malay": [
-        "qwen3-asr-1.7b"
-      ],
-      "Persian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Polish": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Portuguese": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Romanian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Russian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Spanish": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ],
-      "Swedish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Thai": [
-        "qwen3-asr-1.7b"
-      ],
-      "Turkish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Vietnamese": [
-        "qwen3-asr-1.7b",
-        "cohere-transcribe-2.0",
-        "cohere-transcribe-2.0-q4k",
-        "cohere-transcribe-2.0-nano"
-      ]
+    "/get/data/mic_speech_model": "",
+    "/get/data/speaker_speech_model": "",
+    "/get/data/transcription_fallback_engine": "Whisper",
+    "/get/data/transcription_routes": {
+      "mic": {
+        "engine": "",
+        "model": "",
+        "language": null,
+        "route": "",
+        "fallback": null
+      },
+      "speaker": {
+        "engine": "",
+        "model": "",
+        "language": null,
+        "route": "",
+        "fallback": null
+      }
     },
     "/get/data/speech_server_state": {
       "state": "stopped",
@@ -7452,155 +7359,51 @@
       "ms": 0
     },
     {
-      "name": "get speech_language_models",
-      "endpoint": "/get/data/speech_language_models",
+      "name": "get mic_speech_model",
+      "endpoint": "/get/data/mic_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "get speaker_speech_language_models",
-      "endpoint": "/get/data/speaker_speech_language_models",
+      "name": "get speaker_speech_model",
+      "endpoint": "/get/data/speaker_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "get selectable_speech_language_models",
-      "endpoint": "/get/data/selectable_speech_language_models",
+      "name": "get transcription_fallback_engine",
+      "endpoint": "/get/data/transcription_fallback_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get transcription_routes",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
       "result": {
-        "Japanese": [
-          "haas-ja-v1.0",
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Arabic": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Chinese Simplified": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Czech": [
-          "qwen3-asr-1.7b"
-        ],
-        "Danish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Dutch": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "English": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Finnish": [
-          "qwen3-asr-1.7b"
-        ],
-        "French": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "German": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Greek": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Hindi": [
-          "qwen3-asr-1.7b"
-        ],
-        "Hungarian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Indonesian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Italian": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Korean": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Macedonian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Malay": [
-          "qwen3-asr-1.7b"
-        ],
-        "Persian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Polish": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Portuguese": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Romanian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Russian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Spanish": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ],
-        "Swedish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Thai": [
-          "qwen3-asr-1.7b"
-        ],
-        "Turkish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Vietnamese": [
-          "qwen3-asr-1.7b",
-          "cohere-transcribe-2.0",
-          "cohere-transcribe-2.0-q4k",
-          "cohere-transcribe-2.0-nano"
-        ]
+        "mic": {
+          "engine": "Whisper",
+          "model": "base",
+          "language": null,
+          "route": "engine",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "Whisper",
+          "model": "base",
+          "language": null,
+          "route": "engine",
+          "fallback": null
+        }
       },
       "pushes": [],
       "push_results": [],
@@ -10045,138 +9848,218 @@
       "ms": 0
     },
     {
-      "name": "set speech_language_models",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "set mic_speech_model",
+      "endpoint": "/set/data/mic_speech_model",
       "status": 200,
-      "result": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
+      ],
+      "push_results": [
+        {
+          "endpoint": "/run/speech_server_state",
+          "status": 200,
+          "result": {
+            "state": "stopped",
+            "reason": null,
+            "models": {
+              "haas-ja-v1.0": {
+                "state": "stopped",
+                "reason": null
+              }
+            }
+          }
+        },
+        {
+          "endpoint": "/run/transcription_routes",
+          "status": 200,
+          "result": {
+            "mic": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "Japanese",
+              "route": "speech",
+              "fallback": null
+            },
+            "speaker": {
+              "engine": "Whisper",
+              "model": "base",
+              "language": null,
+              "route": "engine",
+              "fallback": null
+            }
+          }
+        }
+      ],
+      "ms": 0
+    },
+    {
+      "name": "set mic_speech_model not a speech model",
+      "endpoint": "/set/data/mic_speech_model",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "base",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "qwen3-asr-1.7b",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set speech_language_models not a speech model",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "Japanese": "base"
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "English": "haas-ja-v1.0"
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models not an object",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": "haas-ja-v1.0",
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models back",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "transcription_routes with both models (mic: Japanese on Haas-ja, speaker: English on Qwen3)",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
-      "result": {},
+      "result": {
+        "mic": {
+          "engine": "Whisper",
+          "model": "haas-ja-v1.0",
+          "language": "Japanese",
+          "route": "speech",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "Whisper",
+          "model": "qwen3-asr-1.7b",
+          "language": "English",
+          "route": "speech",
+          "fallback": null
+        }
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model the microphone's (Haas-ja does not recognize English: the fallback)",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set speaker_speech_language_models",
-      "endpoint": "/set/data/speaker_speech_language_models",
+      "name": "transcription_routes with the speaker on the fallback",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
       "result": {
-        "Japanese": "",
-        "English": "qwen3-asr-1.7b"
+        "mic": {
+          "engine": "",
+          "model": "",
+          "language": "",
+          "route": "",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "",
+          "model": "",
+          "language": "",
+          "route": "",
+          "fallback": ""
+        }
       },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set transcription_fallback_engine none",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "status": 200,
+      "result": "",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/transcription_routes"
+      ],
+      "push_results": [
+        {
+          "endpoint": "/run/transcription_routes",
+          "status": 200,
+          "result": {
+            "mic": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "Japanese",
+              "route": "speech",
+              "fallback": null
+            },
+            "speaker": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "English",
+              "route": "none",
+              "fallback": null
+            }
+          }
+        }
+      ],
+      "ms": 0
+    },
+    {
+      "name": "set transcription_fallback_engine Deepgram is refused",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "Deepgram",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set transcription_fallback_engine back",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set speech_language_models empty for the microphone is refused",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "Japanese": ""
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speaker_speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speaker_speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "English": "haas-ja-v1.0"
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speaker_speech_language_models back",
-      "endpoint": "/set/data/speaker_speech_language_models",
+      "name": "set mic_speech_model back",
+      "endpoint": "/set/data/mic_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/transcription_routes"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model back",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
@@ -12114,12 +11997,36 @@
         }
       },
       "pushes": [
+        "/run/mic_transcription_engine",
+        "/run/speaker_transcription_engine",
+        "/run/mic_speech_model",
+        "/run/speaker_speech_model",
         "/run/selected_translation_engines",
         "/run/translation_engines",
         "/run/selected_translation_engines",
         "/run/translation_engines"
       ],
       "push_results": [
+        {
+          "endpoint": "/run/mic_transcription_engine",
+          "status": 200,
+          "result": "Whisper"
+        },
+        {
+          "endpoint": "/run/speaker_transcription_engine",
+          "status": 200,
+          "result": "Whisper"
+        },
+        {
+          "endpoint": "/run/mic_speech_model",
+          "status": 200,
+          "result": ""
+        },
+        {
+          "endpoint": "/run/speaker_speech_model",
+          "status": 200,
+          "result": ""
+        },
         {
           "endpoint": "/run/selected_translation_engines",
           "status": 200,
@@ -12975,20 +12882,28 @@
       "ms": 0
     },
     {
-      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "both sides on local transcription (the delete below must be refused)",
+      "endpoint": "/set/data/selected_transcription_engine",
       "status": 200,
-      "result": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "the microphone uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/mic_speech_model",
+      "status": 200,
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "delete model: the speech.cpp model a language is mapped to",
+      "name": "delete model: the speech.cpp model the microphone uses",
       "endpoint": "/delete/data/model",
       "status": 400,
       "result": {
@@ -13004,31 +12919,31 @@
       "ms": 0
     },
     {
-      "name": "empty speech_language_models again",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "the microphone back to the Whisper weight",
+      "endpoint": "/set/data/mic_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "map Japanese to the speech.cpp model for the speaker only",
-      "endpoint": "/set/data/speaker_speech_language_models",
+      "name": "the speaker uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speaker_speech_model",
       "status": 200,
-      "result": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "delete model: the speech.cpp model the speaker maps a language to",
+      "name": "delete model: the speech.cpp model the speaker uses",
       "endpoint": "/delete/data/model",
       "status": 400,
       "result": {
@@ -13044,12 +12959,13 @@
       "ms": 0
     },
     {
-      "name": "empty speaker_speech_language_models again",
-      "endpoint": "/set/data/speaker_speech_language_models",
+      "name": "the speaker back to the Whisper weight",
+      "endpoint": "/set/data/speaker_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0

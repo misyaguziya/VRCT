@@ -863,8 +863,8 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
     (bytes, partial)
 }
 
-/// The model is the one its family's setting selects; a speech.cpp model is in use while
-/// SPEECH_LANGUAGE_MODELS or SPEAKER_SPEECH_LANGUAGE_MODELS names it for a language. A selected llama.cpp model replaces the
+/// The model is the one its family's setting selects; a speech.cpp model is in use while a side's local
+/// transcription uses it (MIC_SPEECH_MODEL / SPEAKER_SPEECH_MODEL). A selected llama.cpp model replaces the
 /// CTranslate2 one as the offline translator.
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
     let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
@@ -874,7 +874,7 @@ fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
         _ => {}
     }
     if m.family == weights::Family::Speech {
-        return super::speech::assigned_models(app).contains(&m.id);
+        return super::speech::side_models(app).contains(&m.id);
     }
     app.config.get_str(&format!("{}_WEIGHT_TYPE", m.family.kind().to_uppercase())) == m.id
 }
@@ -1214,10 +1214,10 @@ mod tests {
         assert!(!in_use(NLLB) && in_use(PLAMO));
     }
 
-    /// A speech.cpp model is in use while SPEECH_LANGUAGE_MODELS names it for a language: then it
-    /// cannot be deleted
+    /// A speech.cpp model is in use while a side's local transcription uses it: then it cannot be deleted
     #[test]
-    fn a_speech_model_is_in_use_while_a_language_is_mapped_to_it() {
+    fn a_speech_model_is_in_use_while_a_side_uses_it() {
+        use super::super::speech::{set_mic_speech_model, set_speaker_speech_model};
         let app = super::super::test_app(9);
         let _model = super::super::speech::fake::Model::install(&app);
         let in_use = |app: &App| {
@@ -1225,7 +1225,10 @@ mod tests {
             list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap()["in_use"].clone()
         };
         assert_eq!(in_use(&app), json!(false));
-        super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
+        set_mic_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
+        // the microphone's engine is not local transcription: not used
+        assert_eq!(in_use(&app), json!(false));
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
         assert_eq!(in_use(&app), json!(true));
         let refused = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!((refused.status, refused.result["error_code"].clone()), (400, json!("WEIGHT_IN_USE")));
@@ -1233,19 +1236,19 @@ mod tests {
         // another family's selected model is in use whatever that setting is
         let whisper = delete_model(&app, Some(json!(app.config.get_str("WHISPER_WEIGHT_TYPE")))).unwrap();
         assert_eq!(whisper.result["error_code"], json!("WEIGHT_IN_USE"));
-        super::super::speech::set_speech_language_models(&app, Some(json!({}))).unwrap();
+        set_mic_speech_model(&app, Some(json!(""))).unwrap();
         assert_eq!(in_use(&app), json!(false));
-        // the speaker's own table counts too
-        super::super::speech::set_speaker_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
+        // the speaker's counts too
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
+        set_speaker_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!(in_use(&app), json!(true));
-        super::super::speech::set_speaker_speech_language_models(&app, Some(json!({}))).unwrap();
+        set_speaker_speech_model(&app, Some(json!(""))).unwrap();
         assert_eq!(in_use(&app), json!(false));
         let deleted = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!(deleted.status, 200);
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0"));
-        // a language may be mapped to a model that is not installed (the UI then offers the download)
-        let mapped = super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
-        assert_eq!(mapped.result, json!({"Japanese": "haas-ja-v1.0"}));
+        // a side may use a model that is not installed (the UI then offers the download)
+        assert_eq!(set_mic_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap().result, json!("haas-ja-v1.0"));
         ipc::take_printed();
     }
 

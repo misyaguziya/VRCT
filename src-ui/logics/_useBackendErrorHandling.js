@@ -137,17 +137,18 @@ export const _useBackendErrorHandling = () => {
                 showNotification_Error(message, { category_id: error_code });
                 return;
             case "TRANSCRIPTION_SPEECH_UNAVAILABLE": {
-                // speech.cpp が使えない。文字起こしは選んでいるエンジンで続いている
+                // speech.cpp が使えない。その側の文字起こしは止まる
                 const reason = result?.details?.reason;
                 const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
                 showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
                 return;
             }
             case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {
-                // 言語の入れ替えで、speech.cpp で認識していた側の新しい言語にモデルが無い。選んでいるエンジンで認識する
-                const { source, language } = result?.details ?? {};
+                // その側の speech.cpp のモデルが言語に対応しない。予備のエンジンで認識する (engine が空なら認識しない)
+                const { source, language, model, engine } = result?.details ?? {};
                 const side = t(`config_page.transcription.speech.sides.${source}`, { defaultValue: source ?? "" });
-                showNotification_Warning(t("common_error.speech_not_assigned", { side, language: language ?? "" }), { category_id: error_code });
+                const values = { side, language: language ?? "", model: model ?? "", engine: engine ?? "" };
+                showNotification_Warning(t(engine ? "common_error.speech_fallback" : "common_error.speech_off", values), { category_id: error_code });
                 return;
             }
             case "TRANSLATION_LLAMA_UNAVAILABLE": {

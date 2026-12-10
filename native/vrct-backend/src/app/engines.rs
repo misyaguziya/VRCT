@@ -80,7 +80,10 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
         selectable = translation_engines(app)?;
     }
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))
+    app.run(200, "translation_engines", json!(selectable))?;
+    // the tab or the languages may have changed what the sides recognize
+    super::audio::follow_transcription_plans(app);
+    Ok(())
 }
 
 /// A change to either offline model can change the available engine and language choices.
@@ -168,10 +171,17 @@ pub fn set_selected_target_languages(app: &App, data: Data) -> Result<Reply> {
     current(app, "SELECTED_TARGET_LANGUAGES")
 }
 
-/// The tab's source and first target swapped
+/// The tab's source and first target swapped, and with them the sides' transcription engines and
+/// speech.cpp models (the recognition follows the language)
 pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Reply> {
     let tab = tab(app);
-    let speech = super::speech::routes(app);
+    for [mic, speaker] in [TRANSCRIPTION_ENGINE_KEYS, ["MIC_SPEECH_MODEL", "SPEAKER_SPEECH_MODEL"]] {
+        let (m, s) = (app.config.get(mic), app.config.get(speaker));
+        app.config.set(mic, s)?;
+        app.config.set(speaker, m)?;
+        app.run(200, &mic.to_lowercase(), app.config.get(mic))?;
+        app.run(200, &speaker.to_lowercase(), app.config.get(speaker))?;
+    }
     let mut your = app.config.get("SELECTED_YOUR_LANGUAGES");
     let mut target = app.config.get("SELECTED_TARGET_LANGUAGES");
     let your_first = at(at(&your, &tab)?, "1")?.clone();
@@ -180,7 +190,11 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     target[&tab]["1"] = your_first;
     set_selected_your_languages(app, Some(your))?;
     set_selected_target_languages(app, Some(target))?;
-    super::speech::tell_unassigned(app, &speech);
+    // a Deepgram side may not know its new language
+    if fallback_unsupported_languages_for_transcription_engine(app)? {
+        app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+    }
+    super::audio::follow_transcription_plans(app);
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 
@@ -218,6 +232,8 @@ pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> R
     if TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key)) != previous {
         fallback_unsupported_languages_for_transcription_engine(app)?;
         app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+        app.speech.follow_sides(app);
+        super::audio::follow_transcription_plans(app);
     }
     Ok(())
 }

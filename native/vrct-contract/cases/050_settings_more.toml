@@ -319,51 +319,62 @@ name = "set selected_whisper_weight_type back"
 endpoint = "/set/data/selected_whisper_weight_type"
 data = "base"
 
+# ローカル文字起こしのモデル (側ごと): "" は Whisper の重み、それ以外は speech.cpp のモデル (未取得でも可)
 [[case]]
-name = "set speech_language_models"
-endpoint = "/set/data/speech_language_models"
-data = { Japanese = "haas-ja-v1.0" }
+name = "set mic_speech_model"
+endpoint = "/set/data/mic_speech_model"
+data = "haas-ja-v1.0"
+pushes = true
 
 [[case]]
-name = "set speech_language_models not a speech model"
-endpoint = "/set/data/speech_language_models"
-data = { Japanese = "base" }
+name = "set mic_speech_model not a speech model"
+endpoint = "/set/data/mic_speech_model"
+data = "base"
 
 [[case]]
-name = "set speech_language_models a language the model does not recognize"
-endpoint = "/set/data/speech_language_models"
-data = { English = "haas-ja-v1.0" }
+name = "set speaker_speech_model"
+endpoint = "/set/data/speaker_speech_model"
+data = "qwen3-asr-1.7b"
 
 [[case]]
-name = "set speech_language_models not an object"
-endpoint = "/set/data/speech_language_models"
+name = "transcription_routes with both models (mic: Japanese on Haas-ja, speaker: English on Qwen3)"
+endpoint = "/get/data/transcription_routes"
+
+[[case]]
+name = "set speaker_speech_model the microphone's (Haas-ja does not recognize English: the fallback)"
+endpoint = "/set/data/speaker_speech_model"
 data = "haas-ja-v1.0"
 
 [[case]]
-name = "set speech_language_models back"
-endpoint = "/set/data/speech_language_models"
-data = {}
-
-# スピーカーだけの割り当て: モデル、または "" (選んでいるエンジン)。無い言語はマイクと同じ
-[[case]]
-name = "set speaker_speech_language_models"
-endpoint = "/set/data/speaker_speech_language_models"
-data = { Japanese = "", English = "qwen3-asr-1.7b" }
+name = "transcription_routes with the speaker on the fallback"
+endpoint = "/get/data/transcription_routes"
+rule = "shape"  # 予備の Whisper が使えるかは --weights の重みによる
 
 [[case]]
-name = "set speech_language_models empty for the microphone is refused"
-endpoint = "/set/data/speech_language_models"
-data = { Japanese = "" }
+name = "set transcription_fallback_engine none"
+endpoint = "/set/data/transcription_fallback_engine"
+data = ""
+pushes = true
 
 [[case]]
-name = "set speaker_speech_language_models a language the model does not recognize"
-endpoint = "/set/data/speaker_speech_language_models"
-data = { English = "haas-ja-v1.0" }
+name = "set transcription_fallback_engine Deepgram is refused"
+endpoint = "/set/data/transcription_fallback_engine"
+data = "Deepgram"
 
 [[case]]
-name = "set speaker_speech_language_models back"
-endpoint = "/set/data/speaker_speech_language_models"
-data = {}
+name = "set transcription_fallback_engine back"
+endpoint = "/set/data/transcription_fallback_engine"
+data = "Whisper"
+
+[[case]]
+name = "set mic_speech_model back"
+endpoint = "/set/data/mic_speech_model"
+data = ""
+
+[[case]]
+name = "set speaker_speech_model back"
+endpoint = "/set/data/speaker_speech_model"
+data = ""
 
 [[case]]
 name = "set selected_speech_device"
