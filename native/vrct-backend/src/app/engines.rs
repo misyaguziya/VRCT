@@ -231,6 +231,9 @@ pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> R
         keep_available_transcription_engine(app, key)?;
     }
     if TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key)) != previous {
+        for key in TRANSCRIPTION_ENGINE_KEYS {
+            app.run(200, &key.to_lowercase(), app.config.get(key))?;
+        }
         fallback_unsupported_languages_for_transcription_engine(app)?;
         app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
         app.speech.follow_sides(app);

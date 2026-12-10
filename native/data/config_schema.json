@@ -235,20 +235,6 @@
    ]
   },
   {
-   "name": "SELECTABLE_SPEECH_DEVICE_LIST",
-   "kind": "managed",
-   "type": null,
-   "allowed": null,
-   "readonly": true,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": [
-    "auto",
-    "cpu"
-   ]
-  },
-  {
    "name": "SELECTABLE_TRANSLATION_ENGINE_LIST",
    "kind": "managed",
    "type": null,
@@ -1890,19 +1876,6 @@
    "default": "Whisper"
   },
   {
-   "name": "SELECTED_SPEECH_DEVICE",
-   "kind": "managed",
-   "type": [
-    "str"
-   ],
-   "allowed": "callable",
-   "readonly": false,
-   "serialize": true,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": "auto"
-  },
-  {
    "name": "SELECTED_PLAMO_MODEL",
    "kind": "managed",
    "type": [
@@ -2666,7 +2639,6 @@
   "MIC_SPEECH_MODEL",
   "SPEAKER_SPEECH_MODEL",
   "TRANSCRIPTION_FALLBACK_ENGINE",
-  "SELECTED_SPEECH_DEVICE",
   "SELECTED_PLAMO_MODEL",
   "SELECTED_GEMINI_MODEL",
   "SELECTED_OPENAI_MODEL",

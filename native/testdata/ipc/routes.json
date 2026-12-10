@@ -1191,21 +1191,6 @@
    "handler": "getSpeechServerState"
   },
   {
-   "endpoint": "/get/data/selectable_speech_device_list",
-   "during_init": true,
-   "handler": "getSelectableSpeechDeviceList"
-  },
-  {
-   "endpoint": "/get/data/selected_speech_device",
-   "during_init": true,
-   "handler": "getSelectedSpeechDevice"
-  },
-  {
-   "endpoint": "/set/data/selected_speech_device",
-   "during_init": true,
-   "handler": "setSelectedSpeechDevice"
-  },
-  {
    "endpoint": "/get/data/selectable_llama_models",
    "during_init": true,
    "handler": "getSelectableLlamaModels"

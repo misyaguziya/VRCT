@@ -39,7 +39,7 @@ pub mod handlers {
     pub use super::llama::{get_llama_server_state, set_selected_llama_model};
     pub use super::ocr::*;
     pub use super::overlay::*;
-    pub use super::speech::{get_speech_server_state, get_transcription_routes, set_mic_speech_model, set_selected_speech_device, set_speaker_speech_model, set_transcription_fallback_engine};
+    pub use super::speech::{get_speech_server_state, get_transcription_routes, set_mic_speech_model, set_speaker_speech_model, set_transcription_fallback_engine};
     pub use super::pipeline::{send_message_box, set_enable_translation};
     pub use super::getters::*;
     pub use super::transcription_api::*;
@@ -110,6 +110,17 @@ pub(crate) fn test_app_with(osc_port: u16, http: crate::net::Http) -> Arc<App> {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
     let cpu = serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]});
     test_app_with_resources(osc_port, http, Resources { dir: data }, vec![cpu])
+}
+
+/// `test_app` on a PC with a GPU CT2 can use (CUDA)
+#[cfg(test)]
+pub(crate) fn test_app_with_gpu() -> Arc<App> {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let devices = vec![
+        serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]}),
+        serde_json::json!({"device": "cuda", "device_index": 1, "device_name": "test GPU", "compute_types": ["auto", "float32"]}),
+    ];
+    test_app_with_resources(9, crate::net::Http::local().unwrap(), Resources { dir: data }, devices)
 }
 
 #[cfg(test)]

@@ -377,21 +377,6 @@ endpoint = "/set/data/speaker_speech_model"
 data = ""
 
 [[case]]
-name = "set selected_speech_device"
-endpoint = "/set/data/selected_speech_device"
-data = "cpu"
-
-[[case]]
-name = "set selected_speech_device not a device"
-endpoint = "/set/data/selected_speech_device"
-data = "gpu"
-
-[[case]]
-name = "set selected_speech_device back"
-endpoint = "/set/data/selected_speech_device"
-data = "auto"
-
-[[case]]
 name = "set selected_ctranslate2_weight_type"
 endpoint = "/set/data/selected_ctranslate2_weight_type"
 data = "m2m100_418M-ct2-int8"

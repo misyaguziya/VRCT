@@ -84,12 +84,12 @@ impl Default for LlamaCpp {
     }
 }
 
-/// llama.cpp's device from the translation device: "cpu" only when a GPU could have been chosen and
-/// the CPU was. The list holds the GPUs CT2 can use (CUDA / ROCm), so the CPU edition, Intel GPUs and
-/// unsupported Radeons list none, yet llama.cpp reaches them through Vulkan: "auto" (the first GPU,
-/// else the CPU). ponytail: the first GPU, not the selected one; map device_index to Vulkan if a
-/// multi-GPU machine needs it
-fn llama_device(selected: &Value, devices: &[Value]) -> &'static str {
+/// The device of a local server (llama.cpp from the translation device, speech.cpp from the transcription
+/// device): "cpu" only when a GPU could have been chosen and the CPU was. The list holds the GPUs CT2 can
+/// use (CUDA / ROCm), so the CPU edition, Intel GPUs and unsupported Radeons list none, yet both servers
+/// reach them through Vulkan: "auto" (the first GPU, else the CPU). ponytail: the first GPU, not the
+/// selected one; map device_index to Vulkan if a multi-GPU machine needs it
+pub(super) fn local_server_device(selected: &Value, devices: &[Value]) -> &'static str {
     if selected["device"] == "cpu" && devices.iter().any(|d| d["device"] != "cpu") { "cpu" } else { "auto" }
 }
 
@@ -110,7 +110,7 @@ impl LlamaCpp {
             }
             let root = &app.config.env().path_local;
             let gguf = model.dir(root).join(&model.weights.files[0].path);
-            let device = llama_device(&compute_device, &app.config.env().compute_devices);
+            let device = local_server_device(&compute_device, &app.config.env().compute_devices);
             let started = start(&app.model.resources.llama_exe(), &gguf, device, &root.join("logs/llama_server.log"), &current)
                 .and_then(|server| Ok(Phase::Running(server, Http::local()?)));
             let mut g = app.llama.inner.lock().unwrap();
@@ -289,7 +289,7 @@ pub fn set_selected_llama_model(app: &App, data: Option<Value>) -> Result<Reply>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{basic::{set_disable_translation, set_selected_translation_compute_device}, pipeline::{set_enable_translation, translate_one}, getters, speech::fake::Model, test_app, test_app_with_resources, Resources};
+    use super::super::{basic::{set_disable_translation, set_selected_translation_compute_device}, pipeline::{set_enable_translation, translate_one}, getters, speech::fake::Model, test_app, test_app_with_gpu, test_app_with_resources, Resources};
     use std::path::PathBuf;
     use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
@@ -302,19 +302,11 @@ mod tests {
     fn the_cpu_edition_still_uses_the_gpu() {
         let cpu = json!({"device": "cpu"});
         let gpu = json!({"device": "cuda"});
-        assert_eq!(llama_device(&cpu, std::slice::from_ref(&cpu)), "auto");
-        assert_eq!(llama_device(&cpu, &[cpu.clone(), gpu.clone()]), "cpu");
-        assert_eq!(llama_device(&gpu, &[cpu.clone(), gpu.clone()]), "auto");
+        assert_eq!(local_server_device(&cpu, std::slice::from_ref(&cpu)), "auto");
+        assert_eq!(local_server_device(&cpu, &[cpu.clone(), gpu.clone()]), "cpu");
+        assert_eq!(local_server_device(&gpu, &[cpu.clone(), gpu.clone()]), "auto");
     }
 
-    fn test_app_with_gpu() -> Arc<App> {
-        let resources = Resources { dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data") };
-        let devices = vec![
-            json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]}),
-            json!({"device": "cuda", "device_index": 1, "device_name": "test GPU", "compute_types": ["auto", "float32"]}),
-        ];
-        test_app_with_resources(9, Http::local().unwrap(), resources, devices)
-    }
 
     fn state(app: &App) -> Value {
         get_llama_server_state(app, None).unwrap().result
@@ -605,7 +597,7 @@ mod tests {
                 set_disable_translation(&app, None).unwrap();
                 set_selected_llama_model(&app, Some(json!(id))).unwrap();
                 assert_eq!(set_selected_translation_compute_device(&app, Some(device.clone())).unwrap().result, *device);
-                let name = format!("{}->{}", device["device_name"].as_str().unwrap(), llama_device(device, devices));
+                let name = format!("{}->{}", device["device_name"].as_str().unwrap(), local_server_device(device, devices));
                 let start = Instant::now();
                 assert_eq!(set_enable_translation(&app, None).unwrap().result, true);
                 wait_for(|| {

@@ -262,7 +262,7 @@ impl SpeechCpp {
             None => g.slots.push(Slot { model, token, restarted: false, phase: Phase::Starting }),
         }
         let me = app.me();
-        let device = app.config.get_str("SELECTED_SPEECH_DEVICE");
+        let device = server_device(app);
         ipc::log(format!("speech.cpp server of {} starting ({device}); utterances are dropped until it is ready", model.id));
         let spawned = std::thread::Builder::new().name("speech-server-start".into()).spawn(move || {
             let Some(app) = me.upgrade() else { return };
@@ -270,7 +270,7 @@ impl SpeechCpp {
             let started = (|| {
                 let path = model.dir(&app.config.env().path_local).join(&model.weights.files[0].path);
                 let log = app.config.env().path_local.join("logs").join(format!("speech_server_{}.log", model.id));
-                let server = start(&app.model.resources.speech_exe(), &path, &device, &log)?;
+                let server = start(&app.model.resources.speech_exe(), &path, device, &log)?;
                 Ok::<_, anyhow::Error>(Running { server, http: Http::local()? })
             })();
             let mut g = app.speech.inner.lock().unwrap();
@@ -524,14 +524,10 @@ pub fn get_speech_server_state(app: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(app.speech.state_json(app)))
 }
 
-/// The device the servers are started with: when it changed, the next utterance that needs one starts it again
-pub fn set_selected_speech_device(app: &App, data: Data) -> Result<Reply> {
-    let before = app.config.get("SELECTED_SPEECH_DEVICE");
-    let reply = validated(app, "SELECTED_SPEECH_DEVICE", json!(py_str(&data.unwrap_or(Value::Null))))?;
-    if reply.status == 200 && app.config.get("SELECTED_SPEECH_DEVICE") != before {
-        app.speech.stop(app);
-    }
-    Ok(reply)
+/// The device the servers are started with: the transcription device's (Whisper's), as speech.cpp
+/// knows it. When it changes the servers stop, and the next utterance that needs one starts it again.
+pub(super) fn server_device(app: &App) -> &'static str {
+    super::llama::local_server_device(&app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"), &app.config.env().compute_devices)
 }
 
 #[cfg(test)]
@@ -755,7 +751,11 @@ mod tests {
     /// it, the device changes (the next need starts one with it) or the app ends
     #[test]
     fn the_state_follows_the_server_and_it_stops_with_the_side_and_the_device() {
-        let app = super::super::test_app(9);
+        let app = super::super::test_app_with_gpu();
+        let [cpu, gpu] = [0, 1].map(|i| app.config.env().compute_devices[i].clone());
+        let set_device = |device: &Value| super::super::basic::set_selected_transcription_compute_device(&app, Some(device.clone())).unwrap();
+        set_device(&gpu);
+        assert_eq!(server_device(&app), "auto");
         let _model = fake::Model::install(&app);
         let (start, count) = fake::starter(&["ok"]);
         app.speech.set_start(start);
@@ -773,12 +773,12 @@ mod tests {
         // the same model again, the speaker on it too, the same device: the server goes on (one for both)
         local(&app, Kind::Mic, HAAS);
         local(&app, Kind::Speaker, HAAS);
-        assert_eq!(set_selected_speech_device(&app, Some(json!("auto"))).unwrap().status, 200);
+        set_device(&gpu);
         assert_eq!(app.speech.pid(HAAS), Some(pid));
-        // another device: stopped, and the next need starts one; a device that is not one changes nothing
-        assert_eq!(set_selected_speech_device(&app, Some(json!("cpu"))).unwrap().result, json!("cpu"));
+        // the transcription device to the CPU: speech.cpp's too, so stopped, and the next need starts one
+        set_device(&cpu);
+        assert_eq!(server_device(&app), "cpu");
         assert_eq!(app.speech.pid(HAAS), None);
-        assert_eq!(set_selected_speech_device(&app, Some(json!("gpu"))).unwrap().status, 400);
         err(&app, model(HAAS));
         wait_for("the server", || ready(&app, HAAS).is_some());
         assert_eq!(count.load(Ordering::SeqCst), 2);

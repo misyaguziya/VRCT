@@ -232,7 +232,6 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
         "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
-        "SELECTED_SPEECH_DEVICE" => in_list("SELECTABLE_SPEECH_DEVICE_LIST"),
         // a side's local transcription model: "" for the Whisper weight, else a speech.cpp model of the catalog (installed or not)
         "MIC_SPEECH_MODEL" | "SPEAKER_SPEECH_MODEL" => v == "" || v.as_str().and_then(crate::weights::speech_model).is_some(),
         "TRANSCRIPTION_FALLBACK_ENGINE" => v.as_str().is_some_and(|e| crate::app::speech::FALLBACK_ENGINES.contains(&e)),
@@ -526,6 +525,9 @@ fn migrate(data: &mut Map<String, Value>) {
             data.insert(format!("{x}_TRANSCRIPTION_ENGINE"), json!("Whisper"));
         }
     }
+    // speech.cpp's own device of 4.0.0-beta.1 (auto / cpu) is dropped: speech.cpp follows the transcription
+    // device now. Its "cpu" is not moved to the transcription device, which would slow Whisper down on a GPU.
+    data.remove("SELECTED_SPEECH_DEVICE");
 }
 
 // ------------------------------------------------------------------------------------- the store
@@ -844,10 +846,12 @@ mod tests {
             "SPEAKER_SPEECH_LANGUAGE_MODELS": {{"English": "cohere-transcribe-2.0"}}}}"#)), ["Google", "", "Whisper", "cohere-transcribe-2.0"].map(String::from));
         // two enabled targets did not go to speech.cpp: kept as they were
         let two = languages.replace(r#""enable": false"#, r#""enable": true"#);
-        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {two},
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {two}, "SELECTED_SPEECH_DEVICE": "cpu",
             "SPEECH_LANGUAGE_MODELS": {{"English": "qwen3-asr-1.7b"}}}}"#)), ["Google", "", "Google", ""].map(String::from));
         let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
         assert!(!saved.contains("SPEECH_LANGUAGE_MODELS"), "{saved}");
+        // speech.cpp's own device is gone (it follows the transcription device)
+        assert!(!saved.contains("SPEECH_DEVICE"), "{saved}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

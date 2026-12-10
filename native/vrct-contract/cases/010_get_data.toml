@@ -446,14 +446,6 @@ name = "get speech_server_state"
 endpoint = "/get/data/speech_server_state"
 
 [[case]]
-name = "get selectable_speech_device_list"
-endpoint = "/get/data/selectable_speech_device_list"
-
-[[case]]
-name = "get selected_speech_device"
-endpoint = "/get/data/selected_speech_device"
-
-[[case]]
 name = "get selected_transcription_compute_type"
 endpoint = "/get/data/selected_transcription_compute_type"
 

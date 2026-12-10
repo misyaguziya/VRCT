@@ -974,24 +974,6 @@
       "pushes": false
     },
     {
-      "name": "get selectable_speech_device_list",
-      "endpoint": "/get/data/selectable_speech_device_list",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selected_speech_device",
-      "endpoint": "/get/data/selected_speech_device",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
       "name": "get selected_transcription_compute_type",
       "endpoint": "/get/data/selected_transcription_compute_type",
       "data": null,
@@ -2806,33 +2788,6 @@
       "name": "set speaker_speech_model back",
       "endpoint": "/set/data/speaker_speech_model",
       "data": "",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_speech_device",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "cpu",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_speech_device not a device",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "gpu",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_speech_device back",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "auto",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -5271,11 +5226,6 @@
       "reason": null,
       "models": {}
     },
-    "/get/data/selectable_speech_device_list": [
-      "auto",
-      "cpu"
-    ],
-    "/get/data/selected_speech_device": "auto",
     "/get/data/selectable_llama_models": [
       "hy-mt3-1.8b",
       "plamo-3-translate-0.8b"
@@ -7418,27 +7368,6 @@
         "reason": null,
         "models": {}
       },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selectable_speech_device_list",
-      "endpoint": "/get/data/selectable_speech_device_list",
-      "status": 200,
-      "result": [
-        "auto",
-        "cpu"
-      ],
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selected_speech_device",
-      "endpoint": "/get/data/selected_speech_device",
-      "status": 200,
-      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -10061,40 +9990,6 @@
         "/run/speech_server_state",
         "/run/transcription_routes"
       ],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_speech_device",
-      "endpoint": "/set/data/selected_speech_device",
-      "status": 200,
-      "result": "cpu",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_speech_device not a device",
-      "endpoint": "/set/data/selected_speech_device",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": "gpu",
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_speech_device back",
-      "endpoint": "/set/data/selected_speech_device",
-      "status": 200,
-      "result": "auto",
-      "pushes": [],
       "push_results": [],
       "ms": 0
     },

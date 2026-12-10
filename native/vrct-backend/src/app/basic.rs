@@ -205,8 +205,11 @@ pub fn set_selected_release_channel(app: &App, data: Data) -> Result<Reply> {
     validated(app, "SELECTED_RELEASE_CHANNEL", json!(py_str(&data_or_null(data))))
 }
 
+/// The Whisper weight (local transcription's model of the sides on "") and the routes that name it
 pub fn set_whisper_weight_type(app: &App, data: Data) -> Result<Reply> {
-    validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))
+    let reply = validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))?;
+    super::speech::publish_routes(app);
+    Ok(reply)
 }
 
 pub fn set_selected_transcription_compute_type(app: &App, data: Data) -> Result<Reply> {
@@ -260,8 +263,14 @@ pub fn set_selected_translation_compute_device(app: &App, data: Data) -> Result<
     Ok(reply)
 }
 
+/// Whisper's device, and speech.cpp's with it (its servers start again on the next need when it changed)
 pub fn set_selected_transcription_compute_device(app: &App, data: Data) -> Result<Reply> {
-    compute_device(app, "setSelectedTranscriptionComputeDevice", "TRANSCRIPTION", data)
+    let before = super::speech::server_device(app);
+    let reply = compute_device(app, "setSelectedTranscriptionComputeDevice", "TRANSCRIPTION", data)?;
+    if super::speech::server_device(app) != before {
+        app.speech.stop(app);
+    }
+    Ok(reply)
 }
 
 pub fn get_selectable_whisper_weight_type_dict(app: &App, _: Data) -> Result<Reply> {

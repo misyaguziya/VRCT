@@ -263,9 +263,6 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/set/data/transcription_fallback_engine", r(true, h::set_transcription_fallback_engine)),
         ("/get/data/transcription_routes", r(true, h::get_transcription_routes)),
         ("/get/data/speech_server_state", r(true, h::get_speech_server_state)),
-        ("/get/data/selectable_speech_device_list", r(true, h::get_selectable_speech_device_list)),
-        ("/get/data/selected_speech_device", r(true, h::get_selected_speech_device)),
-        ("/set/data/selected_speech_device", r(true, h::set_selected_speech_device)),
         // the catalog's models
         ("/get/data/selectable_llama_models", r(true, h::get_selectable_llama_models)),
         ("/get/data/selectable_llama_weight_type_dict", r(true, h::get_selectable_llama_weight_type_dict)),

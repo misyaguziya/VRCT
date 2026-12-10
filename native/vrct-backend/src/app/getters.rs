@@ -88,8 +88,6 @@ getters! {
     get_mic_speech_model => "MIC_SPEECH_MODEL",
     get_speaker_speech_model => "SPEAKER_SPEECH_MODEL",
     get_transcription_fallback_engine => "TRANSCRIPTION_FALLBACK_ENGINE",
-    get_selectable_speech_device_list => "SELECTABLE_SPEECH_DEVICE_LIST",
-    get_selected_speech_device => "SELECTED_SPEECH_DEVICE",
     get_selected_transcription_compute_type => "SELECTED_TRANSCRIPTION_COMPUTE_TYPE",
     get_send_message_format_parts => "SEND_MESSAGE_FORMAT_PARTS",
     get_received_message_format_parts => "RECEIVED_MESSAGE_FORMAT_PARTS",
