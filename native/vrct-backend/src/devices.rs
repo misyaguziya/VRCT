@@ -101,3 +101,17 @@ pub fn refresh_speaker_apps() -> Vec<String> {
     }
     s.speaker.clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The speaker list (GET, asked when the list opens) reads the apps again instead of keeping
+    /// the startup ones.
+    #[test]
+    fn the_speaker_list_reads_the_apps_again() {
+        let stale = format!("VrctNoSuchApp.exe{}", vrct_audio::devices::APPLICATION_SUFFIX);
+        current().lock().unwrap().speaker.push(stale.clone());
+        assert!(!refresh_speaker_apps().contains(&stale));
+    }
+}

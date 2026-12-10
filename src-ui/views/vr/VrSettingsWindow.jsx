@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { useI18n } from "@useI18n";
@@ -138,6 +138,8 @@ const Category = ({ id, t, openPicker }) => {
 
 const DeviceSettings = ({ t, openPicker }) => {
     const d = useDevice();
+    // アプリの一覧は起動後に音を出し始めたアプリも出るよう、開くたびに取り直す
+    useEffect(() => { d.getSpeakerDeviceList(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     const v = useVolume();
     const { currentMicVolume } = useStore_MicVolume();
     const { currentSpeakerVolume } = useStore_SpeakerVolume();

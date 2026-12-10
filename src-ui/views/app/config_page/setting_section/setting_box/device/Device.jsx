@@ -162,6 +162,7 @@ const SpeakerContainer = () => {
         currentEnableAutoSpeakerSelect,
         toggleEnableAutoSpeakerSelect,
         currentSpeakerDeviceList,
+        getSpeakerDeviceList,
         currentSelectedSpeakerDevice,
         setSelectedSpeakerDevice,
         currentSpeakerVadFilter,
@@ -221,6 +222,7 @@ const SpeakerContainer = () => {
                         label={t("config_page.device.speaker_device.label")}
                         selected_id={currentSelectedSpeakerDevice.data}
                         list={currentSpeakerDeviceList.data}
+                        openListFunction={getSpeakerDeviceList}
                         selectFunction={selectFunction}
                         state={currentSelectedSpeakerDevice.state}
                         is_disabled={is_disabled_selector}
