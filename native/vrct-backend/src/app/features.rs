@@ -856,10 +856,14 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
 }
 
 /// The model is the one its family's setting selects; a speech.cpp model is in use while
-/// SPEECH_LANGUAGE_MODELS names it for a language
+/// SPEECH_LANGUAGE_MODELS names it for a language. A selected llama.cpp model replaces the
+/// CTranslate2 one as the offline translator.
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
-    if m.family == weights::Family::Llama {
-        return app.config.get_str("SELECTED_LLAMA_MODEL") == m.id;
+    let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
+    match m.family {
+        weights::Family::Llama => return llama == m.id,
+        weights::Family::M2m100 | weights::Family::Nllb if !llama.is_empty() => return false,
+        _ => {}
     }
     if m.family == weights::Family::Speech {
         return app.config.get("SPEECH_LANGUAGE_MODELS").as_object().is_some_and(|t| t.values().any(|v| *v == m.id));
@@ -1171,6 +1175,21 @@ mod tests {
         assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(false)));
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0") && !speech_weight_ok(&app, "base"));
         ipc::take_printed();
+    }
+
+    /// The offline translator is the selected llama.cpp model when there is one: the CTranslate2
+    /// model kept in its setting is then not in use and can be deleted
+    #[test]
+    fn a_selected_llama_model_frees_the_ctranslate2_model() {
+        let app = super::super::test_app(9);
+        const NLLB: &str = "nllb-200-3.3B-ct2-int8";
+        const PLAMO: &str = "plamo-3-translate-0.8b";
+        let in_use = |id| weights::model(id).map(|m| in_use(&app, m)).unwrap();
+        app.config.set("CTRANSLATE2_WEIGHT_TYPE", json!(NLLB)).unwrap();
+        app.config.set("SELECTED_LLAMA_MODEL", json!("")).unwrap();
+        assert!(in_use(NLLB) && !in_use(PLAMO));
+        app.config.set("SELECTED_LLAMA_MODEL", json!(PLAMO)).unwrap();
+        assert!(!in_use(NLLB) && in_use(PLAMO));
     }
 
     /// A speech.cpp model is in use while SPEECH_LANGUAGE_MODELS names it for a language: then it
