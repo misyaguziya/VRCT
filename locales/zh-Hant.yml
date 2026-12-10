@@ -342,7 +342,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "本機轉寫"
+                Whisper: "AI 轉寫 (本地)"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -371,7 +371,7 @@ config_page:
                 speaker: "喇叭"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
-            note: "本機轉寫（Whisper・speech.cpp）都會使用此裝置。"
+            note: "AI 轉寫 (本地)（Whisper・speech.cpp）都會使用此裝置。"
         transcription_routes:
             label: "目前的辨識"
             line: "{{side}}：{{target}}"
@@ -382,7 +382,7 @@ config_page:
             label: "喇叭使用其他引擎"
             desc: "關閉時，麥克風與喇叭使用同一引擎辨識。開啟後可為喇叭另外選擇引擎。"
         local_transcription_model:
-            label: "本機轉寫模型"
+            label: "AI 轉寫 (本地) 模型"
             desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。speech.cpp 模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
             all_languages: "所有語言"
             not_installed: "{{label}}（未下載）"

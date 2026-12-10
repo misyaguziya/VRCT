@@ -342,7 +342,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "ローカル文字起こし"
+                Whisper: "AI音声認識 (ローカル)"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -371,7 +371,7 @@ config_page:
                 speaker: "スピーカー"
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
-            note: "ローカル文字起こし（Whisper・speech.cpp）の両方で使います。"
+            note: "AI音声認識 (ローカル)（Whisper・speech.cpp）の両方で使います。"
         transcription_routes:
             label: "今の認識"
             line: "{{side}}: {{target}}"
@@ -382,7 +382,7 @@ config_page:
             label: "スピーカーは別のエンジンにする"
             desc: "OFF のときは、マイクとスピーカーを同じエンジンで認識します。ON にすると、スピーカー用のエンジンを別に選べます。"
         local_transcription_model:
-            label: "ローカル文字起こしのモデル"
+            label: "AI音声認識 (ローカル)のモデル"
             desc: "この PC で認識するモデルです。Whisper のモデルは全言語に対応し、マイクとスピーカーで共通です。speech.cpp のモデルは対応言語が限られますが高速です。対応していない言語は下の「予備のエンジン」で認識します。"
             all_languages: "全言語"
             not_installed: "{{label}}（未取得）"

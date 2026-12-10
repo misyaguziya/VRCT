@@ -234,7 +234,7 @@ const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, comput
 };
 
 // 案B: エンジンは1つ (両側)。「スピーカーは別のエンジンにする」をONにしたときだけスピーカーの行が出る。
-// ローカル文字起こしの側にはモデルの行 (Whisper の重みか speech.cpp のモデル) と予備のエンジンが出る
+// AI音声認識 (ローカル)の側にはモデルの行 (Whisper の重みか speech.cpp のモデル) と予備のエンジンが出る
 const TranscriptionSettings = ({ t, openPicker }) => {
     const tr = useTranscription();
     const engine_name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`, { defaultValue: id });

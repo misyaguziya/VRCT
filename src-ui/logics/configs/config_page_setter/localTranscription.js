@@ -1,4 +1,4 @@
-// Local transcription: each side's model is a Whisper weight (shared by the sides, the side's speech
+// AI Transcription (Local): each side's model is a Whisper weight (shared by the sides, the side's speech
 // model "") or a speech.cpp model. Menus hold "whisper:<weight>" for the former, the model id for the latter.
 const WHISPER = "whisper:";
 
