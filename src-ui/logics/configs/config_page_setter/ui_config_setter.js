@@ -110,6 +110,14 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Device",
+        Base_Name: "SpeakerSource",
+        default_value: {},
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "speaker_source",
+    },
+    {
+        Category: "Device",
         Base_Name: "SelectedSpeakerDevice",
         default_value: "",
         ui_template_id: "select",

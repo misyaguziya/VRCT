@@ -4399,6 +4399,105 @@
       "rule": "exact",
       "expect_status": null,
       "pushes": false
+    },
+    {
+      "name": "get speaker source memory",
+      "endpoint": "/get/data/speaker_source",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "select missing speaker application",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "app",
+        "target": "Contract.exe [Application]"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get active speaker application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get automatic following while capturing app",
+      "endpoint": "/get/data/auto_speaker_select",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore playback source and automatic following",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "device"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get automatic following after restoring playback",
+      "endpoint": "/get/data/auto_speaker_select",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore remembered application",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "app"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get restored application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "leave contract on playback",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "device"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get restored playback device",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
     }
   ],
   "init": {
@@ -5679,7 +5778,12 @@
     "/get/data/keyboard_shortcut": "off",
     "/get/data/installed_edition": "cpu",
     "/get/data/transcription_hint_words": [],
-    "/get/data/keyboard_trigger_depth": 0
+    "/get/data/keyboard_trigger_depth": 0,
+    "/get/data/speaker_source": {
+      "app": "",
+      "device": "",
+      "auto": false
+    }
   },
   "init_ms": 0,
   "answers": [
@@ -13000,6 +13104,116 @@
         "state": "stopped",
         "reason": null
       },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speaker source memory",
+      "endpoint": "/get/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "select missing speaker application",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get active speaker application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "Contract.exe [Application]",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get automatic following while capturing app",
+      "endpoint": "/get/data/auto_speaker_select",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore playback source and automatic following",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get automatic following after restoring playback",
+      "endpoint": "/get/data/auto_speaker_select",
+      "status": 200,
+      "result": true,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore remembered application",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get restored application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "Contract.exe [Application]",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "leave contract on playback",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get restored playback device",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "",
       "pushes": [],
       "push_results": [],
       "ms": 0

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { useI18n } from "@useI18n";
@@ -21,6 +21,8 @@ import WarningSvg from "@images/warning.svg?react";
 import { VrWindow } from "./VrWindow";
 import { Disclosure, Picker, SectionLabel, SegmentRow, SelectRow, StepperRow, ThresholdRow, ToggleRow } from "./VrSettingsRows";
 import { buildComputeDeviceOptions } from "../app/config_page/setting_section/setting_box/_components/compute_device/computeDeviceOptions";
+import { useSpeakerSource } from "@logics_configs/config_page_setter/useSpeakerSource";
+import { speakerOptions } from "@logics_configs/config_page_setter/speakerSource";
 import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
 import { localModelChoices, localModelName, sideModelId, sideModelSelection } from "@logics_configs/config_page_setter/localTranscription";
 import styles from "./VrSettingsWindow.module.scss";
@@ -84,9 +86,9 @@ export const VrSettingsWindow = ({ onClose }) => {
 
     // メインが設定画面を開いてメイン機能を止めるまでは操作させない (音量の確認がマイクを奪い合わないように)
     const is_ready = currentIsOpenedConfigPage.data === true;
-    const openPicker = (title, options, selected_id, onPick) => {
+    const openPicker = (title, options, selected_id, onPick, speakerKind) => {
         savedScroll.current = listRef.current?.scrollTop ?? 0;
-        setPicker({ title, options, selected_id, onPick });
+        setPicker({ title, options, selected_id, onPick, speakerKind });
     };
 
     const category_label = (id) => (id === "vr" ? "VR" : t(`config_page.side_menu_labels.${id}`));
@@ -116,8 +118,11 @@ export const VrSettingsWindow = ({ onClose }) => {
                         <Category id={category} t={t} openPicker={openPicker} />
                     </div>
                     {picker && <div ref={pickerRef} className={styles.list} data-vr-settings-list="picker" onKeyDown={(event) => { if (event.key === "Escape") setPicker(null); }}>
-                        <Picker {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
-                            onPick={(id) => { picker.onPick(id); setPicker(null); }} onBack={() => setPicker(null)} />
+                        {picker.speakerKind
+                            ? <SpeakerPicker picker={picker} title={`${category_label(category)} › ${picker.title}`}
+                                t={t} onBack={() => setPicker(null)} />
+                            : <Picker {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
+                                onPick={(id) => { picker.onPick(id); setPicker(null); }} onBack={() => setPicker(null)} />}
                     </div>}
                 </fieldset>
             </div>
@@ -140,8 +145,7 @@ const Category = ({ id, t, openPicker }) => {
 
 const DeviceSettings = ({ t, openPicker }) => {
     const d = useDevice();
-    // アプリの一覧は起動後に音を出し始めたアプリも出るよう、開くたびに取り直す
-    useEffect(() => { d.getSpeakerDeviceList(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    const source = useSpeakerSource(d, t);
     const v = useVolume();
     const { currentMicVolume } = useStore_MicVolume();
     const { currentSpeakerVolume } = useStore_SpeakerVolume();
@@ -171,10 +175,23 @@ const DeviceSettings = ({ t, openPicker }) => {
                 volume={currentMicVolume.data}
                 min={ui_configs.mic_threshold_min} max={ui_configs.mic_threshold_max} step={THRESHOLD_STEP}
             />
-            <SectionLabel label={t("config_page.device.speaker_device.label")} />
-            <ToggleRow label={t("config_page.device.label_auto_select")}
-                variable={d.currentEnableAutoSpeakerSelect} onToggle={d.toggleEnableAutoSpeakerSelect} />
-            {deviceRow(t("config_page.device.label_device"), d.currentSpeakerDeviceList, d.currentSelectedSpeakerDevice, d.setSelectedSpeakerDevice, d.currentEnableAutoSpeakerSelect)}
+            <SectionLabel label={t("config_page.device.section_label_speaker")} />
+            <div className={styles.speaker_source}>
+                <SegmentRow label={source.sourceLabel} variable={{ state: source.busy ? "pending" : "ok", data: source.kind }}
+                    options={source.kinds} onSelect={source.changeKind} />
+                {!source.isApp && <ToggleRow label={t("config_page.device.label_auto_select")} sub={source.autoHelp}
+                    variable={{ state: source.busy ? "pending" : "ok", data: source.auto }} onToggle={source.toggleAuto} />}
+                <SelectRow label={source.targetLabel} value={source.value} is_pending={source.busy}
+                    is_disabled={!source.isApp && source.auto} disabled_reason={t("vr_panel.settings.auto_device")}
+                    onOpen={() => {
+                        source.refresh();
+                        openPicker(source.targetLabel, [], source.id, source.select, source.kind);
+                    }} />
+                {source.hint && <p role="status" className={styles.source_hint}>
+                    {source.missing && <WarningSvg aria-hidden="true" />}{source.hint}
+                </p>}
+                {source.keep && <p className={styles.source_hint}>{source.keep}</p>}
+            </div>
             <ThresholdRow
                 label={t("vr_panel.speaker_threshold")} automatic_label={t("vr_panel.automatic")} CheckIcon={HeadphonesSvg}
                 threshold={d.currentSpeakerThreshold} setThreshold={d.setSpeakerThreshold}
@@ -185,6 +202,23 @@ const DeviceSettings = ({ t, openPicker }) => {
             />
         </>
     );
+};
+
+// The Picker stays mounted while the freshly requested list arrives from the desktop mirror.
+const SpeakerPicker = ({ picker, title, t, onBack }) => {
+    const { currentSpeakerDeviceList: list, currentSpeakerSource: memory, currentEnableAutoSpeakerSelect: auto } = useDevice();
+    const options = list.state === "ok" ? toOptions(speakerOptions(list.data, picker.speakerKind)) : [];
+    const blocked = memory.state !== "ok" || (picker.speakerKind === "device" && auto.data);
+    return <>
+        <Picker title={title} options={blocked ? [] : options} selected_id={picker.selected_id}
+            back_label={t("common.go_back_button_label")} onBack={onBack}
+            onPick={id => { picker.onPick(id); onBack(); }} />
+        {(!options.length || blocked) && <p role="status" className={styles.source_hint}>
+            {list.state !== "ok" || memory.state !== "ok" ? t("vr_panel.settings.changing")
+                : blocked ? t("vr_panel.settings.auto_device")
+                : t(`config_page.device.speaker_device.${picker.speakerKind === "app" ? "empty" : "noDevice"}`)}
+        </p>}
+    </>;
 };
 
 // UIの言語・フォントはデスクトップと共通 (VR UIの表示にも使う)

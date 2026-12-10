@@ -2208,6 +2208,14 @@
    "env": true
   },
   {
+   "name": "SPEAKER_SOURCE_MEMORY",
+   "kind": "validated",
+   "validator": "_speaker_source_memory_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": { "app": "", "device": "", "auto": true }
+  },
+  {
    "name": "SELECTED_TRANSLATION_COMPUTE_DEVICE",
    "kind": "validated",
    "validator": "_compute_device_validator",
@@ -2662,6 +2670,7 @@
   "SELECTED_MIC_HOST",
   "SELECTED_MIC_DEVICE",
   "SELECTED_SPEAKER_DEVICE",
+  "SPEAKER_SOURCE_MEMORY",
   "SELECTED_TRANSLATION_COMPUTE_DEVICE",
   "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE",
   "ENABLE_CLIPBOARD",

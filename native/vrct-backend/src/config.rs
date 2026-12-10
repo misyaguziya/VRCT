@@ -480,6 +480,14 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
             // an MME name is cut at 31 characters: the WASAPI device it starts
             names.into_iter().find(|n| n.starts_with(device)).map(Value::String)
         }
+        "SPEAKER_SOURCE_MEMORY" => {
+            let app = v["app"].as_str()?;
+            let device = v["device"].as_str()?;
+            let auto = v["auto"].as_bool()?;
+            ((app.is_empty() || vrct_audio::devices::application_exe(app).is_some())
+                && vrct_audio::devices::application_exe(device).is_none())
+                .then(|| json!({ "app": app, "device": device, "auto": auto }))
+        }
         "SELECTED_SPEAKER_DEVICE" => {
             let device = v.as_str()?;
             (device == "NoDevice" || crate::devices::valid_speaker(device, &(c.env.devices)().speaker)).then(|| v.clone())
@@ -503,6 +511,19 @@ fn channel_for_version(version: &str) -> &'static str {
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
+    if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
+        let selected = data.get("SELECTED_SPEAKER_DEVICE").and_then(Value::as_str).unwrap_or_default();
+        let app = vrct_audio::devices::application_exe(selected).is_some();
+        let auto = data.get("AUTO_SPEAKER_SELECT").and_then(Value::as_bool).unwrap_or(!app);
+        let memory = json!({ "app": if app { selected } else { "" },
+                             "device": if app { "" } else { selected }, "auto": auto });
+        if app && auto {
+            data.remove("SELECTED_SPEAKER_DEVICE"); // use the current default output
+        }
+        data.insert("AUTO_SPEAKER_SELECT".into(), json!(auto));
+        data.insert("SPEAKER_SOURCE_MEMORY".into(), memory);
+    }
     // one engine for both sides -> an engine per side (the same one)
     if let Some(engine) = data.get("SELECTED_TRANSCRIPTION_ENGINE").cloned() {
         for key in ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"] {
@@ -800,6 +821,37 @@ mod tests {
     }
 
     #[test]
+    fn speaker_sources_survive_legacy_load_and_restart() {
+        let dir = std::env::temp_dir().join(format!("vrct-speaker-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (selected, auto, active, app, device) in [
+            ("Speaker A", false, "Speaker A", "", "Speaker A"),
+            ("Speaker A", true, "Speaker A", "", "Speaker A"),
+            ("Offline.exe [Application]", false, "Offline.exe [Application]", "Offline.exe [Application]", ""),
+            ("Offline.exe [Application]", true, "Speaker A", "Offline.exe [Application]", ""),
+        ] {
+            for (version, mut data) in [
+                ("beta1", json!({"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"})),
+                ("develop", json!({"MIC_TRANSCRIPTION_ENGINE": "Google"})),
+            ] {
+                let fixture = dir.join(format!("{version}-{selected}-{auto}"));
+                std::fs::create_dir_all(&fixture).unwrap();
+                data["AUTO_SPEAKER_SELECT"] = json!(auto);
+                data["SELECTED_SPEAKER_DEVICE"] = json!(selected);
+                std::fs::write(fixture.join("config.json"), data.to_string()).unwrap();
+                for _ in 0..2 {
+                    let config = Config::new(env(&fixture));
+                    config.load();
+                    assert_eq!(config.get_str("SELECTED_SPEAKER_DEVICE"), active);
+                    assert_eq!(config.get_bool("AUTO_SPEAKER_SELECT"), auto);
+                    assert_eq!(config.get("SPEAKER_SOURCE_MEMORY"), json!({"auto": auto, "device": device, "app": app}));
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn one_transcription_engine_becomes_one_per_side() {
         let dir = std::env::temp_dir().join(format!("vrct-config-engine-migrate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -811,8 +863,11 @@ mod tests {
         let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
         assert!(!saved.contains("SELECTED_TRANSCRIPTION_ENGINE"), "{saved}");
         // a side already set is kept
-        std::fs::write(dir.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Google"}"#).unwrap();
-        let config = Config::new(env(&dir));
+        // A previous Config can still have a debounced save in flight.
+        let preset = dir.join("preset-side");
+        std::fs::create_dir_all(&preset).unwrap();
+        std::fs::write(preset.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Google"}"#).unwrap();
+        let config = Config::new(env(&preset));
         config.load();
         assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
         let _ = std::fs::remove_dir_all(&dir);

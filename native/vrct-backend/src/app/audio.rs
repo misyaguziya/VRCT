@@ -808,6 +808,7 @@ pub struct Monitor {
     /// prev_*: the lists last told to the UI (empty at first, as in Python)
     prev: Mutex<Snapshot>,
     last_speaker_list: Mutex<Vec<String>>,
+    speaker_selection: Mutex<()>,
     running: Mutex<Option<Running>>,
     notified: Arc<(Mutex<bool>, Condvar)>,
     tracker: Mutex<Option<ActiveEndpointTracker>>,
@@ -824,6 +825,7 @@ impl Default for Monitor {
                 default_speaker: NO_DEVICE.into(),
             }),
             running: Mutex::new(None),
+            speaker_selection: Mutex::default(),
             last_speaker_list: Mutex::new(vec![NO_DEVICE.into()]),
             notified: Arc::default(),
             tracker: Mutex::new(None),
@@ -930,17 +932,20 @@ fn notice_changes(app: &App, now: &Snapshot, mic_auto: bool, speaker_auto: bool)
     if default_mic && mic_auto {
         log(update_selected_mic_device(app, &now.default_mic.0, &now.default_mic.1));
     }
-    if default_speaker && speaker_auto {
-        log(update_selected_speaker_device(app, &now.default_speaker));
-    }
     if host_list {
         log(push_mic_host_list(app));
     }
     if mic_list {
         log(update_mic_device_list(app));
     }
-    if loopbacks_changed {
-        log(sync_speaker_selection(app));
+    if default_speaker || loopbacks_changed {
+        let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+        if default_speaker && speaker_auto && app.config.get_bool("AUTO_SPEAKER_SELECT") {
+            log(update_selected_speaker_device(app, &now.default_speaker));
+        }
+        if loopbacks_changed {
+            log(sync_speaker_selection(app));
+        }
     }
     if speaker_list {
         log(speaker_device_list(app, false).map(drop));
@@ -1262,8 +1267,11 @@ pub fn init_devices(app: &App) -> Result<()> {
     if app.config.get_bool("AUTO_MIC_SELECT") {
         apply_auto_mic_select(app)?;
     }
-    if app.config.get_bool("AUTO_SPEAKER_SELECT") {
-        apply_auto_speaker_select(app)?;
+    {
+        let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+        if app.config.get_bool("AUTO_SPEAKER_SELECT") {
+            apply_auto_speaker_select(app)?;
+        }
     }
     Ok(())
 }
@@ -1338,7 +1346,80 @@ pub fn set_selected_mic_device(app: &App, data: Data) -> Result<Reply> {
     current(app, "SELECTED_MIC_DEVICE")
 }
 
+pub fn get_speaker_source(app: &App, _: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    current(app, "SPEAKER_SOURCE_MEMORY")
+}
+
+// One operation for both windows. Stop (and join) the endpoint tracker before installing an
+// application. Keep the inactive selection and the last manual playback selection across restarts.
+pub fn set_speaker_source(app: &App, data: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    let request = data.unwrap_or_default();
+    let previous = app.config.get_str("SELECTED_SPEAKER_DEVICE");
+    let was_auto = app.config.get_bool("AUTO_SPEAKER_SELECT");
+    let mut memory = app.config.get("SPEAKER_SOURCE_MEMORY");
+    if vrct_audio::devices::application_exe(&previous).is_some() && !was_auto {
+        memory["app"] = json!(previous);
+    } else {
+        memory["auto"] = json!(was_auto);
+        if !was_auto || memory["device"] == "" {
+            memory["device"] = json!(previous);
+        }
+    }
+    let (target, auto) = match request["kind"].as_str() {
+        Some("app") => {
+            let target = request["target"].as_str().or(memory["app"].as_str()).unwrap_or_default();
+            anyhow::ensure!(vrct_audio::devices::application_exe(target).is_some(), "Invalid application");
+            (target.to_owned(), false)
+        }
+        Some("device") => {
+            let auto = request["auto"].as_bool().unwrap_or(memory["auto"] == true);
+            let snapshot = devices::snapshot();
+            let target = if let Some(name) = request["target"].as_str() {
+                anyhow::ensure!(!auto && snapshot.loopbacks().any(|d| d == name), "Unavailable playback device");
+                name.to_owned()
+            } else {
+                memory["device"].as_str().filter(|d| snapshot.loopbacks().any(|n| n == d))
+                    .map(str::to_owned).or_else(|| fallback_speaker(&snapshot)).unwrap_or_else(|| NO_DEVICE.into())
+            };
+            (target, auto)
+        }
+        _ => anyhow::bail!("Invalid speaker source"),
+    };
+    let is_app = request["kind"] == "app";
+    if is_app {
+        memory["app"] = json!(target);
+    } else {
+        memory["auto"] = json!(auto);
+        if !auto {
+            memory["device"] = json!(target);
+        }
+    }
+    let apply = || -> Result<()> {
+        set_speaker_auto(app, auto)?;
+        if !auto {
+            update_selected_speaker_device(app, &target)?;
+        }
+        reopen(app, Kind::Speaker)?;
+        app.config.set("SPEAKER_SOURCE_MEMORY", memory)?;
+        Ok(())
+    };
+    if let Err(error) = apply() {
+        // Restore the previous configuration before the UI reads back the actual state.
+        set_speaker_auto(app, was_auto)?;
+        if !was_auto {
+            update_selected_speaker_device(app, &previous)?;
+        }
+        reopen(app, Kind::Speaker)?;
+        return Err(error);
+    }
+    app.run_or(200, "auto_speaker_select", "/get/data/auto_speaker_select", json!(auto));
+    current(app, "SPEAKER_SOURCE_MEMORY")
+}
+
 pub fn set_selected_speaker_device(app: &App, data: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
     app.config.set("SELECTED_SPEAKER_DEVICE", data.unwrap_or(Value::Null))?;
     reopen(app, Kind::Speaker)?;
     current(app, "SELECTED_SPEAKER_DEVICE")
@@ -1360,20 +1441,28 @@ pub fn set_disable_auto_mic_select(app: &App, _: Data) -> Result<Reply> {
     current(app, "AUTO_MIC_SELECT")
 }
 
-pub fn set_enable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
-    if app.config.get("AUTO_SPEAKER_SELECT") == json!(false) {
-        apply_auto_speaker_select(app)?;
-        app.config.set("AUTO_SPEAKER_SELECT", json!(true))?;
+fn set_speaker_auto(app: &App, auto: bool) -> Result<()> {
+    if app.config.get_bool("AUTO_SPEAKER_SELECT") != auto {
+        if auto {
+            apply_auto_speaker_select(app)?;
+        } else {
+            app.audio.monitor.tracker.lock().unwrap().take();
+            set_flag(app, |f| f.speaker_auto = false);
+        }
+        app.config.set("AUTO_SPEAKER_SELECT", json!(auto))?;
     }
+    Ok(())
+}
+
+pub fn set_enable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    set_speaker_auto(app, true)?;
     current(app, "AUTO_SPEAKER_SELECT")
 }
 
 pub fn set_disable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
-    if app.config.get_bool("AUTO_SPEAKER_SELECT") {
-        app.audio.monitor.tracker.lock().unwrap().take();
-        set_flag(app, |f| f.speaker_auto = false);
-        app.config.set("AUTO_SPEAKER_SELECT", json!(false))?;
-    }
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    set_speaker_auto(app, false)?;
     current(app, "AUTO_SPEAKER_SELECT")
 }
 

@@ -12,6 +12,8 @@ fn r(during_init: bool, handler: Handler<App>) -> Route<App> {
 pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     let mut all = routes();
     all.push(("/run/update_amd_software", r(true, h::update_amd_software)));
+    all.push(("/get/data/speaker_source", r(true, h::get_speaker_source)));
+    all.push(("/set/data/speaker_source", r(true, h::set_speaker_source)));
     all.push(("/get/data/installed_edition", r(true, h::get_installed_edition)));
     all.push(("/get/data/transcription_hint_words", r(true, h::get_transcription_hint_words)));
     all.push(("/set/data/transcription_hint_words", r(true, h::set_transcription_hint_words)));
