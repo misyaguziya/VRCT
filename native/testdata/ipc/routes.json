@@ -131,6 +131,26 @@
    "handler": "setSelectedTranscriptionEngine"
   },
   {
+   "endpoint": "/get/data/mic_transcription_engine",
+   "during_init": false,
+   "handler": "getMicTranscriptionEngine"
+  },
+  {
+   "endpoint": "/set/data/mic_transcription_engine",
+   "during_init": false,
+   "handler": "setMicTranscriptionEngine"
+  },
+  {
+   "endpoint": "/get/data/speaker_transcription_engine",
+   "during_init": false,
+   "handler": "getSpeakerTranscriptionEngine"
+  },
+  {
+   "endpoint": "/set/data/speaker_transcription_engine",
+   "during_init": false,
+   "handler": "setSpeakerTranscriptionEngine"
+  },
+  {
    "endpoint": "/get/data/groq_whisper_auth_key",
    "during_init": true,
    "handler": "getGroqWhisperAuthKey"
@@ -2107,7 +2127,8 @@
   "getSelectedTranslationEngines": "SELECTED_TRANSLATION_ENGINES",
   "getSelectedYourLanguages": "SELECTED_YOUR_LANGUAGES",
   "getSelectedTargetLanguages": "SELECTED_TARGET_LANGUAGES",
-  "getSelectedTranscriptionEngine": "SELECTED_TRANSCRIPTION_ENGINE",
+  "getMicTranscriptionEngine": "MIC_TRANSCRIPTION_ENGINE",
+  "getSpeakerTranscriptionEngine": "SPEAKER_TRANSCRIPTION_ENGINE",
   "getGroqWhisperModelList": "SELECTABLE_GROQ_WHISPER_MODEL_LIST",
   "getGroqWhisperModel": "SELECTED_GROQ_WHISPER_MODEL",
   "getOpenAIWhisperModelList": "SELECTABLE_OPENAI_WHISPER_MODEL_LIST",

@@ -401,7 +401,7 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
     let x = kind.x();
     let s = |name: &str| app.config.get(name).as_str().unwrap_or_default().to_string();
     let http = app.model.http.clone();
-    let engine = match app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE").as_str() {
+    let engine = match app.config.get_str(&format!("{x}_TRANSCRIPTION_ENGINE")).as_str() {
         "Whisper" if whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE")) => {
             let device = app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE");
             let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
@@ -434,6 +434,21 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
     // a one-language utterance goes to speech.cpp when a model is assigned to it on this side and its server is ready (asked at each utterance)
     transcriber.speech = Some(Box::new(super::speech::Route(app.me(), kind == Kind::Speaker)));
     Ok(transcriber)
+}
+
+/// The side's engine and its model, as telemetry may send them: the Whisper weight, the API's model
+/// (a Custom engine's model is the user's own text: "custom"), none for Google
+pub(super) fn transcription_engine_and_model(app: &App, kind: Kind) -> (String, String) {
+    let engine = app.config.get_str(&format!("{}_TRANSCRIPTION_ENGINE", kind.x()));
+    let model = match engine.as_str() {
+        "Whisper" => app.config.get_str("WHISPER_WEIGHT_TYPE"),
+        "Groq_Whisper" => app.config.get_str("SELECTED_GROQ_WHISPER_MODEL"),
+        "OpenAI_Whisper" => app.config.get_str("SELECTED_OPENAI_WHISPER_MODEL"),
+        "Custom_Whisper" => "custom".into(),
+        "Deepgram" => app.config.get_str("SELECTED_DEEPGRAM_MODEL"),
+        _ => String::new(),
+    };
+    (engine, model)
 }
 
 /// The candidate languages: yours for the microphone, the targets for the speaker (enabled ones)
@@ -534,8 +549,8 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
             Event::Failure(f) => (f.code, f.stage),
             _ => ("TRANSCRIPTION_RECOGNITION_FAILED", "asr"),
         };
-        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage,
-            "engine": app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE")}));
+        let (engine, model) = transcription_engine_and_model(app, kind);
+        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage, "engine": engine, "model": model}));
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;

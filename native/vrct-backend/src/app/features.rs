@@ -500,6 +500,9 @@ fn telemetry_start_props(app: &App) -> Value {
         Some(_) => "12+",
     };
     let form = app.config.get_str("OVERLAY_VR_PANEL_FORM");
+    // the engine and the model each side uses (none for Google: "")
+    let (mic, speaker) = (super::audio::transcription_engine_and_model(app, super::audio::Kind::Mic), super::audio::transcription_engine_and_model(app, super::audio::Kind::Speaker));
+    let model_label = |model: &str| if model.is_empty() { json!("") } else { label(&json!(model)) };
     json!({
         // A: which features are on at startup (OCR and VR keyboard use: ocr_count / keyboard_count in session_summary)
         "overlay_small": app.config.get_bool("OVERLAY_SMALL_LOG"),
@@ -519,7 +522,12 @@ fn telemetry_start_props(app: &App) -> Value {
         "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
         "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
         "translation_engine": category(&engines[tab], "SELECTABLE_TRANSLATION_ENGINE_LIST"),
-        "transcription_engine": category(&app.config.get("SELECTED_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        // the microphone's (the one engine of earlier versions: kept for the dashboards)
+        "transcription_engine": category(&app.config.get("MIC_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "mic_transcription_engine": category(&json!(mic.0), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "mic_transcription_model": model_label(&mic.1),
+        "speaker_transcription_engine": category(&json!(speaker.0), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "speaker_transcription_model": model_label(&speaker.1),
         "ui_language": category(&app.config.get("UI_LANGUAGE"), "SELECTABLE_UI_LANGUAGE_LIST"),
         "vr_overlay": if overlay { "on" } else { "off" },
     })
@@ -976,6 +984,20 @@ mod tests {
         assert_eq!(telemetry_start_props(&app)["hint_words"], true);
         app.config.put("SELECTED_TRANSLATION_ENGINES", json!({"2":"private text"}));
         assert_eq!(telemetry_start_props(&app)["translation_engine"], "unknown");
+        // each side's engine and model; a Custom engine's URL and model are the user's own: never sent
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Custom_Whisper")).unwrap();
+        app.config.put("TRANSCRIPTION_CUSTOM_URL", json!("http://private.example/v1"));
+        app.config.put("SELECTED_CUSTOM_WHISPER_MODEL", json!("private-model"));
+        let props = telemetry_start_props(&app);
+        for (key, value) in [("mic_transcription_engine", "Whisper"), ("mic_transcription_model", "base"),
+                             ("speaker_transcription_engine", "Custom_Whisper"), ("speaker_transcription_model", "custom"),
+                             ("transcription_engine", "Whisper")] {
+            assert_eq!(props[key], value, "{key}");
+        }
+        assert!(!props.to_string().contains("private"), "{props}");
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Google")).unwrap();
+        assert_eq!(telemetry_start_props(&app)["speaker_transcription_model"], "");
     }
 
     #[test]

@@ -482,7 +482,7 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     ipc::log("Set Transcription Engine");
     update_weight_dict(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), whisper,
                        &|t| whisper_weight_ok(app, t));
-    update_transcription_engine(app, None)?;
+    update_transcription_engine(app, &[])?;
     // speech.cpp models: only checked, never downloaded here
     update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 

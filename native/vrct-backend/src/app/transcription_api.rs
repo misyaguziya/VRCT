@@ -1,7 +1,7 @@
 //! The transcription APIs (controller.py: Groq / OpenAI Whisper, a custom server, Deepgram): a key
 //! is kept only when it lists models (Groq / OpenAI filtered to transcription models); a failed key
 //! is cleared with its model list. No client is kept: each recording session builds its provider.
-use super::engines::{fallback_unsupported_languages_for_transcription_engine, update_transcription_engine};
+use super::engines::{fallback_unsupported_languages_for_transcription_engine, update_transcription_engine, TRANSCRIPTION_ENGINE_KEYS};
 use super::translation_api::exception;
 use super::{current, App};
 use crate::asr;
@@ -143,7 +143,7 @@ fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
         set_key(app, api, json!(data))?;
         status(app, api, true);
         take_models(app, api, models)?;
-        update_transcription_engine(app, None)?;
+        update_transcription_engine(app, &[])?;
         Ok(Reply::ok(key(app, api)))
     };
     let reply = attempt().unwrap_or_else(|e| {
@@ -166,7 +166,7 @@ fn del_auth_key(app: &App, api: Api) -> Result<Reply> {
     push_list(app, api)?;
     push_selected(app, api)?;
     status(app, api, false);
-    update_transcription_engine(app, None)?;
+    update_transcription_engine(app, &[])?;
     Ok(Reply::ok(key(app, api)))
 }
 
@@ -180,8 +180,8 @@ fn set_model(app: &App, api: Api, data: Data) -> Result<Reply> {
     }
     app.config.set(&selected_name(api), data)?;
     // Deepgram's languages differ by model: the selection and the list follow when it is in use
-    if api == Api::Deepgram && app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE") == "Deepgram" {
-        fallback_unsupported_languages_for_transcription_engine(app, "Deepgram")?;
+    if api == Api::Deepgram && TRANSCRIPTION_ENGINE_KEYS.iter().any(|key| app.config.get_str(key) == "Deepgram") {
+        fallback_unsupported_languages_for_transcription_engine(app)?;
         app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
     }
     current(app, &selected_name(api))
@@ -220,7 +220,7 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
         app.config.set(&selected_name(api), Value::Null)?;
         push_list(app, api)?;
         push_selected(app, api)?;
-        update_transcription_engine(app, None)?;
+        update_transcription_engine(app, &[])?;
         Ok(errors::error("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID", app.config.get("TRANSCRIPTION_CUSTOM_URL")))
     };
     let attempt = || -> Result<Reply> {
@@ -234,7 +234,7 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
                 app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
                 status(app, api, true);
                 take_models(app, api, models)?;
-                update_transcription_engine(app, None)?;
+                update_transcription_engine(app, &[])?;
                 current(app, "TRANSCRIPTION_CUSTOM_URL")
             }
             _ => unavailable(),

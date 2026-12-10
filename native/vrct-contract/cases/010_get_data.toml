@@ -38,6 +38,14 @@ name = "get selected_transcription_engine"
 endpoint = "/get/data/selected_transcription_engine"
 
 [[case]]
+name = "get mic_transcription_engine"
+endpoint = "/get/data/mic_transcription_engine"
+
+[[case]]
+name = "get speaker_transcription_engine"
+endpoint = "/get/data/speaker_transcription_engine"
+
+[[case]]
 name = "get groq_whisper_auth_key"
 endpoint = "/get/data/groq_whisper_auth_key"
 

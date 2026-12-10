@@ -227,7 +227,7 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "UI_LANGUAGE" => in_list("SELECTABLE_UI_LANGUAGE_LIST"),
         "WEBSOCKET_HOST" => v.as_str().and_then(|s| s.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| !ip.is_unspecified()),
         "SELECTED_TAB_NO" => in_list("SELECTABLE_TAB_NO_LIST"),
-        "SELECTED_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "MIC_TRANSCRIPTION_ENGINE" | "SPEAKER_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
         "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
@@ -504,6 +504,17 @@ fn channel_for_version(version: &str) -> &'static str {
     if BETA_MARKERS.iter().any(|m| version.contains(m)) { "beta" } else { "stable" }
 }
 
+/// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
+/// so they are dropped at the next save.
+fn migrate(data: &mut Map<String, Value>) {
+    // one engine for both sides -> an engine per side (the same one)
+    if let Some(engine) = data.get("SELECTED_TRANSCRIPTION_ENGINE").cloned() {
+        for key in ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"] {
+            data.entry(key).or_insert_with(|| engine.clone());
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------- the store
 
 impl Config {
@@ -677,13 +688,14 @@ impl Config {
         let path = self.path_config();
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         if !text.is_empty() {
-            let data: Map<String, Value> = match serde_json::from_str(&text) {
+            let mut data: Map<String, Value> = match serde_json::from_str(&text) {
                 Ok(d) => d,
                 Err(e) => {
                     logs::error("load_config", &e);
                     return;
                 }
             };
+            migrate(&mut data);
             for (key, value) in data {
                 let Some(&index) = schema().1.get(&key) else { continue };
                 let p = &props()[index];
@@ -770,6 +782,25 @@ mod tests {
             transcription_lang: json!({"Japanese": {"Japan": {"Google": "ja-JP"}}, "English": {"United States": {"Google": "en-US"}}}),
             new_token: || "token".into(),
         }
+    }
+
+    #[test]
+    fn one_transcription_engine_becomes_one_per_side() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-engine-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}"#).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+        assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Whisper");
+        let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!saved.contains("SELECTED_TRANSCRIPTION_ENGINE"), "{saved}");
+        // a side already set is kept
+        std::fs::write(dir.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Google"}"#).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

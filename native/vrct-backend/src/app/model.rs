@@ -222,9 +222,9 @@ impl Model {
     }
 
     /// getListLanguageAndCountry: every language some translation engine and transcription know,
-    /// filtered by the transcription engine, sorted by language
+    /// filtered by the transcription engines (the microphone's and the speaker's), sorted by language
     pub fn list_language_and_country(&self, config: &Config) -> Value {
-        let engine = config.get_str("SELECTED_TRANSCRIPTION_ENGINE");
+        let transcription_engines = ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"].map(|key| config.get_str(key));
         let table = self.transcription_lang.table();
         let mut languages: Vec<String> = vec![];
         let engines = config.get("SELECTABLE_TRANSLATION_ENGINE_LIST");
@@ -239,7 +239,7 @@ impl Model {
         let mut out = vec![];
         for language in languages {
             for country in table[&language].as_object().into_iter().flat_map(|c| c.keys()) {
-                if self.is_language_supported_by_transcription_engine(config, &engine, &language, country) {
+                if transcription_engines.iter().all(|engine| self.is_language_supported_by_transcription_engine(config, engine, &language, country)) {
                     out.push(json!({"language": language, "country": country}));
                 }
             }

@@ -62,6 +62,31 @@ name = "set transcription engine Whisper"
 endpoint = "/set/data/selected_transcription_engine"
 data = "Whisper"
 
+[[case]]
+name = "both sides follow the one engine (mic)"
+endpoint = "/get/data/mic_transcription_engine"
+
+[[case]]
+name = "both sides follow the one engine (speaker)"
+endpoint = "/get/data/speaker_transcription_engine"
+
+[[case]]
+name = "set speaker transcription engine Google (offline: not selectable)"
+endpoint = "/set/data/speaker_transcription_engine"
+data = "Google"
+pushes = true
+
+[[case]]
+name = "set speaker transcription engine not an engine"
+endpoint = "/set/data/speaker_transcription_engine"
+data = "NoSuchEngine"
+expect_status = 500  # set_selected_transcription_engine と同じ
+
+[[case]]
+name = "set mic transcription engine Whisper"
+endpoint = "/set/data/mic_transcription_engine"
+data = "Whisper"
+
 # --- API キー (通信できないので、長さの判定か、認証の失敗になる)
 
 [[case]]

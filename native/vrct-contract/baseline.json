@@ -83,6 +83,24 @@
       "pushes": false
     },
     {
+      "name": "get mic_transcription_engine",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speaker_transcription_engine",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get groq_whisper_auth_key",
       "endpoint": "/get/data/groq_whisper_auth_key",
       "data": null,
@@ -3225,6 +3243,51 @@
       "pushes": false
     },
     {
+      "name": "both sides follow the one engine (mic)",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "both sides follow the one engine (speaker)",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speaker transcription engine Google (offline: not selectable)",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "data": "Google",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set speaker transcription engine not an engine",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "data": "NoSuchEngine",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": 500,
+      "pushes": false
+    },
+    {
+      "name": "set mic transcription engine Whisper",
+      "endpoint": "/set/data/mic_transcription_engine",
+      "data": "Whisper",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "set deepl_auth_key wrong length",
       "endpoint": "/set/data/deepl_auth_key",
       "data": "short",
@@ -4997,6 +5060,8 @@
       "Whisper"
     ],
     "/get/data/selected_transcription_engine": "Whisper",
+    "/get/data/mic_transcription_engine": "Whisper",
+    "/get/data/speaker_transcription_engine": "Whisper",
     "/get/data/groq_whisper_auth_key": null,
     "/get/data/selectable_groq_whisper_model_list": [],
     "/get/data/selected_groq_whisper_model": null,
@@ -6459,6 +6524,24 @@
     {
       "name": "get selected_transcription_engine",
       "endpoint": "/get/data/selected_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get mic_transcription_engine",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speaker_transcription_engine",
+      "endpoint": "/get/data/speaker_transcription_engine",
       "status": 200,
       "result": "Whisper",
       "pushes": [],
@@ -10657,6 +10740,51 @@
     {
       "name": "set transcription engine Whisper",
       "endpoint": "/set/data/selected_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "both sides follow the one engine (mic)",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "both sides follow the one engine (speaker)",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker transcription engine Google (offline: not selectable)",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker transcription engine not an engine",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "status": 500,
+      "result": "Internal error",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set mic transcription engine Whisper",
+      "endpoint": "/set/data/mic_transcription_engine",
       "status": 200,
       "result": "Whisper",
       "pushes": [],
