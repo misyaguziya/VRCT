@@ -23,8 +23,8 @@ common_error:
     speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此已停止該側的語音辨識。"
     speech_unavailable_start_failed: "無法啟動 speech.cpp，因此已停止該側的語音辨識。"
     speech_unavailable_crashed: "speech.cpp 已停止，因此已停止該側的語音辨識。"
-    speech_fallback: "{{side}}的 speech.cpp 模型（{{model}}）不支援「{{language}}」，因此使用備用引擎（{{engine}}）進行辨識。可在語音辨識設定中變更模型。"
-    speech_off: "{{side}}的 speech.cpp 模型（{{model}}）不支援「{{language}}」，且未設定備用引擎，因此不辨識{{side}}。請在語音辨識設定中變更模型或備用引擎。"
+    speech_fallback: "{{side}}的模型（{{model}}）不支援「{{language}}」，因此使用備用引擎「{{engine}}」辨識。可在設定的語音辨識分頁中變更模型。"
+    speech_off: "{{side}}的模型（{{model}}）不支援「{{language}}」，且沒有備用引擎，因此{{side}}不進行辨識。請在設定的語音辨識分頁中變更模型或備用引擎。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -342,7 +342,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "Whisper"
+                Whisper: "本機轉寫"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -365,53 +365,34 @@ config_page:
             api_model_desc: "儲存金鑰後即可查看可用模型。"
             api_warning: "API 引擎不使用提示詞，音訊會傳送至連線的服務。"
             label: "語音辨識使用的引擎"
-        whisper_weight_type:
-            label: "Whisper 模型類型"
-            desc: "容量越大的模型精度越高，但會占用更多 CPU/GPU 資源。\n※特別是比 medium 更大的模型，根據 CPU/GPU 效能可能難以使用。"
-        transcription_compute_device:
-            label: "AI 語音辨識使用的處理裝置"
-        speech:
-            label: "依語言設定辨識引擎（speech.cpp）"
-            intro:
-                label: "在本機用高速模型辨識"
-                desc: "此處設定的語言將由本機的高速模型（speech.cpp）辨識，其他語言使用上方所選的引擎。僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用。\n選擇尚未下載的模型時，會先下載再分配。\n左側為麥克風的模型，右側為喇叭的模型。喇叭保持「與麥克風相同」時，交換語言後模型也會跟隨語言。"
-            engine_option: "{{engine}}（上方所選的引擎）"
-            speaker_same: "與麥克風相同（{{model}}）"
+            side_label: "{{side}}的語音辨識引擎"
             sides:
                 mic: "麥克風"
                 speaker: "喇叭"
-            routes:
-                label: "目前辨識"
-                line: "{{side}}（{{language}}）：{{target}}"
-                multiple: "{{side}}：有多個語言，因此使用上方所選的引擎"
-                not_assigned: "{{engine}} ・ 該語言未為{{side}}分配模型"
-            option_not_installed: "{{label}}（未下載 {{size}}，選擇後下載）"
-            option_downloading: "{{label}}（下載中）"
+        transcription_compute_device:
+            label: "AI 語音辨識使用的處理裝置"
+            note: "本機轉寫（Whisper・speech.cpp）都會使用此裝置。"
+        transcription_routes:
+            label: "目前的辨識"
+            line: "{{side}}：{{target}}"
+            line_language: "{{side}}（{{language}}）：{{target}}"
+            fallback: "{{side}}（{{language}}）：{{model}} 不支援此語言，正在使用備用引擎「{{engine}}」辨識"
+            none: "{{side}}（{{language}}）：{{model}} 不支援此語言且沒有備用引擎，因此不進行辨識"
+        separate_speaker_engine:
+            label: "喇叭使用其他引擎"
+            desc: "關閉時，麥克風與喇叭使用同一引擎辨識。開啟後可為喇叭另外選擇引擎。"
+        local_transcription_model:
+            label: "本機轉寫模型"
+            desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。speech.cpp 模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
+            all_languages: "所有語言"
+            not_installed: "{{label}}（未下載）"
             traits:
                 ja_fast: "僅限日語・高速"
                 multilingual: "{{count}} 種語言"
                 cohere_q8: "{{count}} 種語言 · Q8_0 · VRAM 約 2.9GB"
                 cohere_q4k: "{{count}} 種語言 · Q4_K · VRAM 約 1.8GB"
                 cohere_nano: "Nano · {{count}} 種語言 · Q8_0 · VRAM 約 1.0GB"
-            row:
-                used_mic: "麥克風使用中"
-                used_speaker: "喇叭使用中"
-                used_both: "麥克風和喇叭使用中"
-                unused: "目前未使用的語言"
-            add_language:
-                label: "新增語言"
-                desc: "也可以為上方未列出的語言設定辨識引擎。"
-                placeholder: "選擇語言"
-            manage_models:
-                label: "speech.cpp 模型"
-                desc: "可在模型分頁下載和刪除模型。"
-            no_supported_language: "沒有 speech.cpp 模型支援的語言"
-            device:
-                label: "speech.cpp 使用的處理裝置"
-                auto: "自動（有 GPU 時使用 GPU）"
-                cpu: "CPU"
             state:
-                label: "speech.cpp 狀態"
                 stopped: "已停止"
                 starting: "啟動中…（首次需要數十秒）"
                 ready: "可以使用"
@@ -421,6 +402,11 @@ config_page:
                 model_missing: "尚未下載模型"
                 start_failed: "無法啟動"
                 crashed: "已停止（正在使用所選引擎繼續）"
+        transcription_fallback_engine:
+            label: "備用引擎"
+            desc: "所選模型不支援目前語言時使用的引擎。"
+            none: "不使用（不辨識）"
+            local: "本機（{{model}}）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"
@@ -446,8 +432,7 @@ config_page:
         partially_downloaded: "已下載一部分"
         downloading: "下載中"
         downloading_model: "正在下載 {{model}} {{progress}}"
-        assigned_to: "已分配：{{languages}}"
-        assigned_side: "{{language}}（{{sides}}）"
+        assigned_to: "使用中：{{sides}}"
         download_other: "下載其他模型 →"
         no_models: "目前還沒有模型。"
         download_in_models: "前往模型分頁下載"
@@ -835,6 +820,7 @@ vr_panel:
         devices_unavailable: "沒有可用的處理裝置。請檢查電腦設定。"
         types_unavailable: "沒有可用的處理類型。請檢查所選裝置。"
         prepare_model: "尚未準備模型。請在電腦設定中下載。"
+        local_model: "{{side}}的模型"
         unavailable: "無法使用。請檢查電腦設定。"
         speaker_adjustments: "調整分段與最大等待訊息數"
         ui_log: "VR UI 記錄視窗"

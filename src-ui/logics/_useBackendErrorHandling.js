@@ -1,4 +1,7 @@
 import { useI18n } from "@useI18n";
+import { getDefaultStore } from "jotai";
+import { dynamicStoreRegistry } from "./store";
+import { localModelName } from "./configs/config_page_setter/localTranscription";
 
 import {
     useNotificationStatus,
@@ -146,8 +149,11 @@ export const _useBackendErrorHandling = () => {
             case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {
                 // その側の speech.cpp のモデルが言語に対応しない。予備のエンジンで認識する (engine が空なら認識しない)
                 const { source, language, model, engine } = result?.details ?? {};
-                const side = t(`config_page.transcription.speech.sides.${source}`, { defaultValue: source ?? "" });
-                const values = { side, language: language ?? "", model: model ?? "", engine: engine ?? "" };
+                const side = t(`config_page.transcription.select_transcription_engine.sides.${source}`, { defaultValue: source ?? "" });
+                const engineName = engine === "Whisper"
+                    ? t("config_page.transcription.transcription_fallback_engine.local", { model: localModelName(`whisper:${getDefaultStore().get(dynamicStoreRegistry.Atom_SelectedWhisperWeightType).data}`) })
+                    : engine ? t(`config_page.transcription.select_transcription_engine.engines.${engine}`, { defaultValue: engine }) : "";
+                const values = { side, language: language ?? "", model: model ? localModelName(model) : "", engine: engineName };
                 showNotification_Warning(t(engine ? "common_error.speech_fallback" : "common_error.speech_off", values), { category_id: error_code });
                 return;
             }

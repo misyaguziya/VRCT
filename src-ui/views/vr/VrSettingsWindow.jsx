@@ -21,6 +21,8 @@ import WarningSvg from "@images/warning.svg?react";
 import { VrWindow } from "./VrWindow";
 import { Disclosure, Picker, SectionLabel, SegmentRow, SelectRow, StepperRow, ThresholdRow, ToggleRow } from "./VrSettingsRows";
 import { buildComputeDeviceOptions } from "../app/config_page/setting_section/setting_box/_components/compute_device/computeDeviceOptions";
+import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
+import { localModelChoices, localModelName, sideModelId, sideModelSelection } from "@logics_configs/config_page_setter/localTranscription";
 import styles from "./VrSettingsWindow.module.scss";
 
 // 左のカテゴリはデスクトップの設定画面と同じ順序・名前・アイコン。VRでは文字入力が要る項目
@@ -231,14 +233,51 @@ const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, comput
     );
 };
 
+// 案B: エンジンは1つ (両側)。「スピーカーは別のエンジンにする」をONにしたときだけスピーカーの行が出る。
+// ローカル文字起こしの側にはモデルの行 (Whisper の重みか speech.cpp のモデル) と予備のエンジンが出る
 const TranscriptionSettings = ({ t, openPicker }) => {
     const tr = useTranscription();
-    const engines = [{ id: "Google", label: "Google" }, { id: "Whisper", label: "Whisper" }];
+    const engine_name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`, { defaultValue: id });
+    const engines = ["Google", "Whisper", ...transcriptionApis.map(api => api.id).filter(id => tr.currentSelectableTranscriptionEngines.data.includes(id))]
+        .map(id => ({ id, label: engine_name(id) }));
+    const mic = tr.currentMicTranscriptionEngine;
+    const speaker = tr.currentSpeakerTranscriptionEngine;
+    const [chosen, setChosen] = useState(null);
+    const separate = chosen ?? (Boolean(mic.data) && Boolean(speaker.data) && mic.data !== speaker.data);
+    const local = mic.data === "Whisper" || speaker.data === "Whisper";
+    const weight = tr.currentSelectedWhisperWeightType.data;
     const engine_label = t("config_page.transcription.select_transcription_engine.label");
-    const whisper_label = t("config_page.transcription.whisper_weight_type.label");
-    const weights = (tr.currentWhisperWeightTypeStatus.data ?? [])
-        .filter(w => w.is_downloaded)
-        .map(w => ({ id: w.id, label: `${w.id} (${w.capacity})` }));
+    const side_label = side => t("config_page.transcription.select_transcription_engine.side_label", { side: t(`config_page.transcription.select_transcription_engine.sides.${side}`) });
+    const engineRow = (label, variable, set) => (
+        <SelectRow label={label} value={engine_name(variable.data)} is_pending={variable.state === "pending"}
+            onOpen={() => openPicker(label, engines, variable.data, set)} />
+    );
+    const modelRow = (side, engine, model, setModel) => {
+        if (engine.data !== "Whisper") return null;
+        const label = t("vr_panel.settings.local_model", { side: t(`config_page.transcription.select_transcription_engine.sides.${side}`) });
+        const selected = sideModelId(model.data, weight);
+        const choices = localModelChoices(tr.currentWhisperWeightTypeStatus.data ?? [], tr.currentSpeechWeightTypeStatus.data ?? [], selected)
+            .filter(choice => !choice.missing).map(choice => ({ id: choice.id, label: localModelName(choice.id) }));
+        return (
+            <SelectRow key={side} label={label} value={selected ? localModelName(selected) : ""}
+                is_pending={model.state === "pending" || tr.currentSelectedWhisperWeightType.state === "pending"}
+                is_disabled={choices.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
+                onOpen={() => openPicker(label, choices, selected, (id) => {
+                    const { speechModel, whisperWeight } = sideModelSelection(id);
+                    if (whisperWeight && whisperWeight !== weight) tr.setSelectedWhisperWeightType(whisperWeight);
+                    if (speechModel !== model.data) setModel(speechModel);
+                })} />
+        );
+    };
+    const fallback_label = t("config_page.transcription.transcription_fallback_engine.label");
+    const fallbacks = [
+        { id: "", label: t("config_page.transcription.transcription_fallback_engine.none") },
+        { id: "Whisper", label: t("config_page.transcription.transcription_fallback_engine.local", { model: localModelName(`whisper:${weight}`) }) },
+        ...["Google", "Groq_Whisper", "OpenAI_Whisper", "Custom_Whisper"]
+            .filter(id => id === "Google" || tr.currentSelectableTranscriptionEngines.data.includes(id))
+            .map(id => ({ id, label: engine_name(id) })),
+    ];
+    const fallback = tr.currentTranscriptionFallbackEngine;
     // 区切りの秒数は「記録の上限 ≦ 無音で区切る秒数」でないとバックエンドが受け付けない
     const timeoutRows = (prefix, max_words) => {
         const record = tr[`current${prefix}RecordTimeout`];
@@ -258,22 +297,28 @@ const TranscriptionSettings = ({ t, openPicker }) => {
     };
     return (
         <>
-            <SelectRow label={engine_label} value={tr.currentSelectedTranscriptionEngine.data}
-                is_pending={tr.currentSelectedTranscriptionEngine.state === "pending"}
-                onOpen={() => openPicker(engine_label, engines, tr.currentSelectedTranscriptionEngine.data, tr.setSelectedTranscriptionEngine)} />
-            {tr.currentSelectedTranscriptionEngine.data === "Whisper" && (
-                <SelectRow label={whisper_label} value={tr.currentSelectedWhisperWeightType.data}
-                    is_pending={tr.currentSelectedWhisperWeightType.state === "pending" || tr.currentSelectedTranscriptionEngine.state === "pending"}
-                    is_disabled={weights.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
-                    onOpen={() => openPicker(whisper_label, weights, tr.currentSelectedWhisperWeightType.data, tr.setSelectedWhisperWeightType)} />
+            {engineRow(separate ? side_label("mic") : engine_label, mic, separate ? tr.setMicTranscriptionEngine : tr.setSelectedTranscriptionEngine)}
+            <ToggleRow label={t("config_page.transcription.separate_speaker_engine.label")}
+                variable={{ data: separate, state: "ok" }}
+                onToggle={() => {
+                    if (separate && mic.data !== speaker.data) tr.setSelectedTranscriptionEngine(mic.data);
+                    setChosen(!separate);
+                }} />
+            {separate && engineRow(side_label("speaker"), speaker, tr.setSpeakerTranscriptionEngine)}
+            {modelRow("mic", mic, tr.currentMicSpeechModel, tr.setMicSpeechModel)}
+            {modelRow("speaker", speaker, tr.currentSpeakerSpeechModel, tr.setSpeakerSpeechModel)}
+            {local && (
+                <SelectRow label={fallback_label} value={fallbacks.find(item => item.id === fallback.data)?.label ?? fallback.data}
+                    is_pending={fallback.state === "pending"}
+                    onOpen={() => openPicker(fallback_label, fallbacks, fallback.data, tr.setTranscriptionFallbackEngine)} />
             )}
             {timeoutRows("Mic", 30)}
-            {tr.currentSelectedTranscriptionEngine.data === "Whisper" && (
+            {local && (
                 <ComputeSettings t={t} openPicker={openPicker}
                     device_list={tr.currentSelectableTranscriptionComputeDeviceList}
                     device={tr.currentSelectedTranscriptionComputeDevice} setDevice={tr.setSelectedTranscriptionComputeDevice}
                     compute_type={tr.currentSelectedTranscriptionComputeType} setComputeType={tr.setSelectedTranscriptionComputeType}
-                    is_pending={tr.currentSelectedTranscriptionEngine.state === "pending"} />
+                    is_pending={mic.state === "pending" || speaker.state === "pending"} />
             )}
             <Disclosure label={t("config_page.transcription.section_label_speaker")} summary={t("vr_panel.settings.speaker_adjustments")}>
                 {timeoutRows("Speaker", 60)}

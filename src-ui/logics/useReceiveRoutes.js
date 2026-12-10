@@ -152,18 +152,6 @@ export const STATIC_ROUTE_META_LIST = [
 
     // // Not Implemented.
     { endpoint: "/run/shutdown", ns: null, hook_name: null, method_name: null }, // Not implemented on UI.
-    // ローカル文字起こしの側ごとの設定と「今の認識」: 画面は次の段階で作る (今は受け取るだけ)
-    { endpoint: "/get/data/mic_transcription_engine", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/get/data/speaker_transcription_engine", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/mic_transcription_engine", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/speaker_transcription_engine", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/get/data/mic_speech_model", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/get/data/speaker_speech_model", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/mic_speech_model", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/speaker_speech_model", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/get/data/transcription_fallback_engine", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/get/data/transcription_routes", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/transcription_routes", ns: null, hook_name: null, method_name: null },
     { endpoint: "/get/data/selectable_release_channels", ns: null, hook_name: null, method_name: null }, // Not implemented on UI yet; release_channel options are hardcoded in Updater.jsx for now.
 ];
 
@@ -234,6 +222,8 @@ export const useReceiveRoutes = () => {
         if (speechConnectionEndpoints.has(endpoint) && (status === 200 || status === 400)) {
             asyncStdoutToPython("/get/data/selectable_transcription_engines");
             asyncStdoutToPython("/get/data/selected_transcription_engine");
+            asyncStdoutToPython("/get/data/mic_transcription_engine");
+            asyncStdoutToPython("/get/data/speaker_transcription_engine");
         }
         if (status !== 200) {
             receiveLanguageMutation(parsed_data, asyncStdoutToPython);

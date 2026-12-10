@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
-import { speechAssignedLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
+import { localModelSides } from "@logics_configs/config_page_setter/localTranscription";
 import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
 import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
 import { TemplatesContainerWrapper } from "../_templates/Templates";
 import styles from "./Models.module.scss";
 
-// speech.cpp models have no single selection: "in use" comes from the row's in_use.
+// Local transcription's models have no single selection (each side has its own): "in use" comes from
+// the row's in_use, and the sides that use a model from the routes.
 const noSelection = { data: undefined, state: "ok" };
 
 export const Models = () => {
@@ -19,21 +20,20 @@ export const Models = () => {
     const translation = useTranslation();
     useRefreshModelListOnOpen();
     const rowProps = { catalog, list, cancel, remove };
+    const assigned = Object.fromEntries(Object.entries(localModelSides(whisper.currentTranscriptionRoutes.data))
+        .map(([id, sides]) => [id, sides.map(side => t(`config_page.transcription.select_transcription_engine.sides.${side}`))]));
 
     return (
         <div className={styles.container}>
             <p className={styles.lead}>{t("config_page.models.lead")}</p>
             <ModelSection {...rowProps} settingId="whisper_models"
-                weights={whisper.currentWhisperWeightTypeStatus.data} selected={whisper.currentSelectedWhisperWeightType}
+                weights={whisper.currentWhisperWeightTypeStatus.data} selected={noSelection} assigned={assigned}
                 downloadStartFunction={id => {
                     whisper.pendingWhisperWeightTypeStatus(id);
                     whisper.downloadWhisperWeightTypeStatus(id);
                 }} />
             <ModelSection {...rowProps} settingId="speech_models"
-                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
-                assigned={Object.fromEntries(Object.entries(speechAssignedLanguages(whisper.currentSpeechLanguageModels.data,
-                    whisper.currentSpeakerSpeechLanguageModels.data)).map(([id, entries]) => [id, entries.map(({ language, sides }) =>
-                    t("config_page.models.assigned_side", { language, sides: sides.map(side => t(`config_page.transcription.speech.sides.${side}`)).join("/") }))]))}
+                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection} assigned={assigned}
                 downloadStartFunction={id => {
                     whisper.pendingSpeechWeightTypeStatus(id);
                     whisper.downloadSpeechWeightTypeStatus(id);
@@ -83,7 +83,7 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                                     <span className={styles.languages}>{model.languages.join(", ")}</span>
                                 )}
                                 {assigned?.[weight.id] && (
-                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { languages: assigned[weight.id].join(", ") })}</span>
+                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { sides: assigned[weight.id].join(", ") })}</span>
                                 )}
                             </div>
                             <span className={styles.size}>{size}</span>

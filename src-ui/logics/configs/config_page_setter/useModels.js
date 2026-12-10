@@ -20,14 +20,14 @@ export const useRefreshModelListOnOpen = () => {
     const { currentIsOpenedConfigPage } = useIsOpenedConfigPage();
     const { currentSelectedWhisperWeightType } = getStoreHook("SelectedWhisperWeightType")();
     const { currentSelectedCTranslate2WeightType } = getStoreHook("SelectedCTranslate2WeightType")();
-    const { currentSpeechLanguageModels } = getStoreHook("SpeechLanguageModels")();
-    const { currentSpeakerSpeechLanguageModels } = getStoreHook("SpeakerSpeechLanguageModels")();
+    // which models are in use follows the sides' engines and models
+    const { currentTranscriptionRoutes } = getStoreHook("TranscriptionRoutes")();
     const { currentSelectedLlamaModel } = getStoreHook("SelectedLlamaModel")();
     const { asyncStdoutToPython } = useStdoutToPython();
     useEffect(() => {
         if (currentIsOpenedConfigPage.data) asyncStdoutToPython(listPath);
     }, [currentIsOpenedConfigPage.data, currentSelectedWhisperWeightType.data, currentSelectedCTranslate2WeightType.data,
-        currentSpeechLanguageModels.data, currentSpeakerSpeechLanguageModels.data, currentSelectedLlamaModel.data]);
+        currentTranscriptionRoutes.data, currentSelectedLlamaModel.data]);
 };
 
 export const useModels = () => {
