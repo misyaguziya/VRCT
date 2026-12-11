@@ -2,105 +2,72 @@
     position: absolute;
     bottom: 100%;
     width: 100%;
-    height: 26rem;
-    background-color:  var(--dark_1000_color_dd);
-    backdrop-filter: blur(0.1rem);
-    display: flex;
-    justify-content: center;
-    align-items: center;
+    max-height: 26rem;
+    padding: 1rem;
     overflow-y: auto;
+    background-color: var(--dark_1000_color_dd);
+    backdrop-filter: blur(0.1rem);
 }
 
-.relative_container {
-    position: relative;
-    width: 100%;
-    height: 100%;
+.detail {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.6rem;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    code {
+        user-select: text;
+    }
 }
 
 .wrapper {
-    padding: 2rem 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 9.4rem));
     justify-content: center;
-    align-items: center;
-    gap: 1.4rem;
+    gap: 1.4rem 1.2rem;
+    padding: 1.2rem 0;
 }
 
-.column_wrapper {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 1.2rem;
-}
-
-$box_size: 6.2rem;
 .box {
     position: relative;
-    width: 9.4rem;
-    height: $box_size;
-    background-color: var(--dark_875_color);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    white-space: pre-wrap;
-    text-align: center;
+    min-height: 6.2rem;
+    padding: 0.6rem 0.3rem;
     border-radius: 0.2rem;
+    background-color: var(--dark_875_color);
+    text-align: center;
+    font-size: 1.4rem;
+    overflow-wrap: anywhere;
     cursor: pointer;
-    &:hover {
+    &:hover, &:focus-visible {
         background-color: var(--dark_825_color);
     }
-    &:active {
-        background-color: var(--dark_900_color);
-        outline: 0.1rem solid var(--primary_300_color);
-    }
-    &.is_selected {
+    &:focus-visible, &[aria-pressed="true"] {
         outline: 0.2rem solid var(--primary_300_color);
     }
-    &:not(.is_available) {
-        pointer-events: none;
+    &:disabled {
         background-color: var(--dark_950_color);
-        & .translator_name {
-            color: var(--dark_600_color);
-        }
+        color: var(--dark_600_color);
+        cursor: default;
     }
-}
-
-.translator_name {
-    font-size: 1.4rem;
 }
 
 .label_default {
-    background-color: var(--dark_875_color);
-    outline: 0.1rem solid var(--dark_1000_color);
-    padding: 0.2rem 0.4rem;
-    border-radius: 0.2rem;
-    font-size: 1.2rem;
     position: absolute;
     top: -0.8rem;
-    right: -0.8rem;
-    pointer-events: none;
-    &.is_selected {
+    right: -0.6rem;
+    padding: 0.2rem 0.4rem;
+    border-radius: 0.2rem;
+    background-color: var(--dark_875_color);
+    outline: 0.1rem solid var(--dark_1000_color);
+    font-size: 1.2rem;
+    [aria-pressed="true"] & {
         outline: 0.1rem solid var(--primary_300_color);
-
     }
 }
 
-.is_selected_same_language_wrapper {
-    position: absolute;
-    bottom: 0;
-    width: 100%;
-    height: 100%;
-    background-color: var(--dark_1000_color_66);
-    display: flex;
-    justify-content: center;
-    align-items: start;
-    pointer-events: none;
-    padding: 4rem 1rem;
-}
-
 .is_selected_same_language_text {
+    padding: 0.6rem;
     font-size: 1.4rem;
-    text-align: center;
-    text-wrap: balance;
+    overflow-wrap: anywhere;
 }
-.box[aria-disabled="true"] { opacity: .55; cursor: wait; }

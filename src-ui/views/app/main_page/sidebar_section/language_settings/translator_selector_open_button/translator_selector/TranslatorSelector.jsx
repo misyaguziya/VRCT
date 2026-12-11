@@ -1,78 +1,49 @@
-import clsx from "clsx";
 import styles from "./TranslatorSelector.module.scss";
 import { useI18n } from "@useI18n";
-
-import { chunkArray } from "@utils";
 import { useStore_IsOpenedTranslatorSelector } from "@store";
 import { useLanguageSettings } from "@logics_main";
+import { translationEngineName } from "@logics_main/translationEngineLabel";
+import { isPlamoModel } from "@logics_configs/config_page_setter/offlineTranslation";
 
-export const TranslatorSelector = ({selected_id, translation_engines, is_selected_same_language}) => {
+export const TranslatorSelector = ({ selected_id, translation_engines, is_selected_same_language, model }) => {
     const { t } = useI18n();
-    const columns = chunkArray(translation_engines, 2);
+    const { canChangeLanguageSettings, isLanguageSettingsBusy, setSelectedTranslationEngines } = useLanguageSettings();
+    const { updateIsOpenedTranslatorSelector } = useStore_IsOpenedTranslatorSelector();
 
-    return (
-        <div className={styles.container}>
-            <div className={styles.relative_container}>
-                <div className={styles.wrapper}>
-                    {columns.map((column, column_index) => (
-                        <div className={styles.column_wrapper} key={`column_${column_index}`}>
-                            {column.map(({ id, label, is_available, is_default }) => (
-                                <TranslatorBox
-                                    key={id}
-                                    id={id}
-                                    label={label}
-                                    is_available={is_available}
-                                    is_default={is_default}
-                                    is_selected={(id === selected_id)}
-                                />
-                            ))}
-                        </div>
-                    ))}
-                </div>
-                {is_selected_same_language ?
-                    <div className={styles.is_selected_same_language_wrapper}>
-                        <p className={styles.is_selected_same_language_text}>
-                            {t("main_page.translator_selector.is_selected_same_language", {
-                                your_language: t("main_page.your_language"),
-                                target_language: t("main_page.target_language"),
-                                ctranslate2: "CTranslate2",
-                            })}
-                        </p>
-                    </div>
-                : null
-                }
-            </div>
-        </div>
-    );
-};
-
-const TranslatorBox = (props) => {
-    const { t } = useI18n();
-    const { canChangeLanguageSettings, isLanguageSettingsBusy, setSelectedTranslationEngines} = useLanguageSettings();
-    const { updateIsOpenedTranslatorSelector} = useStore_IsOpenedTranslatorSelector();
-
-    const box_class_name = clsx(
-        styles.box,
-        { [styles.is_selected]: props.is_selected },
-        { [styles.is_available]: props.is_available }
-    );
-    const label_default_class_name = clsx(
-        styles.label_default,
-        { [styles.is_selected]: props.is_selected },
-    );
-
-    const selectTranslator = () => {
+    const selectTranslator = id => {
         if (!canChangeLanguageSettings()) return;
-        if (props.is_selected === false) {
-            setSelectedTranslationEngines(props.id);
-        }
+        if (id !== selected_id) setSelectedTranslationEngines(id);
         updateIsOpenedTranslatorSelector(false);
     };
 
     return (
-        <div className={box_class_name} aria-disabled={isLanguageSettingsBusy} onClick={selectTranslator}>
-            <p className={styles.translator_name}>{props.label}</p>
-            {props.is_default && <p className={label_default_class_name}>{t("common.default_label")}</p>}
+        <div className={styles.container}>
+            <div className={styles.detail}>
+                <span>{t("main_page.translator")}</span>
+                <strong>{translationEngineName(selected_id, t)}</strong>
+                {model && <code>{model.id}</code>}
+                {model?.backend && <span>{model.backend}</span>}
+                {model?.backend === "llama.cpp" && isPlamoModel(model.id) && <small>Built with PLaMo</small>}
+            </div>
+            {is_selected_same_language &&
+                <p className={styles.is_selected_same_language_text}>
+                    {t("main_page.translator_selector.is_selected_same_language", {
+                        your_language: t("main_page.your_language"),
+                        target_language: t("main_page.target_language"),
+                        ctranslate2: translationEngineName("CTranslate2", t),
+                    })}
+                </p>
+            }
+            <div className={styles.wrapper}>
+                {translation_engines.map(({ id, is_available, is_default }) => (
+                    <button key={id} type="button" className={styles.box}
+                        aria-pressed={id === selected_id} disabled={!is_available || isLanguageSettingsBusy}
+                        onClick={() => selectTranslator(id)}>
+                        {translationEngineName(id, t)}
+                        {is_default && <span className={styles.label_default}>{t("common.default_label")}</span>}
+                    </button>
+                ))}
+            </div>
         </div>
     );
 };
