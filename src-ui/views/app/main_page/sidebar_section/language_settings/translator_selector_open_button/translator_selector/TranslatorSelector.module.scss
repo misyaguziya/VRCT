@@ -23,7 +23,7 @@
 
 .wrapper {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 9.4rem));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.4rem), 1fr));
     justify-content: center;
     gap: 1.4rem 1.2rem;
     padding: 1.2rem 0;
@@ -37,7 +37,7 @@
     background-color: var(--dark_875_color);
     text-align: center;
     font-size: 1.4rem;
-    overflow-wrap: anywhere;
+    word-break: keep-all;
     cursor: pointer;
     &:hover, &:focus-visible {
         background-color: var(--dark_825_color);
