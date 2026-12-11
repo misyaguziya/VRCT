@@ -481,6 +481,50 @@ mod tests {
     }
 
     #[test]
+    fn offline_translation_lists_supported_scripts_and_language_codes() {
+        let app = crate::app::test_app(9);
+        let translator = app.model.translator.read().unwrap();
+        let code = |id, target| translator.language_code("CTranslate2", id, "", "English", target).map(|(_, t)| t);
+        for model in crate::weights::catalog() {
+            match model.family {
+                crate::weights::Family::M2m100 => {
+                    assert_eq!(code(&model.id, "Javanese").as_deref(), Some("jv"));
+                    assert_eq!(code(&model.id, "Tibetan"), None);
+                }
+                crate::weights::Family::Nllb => {
+                    assert_eq!(code(&model.id, "Santali").as_deref(), Some("sat_Beng"));
+                    assert_eq!(code(&model.id, "Modern Standard Arabic (Romanized)"), None);
+                    assert_eq!(code(&model.id, "Minangkabau (Arabic script)"), None);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs VRCT_MODEL_ROOT, VRCT_MODEL_ID and VRCT_CT2_DEVICE"]
+    fn ct2_translation_through_the_app() {
+        let (model, root, device) = crate::app::ct2_test_selection();
+        let app = crate::app::test_app(9);
+        app.config.set("CTRANSLATE2_WEIGHT_TYPE", json!(model.id)).unwrap();
+        let compute = crate::compute::best_compute_type(&device);
+        let translator = Ct2Translator::load(&root, &model.id, device["device"].as_str().unwrap(),
+            device["device_index"].as_i64().unwrap() as i32, compute).unwrap();
+        let tables: serde_yaml::Value = serde_yaml::from_str(include_str!("../../../data/translation_settings/languages/languages.yml")).unwrap();
+        let table = &tables["CTranslate2"][model.languages.as_ref().unwrap().as_str()];
+        for side in ["source", "target"] {
+            for code in table[side].as_mapping().unwrap().values().map(|v| v.as_str().unwrap()) {
+                let prefix = translator.target_prefix(code).unwrap();
+                assert_eq!(translator.source_tokens("", code).unwrap().first(), prefix.first(), "{}: {side} {code}", model.id);
+            }
+        }
+        app.model.translator.write().unwrap().ctranslate2 = Some(translator);
+        let result = translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
+        println!("CT2 {} {device} {compute} translation={result:?}", model.id);
+        assert!(matches!(result, Translation::Text(s) if !s.trim().is_empty()));
+    }
+
+    #[test]
     fn translation_failure_kinds() {
         for (text, kind) in [("Google: operation timed out", "timeout"), ("DeepL: HTTP 403 Forbidden", "auth"),
                              ("OpenAI: 429 Too Many Requests", "rate_limit"), ("Bing: 503 Service Unavailable", "server"),

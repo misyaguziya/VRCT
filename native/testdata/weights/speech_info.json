@@ -1,0 +1,7 @@
+{
+  "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb": {"name": "Haas-ja-v1.0", "languages": ["ja"]},
+  "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0": {"name": "Qwen3-ASR-1.7B", "languages": ["ar", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fil", "fr", "hi", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl", "pl", "pt", "ro", "ru", "sv", "th", "tr", "vi", "yue", "zh"]},
+  "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a": {"name": "cohere-transcribe-2.0", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
+  "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2": {"name": "cohere-transcribe-2.0", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
+  "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672": {"name": "cohere-transcribe-2.0-nano", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]}
+}

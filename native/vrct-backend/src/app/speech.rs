@@ -578,6 +578,16 @@ pub(crate) mod fake {
             Self::install_of(app, weights::model("haas-ja-v1.0").unwrap())
         }
 
+        pub fn install_real(app: &App, m: &CatalogModel, source: &std::path::Path) -> Self {
+            let dir = m.dir(&app.config.env().path_local);
+            std::fs::create_dir_all(&dir).unwrap();
+            let installed = Self(dir);
+            let file = installed.0.join(&m.weights.files[0].path);
+            // Hard links share the read-only GGUF. A fixture on another volume needs a copy.
+            std::fs::hard_link(source, &file).or_else(|_| std::fs::copy(source, &file).map(|_| ())).unwrap();
+            installed
+        }
+
         pub fn install_of(app: &App, m: &CatalogModel) -> Self {
             let dir = m.dir(&app.config.env().path_local);
             std::fs::create_dir_all(&dir).unwrap();

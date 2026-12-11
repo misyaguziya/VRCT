@@ -308,12 +308,9 @@ CTranslate2:
       Croatian: hr
       Bulgarian: bg
       Lithuanian: lt
-      Latin: la
-      Maori: mi
       Malayalam: ml
       Welsh: cy
       Slovak: sk
-      Telugu: te
       Persian: fa
       Latvian: lv
       Bengali: bn
@@ -324,7 +321,6 @@ CTranslate2:
       Estonian: et
       Macedonian: mk
       Breton: br
-      Basque: eu
       Icelandic: is
       Armenian: hy
       Nepali: ne
@@ -338,39 +334,28 @@ CTranslate2:
       Punjabi: pa
       Sinhala: si
       Khmer: km
-      Shona: sn
       Yoruba: yo
       Somali: so
       Afrikaans: af
       Occitan: oc
       Georgian: ka
       Belarusian: be
-      Tajik: tg
       Sindhi: sd
       Gujarati: gu
       Amharic: am
       Yiddish: yi
       Lao: lo
       Uzbek: uz
-      Faroese: fo
       Haitian creole: ht
       Pashto: ps
-      Turkmen: tk
-      Nynorsk: nn
-      Maltese: mt
-      Sanskrit: sa
       Luxembourgish: lb
       Myanmar: my
-      Tibetan: bo
       Filipino: tl
       Malagasy: mg
-      Assamese: as
-      Tatar: tt
-      Hawaiian: haw
       Lingala: ln
       Hausa: ha
       Bashkir: ba
-      Javanese: jw
+      Javanese: jv
       Sundanese: su
     target: *m2m100_langs
   m2m100_1.2B-ct2-int8:
@@ -389,7 +374,6 @@ CTranslate2:
       Amharic: amh_Ethi
       North Levantine Arabic: apc_Arab
       Arabic: arb_Arab
-      Modern Standard Arabic (Romanized): arb_Latn
       Najdi Arabic: ars_Arab
       Moroccan Arabic: ary_Arab
       Egyptian Arabic: arz_Arab
@@ -494,7 +478,6 @@ CTranslate2:
       Maithili: mai_Deva
       Malayalam: mal_Mlym
       Marathi: mar_Deva
-      Minangkabau (Arabic script): min_Arab
       Minangkabau (Latin script): min_Latn
       Macedonian: mkd_Cyrl
       Malagasy: plt_Latn
@@ -528,7 +511,7 @@ CTranslate2:
       Russian: rus_Cyrl
       Sango: sag_Latn
       Sanskrit: san_Deva
-      Santali: sat_Olck
+      Santali: sat_Beng
       Sicilian: scn_Latn
       Shan: shn_Mymr
       Sinhala: sin_Sinh

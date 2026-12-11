@@ -129,6 +129,11 @@ impl WhisperModel {
         Ok(this)
     }
 
+    /// Before large-v3, Whisper used the Chinese token for Cantonese too.
+    pub fn language_code<'a>(&self, requested: &'a str) -> &'a str {
+        if requested == "yue" && self.tokenizer.token_to_id("<|yue|>").is_none() { "zh" } else { requested }
+    }
+
     fn encode_text(&self, text: &str) -> Result<Vec<usize>> {
         let encoding = self.tokenizer.encode(text, false).map_err(|e| anyhow!("{e}"))?;
         Ok(encoding.get_ids().iter().map(|&i| i as usize).collect())

@@ -80,3 +80,15 @@
 - [ ] 大きいモデル (nllb-200-3.3B) の取得が最後まで通る。最後の照合の数秒、進み具合が 100% で止まって見える
 - [ ] インストール版の今の重みのフォルダーで新しい版を起動しても、取り直しが起きない
 - [ ] 選択中でないモデルを消せる。選択中・取得中のモデルは消せない (endpoint だけで UI は未実装)
+
+## リリース前のローカルモデル確認
+
+beta.2 の Sandbox 試験は起動・版表示・更新通知までだった。これらの操作では音声サーバーに転記を依頼しないため、Cohere の `model` を指定したときにだけ返る HTTP 404 を検出できなかった。
+
+- [ ] 前のリリースからの `native/data/model_catalog.json` の差分を確認する。モデルを追加・更新したときは固定 revision の配布元とファイル名、バイト数、SHA-256 を照合する。別リポジトリの tokenizer も対象。 `native/` から `cargo xtask model-catalog-files <repo> --revision <commit> --only <カンマ区切りのファイル名>` で取得できる。
+- [ ] 配布用の CPU 版と GPU 版の `_internal`、カタログ通りの重みを用意する。検証専用の `VRCT_MODEL_ROOT` 配下に `weights/<種類>/<id>/` を置く。対応言語・地域ごとのコードをモデルカード、tokenizer の言語トークン、または GGUF の情報と照合する。
+- [ ] speech.cpp は各 GGUF で `speech info <ファイル> --json` を実行し、`name` と `languages` を実ファイルの SHA-256 をキーに `native/testdata/weights/speech_info.json` に記録する。`name` がカタログの `speech_name` と一致することを通常の `cargo test -p vrct-backend --lib` で確認する。
+- [ ] `VRCT_SPEECH_EXE` をステージした `speech.exe` に設定し、`VRCT_SPEECH_DEVICE=cpu` と `gpu` のそれぞれで `cargo test --release -p vrct-backend --lib all_speech_models_through_the_app -- --ignored --nocapture` を実行する。各 ID の `GET /v1/models` とアプリの送信名、WAV の転記を記録する。日本語非対応モデルを追加したら、その言語の音声と候補をテストに加える。
+- [ ] llama.cpp は `VRCT_LLAMA_STAGE` にステージした `_internal`、`VRCT_LLAMA_MODELS` にカタログ記載名の GGUF を直接置いたディレクトリを指定する。GGUF とテストの一時ディレクトリを同じボリュームに置き、`cargo test --release -p vrct-backend --lib real_models_cpu_and_vulkan -- --ignored --nocapture` を実行する。単一モデルをファイル名で起動しており、リクエストの `model` は省略する。Hy の chat と PLaMo の completions の訳文に原文の繰り返し・説明・停止トークンが混ざっていないことを確認する。
+- [ ] CTranslate2 は各系列の代表と追加・更新した全モデルで `VRCT_MODEL_ID` を切り替える。`VRCT_CT2_STAGE` と `PATH` に対象版の `_internal` を指定し、`VRCT_CT2_DEVICE=cpu` または `cuda` で `cargo test --release -p vrct-backend --lib whisper_wav_through_the_app -- --ignored --nocapture`（Whisper）、または `ct2_translation_through_the_app`（M2M100・NLLB）を実行する。Whisper の OpenBLAS はテスト実行ファイルの隣か、その直下の `_internal` から読み込む。Cargo の出力先に配布版の `libopenblas64_*.dll` を配置してから実行する。WAV の内容と転記、日本語原文と英訳を照合する。
+- [ ] モデル、版、実際に選ばれたデバイス、入力と出力、サーバーログを保存する。GPU は自動選択時に CPU へ戻る場合があるので、ログのデバイス名・オフロードも確認する。未実施や未対応環境は理由とともに記録する。

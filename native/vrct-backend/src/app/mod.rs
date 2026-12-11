@@ -146,6 +146,17 @@ fn test_app_with_resources(osc_port: u16, http: crate::net::Http, resources: Res
     App::new(config, model)
 }
 
+#[cfg(test)]
+pub(crate) fn ct2_test_selection() -> (&'static crate::weights::CatalogModel, std::path::PathBuf, Value) {
+    let root = std::path::PathBuf::from(std::env::var_os("VRCT_MODEL_ROOT").expect("set VRCT_MODEL_ROOT"));
+    let id = std::env::var("VRCT_MODEL_ID").expect("set VRCT_MODEL_ID");
+    let name = std::env::var("VRCT_CT2_DEVICE").expect("set VRCT_CT2_DEVICE to cpu or cuda");
+    let resources = std::env::var_os("VRCT_CT2_STAGE").map(std::path::PathBuf::from).unwrap_or_default();
+    let devices = crate::compute::device_list(crate::compute::installed_edition(&resources) == "amd", &resources);
+    let device = devices.iter().find(|d| d["device"] == name).unwrap_or_else(|| panic!("{name} unavailable: {devices:?}"));
+    (crate::weights::model(&id).expect("catalog model"), root, device.clone())
+}
+
 /// A local HTTP server for the tests, answering each request's path with `respond`; its root
 /// (for `Http::redirected`). ponytail: it runs until the test process ends.
 #[cfg(test)]

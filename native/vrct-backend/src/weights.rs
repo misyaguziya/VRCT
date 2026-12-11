@@ -667,15 +667,21 @@ mod tests {
         }
     }
 
-    /// Model IDs advertised by speech.cpp 0.15.0 at /v1/models. Both quantizations serve the same ID.
+    /// speech info FILE --json reads general.name and the supported languages from the pinned GGUF.
     #[test]
-    fn cohere_transcription_uses_the_served_model_id() {
-        for (catalog_id, served_id) in [
-            ("cohere-transcribe-2.0", "cohere-transcribe-2.0"),
-            ("cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0"),
-            ("cohere-transcribe-2.0-nano", "cohere-transcribe-2.0-nano"),
-        ] {
-            assert_eq!(speech_model(catalog_id).unwrap().speech_name.as_deref(), Some(served_id));
+    fn every_speech_request_matches_its_gguf_metadata() {
+        let info: Value = serde_json::from_str(include_str!("../../testdata/weights/speech_info.json")).unwrap();
+        let table: Value = serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap();
+        for model in catalog().iter().filter(|m| m.family == Family::Speech) {
+            let file = &model.weights.files[0];
+            let meta = info.get(&file.sha256).unwrap_or_else(|| panic!("{}: record speech info for {}", model.id, file.path));
+            assert_eq!(model.speech_name.as_deref(), meta["name"].as_str(), "{}", model.id);
+            let codes = meta["languages"].as_array().unwrap();
+            for language in &model.speech_languages {
+                for (country, engines) in table[language].as_object().unwrap() {
+                    assert!(codes.contains(&engines["Whisper"]), "{}: {language}/{country}", model.id);
+                }
+            }
         }
     }
 
