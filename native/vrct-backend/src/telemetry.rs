@@ -502,7 +502,8 @@ impl Telemetry {
 /// The error details that may be sent: fixed labels (engine, failure kind, mic/speaker, stage,
 /// model id, download source), never messages or paths. Callers of errors::error_response must
 /// only put fixed labels under these keys: the character check below also passes short English text.
-const DETAIL_KEYS: [&str; 5] = ["engine", "reason", "source", "stage", "weight_type"];
+/// `model` is the transcription model of the side (never a Custom engine's: "custom").
+const DETAIL_KEYS: [&str; 6] = ["engine", "model", "reason", "source", "stage", "weight_type"];
 
 fn safe_details(details: &Value) -> Map<String, Value> {
     DETAIL_KEYS.iter().filter_map(|key| {

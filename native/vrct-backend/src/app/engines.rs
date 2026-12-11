@@ -36,7 +36,8 @@ pub fn translation_engines(app: &App) -> Result<Vec<String>> {
     let your_language = at(your, "1")?;
     for t in target.as_object().into_iter().flat_map(|m| m.values()) {
         if your_language["language"] == t["language"] && t["enable"] == json!(true) {
-            engines = if at(&status, "CTranslate2")? == &json!(true) { vec!["CTranslate2".into()] } else { vec![] };
+            engines.retain(|engine| engine == "CTranslate2");
+            break;
         }
     }
     Ok(engines)
@@ -79,7 +80,20 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
         selectable = translation_engines(app)?;
     }
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))
+    app.run(200, "translation_engines", json!(selectable))?;
+    // the tab or the languages may have changed what the sides recognize
+    super::audio::follow_transcription_plans(app);
+    Ok(())
+}
+
+/// A change to either offline model can change the available engine and language choices.
+pub(super) fn offline_model_changed(app: &App) -> Result<()> {
+    let ct2 = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
+    let installed = app.config.get("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT")[&ct2] == true;
+    let available = installed || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
+    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "CTranslate2", json!(available));
+    update_translation_engine_and_engine_list(app)?;
+    app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))
 }
 
 /// fallbackUnsupportedLanguagesForEngine: the tab's languages `engine` cannot speak back to a
@@ -157,17 +171,31 @@ pub fn set_selected_target_languages(app: &App, data: Data) -> Result<Reply> {
     current(app, "SELECTED_TARGET_LANGUAGES")
 }
 
-/// The tab's source and first target swapped
+/// The tab's source and first target swapped, and with them the sides' transcription engines and
+/// speech.cpp models (the recognition follows the language)
 pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Reply> {
     let tab = tab(app);
+    for [mic, speaker] in [TRANSCRIPTION_ENGINE_KEYS, ["MIC_SPEECH_MODEL", "SPEAKER_SPEECH_MODEL"]] {
+        let (m, s) = (app.config.get(mic), app.config.get(speaker));
+        app.config.set(mic, s)?;
+        app.config.set(speaker, m)?;
+        app.run(200, &mic.to_lowercase(), app.config.get(mic))?;
+        app.run(200, &speaker.to_lowercase(), app.config.get(speaker))?;
+    }
     let mut your = app.config.get("SELECTED_YOUR_LANGUAGES");
     let mut target = app.config.get("SELECTED_TARGET_LANGUAGES");
     let your_first = at(at(&your, &tab)?, "1")?.clone();
     let target_first = at(at(&target, &tab)?, "1")?.clone();
     your[&tab]["1"] = target_first;
     target[&tab]["1"] = your_first;
-    set_selected_your_languages(app, Some(your))?;
+    // both languages in place before the plans follow: half a swap would send a side to its fallback
+    app.config.set("SELECTED_YOUR_LANGUAGES", your)?;
     set_selected_target_languages(app, Some(target))?;
+    // a Deepgram side may not know its new language
+    if fallback_unsupported_languages_for_transcription_engine(app)? {
+        app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+    }
+    super::audio::follow_transcription_plans(app);
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 
@@ -188,41 +216,55 @@ pub fn change_to_ctranslate2_process(app: &App) -> Result<()> {
 
 const TRANSCRIPTION_API_ENGINES: [&str; 3] = ["Groq_Whisper", "OpenAI_Whisper", "Custom_Whisper"];
 
-/// updateTranscriptionEngine: `requested` first (setSelectedTranscriptionEngine), then kept if
+/// The transcription engine of the microphone and of the speaker
+pub const TRANSCRIPTION_ENGINE_KEYS: [&str; 2] = ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"];
+
+/// updateTranscriptionEngine: `requested` first ((key, engine), set by the UI), then each side's engine kept if
 /// available: Whisper / Google fall back to each other (or Whisper without its weights), the API
 /// engines to Whisper. A change resets the languages it cannot recognize and sends the list.
-pub fn update_transcription_engine(app: &App, requested: Option<String>) -> Result<()> {
-    let previous = app.config.get("SELECTED_TRANSCRIPTION_ENGINE");
-    if let Some(engine) = requested {
-        app.config.set("SELECTED_TRANSCRIPTION_ENGINE", json!(engine))?;
+pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> Result<()> {
+    let previous = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key));
+    for (key, engine) in requested {
+        app.config.set(key, json!(engine))?;
     }
+    for key in TRANSCRIPTION_ENGINE_KEYS {
+        keep_available_transcription_engine(app, key)?;
+    }
+    if TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key)) != previous {
+        for key in TRANSCRIPTION_ENGINE_KEYS {
+            app.run(200, &key.to_lowercase(), app.config.get(key))?;
+        }
+        fallback_unsupported_languages_for_transcription_engine(app)?;
+        app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+        app.speech.follow_sides(app);
+        super::audio::follow_transcription_plans(app);
+    }
+    Ok(())
+}
+
+fn keep_available_transcription_engine(app: &App, key: &str) -> Result<()> {
     let weight_type = app.config.get_str("WHISPER_WEIGHT_TYPE");
     let weight_available = app.config.get("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT").get(&weight_type).is_some_and(truthy);
-    let current_engine = app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE");
+    let current_engine = app.config.get_str(key);
     let status = app.config.get("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS");
     let selected: Vec<&String> = status.as_object().into_iter().flatten().filter(|(_, v)| **v == json!(true)).map(|(k, _)| k).collect();
     let available = |e: &str| selected.iter().any(|s| *s == e);
-    let engine_value = app.config.get("SELECTED_TRANSCRIPTION_ENGINE");
+    let engine_value = app.config.get(key);
     if engine_value.is_string() && ["Whisper", "Google"].contains(&current_engine.as_str()) {
         if !available(&current_engine) {
             if weight_available {
                 let alternate = if current_engine == "Whisper" { "Google" } else { "Whisper" };
-                app.config.set("SELECTED_TRANSCRIPTION_ENGINE", if available(alternate) { json!(alternate) } else { Value::Null })?;
+                app.config.set(key, if available(alternate) { json!(alternate) } else { Value::Null })?;
             } else {
-                app.config.set("SELECTED_TRANSCRIPTION_ENGINE", json!("Whisper"))?;
+                app.config.set(key, json!("Whisper"))?;
             }
         }
     } else if engine_value.is_string() && (TRANSCRIPTION_API_ENGINES.contains(&current_engine.as_str()) || current_engine == "Deepgram") {
         if !available(&current_engine) {
-            app.config.set("SELECTED_TRANSCRIPTION_ENGINE", json!("Whisper"))?;
+            app.config.set(key, json!("Whisper"))?;
         }
     } else {
-        app.config.set("SELECTED_TRANSCRIPTION_ENGINE", json!("Whisper"))?;
-    }
-    if app.config.get("SELECTED_TRANSCRIPTION_ENGINE") != previous {
-        let engine = app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE");
-        fallback_unsupported_languages_for_transcription_engine(app, &engine)?;
-        app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+        app.config.set(key, json!("Whisper"))?;
     }
     Ok(())
 }
@@ -239,19 +281,21 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// fallbackUnsupportedLanguagesForTranscriptionEngine: on every tab (the engine is global)
-pub fn fallback_unsupported_languages_for_transcription_engine(app: &App, engine: &str) -> Result<bool> {
+/// fallbackUnsupportedLanguagesForTranscriptionEngine: on every tab (the engines are for every tab), your
+/// language for the microphone's engine and the targets for the speaker's
+pub fn fallback_unsupported_languages_for_transcription_engine(app: &App) -> Result<bool> {
+    let [mic, speaker] = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get_str(key));
     let mut changed = false;
     let mut your_languages = app.config.get("SELECTED_YOUR_LANGUAGES");
     let mut target_languages = app.config.get("SELECTED_TARGET_LANGUAGES");
     let tabs: Vec<String> = your_languages.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-    let supported = |l: &Value| app.model.is_language_supported_by_transcription_engine(&app.config, engine, &py_str(&l["language"]),
-                                                                                          &py_str(&l["country"]));
+    let supported = |engine: &str, l: &Value| app.model.is_language_supported_by_transcription_engine(&app.config, engine, &py_str(&l["language"]),
+                                                                                                       &py_str(&l["country"]));
     for tab in tabs {
         let mut your_language = at(at(&your_languages, &tab)?, "1")?.clone();
         let enabled_targets = target_languages.get(&tab).map(enabled_languages).unwrap_or_default();
-        let unsupported = !supported(&your_language);
-        if let Some(default) = unsupported.then(|| app.model.pick_default_language_for_transcription_engine(&app.config, engine, &enabled_targets)).flatten() {
+        let unsupported = !supported(&mic, &your_language);
+        if let Some(default) = unsupported.then(|| app.model.pick_default_language_for_transcription_engine(&app.config, &mic, &enabled_targets)).flatten() {
             let mut slot = default;
             slot["enable"] = json!(true);
             your_languages[&tab]["1"] = slot.clone();
@@ -264,11 +308,11 @@ pub fn fallback_unsupported_languages_for_transcription_engine(app: &App, engine
                 if t["enable"] != json!(true) {
                     continue;
                 }
-                if supported(t) {
+                if supported(&speaker, t) {
                     taken.push(py_str(&t["language"]));
                     continue;
                 }
-                if let Some(default) = app.model.pick_default_language_for_transcription_engine(&app.config, engine, &taken) {
+                if let Some(default) = app.model.pick_default_language_for_transcription_engine(&app.config, &speaker, &taken) {
                     t["language"] = default["language"].clone();
                     t["country"] = default["country"].clone();
                     changed = true;
@@ -286,7 +330,23 @@ pub fn fallback_unsupported_languages_for_transcription_engine(app: &App, engine
     Ok(changed)
 }
 
+/// The engine of both sides (the settings before there was one per side): the microphone's is answered
 pub fn set_selected_transcription_engine(app: &App, data: Data) -> Result<Reply> {
-    update_transcription_engine(app, Some(py_str(&data.unwrap_or(Value::Null))))?;
-    current(app, "SELECTED_TRANSCRIPTION_ENGINE")
+    let engine = py_str(&data.unwrap_or(Value::Null));
+    update_transcription_engine(app, &TRANSCRIPTION_ENGINE_KEYS.map(|key| (key, engine.clone())))?;
+    current(app, "MIC_TRANSCRIPTION_ENGINE")
+}
+
+pub fn get_selected_transcription_engine(app: &App, _: Data) -> Result<Reply> {
+    current(app, "MIC_TRANSCRIPTION_ENGINE")
+}
+
+pub fn set_mic_transcription_engine(app: &App, data: Data) -> Result<Reply> {
+    update_transcription_engine(app, &[("MIC_TRANSCRIPTION_ENGINE", py_str(&data.unwrap_or(Value::Null)))])?;
+    current(app, "MIC_TRANSCRIPTION_ENGINE")
+}
+
+pub fn set_speaker_transcription_engine(app: &App, data: Data) -> Result<Reply> {
+    update_transcription_engine(app, &[("SPEAKER_TRANSCRIPTION_ENGINE", py_str(&data.unwrap_or(Value::Null)))])?;
+    current(app, "SPEAKER_TRANSCRIPTION_ENGINE")
 }

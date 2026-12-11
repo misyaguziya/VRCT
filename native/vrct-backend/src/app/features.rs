@@ -500,6 +500,9 @@ fn telemetry_start_props(app: &App) -> Value {
         Some(_) => "12+",
     };
     let form = app.config.get_str("OVERLAY_VR_PANEL_FORM");
+    // the engine and the model each side uses (none for Google: "")
+    let (mic, speaker) = (super::audio::transcription_engine_and_model(app, super::audio::Kind::Mic), super::audio::transcription_engine_and_model(app, super::audio::Kind::Speaker));
+    let model_label = |model: &str| if model.is_empty() { json!("") } else { label(&json!(model)) };
     json!({
         // A: which features are on at startup (OCR and VR keyboard use: ocr_count / keyboard_count in session_summary)
         "overlay_small": app.config.get_bool("OVERLAY_SMALL_LOG"),
@@ -519,7 +522,12 @@ fn telemetry_start_props(app: &App) -> Value {
         "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
         "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
         "translation_engine": category(&engines[tab], "SELECTABLE_TRANSLATION_ENGINE_LIST"),
-        "transcription_engine": category(&app.config.get("SELECTED_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        // the microphone's (the one engine of earlier versions: kept for the dashboards)
+        "transcription_engine": category(&app.config.get("MIC_TRANSCRIPTION_ENGINE"), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "mic_transcription_engine": category(&json!(mic.0), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "mic_transcription_model": model_label(&mic.1),
+        "speaker_transcription_engine": category(&json!(speaker.0), "SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "speaker_transcription_model": model_label(&speaker.1),
         "ui_language": category(&app.config.get("UI_LANGUAGE"), "SELECTABLE_UI_LANGUAGE_LIST"),
         "vr_overlay": if overlay { "on" } else { "off" },
     })
@@ -584,7 +592,8 @@ pub fn check_software_updated(app: &App) -> Result<()> {
 }
 
 pub fn list_available_releases(app: &App, _: Data) -> Result<Reply> {
-    let releases = updater(app, &print_log).list_available_releases();
+    // null (not []) when the list could not be fetched: the UI tells that from "none exist"
+    let Some(releases) = updater(app, &print_log).list_available_releases() else { return Ok(Reply::ok(Value::Null)) };
     Ok(Reply::ok(releases.iter().map(|r| json!({
         "tag": r.tag, "version": r.version, "is_prerelease": r.is_prerelease, "published_at": r.published_at,
     })).collect::<Vec<_>>()))
@@ -633,11 +642,13 @@ pub fn update_amd_software(app: &App, data: Data) -> Result<Reply> {
 // ------------------------------------------------------------------------------------ weights
 
 /// ctranslate2.Translator(path, compute_type=getBestComputeType("cpu", 0)) loads
-fn ct2_loads(path: &std::path::Path) -> bool {
-    let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
-                                         compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
-                                         inter_threads: 1, intra_threads: 0 };
-    vrct_ct2::Translator::new(path, &config).is_ok()
+fn ct2_loads(app: &App, m: &weights::CatalogModel, path: &std::path::Path) -> bool {
+    app.llama.with_ct2_selected(app, || {
+        let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
+                                             compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
+                                             inter_threads: 1, intra_threads: 0 };
+        vrct_ct2::Translator::new(path, &config).is_ok()
+    }).unwrap_or_else(|| weights::weight_files_match(m, path))
 }
 
 /// WhisperModel(path, "cpu", 0, "int8") loads
@@ -648,7 +659,7 @@ fn whisper_loads(path: &std::path::Path) -> bool {
 /// checkCTranslate2Weight: the verified marker, else whether it loads on the CPU
 pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
     let Ok(m) = weights::ctranslate2_model(weight_type) else { return false };
-    weights::check(&m.dir(&app.config.env().path_local), &ct2_loads)
+    weights::check(&m.dir(&app.config.env().path_local), &|p| ct2_loads(app, m, p))
 }
 
 /// checkWhisperWeight
@@ -656,13 +667,13 @@ pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
     weights::check(&app.config.env().path_local.join("weights").join("whisper").join(weight_type), &whisper_loads)
 }
 
-/// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::speech_loads)
+/// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::gguf_loads)
 pub fn speech_weight_ok(app: &App, weight_type: &str) -> bool {
-    weights::speech_model(weight_type).is_some_and(|m| speech_model_ok(app, m))
+    weights::speech_model(weight_type).is_some_and(|m| gguf_model_ok(app, m))
 }
 
-pub fn speech_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
-    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::speech_loads(m, p))
+pub fn gguf_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
+    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::gguf_loads(m, p))
 }
 
 /// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
@@ -724,6 +735,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
     let (title, code) = match kind {
         "whisper" => ("Whisper", "WEIGHT_WHISPER_DOWNLOAD"),
         "speech" => ("speech.cpp", "WEIGHT_SPEECH_DOWNLOAD"),
+        "llama" => ("llama.cpp", "WEIGHT_LLAMA_DOWNLOAD"),
         _ => ("CTranslate2", "WEIGHT_CTRANSLATE2_DOWNLOAD"),
     };
     let Some(m) = weights::model(weight_type).filter(|m| m.family.kind() == kind) else {
@@ -765,8 +777,8 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         let endpoint = app.config.get_str("HF_ENDPOINT");
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
             "whisper" => &whisper_loads,
-            "speech" => &|p| weights::speech_loads(m, p),
-            _ => &ct2_loads,
+            "speech" | "llama" => &|p| weights::gguf_loads(m, p),
+            _ => &|p| ct2_loads(&app, m, p),
         };
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
             weights::download_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
@@ -776,7 +788,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             weights::Outcome::Done => {
                 let ok = match kind {
                     "whisper" => whisper_weight_ok(&app, &m.id),
-                    "speech" => speech_weight_ok(&app, &m.id),
+                    "speech" | "llama" => gguf_model_ok(&app, m),
                     _ => ctranslate2_weight_ok(&app, &m.id),
                 };
                 if ok {
@@ -817,6 +829,11 @@ pub fn download_speech_weight(app: &App, data: Data) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
+pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
+    download_weight(app, "llama", &py_str(&data_or_null(data)), false);
+    Ok(Reply::ok(true))
+}
+
 /// The catalog: the models that can be downloaded (`size`: the bytes of all their files; `languages`:
 /// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
@@ -846,11 +863,18 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
     (bytes, partial)
 }
 
-/// The model is the one its family's setting selects; a speech.cpp model is in use while
-/// SPEECH_LANGUAGE_MODELS names it for a language
+/// The model is the one its family's setting selects; a speech.cpp model is in use while a side's local
+/// transcription uses it (MIC_SPEECH_MODEL / SPEAKER_SPEECH_MODEL). A selected llama.cpp model replaces the
+/// CTranslate2 one as the offline translator.
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
+    let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
+    match m.family {
+        weights::Family::Llama => return llama == m.id,
+        weights::Family::M2m100 | weights::Family::Nllb if !llama.is_empty() => return false,
+        _ => {}
+    }
     if m.family == weights::Family::Speech {
-        return app.config.get("SPEECH_LANGUAGE_MODELS").as_object().is_some_and(|t| t.values().any(|v| *v == m.id));
+        return super::speech::side_models(app).contains(&m.id);
     }
     app.config.get_str(&format!("{}_WEIGHT_TYPE", m.family.kind().to_uppercase())) == m.id
 }
@@ -960,6 +984,20 @@ mod tests {
         assert_eq!(telemetry_start_props(&app)["hint_words"], true);
         app.config.put("SELECTED_TRANSLATION_ENGINES", json!({"2":"private text"}));
         assert_eq!(telemetry_start_props(&app)["translation_engine"], "unknown");
+        // each side's engine and model; a Custom engine's URL and model are the user's own: never sent
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Custom_Whisper")).unwrap();
+        app.config.put("TRANSCRIPTION_CUSTOM_URL", json!("http://private.example/v1"));
+        app.config.put("SELECTED_CUSTOM_WHISPER_MODEL", json!("private-model"));
+        let props = telemetry_start_props(&app);
+        for (key, value) in [("mic_transcription_engine", "Whisper"), ("mic_transcription_model", "base"),
+                             ("speaker_transcription_engine", "Custom_Whisper"), ("speaker_transcription_model", "custom"),
+                             ("transcription_engine", "Whisper")] {
+            assert_eq!(props[key], value, "{key}");
+        }
+        assert!(!props.to_string().contains("private"), "{props}");
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Google")).unwrap();
+        assert_eq!(telemetry_start_props(&app)["speaker_transcription_model"], "");
     }
 
     #[test]
@@ -1109,12 +1147,34 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 16);
+        assert_eq!(catalog.as_array().unwrap().len(), 21);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
         assert_eq!(haas["languages"], json!(["Japanese"]));
+        let cohere = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0").unwrap();
+        assert_eq!((cohere["family"].clone(), cohere["license"].clone(), cohere["size"].clone()),
+                   (json!("speech"), json!("Apache-2.0"), json!(2_294_619_296_u64)));
+        assert_eq!(cohere["languages"].as_array().unwrap().len(), 14);
+        let cohere_q4k = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-q4k").unwrap();
+        assert_eq!((cohere_q4k["family"].clone(), cohere_q4k["license"].clone(), cohere_q4k["size"].clone()),
+                   (json!("speech"), json!("Apache-2.0"), json!(1_223_161_888_u64)));
+        assert_eq!(cohere_q4k["languages"].as_array().unwrap().len(), 14);
+        let cohere_nano = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-nano").unwrap();
+        assert_eq!((cohere_nano["family"].clone(), cohere_nano["size"].clone()), (json!("speech"), json!(493_259_520_u64)));
         assert!(nllb.get("languages").is_none());
+    }
+
+    #[test]
+    fn llama_weight_uses_its_own_download_and_error_endpoint() {
+        let root = super::super::test_server(|_| (404, b"not found".to_vec()));
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        assert_eq!(download_weight(&app, "llama", "base", true), weights::Outcome::Failed("unknown"));
+        assert_eq!(download_weight(&app, "llama", "hy-mt3-1.8b", true), weights::Outcome::Failed("network"));
+        let printed = ipc::take_printed();
+        let error = printed.iter().find(|p| p["endpoint"] == "/run/error_llama_weight").unwrap();
+        assert_eq!(error["result"]["error_code"], "WEIGHT_LLAMA_DOWNLOAD");
+        assert_eq!(error["result"]["details"]["weight_type"], "hy-mt3-1.8b");
     }
 
     /// A speech.cpp model is its own family: the other families' ids are refused, a failure is told
@@ -1139,10 +1199,25 @@ mod tests {
         ipc::take_printed();
     }
 
-    /// A speech.cpp model is in use while SPEECH_LANGUAGE_MODELS names it for a language: then it
-    /// cannot be deleted
+    /// The offline translator is the selected llama.cpp model when there is one: the CTranslate2
+    /// model kept in its setting is then not in use and can be deleted
     #[test]
-    fn a_speech_model_is_in_use_while_a_language_is_mapped_to_it() {
+    fn a_selected_llama_model_frees_the_ctranslate2_model() {
+        let app = super::super::test_app(9);
+        const NLLB: &str = "nllb-200-3.3B-ct2-int8";
+        const PLAMO: &str = "plamo-3-translate-0.8b";
+        let in_use = |id| weights::model(id).map(|m| in_use(&app, m)).unwrap();
+        app.config.set("CTRANSLATE2_WEIGHT_TYPE", json!(NLLB)).unwrap();
+        app.config.set("SELECTED_LLAMA_MODEL", json!("")).unwrap();
+        assert!(in_use(NLLB) && !in_use(PLAMO));
+        app.config.set("SELECTED_LLAMA_MODEL", json!(PLAMO)).unwrap();
+        assert!(!in_use(NLLB) && in_use(PLAMO));
+    }
+
+    /// A speech.cpp model is in use while a side's local transcription uses it: then it cannot be deleted
+    #[test]
+    fn a_speech_model_is_in_use_while_a_side_uses_it() {
+        use super::super::speech::{set_mic_speech_model, set_speaker_speech_model};
         let app = super::super::test_app(9);
         let _model = super::super::speech::fake::Model::install(&app);
         let in_use = |app: &App| {
@@ -1150,7 +1225,10 @@ mod tests {
             list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap()["in_use"].clone()
         };
         assert_eq!(in_use(&app), json!(false));
-        super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
+        set_mic_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
+        // the microphone's engine is not local transcription: not used
+        assert_eq!(in_use(&app), json!(false));
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
         assert_eq!(in_use(&app), json!(true));
         let refused = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!((refused.status, refused.result["error_code"].clone()), (400, json!("WEIGHT_IN_USE")));
@@ -1158,14 +1236,19 @@ mod tests {
         // another family's selected model is in use whatever that setting is
         let whisper = delete_model(&app, Some(json!(app.config.get_str("WHISPER_WEIGHT_TYPE")))).unwrap();
         assert_eq!(whisper.result["error_code"], json!("WEIGHT_IN_USE"));
-        super::super::speech::set_speech_language_models(&app, Some(json!({}))).unwrap();
+        set_mic_speech_model(&app, Some(json!(""))).unwrap();
+        assert_eq!(in_use(&app), json!(false));
+        // the speaker's counts too
+        app.config.set("SPEAKER_TRANSCRIPTION_ENGINE", json!("Whisper")).unwrap();
+        set_speaker_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
+        assert_eq!(in_use(&app), json!(true));
+        set_speaker_speech_model(&app, Some(json!(""))).unwrap();
         assert_eq!(in_use(&app), json!(false));
         let deleted = delete_model(&app, Some(json!("haas-ja-v1.0"))).unwrap();
         assert_eq!(deleted.status, 200);
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0"));
-        // a language may be mapped to a model that is not installed (the UI then offers the download)
-        let mapped = super::super::speech::set_speech_language_models(&app, Some(json!({"Japanese": "haas-ja-v1.0"}))).unwrap();
-        assert_eq!(mapped.result, json!({"Japanese": "haas-ja-v1.0"}));
+        // a side may use a model that is not installed (the UI then offers the download)
+        assert_eq!(set_mic_speech_model(&app, Some(json!("haas-ja-v1.0"))).unwrap().result, json!("haas-ja-v1.0"));
         ipc::take_printed();
     }
 

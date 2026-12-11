@@ -122,14 +122,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Kind::Mic => "mic",
             Kind::Speaker => "speaker",
         }
     }
 
-    fn x(self) -> &'static str {
+    pub(super) fn x(self) -> &'static str {
         match self {
             Kind::Mic => "MIC",
             Kind::Speaker => "SPEAKER",
@@ -167,6 +167,8 @@ pub struct Session {
     active_device: Option<String>,
     generation: u64,
     gate: Arc<ErrorGate>,
+    /// how the running transcription was made (a change of it starts the session again)
+    plan: Option<super::speech::Plan>,
 }
 
 static GENERATIONS: AtomicU64 = AtomicU64::new(0);
@@ -182,7 +184,7 @@ enum Event {
 impl Session {
     fn new(kind: Kind) -> Self {
         Self { kind, transcript: false, energy: false, recorder: None, transcribing: None, active_device: None, generation: 0,
-               gate: Arc::default() }
+               gate: Arc::default(), plan: None }
     }
 
     fn running(&self) -> bool {
@@ -195,14 +197,20 @@ impl Session {
             return (device != NO_DEVICE).then_some(device);
         }
         let snapshot = devices::snapshot();
-        let (name, listed) = match self.kind {
+        let (name, valid) = match self.kind {
             Kind::Mic => {
                 let host = app.config.get_str("SELECTED_MIC_HOST");
-                (app.config.get_str("SELECTED_MIC_DEVICE"), snapshot.mic_devices(&host).cloned().unwrap_or_default())
+                let name = app.config.get_str("SELECTED_MIC_DEVICE");
+                let valid = snapshot.mic_devices(&host).is_some_and(|devices| devices.contains(&name));
+                (name, valid)
             }
-            Kind::Speaker => (app.config.get_str("SELECTED_SPEAKER_DEVICE"), snapshot.speaker.clone()),
+            Kind::Speaker => {
+                let name = app.config.get_str("SELECTED_SPEAKER_DEVICE");
+                let valid = devices::valid_speaker(&name, &snapshot.speaker);
+                (name, valid)
+            }
         };
-        (name != NO_DEVICE && listed.contains(&name)).then_some(name)
+        (name != NO_DEVICE && valid).then_some(name)
     }
 
     /// reconfigure: Some(true) on, Some(false) off, None as is. Nothing happens when the
@@ -280,10 +288,12 @@ impl Session {
         if !self.transcript {
             return Ok(());
         }
-        let transcriber = match create_transcriber(app, kind, &recorder) {
+        let plan = super::speech::plan(app, kind);
+        let transcriber = match create_transcriber(app, kind, &recorder, &plan) {
             Ok(t) => t,
             Err(e) => return Err(fail(self, Failure { code: "TRANSCRIBER_INIT_ERROR", stage: "asr" }, e)),
         };
+        self.plan = Some(plan);
         let stop = Arc::new(AtomicBool::new(false));
         let (me, generation, flag) = (app.me(), self.generation, stop.clone());
         let thread = std::thread::Builder::new().name(format!("{}-transcription", kind.label()))
@@ -312,13 +322,41 @@ impl Session {
         self.active_device = None;
         self.transcript = false;
         self.energy = false;
+        self.plan = None;
         timed_out
     }
+
+    /// The transcription started again when its plan is not the one the settings give now
+    fn follow_plan(&mut self, app: &App) {
+        if self.transcribing.is_none() || self.plan.as_ref() == Some(&super::speech::plan(app, self.kind)) {
+            return;
+        }
+        let energy = self.energy;
+        self.stop();
+        (self.transcript, self.energy) = (true, energy);
+        let device = self.resolve_device(app, None);
+        match self.start(app, device) {
+            Ok(()) if self.kind == Kind::Mic => apply_mute(app, self),
+            Ok(()) => {}
+            Err(e) => logs::error(&format!("restart {} transcription", self.kind.label()), &format!("{e:#}")),
+        }
+    }
+}
+
+/// After a change of the engines, the speech.cpp models or the languages: a running transcription that
+/// would now be made otherwise is started again on its worker, and the routes are told
+pub(super) fn follow_transcription_plans(app: &App) {
+    enqueue(app, &app.audio.mic_worker, Some("mic_follow_plan"), |a| a.audio.mic.lock().unwrap().follow_plan(a));
+    enqueue(app, &app.audio.speaker_worker, Some("speaker_follow_plan"), |a| a.audio.speaker.lock().unwrap().follow_plan(a));
+    super::speech::publish_routes(app);
 }
 
 /// The default device to move to when `device` does not open: (host, device), or None when there
 /// is no other device
 fn default_device(kind: Kind, device: &str) -> Option<(String, String)> {
+    if kind == Kind::Speaker && vrct_audio::devices::application_exe(device).is_some() {
+        return None;
+    }
     let s = devices::snapshot();
     let default = match kind {
         Kind::Mic => s.default_mic,
@@ -387,12 +425,11 @@ fn auth(app: &App, engine: &str) -> String {
     app.config.get("TRANSCRIPTION_AUTH_KEYS").get(engine).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// _create_transcriber: Whisper only when its weight loads (else Google)
-fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Transcriber> {
-    let x = kind.x();
+/// The engine named `engine` (_create_transcriber): Whisper only when its weight loads (else Google)
+fn engine_named(app: &App, engine: &str) -> Result<Engine> {
     let s = |name: &str| app.config.get(name).as_str().unwrap_or_default().to_string();
     let http = app.model.http.clone();
-    let engine = match app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE").as_str() {
+    Ok(match engine {
         "Whisper" if whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE")) => {
             let device = app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE");
             let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
@@ -409,26 +446,66 @@ fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder) -> Result<Tran
                 "OpenAI_Whisper" => ("https://api.openai.com/v1".into(), s("SELECTED_OPENAI_WHISPER_MODEL")),
                 _ => (s("TRANSCRIPTION_CUSTOM_URL"), s("SELECTED_CUSTOM_WHISPER_MODEL")),
             };
-            Engine::Api(crate::asr::WhisperApi { http: http.clone(), api_key: auth(app, engine), base_url, model, engine_name: engine.into(), minimal_request: false, takes_language: false })
+            Engine::Api(crate::asr::WhisperApi { http, api_key: auth(app, engine), base_url, model, engine_name: engine.into(), minimal_request: false, takes_language: false })
         }
         "Deepgram" => {
             let model = s("SELECTED_DEEPGRAM_MODEL");
             let languages = app.config.get("DEEPGRAM_MODEL_LANGUAGES").get(&model).and_then(Value::as_array)
                 .map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-            Engine::Deepgram(crate::asr::Deepgram { http: http.clone(), api_key: auth(app, "Deepgram"), model, model_languages: languages })
+            Engine::Deepgram(crate::asr::Deepgram { http, api_key: auth(app, "Deepgram"), model, model_languages: languages })
         }
         _ => Engine::Google,
+    })
+}
+
+/// _create_transcriber, as the side's plan says: its engine, its speech.cpp model (the server is started
+/// here and not waited for; a model that is not installed or a server that failed is an error), or the
+/// fallback engine (told), or none
+fn create_transcriber(app: &App, kind: Kind, recorder: &Recorder, plan: &super::speech::Plan) -> Result<Transcriber> {
+    use super::speech::Plan;
+    let x = kind.x();
+    let engine = match plan {
+        Plan::Engine(engine) => engine_named(app, engine)?,
+        Plan::Speech { model, language, country } => {
+            let model = crate::weights::speech_model(model).ok_or_else(|| anyhow!("unknown speech.cpp model {model}"))?;
+            // a server that failed before is tried again by a session that starts
+            app.speech.follow_sides(app);
+            if let Err(Some(reason)) = app.speech.serve(app, model) {
+                return Err(anyhow!("speech.cpp {}: {reason}", model.id));
+            }
+            Engine::Speech(Box::new(super::speech::Handle { app: app.me(), model, name: format!("speech.cpp:{}", model.id),
+                                                            candidate: (language.clone(), country.clone()) }))
+        }
+        Plan::Fallback { engine, .. } => {
+            super::speech::tell_fallback(app, kind, plan);
+            match engine {
+                Some(engine) => engine_named(app, engine)?,
+                None => Engine::Idle,
+            }
+        }
     };
-    let mut transcriber = Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
-                                           int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
-                                           app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, http);
-    // a one-language utterance goes to speech.cpp when SPEECH_LANGUAGE_MODELS names a model for it and its server is ready (asked at each utterance)
-    transcriber.speech = Some(Box::new(super::speech::Route(app.me())));
-    Ok(transcriber)
+    Ok(Transcriber::new(kind.label(), kind == Kind::Speaker, recorder, float(app, &format!("{x}_PHRASE_TIMEOUT")),
+                        int(app, &format!("{x}_MAX_PHRASES")).max(0) as usize,
+                        app.config.get_bool(&format!("{x}_ENABLE_VAD")), engine, app.model.http.clone()))
+}
+
+/// The side's engine and its model, as telemetry may send them: the Whisper weight, the API's model
+/// (a Custom engine's model is the user's own text: "custom"), none for Google
+pub(super) fn transcription_engine_and_model(app: &App, kind: Kind) -> (String, String) {
+    let engine = app.config.get_str(&format!("{}_TRANSCRIPTION_ENGINE", kind.x()));
+    let model = match engine.as_str() {
+        "Whisper" => super::speech::side_model(app, kind).map_or_else(|| app.config.get_str("WHISPER_WEIGHT_TYPE"), |m| m.id.clone()),
+        "Groq_Whisper" => app.config.get_str("SELECTED_GROQ_WHISPER_MODEL"),
+        "OpenAI_Whisper" => app.config.get_str("SELECTED_OPENAI_WHISPER_MODEL"),
+        "Custom_Whisper" => "custom".into(),
+        "Deepgram" => app.config.get_str("SELECTED_DEEPGRAM_MODEL"),
+        _ => String::new(),
+    };
+    (engine, model)
 }
 
 /// The candidate languages: yours for the microphone, the targets for the speaker (enabled ones)
-fn candidates(app: &App, kind: Kind) -> Vec<(String, String)> {
+pub(super) fn candidates(app: &App, kind: Kind) -> Vec<(String, String)> {
     let setting = if kind == Kind::Mic { "SELECTED_YOUR_LANGUAGES" } else { "SELECTED_TARGET_LANGUAGES" };
     let tab = py_str(&app.config.get("SELECTED_TAB_NO"));
     app.config.get(setting).get(&tab).and_then(Value::as_object).into_iter().flatten()
@@ -525,8 +602,8 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
             Event::Failure(f) => (f.code, f.stage),
             _ => ("TRANSCRIPTION_RECOGNITION_FAILED", "asr"),
         };
-        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage,
-            "engine": app.config.get_str("SELECTED_TRANSCRIPTION_ENGINE")}));
+        let (engine, model) = transcription_engine_and_model(app, kind);
+        app.model.telemetry.track_error_detail(code, &json!({"source": kind.label(), "stage": stage, "engine": engine, "model": model}));
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;
@@ -730,6 +807,8 @@ pub struct Monitor {
     flags: Mutex<Flags>,
     /// prev_*: the lists last told to the UI (empty at first, as in Python)
     prev: Mutex<Snapshot>,
+    last_speaker_list: Mutex<Vec<String>>,
+    speaker_selection: Mutex<()>,
     running: Mutex<Option<Running>>,
     notified: Arc<(Mutex<bool>, Condvar)>,
     tracker: Mutex<Option<ActiveEndpointTracker>>,
@@ -746,6 +825,8 @@ impl Default for Monitor {
                 default_speaker: NO_DEVICE.into(),
             }),
             running: Mutex::new(None),
+            speaker_selection: Mutex::default(),
+            last_speaker_list: Mutex::new(vec![NO_DEVICE.into()]),
             notified: Arc::default(),
             tracker: Mutex::new(None),
         }
@@ -812,15 +893,19 @@ fn monitoring(me: Weak<App>, stop: Arc<AtomicBool>) {
         if mic_auto {
             enqueue(&app, &app.audio.mic_worker, None, stop_access_mic);
         }
-        if speaker_auto {
+        let now = devices::update();
+        let restart_speaker = speaker_auto && (was_notified || {
+            let prev = app.audio.monitor.prev.lock().unwrap();
+            prev.default_speaker != now.default_speaker || prev.loopbacks().ne(now.loopbacks())
+        });
+        if restart_speaker {
             enqueue(&app, &app.audio.speaker_worker, None, stop_access_speaker);
         }
-        let now = devices::update();
         notice_changes(&app, &now, mic_auto, speaker_auto);
         if mic_auto {
             enqueue(&app, &app.audio.mic_worker, None, restart_access_mic);
         }
-        if speaker_auto {
+        if restart_speaker {
             enqueue(&app, &app.audio.speaker_worker, None, restart_access_speaker);
         }
     }
@@ -836,6 +921,7 @@ fn notice_changes(app: &App, now: &Snapshot, mic_auto: bool, speaker_auto: bool)
     let host_list = hosts(&prev) != hosts(now);
     let mic_list = prev.mic != now.mic;
     let speaker_list = prev.speaker != now.speaker;
+    let loopbacks_changed = prev.loopbacks().ne(now.loopbacks());
     *prev = now.clone();
     drop(prev);
     let log = |r: Result<()>| {
@@ -846,17 +932,23 @@ fn notice_changes(app: &App, now: &Snapshot, mic_auto: bool, speaker_auto: bool)
     if default_mic && mic_auto {
         log(update_selected_mic_device(app, &now.default_mic.0, &now.default_mic.1));
     }
-    if default_speaker && speaker_auto {
-        log(update_selected_speaker_device(app, &now.default_speaker));
-    }
     if host_list {
         log(push_mic_host_list(app));
     }
     if mic_list {
         log(update_mic_device_list(app));
     }
+    if default_speaker || loopbacks_changed {
+        let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+        if default_speaker && speaker_auto && app.config.get_bool("AUTO_SPEAKER_SELECT") {
+            log(update_selected_speaker_device(app, &now.default_speaker));
+        }
+        if loopbacks_changed {
+            log(sync_speaker_selection(app));
+        }
+    }
     if speaker_list {
-        log(update_speaker_device_list(app));
+        log(speaker_device_list(app, false).map(drop));
     }
 }
 
@@ -975,9 +1067,14 @@ fn update_mic_device_list(app: &App) -> Result<()> {
     app.run(200, "selectable_mic_device_list", json!(mic_device_list(app)))
 }
 
-fn update_speaker_device_list(app: &App) -> Result<()> {
-    sync_speaker_selection(app)?;
-    app.run(200, "selectable_speaker_device_list", json!(devices::snapshot().speaker))
+fn speaker_device_list(app: &App, refresh_apps: bool) -> Result<Vec<String>> {
+    let mut last = app.audio.monitor.last_speaker_list.lock().unwrap();
+    let names = if refresh_apps { devices::refresh_speaker_apps() } else { devices::snapshot().speaker };
+    if *last != names {
+        app.run(200, "selectable_speaker_device_list", json!(names))?;
+        last.clone_from(&names);
+    }
+    Ok(names)
 }
 
 /// _getAvailableDefaultMicSelection: the default microphone, else the first one
@@ -994,7 +1091,7 @@ fn fallback_speaker(s: &Snapshot) -> Option<String> {
     if s.default_speaker != NO_DEVICE && s.speaker.contains(&s.default_speaker) {
         return Some(s.default_speaker.clone());
     }
-    s.speaker.iter().find(|n| *n != NO_DEVICE).cloned()
+    s.loopbacks().next().cloned()
 }
 
 /// _synchronizeMicSelectionAfterDeviceUpdate
@@ -1027,7 +1124,7 @@ fn sync_mic_selection(app: &App) -> Result<()> {
 fn sync_speaker_selection(app: &App) -> Result<()> {
     let s = devices::snapshot();
     let device = app.config.get_str("SELECTED_SPEAKER_DEVICE");
-    if device != NO_DEVICE && s.speaker.contains(&device) {
+    if device != NO_DEVICE && devices::valid_speaker(&device, &s.speaker) {
         return Ok(());
     }
     if let Some(d) = fallback_speaker(&s) {
@@ -1095,7 +1192,7 @@ fn on_active_speaker(app: &App, endpoint: Option<String>) {
     let target = endpoint.trim();
     let loopback = format!("{target}{}", vrct_audio::devices::LOOPBACK_SUFFIX);
     let found = s.speaker.iter().find(|n| n.trim() == loopback)
-        .or_else(|| s.speaker.iter().find(|n| !n.trim().is_empty() && n.trim().starts_with(target)));
+        .or_else(|| s.loopbacks().find(|n| n.trim().starts_with(target)));
     let Some(device) = found.cloned() else { return };
     if let Err(e) = update_selected_speaker_device(app, &device) {
         logs::error("active speaker", &format!("{e:#}"));
@@ -1119,7 +1216,8 @@ fn apply_auto_mic_select(app: &App) -> Result<()> {
 
 fn apply_auto_speaker_select(app: &App) -> Result<()> {
     let s = devices::update();
-    update_speaker_device_list(app)?;
+    sync_speaker_selection(app)?;
+    speaker_device_list(app, false)?;
     update_selected_speaker_device(app, &s.default_speaker)?;
     {
         let mut tracker = app.audio.monitor.tracker.lock().unwrap();
@@ -1169,8 +1267,11 @@ pub fn init_devices(app: &App) -> Result<()> {
     if app.config.get_bool("AUTO_MIC_SELECT") {
         apply_auto_mic_select(app)?;
     }
-    if app.config.get_bool("AUTO_SPEAKER_SELECT") {
-        apply_auto_speaker_select(app)?;
+    {
+        let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+        if app.config.get_bool("AUTO_SPEAKER_SELECT") {
+            apply_auto_speaker_select(app)?;
+        }
     }
     Ok(())
 }
@@ -1219,8 +1320,8 @@ pub fn get_mic_device_list(app: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(json!(mic_device_list(app))))
 }
 
-pub fn get_speaker_device_list(_: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(json!(devices::snapshot().speaker)))
+pub fn get_speaker_device_list(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(json!(speaker_device_list(app, true)?)))
 }
 
 /// setSelectedMicHost: the device kept when the host has it, else the host's first
@@ -1245,7 +1346,80 @@ pub fn set_selected_mic_device(app: &App, data: Data) -> Result<Reply> {
     current(app, "SELECTED_MIC_DEVICE")
 }
 
+pub fn get_speaker_source(app: &App, _: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    current(app, "SPEAKER_SOURCE_MEMORY")
+}
+
+// One operation for both windows. Stop (and join) the endpoint tracker before installing an
+// application. Keep the inactive selection and the last manual playback selection across restarts.
+pub fn set_speaker_source(app: &App, data: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    let request = data.unwrap_or_default();
+    let previous = app.config.get_str("SELECTED_SPEAKER_DEVICE");
+    let was_auto = app.config.get_bool("AUTO_SPEAKER_SELECT");
+    let mut memory = app.config.get("SPEAKER_SOURCE_MEMORY");
+    if vrct_audio::devices::application_exe(&previous).is_some() && !was_auto {
+        memory["app"] = json!(previous);
+    } else {
+        memory["auto"] = json!(was_auto);
+        if !was_auto || memory["device"] == "" {
+            memory["device"] = json!(previous);
+        }
+    }
+    let (target, auto) = match request["kind"].as_str() {
+        Some("app") => {
+            let target = request["target"].as_str().or(memory["app"].as_str()).unwrap_or_default();
+            anyhow::ensure!(vrct_audio::devices::application_exe(target).is_some(), "Invalid application");
+            (target.to_owned(), false)
+        }
+        Some("device") => {
+            let auto = request["auto"].as_bool().unwrap_or(memory["auto"] == true);
+            let snapshot = devices::snapshot();
+            let target = if let Some(name) = request["target"].as_str() {
+                anyhow::ensure!(!auto && snapshot.loopbacks().any(|d| d == name), "Unavailable playback device");
+                name.to_owned()
+            } else {
+                memory["device"].as_str().filter(|d| snapshot.loopbacks().any(|n| n == d))
+                    .map(str::to_owned).or_else(|| fallback_speaker(&snapshot)).unwrap_or_else(|| NO_DEVICE.into())
+            };
+            (target, auto)
+        }
+        _ => anyhow::bail!("Invalid speaker source"),
+    };
+    let is_app = request["kind"] == "app";
+    if is_app {
+        memory["app"] = json!(target);
+    } else {
+        memory["auto"] = json!(auto);
+        if !auto {
+            memory["device"] = json!(target);
+        }
+    }
+    let apply = || -> Result<()> {
+        set_speaker_auto(app, auto)?;
+        if !auto {
+            update_selected_speaker_device(app, &target)?;
+        }
+        reopen(app, Kind::Speaker)?;
+        app.config.set("SPEAKER_SOURCE_MEMORY", memory)?;
+        Ok(())
+    };
+    if let Err(error) = apply() {
+        // Restore the previous configuration before the UI reads back the actual state.
+        set_speaker_auto(app, was_auto)?;
+        if !was_auto {
+            update_selected_speaker_device(app, &previous)?;
+        }
+        reopen(app, Kind::Speaker)?;
+        return Err(error);
+    }
+    app.run_or(200, "auto_speaker_select", "/get/data/auto_speaker_select", json!(auto));
+    current(app, "SPEAKER_SOURCE_MEMORY")
+}
+
 pub fn set_selected_speaker_device(app: &App, data: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
     app.config.set("SELECTED_SPEAKER_DEVICE", data.unwrap_or(Value::Null))?;
     reopen(app, Kind::Speaker)?;
     current(app, "SELECTED_SPEAKER_DEVICE")
@@ -1267,20 +1441,28 @@ pub fn set_disable_auto_mic_select(app: &App, _: Data) -> Result<Reply> {
     current(app, "AUTO_MIC_SELECT")
 }
 
-pub fn set_enable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
-    if app.config.get("AUTO_SPEAKER_SELECT") == json!(false) {
-        apply_auto_speaker_select(app)?;
-        app.config.set("AUTO_SPEAKER_SELECT", json!(true))?;
+fn set_speaker_auto(app: &App, auto: bool) -> Result<()> {
+    if app.config.get_bool("AUTO_SPEAKER_SELECT") != auto {
+        if auto {
+            apply_auto_speaker_select(app)?;
+        } else {
+            app.audio.monitor.tracker.lock().unwrap().take();
+            set_flag(app, |f| f.speaker_auto = false);
+        }
+        app.config.set("AUTO_SPEAKER_SELECT", json!(auto))?;
     }
+    Ok(())
+}
+
+pub fn set_enable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    set_speaker_auto(app, true)?;
     current(app, "AUTO_SPEAKER_SELECT")
 }
 
 pub fn set_disable_auto_speaker_select(app: &App, _: Data) -> Result<Reply> {
-    if app.config.get_bool("AUTO_SPEAKER_SELECT") {
-        app.audio.monitor.tracker.lock().unwrap().take();
-        set_flag(app, |f| f.speaker_auto = false);
-        app.config.set("AUTO_SPEAKER_SELECT", json!(false))?;
-    }
+    let _selection = app.audio.monitor.speaker_selection.lock().unwrap();
+    set_speaker_auto(app, false)?;
     current(app, "AUTO_SPEAKER_SELECT")
 }
 
@@ -1420,6 +1602,18 @@ mod tests {
         // the speaker the same
         assert_eq!(set_enable_transcription_receive(&app, None).unwrap(), Reply::ok(false));
         assert_eq!(pushes()[0].2["error_code"], json!("DEVICE_NO_SPEAKER"));
+    }
+
+    #[test]
+    fn missing_application_remains_the_selected_capture() {
+        let app = app();
+        let name = "Offline.exe [Application]";
+        app.config.set("SELECTED_SPEAKER_DEVICE", json!(name)).unwrap();
+        sync_speaker_selection(&app).unwrap();
+        assert!(pushes().is_empty());
+        assert_eq!(app.config.get_str("SELECTED_SPEAKER_DEVICE"), name);
+        assert_eq!(default_device(Kind::Speaker, name), None);
+        assert_eq!(app.audio.speaker.lock().unwrap().resolve_device(&app, None).as_deref(), Some(name));
     }
 
     #[test]

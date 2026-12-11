@@ -38,6 +38,14 @@ name = "get selected_transcription_engine"
 endpoint = "/get/data/selected_transcription_engine"
 
 [[case]]
+name = "get mic_transcription_engine"
+endpoint = "/get/data/mic_transcription_engine"
+
+[[case]]
+name = "get speaker_transcription_engine"
+endpoint = "/get/data/speaker_transcription_engine"
+
+[[case]]
 name = "get groq_whisper_auth_key"
 endpoint = "/get/data/groq_whisper_auth_key"
 
@@ -418,24 +426,24 @@ endpoint = "/get/data/selectable_speech_weight_type_dict"
 rule = "shape"  # --weights に入っている重みによる
 
 [[case]]
-name = "get speech_language_models"
-endpoint = "/get/data/speech_language_models"
+name = "get mic_speech_model"
+endpoint = "/get/data/mic_speech_model"
 
 [[case]]
-name = "get selectable_speech_language_models"
-endpoint = "/get/data/selectable_speech_language_models"
+name = "get speaker_speech_model"
+endpoint = "/get/data/speaker_speech_model"
+
+[[case]]
+name = "get transcription_fallback_engine"
+endpoint = "/get/data/transcription_fallback_engine"
+
+[[case]]
+name = "get transcription_routes"
+endpoint = "/get/data/transcription_routes"
 
 [[case]]
 name = "get speech_server_state"
 endpoint = "/get/data/speech_server_state"
-
-[[case]]
-name = "get selectable_speech_device_list"
-endpoint = "/get/data/selectable_speech_device_list"
-
-[[case]]
-name = "get selected_speech_device"
-endpoint = "/get/data/selected_speech_device"
 
 [[case]]
 name = "get selected_transcription_compute_type"

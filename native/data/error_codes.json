@@ -188,7 +188,23 @@
    "code": "TRANSCRIPTION_SPEECH_UNAVAILABLE",
    "has_metadata": true,
    "category": "transcription",
-   "message": "speech.cpp could not be used; the selected transcription engine is used instead",
+   "message": "speech.cpp could not be used; transcription stops on the side that uses it",
+   "severity": "warning",
+   "user_action_required": false
+  },
+  {
+   "code": "TRANSCRIPTION_SPEECH_NOT_ASSIGNED",
+   "has_metadata": true,
+   "category": "transcription",
+   "message": "The speech.cpp model of this side does not recognize its language; the fallback engine is used, or nothing is transcribed",
+   "severity": "warning",
+   "user_action_required": false
+  },
+  {
+   "code": "TRANSLATION_LLAMA_UNAVAILABLE",
+   "has_metadata": true,
+   "category": "translation",
+   "message": "llama.cpp could not be used for translation",
    "severity": "warning",
    "user_action_required": false
   },
@@ -213,6 +229,14 @@
    "has_metadata": true,
    "category": "weight",
    "message": "speech.cpp weight download error",
+   "severity": "error",
+   "user_action_required": true
+  },
+  {
+   "code": "WEIGHT_LLAMA_DOWNLOAD",
+   "has_metadata": true,
+   "category": "weight",
+   "message": "llama.cpp weight download error",
    "severity": "error",
    "user_action_required": true
   },

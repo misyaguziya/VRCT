@@ -3,7 +3,7 @@ import { useStdoutToPython } from "@useStdoutToPython";
 
 export const useAvailableReleases = () => {
     const { asyncStdoutToPython } = useStdoutToPython();
-    const { currentAvailableReleases, updateAvailableReleases, pendingAvailableReleases } = useStore_AvailableReleases();
+    const { currentAvailableReleases, updateAvailableReleases, pendingAvailableReleases, errorAvailableReleases } = useStore_AvailableReleases();
 
     const getAvailableReleases = () => {
         pendingAvailableReleases();
@@ -11,7 +11,9 @@ export const useAvailableReleases = () => {
     };
 
     const updateAvailableReleasesFromBackend = (payload) => {
-        updateAvailableReleases(Array.isArray(payload) ? payload : []);
+        // バックエンドは取得に失敗すると null を返す (空配列は「存在しない」)
+        if (Array.isArray(payload)) updateAvailableReleases(payload);
+        else errorAvailableReleases();
     };
 
     return {

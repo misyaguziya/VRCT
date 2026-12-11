@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
-import { speechAssignedLanguages } from "@logics_configs/config_page_setter/usedSpeechLanguages";
+import { localModelSides } from "@logics_configs/config_page_setter/localTranscription";
+import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
 import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
 import { TemplatesContainerWrapper } from "../_templates/Templates";
 import styles from "./Models.module.scss";
 
-// speech.cpp models have no single selection: "in use" comes from the row's in_use.
+// Each side selects its own local AI transcription model. The row's in_use flag marks active models,
+// and the routes identify the sides using them.
 const noSelection = { data: undefined, state: "ok" };
 
 export const Models = () => {
@@ -18,26 +20,34 @@ export const Models = () => {
     const translation = useTranslation();
     useRefreshModelListOnOpen();
     const rowProps = { catalog, list, cancel, remove };
+    const assigned = Object.fromEntries(Object.entries(localModelSides(whisper.currentTranscriptionRoutes.data))
+        .map(([id, sides]) => [id, sides.map(side => t(`config_page.transcription.select_transcription_engine.sides.${side}`))]));
 
     return (
         <div className={styles.container}>
             <p className={styles.lead}>{t("config_page.models.lead")}</p>
             <ModelSection {...rowProps} settingId="whisper_models"
-                weights={whisper.currentWhisperWeightTypeStatus.data} selected={whisper.currentSelectedWhisperWeightType}
+                weights={whisper.currentWhisperWeightTypeStatus.data} selected={noSelection} assigned={assigned}
                 downloadStartFunction={id => {
                     whisper.pendingWhisperWeightTypeStatus(id);
                     whisper.downloadWhisperWeightTypeStatus(id);
                 }} />
             <ModelSection {...rowProps} settingId="speech_models"
-                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection}
-                assigned={speechAssignedLanguages(whisper.currentSpeechLanguageModels.data)}
+                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection} assigned={assigned}
                 downloadStartFunction={id => {
                     whisper.pendingSpeechWeightTypeStatus(id);
                     whisper.downloadSpeechWeightTypeStatus(id);
                 }} />
-            <ModelSection {...rowProps} settingId="ctranslate2_models"
-                weights={translation.currentCTranslate2WeightTypeStatus.data} selected={translation.currentSelectedCTranslate2WeightType}
+            {/* llama.cpp and CTranslate2 in one list; the one in use is the llama.cpp model when one is selected */}
+            <ModelSection {...rowProps} settingId="offline_translation_models"
+                weights={[...translation.currentLlamaWeightTypeStatus.data, ...translation.currentCTranslate2WeightTypeStatus.data]}
+                selected={translation.currentSelectedLlamaModel.data ? translation.currentSelectedLlamaModel : translation.currentSelectedCTranslate2WeightType}
                 downloadStartFunction={id => {
+                    if (translation.currentLlamaWeightTypeStatus.data.some(weight => weight.id === id)) {
+                        translation.pendingLlamaWeightTypeStatus(id);
+                        translation.downloadLlamaWeightTypeStatus(id);
+                        return;
+                    }
                     translation.pendingCTranslate2WeightTypeStatus(id);
                     translation.downloadCTranslate2WeightTypeStatus(id);
                 }} />
@@ -64,7 +74,8 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                     return (
                         <li key={weight.id} className={styles.row}>
                             <div className={styles.model_name}>
-                                {weight.id}
+                                {offlineModelName(weight.id)}
+                                {isPlamoModel(weight.id) && <span className={styles.license}>Built with PLaMo</span>}
                                 {model?.license === "CC-BY-NC-4.0" && (
                                     <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
                                 )}
@@ -72,7 +83,7 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                                     <span className={styles.languages}>{model.languages.join(", ")}</span>
                                 )}
                                 {assigned?.[weight.id] && (
-                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { languages: assigned[weight.id].join(", ") })}</span>
+                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { sides: assigned[weight.id].join(", ") })}</span>
                                 )}
                             </div>
                             <span className={styles.size}>{size}</span>

@@ -1,5 +1,6 @@
 .container {
-    height: 100%;
+    height: var(--main_page_topbar_height);
+    flex-shrink: 0;
     width: 2.2rem;
     background-color: var(--dark_850_color);
     cursor: pointer;

@@ -12,6 +12,8 @@ fn r(during_init: bool, handler: Handler<App>) -> Route<App> {
 pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     let mut all = routes();
     all.push(("/run/update_amd_software", r(true, h::update_amd_software)));
+    all.push(("/get/data/speaker_source", r(true, h::get_speaker_source)));
+    all.push(("/set/data/speaker_source", r(true, h::set_speaker_source)));
     all.push(("/get/data/installed_edition", r(true, h::get_installed_edition)));
     all.push(("/get/data/transcription_hint_words", r(true, h::get_transcription_hint_words)));
     all.push(("/set/data/transcription_hint_words", r(true, h::set_transcription_hint_words)));
@@ -51,6 +53,10 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/get/data/selectable_transcription_engines", r(false, h::get_transcription_engines)),
         ("/get/data/selected_transcription_engine", r(false, h::get_selected_transcription_engine)),
         ("/set/data/selected_transcription_engine", r(false, h::set_selected_transcription_engine)),
+        ("/get/data/mic_transcription_engine", r(false, h::get_mic_transcription_engine)),
+        ("/set/data/mic_transcription_engine", r(false, h::set_mic_transcription_engine)),
+        ("/get/data/speaker_transcription_engine", r(false, h::get_speaker_transcription_engine)),
+        ("/set/data/speaker_transcription_engine", r(false, h::set_speaker_transcription_engine)),
         ("/get/data/groq_whisper_auth_key", r(true, h::get_groq_whisper_auth_key)),
         ("/set/data/groq_whisper_auth_key", r(true, h::set_groq_whisper_auth_key)),
         ("/delete/data/groq_whisper_auth_key", r(true, h::del_groq_whisper_auth_key)),
@@ -251,14 +257,21 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/set/data/selected_transcription_compute_type", r(true, h::set_selected_transcription_compute_type)),
         ("/run/download_whisper_weight", r(true, h::download_whisper_weight)),
         ("/run/download_speech_weight", r(true, h::download_speech_weight)),
-        ("/get/data/speech_language_models", r(true, h::get_speech_language_models)),
-        ("/set/data/speech_language_models", r(true, h::set_speech_language_models)),
-        ("/get/data/selectable_speech_language_models", r(true, h::get_selectable_speech_language_models)),
+        ("/get/data/mic_speech_model", r(true, h::get_mic_speech_model)),
+        ("/set/data/mic_speech_model", r(true, h::set_mic_speech_model)),
+        ("/get/data/speaker_speech_model", r(true, h::get_speaker_speech_model)),
+        ("/set/data/speaker_speech_model", r(true, h::set_speaker_speech_model)),
+        ("/get/data/transcription_fallback_engine", r(true, h::get_transcription_fallback_engine)),
+        ("/set/data/transcription_fallback_engine", r(true, h::set_transcription_fallback_engine)),
+        ("/get/data/transcription_routes", r(true, h::get_transcription_routes)),
         ("/get/data/speech_server_state", r(true, h::get_speech_server_state)),
-        ("/get/data/selectable_speech_device_list", r(true, h::get_selectable_speech_device_list)),
-        ("/get/data/selected_speech_device", r(true, h::get_selected_speech_device)),
-        ("/set/data/selected_speech_device", r(true, h::set_selected_speech_device)),
         // the catalog's models
+        ("/get/data/selectable_llama_models", r(true, h::get_selectable_llama_models)),
+        ("/get/data/selectable_llama_weight_type_dict", r(true, h::get_selectable_llama_weight_type_dict)),
+        ("/run/download_llama_weight", r(true, h::download_llama_weight)),
+        ("/get/data/selected_llama_model", r(true, h::get_selected_llama_model)),
+        ("/set/data/selected_llama_model", r(true, h::set_selected_llama_model)),
+        ("/get/data/llama_server_state", r(true, h::get_llama_server_state)),
         ("/get/data/model_catalog", r(true, h::get_model_catalog)),
         ("/get/data/model_list", r(true, h::get_model_list)),
         ("/delete/data/model", r(true, h::delete_model)),
@@ -465,6 +478,16 @@ pub const RUN_MAPPING: &[(&str, &str)] = &[
     ("error_speech_weight", "/run/error_speech_weight"),
     ("error_speech_server", "/run/error_speech_server"),
     ("speech_server_state", "/run/speech_server_state"),
+    ("transcription_routes", "/run/transcription_routes"),
+    ("mic_transcription_engine", "/run/mic_transcription_engine"),
+    ("speaker_transcription_engine", "/run/speaker_transcription_engine"),
+    ("mic_speech_model", "/run/mic_speech_model"),
+    ("speaker_speech_model", "/run/speaker_speech_model"),
+    ("download_progress_llama_weight", "/run/download_progress_llama_weight"),
+    ("downloaded_llama_weight", "/run/downloaded_llama_weight"),
+    ("error_llama_weight", "/run/error_llama_weight"),
+    ("error_llama_server", "/run/error_llama_server"),
+    ("llama_server_state", "/run/llama_server_state"),
     ("selected_mic_host", "/run/selected_mic_host"),
     ("selected_mic_device", "/run/selected_mic_device"),
     ("selected_speaker_device", "/run/selected_speaker_device"),

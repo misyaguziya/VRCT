@@ -14,25 +14,61 @@
     flex-direction: column;
 }
 
-.device_container {
+.source {
+    padding: 0 2rem;
+    border-bottom: 0.1rem solid var(--dark_800_color);
+    container-type: inline-size;
+}
+
+.source_row, .target_row, .target_controls {
     display: flex;
-    width: 100%;
-    justify-content: space-between;
     align-items: center;
-    padding: 2rem;
-    margin-bottom: 0rem;
-    border-bottom: solid 0.1rem var(--dark_800_color);
-    &.is_break_point {
+    gap: 2rem;
+}
+
+.source_row, .target_row {
+    justify-content: space-between;
+    padding: 1.6rem 0;
+}
+
+.source_row {
+    border-bottom: 0.1rem solid var(--dark_800_color);
+    :focus-visible { outline: 0.2rem solid var(--primary_200_color); }
+}
+
+.target_detail { min-width: 0; }
+.target_controls { justify-content: flex-end; }
+
+.target_select {
+    width: 28rem;
+    max-width: 100%;
+    min-width: 0;
+    button { min-height: 4rem; }
+}
+
+.hint {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 0.6rem;
+    margin-top: 0.8rem;
+    font-size: 1.3rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    color: var(--dark_400_color);
+    &:has(svg) { color: var(--warning_color, #efa94c); }
+    svg { width: 1.4rem; flex: none; fill: currentColor; }
+}
+
+@container (max-width: 550px) {
+    .source_row, .target_row, .target_controls {
         flex-direction: column;
-        gap: 2rem;
-        align-items: start;
-        & .device_contents {
-            display: flex;
-            width: 100%;
-            justify-content: space-between;
-            padding-left: 0rem;
-        }
+        align-items: stretch;
+        gap: 1rem;
     }
+    .source_row > [role="group"] { flex-direction: column; }
+    .target_select { width: 100%; }
+    .hint { justify-content: flex-start; }
 }
 
 .threshold_container {
@@ -61,27 +97,4 @@
 
 .threshold_section {
     width: 100%;
-}
-
-
-
-
-.device_label {
-    font-size: 1.8rem;
-}
-
-.device_contents {
-    display: flex;
-    width: 100%;
-    justify-content: end;
-    padding-left: 2rem;
-    gap: 2rem;
-}
-
-.device_auto_select_wrapper {
-    display: flex;
-    flex-direction: column;
-    gap: 1.2rem;
-    justify-content: center;
-    align-items: center;
 }

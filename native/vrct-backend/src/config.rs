@@ -227,11 +227,14 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "UI_LANGUAGE" => in_list("SELECTABLE_UI_LANGUAGE_LIST"),
         "WEBSOCKET_HOST" => v.as_str().and_then(|s| s.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| !ip.is_unspecified()),
         "SELECTED_TAB_NO" => in_list("SELECTABLE_TAB_NO_LIST"),
-        "SELECTED_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
+        "MIC_TRANSCRIPTION_ENGINE" | "SPEAKER_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
         "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
-        "SELECTED_SPEECH_DEVICE" => in_list("SELECTABLE_SPEECH_DEVICE_LIST"),
+        "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
+        // a side's local transcription model: "" for the Whisper weight, else a speech.cpp model of the catalog (installed or not)
+        "MIC_SPEECH_MODEL" | "SPEAKER_SPEECH_MODEL" => v == "" || v.as_str().and_then(crate::weights::speech_model).is_some(),
+        "TRANSCRIPTION_FALLBACK_ENGINE" => v.as_str().is_some_and(|e| crate::app::speech::FALLBACK_ENGINES.contains(&e)),
         "SELECTED_PLAMO_MODEL" => in_populated("SELECTABLE_PLAMO_MODEL_LIST"),
         "SELECTED_GEMINI_MODEL" => in_populated("SELECTABLE_GEMINI_MODEL_LIST"),
         "SELECTED_OPENAI_MODEL" => in_populated("SELECTABLE_OPENAI_MODEL_LIST"),
@@ -431,10 +434,6 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
                                    "translation": {"prefix": "str", "separator": "str", "suffix": "str"}, "translation_first": "bool"});
             dict_structure(v, &structure).then(|| v.clone())
         }
-        // {language: speech.cpp model}: a model of the catalog that recognizes the language (installed or not)
-        "SPEECH_LANGUAGE_MODELS" => v.as_object()?.iter().all(|(language, model)| {
-            model.as_str().and_then(crate::weights::speech_model).is_some_and(|m| m.speech_languages.contains(language))
-        }).then(|| v.clone()),
         "MIC_WORD_FILTER" | "TRANSCRIPTION_HINT_WORDS" => {
             let mut seen = Vec::<&str>::new();
             for s in v.as_array()?.iter().filter_map(Value::as_str) {
@@ -481,9 +480,17 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
             // an MME name is cut at 31 characters: the WASAPI device it starts
             names.into_iter().find(|n| n.starts_with(device)).map(Value::String)
         }
+        "SPEAKER_SOURCE_MEMORY" => {
+            let app = v["app"].as_str()?;
+            let device = v["device"].as_str()?;
+            let auto = v["auto"].as_bool()?;
+            ((app.is_empty() || vrct_audio::devices::application_exe(app).is_some())
+                && vrct_audio::devices::application_exe(device).is_none())
+                .then(|| json!({ "app": app, "device": device, "auto": auto }))
+        }
         "SELECTED_SPEAKER_DEVICE" => {
             let device = v.as_str()?;
-            if device == "NoDevice" || (c.env.devices)().speaker.iter().any(|n| n == device) { Some(v.clone()) } else { None }
+            (device == "NoDevice" || crate::devices::valid_speaker(device, &(c.env.devices)().speaker)).then(|| v.clone())
         }
         "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
             let mut device = v.clone();
@@ -499,6 +506,49 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
 
 fn channel_for_version(version: &str) -> &'static str {
     if BETA_MARKERS.iter().any(|m| version.contains(m)) { "beta" } else { "stable" }
+}
+
+/// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
+/// so they are dropped at the next save.
+fn migrate(data: &mut Map<String, Value>) {
+    // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
+    if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
+        let selected = data.get("SELECTED_SPEAKER_DEVICE").and_then(Value::as_str).unwrap_or_default();
+        let app = vrct_audio::devices::application_exe(selected).is_some();
+        let auto = data.get("AUTO_SPEAKER_SELECT").and_then(Value::as_bool).unwrap_or(!app);
+        let memory = json!({ "app": if app { selected } else { "" },
+                             "device": if app { "" } else { selected }, "auto": auto });
+        if app && auto {
+            data.remove("SELECTED_SPEAKER_DEVICE"); // use the current default output
+        }
+        data.insert("AUTO_SPEAKER_SELECT".into(), json!(auto));
+        data.insert("SPEAKER_SOURCE_MEMORY".into(), memory);
+    }
+    // one engine for both sides -> an engine per side (the same one)
+    if let Some(engine) = data.get("SELECTED_TRANSCRIPTION_ENGINE").cloned() {
+        for key in ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"] {
+            data.entry(key).or_insert_with(|| engine.clone());
+        }
+    }
+    // the speech.cpp tables of 4.0.0-beta.1 ({language: model}; the speaker's over the microphone's, "" for
+    // none) -> a model per side: a side whose one candidate language on the selected tab went to speech.cpp
+    // keeps that model, as local transcription. The rest of the tables is dropped.
+    let mic_table = data.remove("SPEECH_LANGUAGE_MODELS").unwrap_or(Value::Null);
+    let speaker_table = data.remove("SPEAKER_SPEECH_LANGUAGE_MODELS").unwrap_or(Value::Null);
+    let tab = data.get("SELECTED_TAB_NO").and_then(Value::as_str).unwrap_or("1").to_string();
+    for (x, setting, own) in [("MIC", "SELECTED_YOUR_LANGUAGES", &Value::Null), ("SPEAKER", "SELECTED_TARGET_LANGUAGES", &speaker_table)] {
+        let enabled: Vec<&str> = data.get(setting).and_then(|s| s.get(&tab)).and_then(Value::as_object).into_iter().flatten()
+            .filter(|(_, v)| v["enable"] == json!(true)).filter_map(|(_, v)| v["language"].as_str()).collect();
+        let [language] = enabled[..] else { continue };
+        let model = own.get(language).or_else(|| mic_table.get(language)).and_then(Value::as_str).unwrap_or_default();
+        if !model.is_empty() && !data.contains_key(&format!("{x}_SPEECH_MODEL")) {
+            data.insert(format!("{x}_SPEECH_MODEL"), json!(model));
+            data.insert(format!("{x}_TRANSCRIPTION_ENGINE"), json!("Whisper"));
+        }
+    }
+    // speech.cpp's own device of 4.0.0-beta.1 (auto / cpu) is dropped: speech.cpp follows the transcription
+    // device now. Its "cpu" is not moved to the transcription device, which would slow Whisper down on a GPU.
+    data.remove("SELECTED_SPEECH_DEVICE");
 }
 
 // ------------------------------------------------------------------------------------- the store
@@ -674,13 +724,14 @@ impl Config {
         let path = self.path_config();
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         if !text.is_empty() {
-            let data: Map<String, Value> = match serde_json::from_str(&text) {
+            let mut data: Map<String, Value> = match serde_json::from_str(&text) {
                 Ok(d) => d,
                 Err(e) => {
                     logs::error("load_config", &e);
                     return;
                 }
             };
+            migrate(&mut data);
             for (key, value) in data {
                 let Some(&index) = schema().1.get(&key) else { continue };
                 let p = &props()[index];
@@ -770,6 +821,117 @@ mod tests {
     }
 
     #[test]
+    fn speaker_sources_survive_legacy_load_and_restart() {
+        let dir = std::env::temp_dir().join(format!("vrct-speaker-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (selected, auto, active, app, device) in [
+            ("Speaker A", false, "Speaker A", "", "Speaker A"),
+            ("Speaker A", true, "Speaker A", "", "Speaker A"),
+            ("Offline.exe [Application]", false, "Offline.exe [Application]", "Offline.exe [Application]", ""),
+            ("Offline.exe [Application]", true, "Speaker A", "Offline.exe [Application]", ""),
+        ] {
+            for (version, mut data) in [
+                ("beta1", json!({"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"})),
+                ("develop", json!({"MIC_TRANSCRIPTION_ENGINE": "Google"})),
+            ] {
+                let fixture = dir.join(format!("{version}-{selected}-{auto}"));
+                std::fs::create_dir_all(&fixture).unwrap();
+                data["AUTO_SPEAKER_SELECT"] = json!(auto);
+                data["SELECTED_SPEAKER_DEVICE"] = json!(selected);
+                std::fs::write(fixture.join("config.json"), data.to_string()).unwrap();
+                for _ in 0..2 {
+                    let config = Config::new(env(&fixture));
+                    config.load();
+                    assert_eq!(config.get_str("SELECTED_SPEAKER_DEVICE"), active);
+                    assert_eq!(config.get_bool("AUTO_SPEAKER_SELECT"), auto);
+                    assert_eq!(config.get("SPEAKER_SOURCE_MEMORY"), json!({"auto": auto, "device": device, "app": app}));
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_transcription_engine_becomes_one_per_side() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-engine-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}"#).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+        assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Whisper");
+        let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!saved.contains("SELECTED_TRANSCRIPTION_ENGINE"), "{saved}");
+        // a side already set is kept
+        // A previous Config can still have a debounced save in flight.
+        let preset = dir.join("preset-side");
+        std::fs::create_dir_all(&preset).unwrap();
+        std::fs::write(preset.join("config.json"), r#"{"SELECTED_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Google"}"#).unwrap();
+        let config = Config::new(env(&preset));
+        config.load();
+        assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 4.0.0-beta.1's speech.cpp tables: a side whose one language on the selected tab went to speech.cpp keeps
+    /// that model as local transcription (the speaker's table first, "" for none); the others keep their engine
+    #[test]
+    fn the_speech_tables_become_a_model_per_side() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-speech-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |text: &str| {
+            std::fs::write(dir.join("config.json"), text).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            ["MIC_TRANSCRIPTION_ENGINE", "MIC_SPEECH_MODEL", "SPEAKER_TRANSCRIPTION_ENGINE", "SPEAKER_SPEECH_MODEL"].map(|k| config.get_str(k))
+        };
+        let languages = r#""SELECTED_TAB_NO": "2",
+            "SELECTED_YOUR_LANGUAGES": {"2": {"1": {"language": "Japanese", "country": "Japan", "enable": true}}},
+            "SELECTED_TARGET_LANGUAGES": {"2": {"1": {"language": "English", "country": "United States", "enable": true},
+                                               "2": {"language": "Korean", "country": "South Korea", "enable": false}}}"#;
+        // the microphone's Japanese and English: both sides
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEECH_LANGUAGE_MODELS": {{"Japanese": "haas-ja-v1.0", "English": "qwen3-asr-1.7b"}}}}"#)),
+                   ["Whisper", "haas-ja-v1.0", "Whisper", "qwen3-asr-1.7b"].map(String::from));
+        // the speaker's own: "" is none (its engine stays), a model is its own
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEECH_LANGUAGE_MODELS": {{"Japanese": "haas-ja-v1.0", "English": "qwen3-asr-1.7b"}},
+            "SPEAKER_SPEECH_LANGUAGE_MODELS": {{"English": ""}}}}"#)), ["Whisper", "haas-ja-v1.0", "Google", ""].map(String::from));
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {languages},
+            "SPEAKER_SPEECH_LANGUAGE_MODELS": {{"English": "cohere-transcribe-2.0"}}}}"#)), ["Google", "", "Whisper", "cohere-transcribe-2.0"].map(String::from));
+        // two enabled targets did not go to speech.cpp: kept as they were
+        let two = languages.replace(r#""enable": false"#, r#""enable": true"#);
+        assert_eq!(load(&format!(r#"{{"SELECTED_TRANSCRIPTION_ENGINE": "Google", {two}, "SELECTED_SPEECH_DEVICE": "cpu",
+            "SPEECH_LANGUAGE_MODELS": {{"English": "qwen3-asr-1.7b"}}}}"#)), ["Google", "", "Google", ""].map(String::from));
+        let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!saved.contains("SPEECH_LANGUAGE_MODELS"), "{saved}");
+        // speech.cpp's own device is gone (it follows the transcription device)
+        assert!(!saved.contains("SPEECH_DEVICE"), "{saved}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_engine_and_model_survive_config_reload() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-offline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config::new(env(&dir));
+        let engines = config.get("SELECTED_TRANSLATION_ENGINES");
+        let mut obsolete = engines.clone();
+        obsolete["1"] = json!("LlamaCpp");
+        config.set("SELECTED_TRANSLATION_ENGINES", obsolete).unwrap();
+        assert_eq!(config.get("SELECTED_TRANSLATION_ENGINES"), engines);
+        for id in ["hy-mt3-1.8b", ""] {
+            config.set("SELECTED_LLAMA_MODEL", json!(id)).unwrap();
+            config.save_to_file().unwrap();
+            let restored = Config::new(env(&dir));
+            restored.load();
+            assert_eq!(restored.get("SELECTED_LLAMA_MODEL"), id);
+            assert_eq!(restored.get("SELECTED_TRANSLATION_ENGINES"), engines);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn gpu_mode_and_saved_selection() {
         let dir = std::env::temp_dir().join(format!("vrct-config-gpu-{}", std::process::id()));
         let old = json!({"device": "cuda", "device_index": 0, "device_name": "GPU", "compute_types": ["auto", "float32"]});
@@ -841,6 +1003,8 @@ mod tests {
         c.set("SELECTED_MIC_DEVICE", json!("Microphone (Realtek High Defini")).unwrap();
         assert_eq!(c.get("SELECTED_MIC_DEVICE"), json!("Microphone (Realtek High Definition Audio)"));
         assert!(c.set("SELECTED_SPEAKER_DEVICE", json!("nope")).is_err());
+        c.set("SELECTED_SPEAKER_DEVICE", json!("Offline.exe [Application]")).unwrap();
+        assert_eq!(c.get("SELECTED_SPEAKER_DEVICE"), json!("Offline.exe [Application]"));
         c.set("SELECTED_YOUR_LANGUAGES", json!({"1": {"1": {"language": "English", "country": "United States", "enable": false}}})).unwrap();
         c.set("SELECTED_YOUR_LANGUAGES", json!({"1": {"1": {"language": "Klingon", "country": "x", "enable": true}}, "9": {"1": {}}})).unwrap();
         assert_eq!(c.get("SELECTED_YOUR_LANGUAGES"),

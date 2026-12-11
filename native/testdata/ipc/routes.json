@@ -131,6 +131,26 @@
    "handler": "setSelectedTranscriptionEngine"
   },
   {
+   "endpoint": "/get/data/mic_transcription_engine",
+   "during_init": false,
+   "handler": "getMicTranscriptionEngine"
+  },
+  {
+   "endpoint": "/set/data/mic_transcription_engine",
+   "during_init": false,
+   "handler": "setMicTranscriptionEngine"
+  },
+  {
+   "endpoint": "/get/data/speaker_transcription_engine",
+   "during_init": false,
+   "handler": "getSpeakerTranscriptionEngine"
+  },
+  {
+   "endpoint": "/set/data/speaker_transcription_engine",
+   "during_init": false,
+   "handler": "setSpeakerTranscriptionEngine"
+  },
+  {
    "endpoint": "/get/data/groq_whisper_auth_key",
    "during_init": true,
    "handler": "getGroqWhisperAuthKey"
@@ -1131,19 +1151,39 @@
    "handler": "downloadSpeechWeight"
   },
   {
-   "endpoint": "/get/data/speech_language_models",
+   "endpoint": "/get/data/mic_speech_model",
    "during_init": true,
-   "handler": "getSpeechLanguageModels"
+   "handler": "getMicSpeechModel"
   },
   {
-   "endpoint": "/set/data/speech_language_models",
+   "endpoint": "/set/data/mic_speech_model",
    "during_init": true,
-   "handler": "setSpeechLanguageModels"
+   "handler": "setMicSpeechModel"
   },
   {
-   "endpoint": "/get/data/selectable_speech_language_models",
+   "endpoint": "/get/data/speaker_speech_model",
    "during_init": true,
-   "handler": "getSelectableSpeechLanguageModels"
+   "handler": "getSpeakerSpeechModel"
+  },
+  {
+   "endpoint": "/set/data/speaker_speech_model",
+   "during_init": true,
+   "handler": "setSpeakerSpeechModel"
+  },
+  {
+   "endpoint": "/get/data/transcription_fallback_engine",
+   "during_init": true,
+   "handler": "getTranscriptionFallbackEngine"
+  },
+  {
+   "endpoint": "/set/data/transcription_fallback_engine",
+   "during_init": true,
+   "handler": "setTranscriptionFallbackEngine"
+  },
+  {
+   "endpoint": "/get/data/transcription_routes",
+   "during_init": true,
+   "handler": "getTranscriptionRoutes"
   },
   {
    "endpoint": "/get/data/speech_server_state",
@@ -1151,19 +1191,34 @@
    "handler": "getSpeechServerState"
   },
   {
-   "endpoint": "/get/data/selectable_speech_device_list",
+   "endpoint": "/get/data/selectable_llama_models",
    "during_init": true,
-   "handler": "getSelectableSpeechDeviceList"
+   "handler": "getSelectableLlamaModels"
   },
   {
-   "endpoint": "/get/data/selected_speech_device",
+   "endpoint": "/get/data/selectable_llama_weight_type_dict",
    "during_init": true,
-   "handler": "getSelectedSpeechDevice"
+   "handler": "getSelectableLlamaWeightTypeDict"
   },
   {
-   "endpoint": "/set/data/selected_speech_device",
+   "endpoint": "/run/download_llama_weight",
    "during_init": true,
-   "handler": "setSelectedSpeechDevice"
+   "handler": "downloadLlamaWeight"
+  },
+  {
+   "endpoint": "/get/data/selected_llama_model",
+   "during_init": true,
+   "handler": "getSelectedLlamaModel"
+  },
+  {
+   "endpoint": "/set/data/selected_llama_model",
+   "during_init": true,
+   "handler": "setSelectedLlamaModel"
+  },
+  {
+   "endpoint": "/get/data/llama_server_state",
+   "during_init": true,
+   "handler": "getLlamaServerState"
   },
   {
    "endpoint": "/get/data/model_catalog",
@@ -1994,6 +2049,16 @@
   "error_speech_weight": "/run/error_speech_weight",
   "error_speech_server": "/run/error_speech_server",
   "speech_server_state": "/run/speech_server_state",
+  "transcription_routes": "/run/transcription_routes",
+  "mic_transcription_engine": "/run/mic_transcription_engine",
+  "speaker_transcription_engine": "/run/speaker_transcription_engine",
+  "mic_speech_model": "/run/mic_speech_model",
+  "speaker_speech_model": "/run/speaker_speech_model",
+  "download_progress_llama_weight": "/run/download_progress_llama_weight",
+  "downloaded_llama_weight": "/run/downloaded_llama_weight",
+  "error_llama_weight": "/run/error_llama_weight",
+  "error_llama_server": "/run/error_llama_server",
+  "llama_server_state": "/run/llama_server_state",
   "selected_mic_host": "/run/selected_mic_host",
   "selected_mic_device": "/run/selected_mic_device",
   "selected_speaker_device": "/run/selected_speaker_device",
@@ -2062,7 +2127,8 @@
   "getSelectedTranslationEngines": "SELECTED_TRANSLATION_ENGINES",
   "getSelectedYourLanguages": "SELECTED_YOUR_LANGUAGES",
   "getSelectedTargetLanguages": "SELECTED_TARGET_LANGUAGES",
-  "getSelectedTranscriptionEngine": "SELECTED_TRANSCRIPTION_ENGINE",
+  "getMicTranscriptionEngine": "MIC_TRANSCRIPTION_ENGINE",
+  "getSpeakerTranscriptionEngine": "SPEAKER_TRANSCRIPTION_ENGINE",
   "getGroqWhisperModelList": "SELECTABLE_GROQ_WHISPER_MODEL_LIST",
   "getGroqWhisperModel": "SELECTED_GROQ_WHISPER_MODEL",
   "getOpenAIWhisperModelList": "SELECTABLE_OPENAI_WHISPER_MODEL_LIST",
@@ -2156,6 +2222,9 @@
   "getOcrWindowTitle": "OCR_WINDOW_TITLE",
   "getOcrPollIntervalMs": "OCR_POLL_INTERVAL_MS",
   "getOcrMinConfidence": "OCR_MIN_CONFIDENCE",
-  "getOcrBubbleMinTextLength": "OCR_BUBBLE_MIN_TEXT_LENGTH"
+  "getOcrBubbleMinTextLength": "OCR_BUBBLE_MIN_TEXT_LENGTH",
+  "getSelectableLlamaModels": "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
+  "getSelectableLlamaWeightTypeDict": "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
+  "getSelectedLlamaModel": "SELECTED_LLAMA_MODEL"
  }
 }

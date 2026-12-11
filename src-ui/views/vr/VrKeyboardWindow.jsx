@@ -249,7 +249,8 @@ export const VrKeyboardWindow = ({ onClose }) => {
                         : <Candidates state={state} language={language} lang={text_lang} press={press} sendKey={sendKey} />}
                     <SentFeedback result={currentKeyboardSendResult.data} />
                 </div>
-                <div className={clsx(styles.keys, { [styles.is_waiting]: !is_ready })} style={{ "--key_gap": `${GAP}px` }}>
+                <div className={clsx(styles.keys, { [styles.is_waiting]: !is_ready })}
+                    style={{ "--key_gap": `${GAP}px`, "--layout_width": `${widthOf(15)}px` }}>
                     {layoutOf(language).map((row, r) => {
                         let x = 0;
                         return <div key={r} className={styles.row}>{row.map((item, i) => {

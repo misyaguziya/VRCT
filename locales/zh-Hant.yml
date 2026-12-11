@@ -16,9 +16,15 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
     failed_download_weight_speech: "speech.cpp 模型下載失敗。"
-    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此使用所選引擎進行辨識。"
-    speech_unavailable_start_failed: "無法啟動 speech.cpp，將使用所選引擎進行辨識。"
-    speech_unavailable_crashed: "speech.cpp 已停止，正在使用所選引擎繼續。"
+    failed_download_weight_llama: "llama.cpp 模型下載失敗。"
+    llama_unavailable_model_missing: "尚未下載離線翻譯模型。請在設定的「模型」中下載。"
+    llama_unavailable_start_failed: "無法啟動離線翻譯（llama.cpp）。將 AI 翻譯的處理裝置改為 CPU 可能會解決。"
+    llama_unavailable_crashed: "離線翻譯（llama.cpp）已停止，且無法重新啟動。"
+    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此已停止該側的語音辨識。"
+    speech_unavailable_start_failed: "無法啟動 speech.cpp，因此已停止該側的語音辨識。"
+    speech_unavailable_crashed: "speech.cpp 已停止，因此已停止該側的語音辨識。"
+    speech_fallback: "{{side}}的模型（{{model}}）不支援「{{language}}」，因此使用備用引擎「{{engine}}」辨識。可在設定的語音辨識分頁中變更模型。"
+    speech_off: "{{side}}的模型（{{model}}）不支援「{{language}}」，且沒有備用引擎，因此{{side}}不進行辨識。請在設定的語音辨識分頁中變更模型或備用引擎。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -95,6 +101,7 @@ update_modal:
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
+    fetch_failed: "無法取得版本清單。請稍後再試。"
     change_col_current: "目前"
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"
@@ -159,7 +166,19 @@ config_page:
             option_manual: "手動"
             desc_for_vad: "使用AI(Silero VAD)檢測語音，每次說完話就將音訊發送至語音辨識。可減少拾取背景音樂和環境音的情況。"
         speaker_device:
-            label: "喇叭裝置"
+            label: "揚聲器音訊來源"
+            app: "應用程式"
+            deviceHelp: "使用所選裝置播放的聲音。"
+            appHelp: "使用所選應用程式的聲音。"
+            selectedDevice: "播放裝置"
+            selectedApp: "目標應用程式"
+            chooseApp: "選擇應用程式"
+            chooseDevice: "選擇裝置"
+            missing: "上次取得的清單中找不到此應用程式。請在應用程式中播放聲音，再重新開啟清單。"
+            empty: "找不到應用程式。請在應用程式中播放聲音，再重新開啟清單。"
+            keep: "選擇應用程式前，將繼續使用 {{name}} 的聲音。"
+            autoHelp: "自動切換至正在播放聲音的裝置。"
+            noDevice: "沒有可用的播放裝置。"
         speaker_dynamic_energy_threshold:
             label: "喇叭能量閾值"
             desc_for_automatic: "自動確定喇叭輸入靈敏度。"
@@ -216,6 +235,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 相容"
 
+        offline_model:
+            label: "離線翻譯模型"
+            desc: "無需連網，在此電腦上翻譯。"
+            groups:
+                quality: "高精度（建議 GPU）"
+                light: "輕量（CPU 上也很快）"
+            option_not_installed: "{{label}}（未下載 {{size}}，選擇即下載）"
+            option_downloading: "{{label}}（下載中）"
+            state:
+                stopped: "需要翻譯時啟動"
+                starting: "啟動中…"
+                ready: "可以使用"
+            reason:
+                model_missing: "模型未下載"
+                start_failed: "無法啟動（可嘗試將處理裝置改為 CPU）"
+                crashed: "已停止"
+                unknown: "無法使用"
+            plamo_desc: "此翻譯依據 PLaMo Community License 使用 Preferred Networks 的 PLaMo 3 Translate。"
+            manage_models:
+                label: "離線翻譯模型管理"
+                desc: "可在「模型」分頁下載、取消、刪除模型並查看大小。"
         ctranslate2_weight_type:
             label: "選擇離線翻譯模型"
             desc: "你可以選擇用於離線翻譯引擎的翻譯模型。"
@@ -276,7 +316,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "提示詞"
-            desc: "可為本機 Whisper 加入數十個以內的人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。"
+            desc: "可為本機 Whisper 加入數十個以內的人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。請勿加入問候語等日常用語，否則這些詞可能會從轉寫結果中漏掉。"
             placeholder: "輸入詞語，以逗號分隔多個詞"
         section_label_mic: "麥克風"
         section_label_speaker: "喇叭"
@@ -314,7 +354,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "Whisper"
+                Whisper: "AI 轉寫 (本地)"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -337,39 +377,34 @@ config_page:
             api_model_desc: "儲存金鑰後即可查看可用模型。"
             api_warning: "API 引擎不使用提示詞，音訊會傳送至連線的服務。"
             label: "語音辨識使用的引擎"
-        whisper_weight_type:
-            label: "Whisper 模型類型"
-            desc: "容量越大的模型精度越高，但會占用更多 CPU/GPU 資源。\n※特別是比 medium 更大的模型，根據 CPU/GPU 效能可能難以使用。"
+            side_label: "{{side}}的語音辨識引擎"
+            sides:
+                mic: "麥克風"
+                speaker: "喇叭"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
-        speech:
-            label: "依語言設定辨識引擎（speech.cpp）"
-            intro:
-                label: "在本機用高速模型辨識"
-                desc: "此處設定的語言將由本機的高速模型（speech.cpp）辨識，其他語言使用上方所選的引擎。僅當該語言是唯一候選時才生效（麥克風為「你的語言」，喇叭為「對方的語言」）。Whisper 的篩選器（avg_logprob / no_speech_prob）不適用。\n選擇尚未下載的模型時，會先下載再分配。"
-            engine_option: "{{engine}}（上方所選的引擎）"
-            option_not_installed: "{{label}}（未下載 {{size}}，選擇後下載）"
-            option_downloading: "{{label}}（下載中）"
+            note: "Whisper 和 speech.cpp 在本機轉寫時都會使用此裝置。"
+        transcription_routes:
+            label: "目前的辨識"
+            line: "{{side}}：{{target}}"
+            line_language: "{{side}}（{{language}}）：{{target}}"
+            fallback: "{{side}}（{{language}}）：{{model}} 不支援此語言，正在使用備用引擎「{{engine}}」辨識"
+            none: "{{side}}（{{language}}）：{{model}} 不支援此語言且沒有備用引擎，因此不進行辨識"
+        separate_speaker_engine:
+            label: "喇叭使用其他引擎"
+            desc: "關閉時，麥克風與喇叭使用同一引擎辨識。開啟後可為喇叭另外選擇引擎。"
+        local_transcription_model:
+            label: "本機 AI 轉寫模型"
+            desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。speech.cpp 模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
+            all_languages: "所有語言"
+            not_installed: "{{label}}（未下載）"
             traits:
                 ja_fast: "僅限日語・高速"
                 multilingual: "{{count}} 種語言"
-            row:
-                used: "使用中的語言"
-                unused: "目前未使用的語言"
-            add_language:
-                label: "新增語言"
-                desc: "也可以為上方未列出的語言設定辨識引擎。"
-                placeholder: "選擇語言"
-            manage_models:
-                label: "speech.cpp 模型"
-                desc: "可在模型分頁下載和刪除模型。"
-            no_supported_language: "沒有 speech.cpp 模型支援的語言"
-            device:
-                label: "speech.cpp 使用的處理裝置"
-                auto: "自動（有 GPU 時使用 GPU）"
-                cpu: "CPU"
+                cohere_q8: "{{count}} 種語言 · Q8_0 · VRAM 約 2.9GB"
+                cohere_q4k: "{{count}} 種語言 · Q4_K · VRAM 約 1.8GB"
+                cohere_nano: "Nano · {{count}} 種語言 · Q8_0 · VRAM 約 1.0GB"
             state:
-                label: "speech.cpp 狀態"
                 stopped: "已停止"
                 starting: "啟動中…（首次需要數十秒）"
                 ready: "可以使用"
@@ -379,6 +414,11 @@ config_page:
                 model_missing: "尚未下載模型"
                 start_failed: "無法啟動"
                 crashed: "已停止（正在使用所選引擎繼續）"
+        transcription_fallback_engine:
+            label: "備用引擎"
+            desc: "所選模型不支援目前語言時使用的引擎。"
+            none: "不使用（不辨識）"
+            local: "本機（{{model}}）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"
@@ -397,13 +437,14 @@ config_page:
         whisper_models: "語音辨識模型（Whisper）"
         speech_models: "speech.cpp 模型"
         ctranslate2_models: "翻譯模型（CTranslate2）"
+        offline_translation_models: "翻譯模型（離線）"
         in_use: "使用中"
         downloaded: "已下載"
         not_downloaded: "尚未下載"
         partially_downloaded: "已下載一部分"
         downloading: "下載中"
         downloading_model: "正在下載 {{model}} {{progress}}"
-        assigned_to: "已分配：{{languages}}"
+        assigned_to: "使用中：{{sides}}"
         download_other: "下載其他模型 →"
         no_models: "目前還沒有模型。"
         download_in_models: "前往模型分頁下載"
@@ -791,6 +832,7 @@ vr_panel:
         devices_unavailable: "沒有可用的處理裝置。請檢查電腦設定。"
         types_unavailable: "沒有可用的處理類型。請檢查所選裝置。"
         prepare_model: "尚未準備模型。請在電腦設定中下載。"
+        local_model: "{{side}}的模型"
         unavailable: "無法使用。請檢查電腦設定。"
         speaker_adjustments: "調整分段與最大等待訊息數"
         ui_log: "VR UI 記錄視窗"

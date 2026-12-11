@@ -302,7 +302,7 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
             continue;
         }
         // nothing to read (a silent loopback): wait here, not in a read that would not return
-        if detector.waiting() && capture.available() == 0 {
+        if detector.waiting() && capture.waiting_for_samples() {
             detector.cancel();
             std::thread::sleep(Duration::from_millis(10));
             if shared.stopped.load(Ordering::SeqCst) || !shared.boundary() {

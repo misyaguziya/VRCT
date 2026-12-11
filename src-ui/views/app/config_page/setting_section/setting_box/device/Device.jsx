@@ -1,6 +1,7 @@
 import { useI18n } from "@useI18n";
 import styles from "./Device.module.scss";
-import clsx from "clsx";
+import { useSpeakerSource } from "@logics_configs/config_page_setter/useSpeakerSource";
+import WarningSvg from "@images/warning.svg?react";
 import { useStore_IsBreakPoint } from "@store";
 import { ui_configs } from "@ui_configs";
 import {
@@ -158,23 +159,14 @@ const MicContainer = () => {
 
 const SpeakerContainer = () => {
     const { t } = useI18n();
+    const device = useDevice();
+    const source = useSpeakerSource(device, t);
     const {
-        currentEnableAutoSpeakerSelect,
-        toggleEnableAutoSpeakerSelect,
-        currentSpeakerDeviceList,
-        currentSelectedSpeakerDevice,
-        setSelectedSpeakerDevice,
         currentSpeakerVadFilter,
         toggleSpeakerVadFilter,
         currentEnableAutomaticSpeakerThreshold,
         toggleEnableAutomaticSpeakerThreshold,
-    } = useDevice();
-
-    const selectFunction = (selected_data) => {
-        setSelectedSpeakerDevice(selected_data.selected_id);
-    };
-
-    const is_disabled_selector = currentEnableAutoSpeakerSelect.data === true || currentEnableAutoSpeakerSelect.state === "pending";
+    } = device;
 
     const getSpeakerSensitivityMode = () => {
         if (currentSpeakerVadFilter.data === true) return "vad";
@@ -194,10 +186,6 @@ const SpeakerContainer = () => {
     };
 
     const { currentIsBreakPoint } = useStore_IsBreakPoint();
-    const device_container_class = clsx(styles.device_container, {
-        [styles.is_break_point]: currentIsBreakPoint.data,
-    });
-
     const speaker_sensitivity_mode = getSpeakerSensitivityMode();
     const speaker_sensitivity_variable = {
         data: speaker_sensitivity_mode,
@@ -207,24 +195,33 @@ const SpeakerContainer = () => {
     return (
         <div className={styles.speaker_container}>
             <SectionLabelComponent label={t("config_page.device.section_label_speaker")} />
-            <div className={device_container_class} data-setting-id="speaker_device">
-                <LabelComponent label={t("config_page.device.speaker_device.label")} />
-                <div className={styles.device_contents}>
-                    <SwitchBox
-                        secondary_label={t("config_page.device.label_auto_select")}
-                        variable={currentEnableAutoSpeakerSelect}
-                        toggleFunction={toggleEnableAutoSpeakerSelect}
-                    />
-                    <DropdownMenu
-                        dropdown_id="speaker_device"
-                        secondary_label={t("config_page.device.label_device")}
-                        label={t("config_page.device.speaker_device.label")}
-                        selected_id={currentSelectedSpeakerDevice.data}
-                        list={currentSpeakerDeviceList.data}
-                        selectFunction={selectFunction}
-                        state={currentSelectedSpeakerDevice.state}
-                        is_disabled={is_disabled_selector}
-                    />
+            <div className={styles.source} data-setting-id="speaker_device">
+                <div className={styles.source_row}>
+                    <LabelComponent label={source.sourceLabel} />
+                    <RadioButton name="speaker_source" label={source.sourceLabel}
+                        checked_variable={{ data: source.kind, state: source.busy ? "pending" : "ok" }}
+                        selectFunction={source.changeKind} options={source.kinds} column={currentIsBreakPoint.data} />
+                </div>
+                <div className={styles.target_row}>
+                    <LabelComponent label={source.targetLabel} />
+                    <div className={styles.target_detail}>
+                        <div className={styles.target_controls}>
+                            {!source.isApp && <SwitchBox secondary_label={t("config_page.device.label_auto_select")}
+                                title={source.autoHelp} variable={{ data: source.auto, state: source.busy ? "pending" : "ok" }}
+                                toggleFunction={source.toggleAuto} />}
+                            <div className={styles.target_select}>
+                                <DropdownMenu dropdown_id={`speaker_${source.kind}`} label={source.targetLabel}
+                                    selected_id={source.id} placeholder={source.value} list={source.options}
+                                    openListFunction={source.refresh} selectFunction={({ selected_id }) => source.select(selected_id)}
+                                    state={source.busy ? "pending" : "ok"} is_disabled={!source.isApp && source.auto} />
+                            </div>
+                        </div>
+                        {source.hint && <p role="status" className={styles.hint}>
+                            <WarningSvg aria-hidden="true" />{source.hint}
+                        </p>}
+                        {source.keep && <p className={styles.hint}>{source.keep}</p>}
+                        {!source.isApp && source.auto && <p className={styles.hint}>{source.autoHelp}</p>}
+                    </div>
                 </div>
             </div>
             <div className={styles.threshold_container} data-setting-id="speaker_dynamic_energy_threshold">

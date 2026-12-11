@@ -9,7 +9,7 @@
    "serialize": false,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "4.0.0-beta.1"
+   "default": "4.0.0-beta.2"
   },
   {
    "name": "PATH_LOCAL",
@@ -214,11 +214,14 @@
    "mutable_tracking": false,
    "default": [
     "haas-ja-v1.0",
-    "qwen3-asr-1.7b"
+    "qwen3-asr-1.7b",
+    "cohere-transcribe-2.0",
+    "cohere-transcribe-2.0-q4k",
+    "cohere-transcribe-2.0-nano"
    ]
   },
   {
-   "name": "SELECTABLE_SPEECH_DEVICE_LIST",
+   "name": "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
    "kind": "managed",
    "type": null,
    "allowed": null,
@@ -227,8 +230,8 @@
    "immediate_save": false,
    "mutable_tracking": false,
    "default": [
-    "auto",
-    "cpu"
+    "hy-mt3-1.8b",
+    "plamo-3-translate-0.8b"
    ]
   },
   {
@@ -493,7 +496,26 @@
    "mutable_tracking": true,
    "default": {
     "haas-ja-v1.0": false,
-    "qwen3-asr-1.7b": false
+    "qwen3-asr-1.7b": false,
+    "cohere-transcribe-2.0": false,
+    "cohere-transcribe-2.0-q4k": false,
+    "cohere-transcribe-2.0-nano": false
+   }
+  },
+  {
+   "name": "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
+   "kind": "managed",
+   "type": [
+    "dict"
+   ],
+   "allowed": null,
+   "readonly": false,
+   "serialize": false,
+   "immediate_save": false,
+   "mutable_tracking": true,
+   "default": {
+    "hy-mt3-1.8b": false,
+    "plamo-3-translate-0.8b": false
    }
   },
   {
@@ -1737,7 +1759,20 @@
    "default": "1"
   },
   {
-   "name": "SELECTED_TRANSCRIPTION_ENGINE",
+   "name": "MIC_TRANSCRIPTION_ENGINE",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": "callable",
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": "Google"
+  },
+  {
+   "name": "SPEAKER_TRANSCRIPTION_ENGINE",
    "kind": "managed",
    "type": [
     "str"
@@ -1776,6 +1811,19 @@
    "default": "nllb-200-distilled-600M-ct2-int8"
   },
   {
+   "name": "SELECTED_LLAMA_MODEL",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": "callable",
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": ""
+  },
+  {
    "name": "WHISPER_WEIGHT_TYPE",
    "kind": "managed",
    "type": [
@@ -1789,15 +1837,7 @@
    "default": "base"
   },
   {
-   "name": "SPEECH_LANGUAGE_MODELS",
-   "kind": "validated",
-   "validator": "_speech_language_models_validator",
-   "serialize": true,
-   "immediate_save": false,
-   "default": {}
-  },
-  {
-   "name": "SELECTED_SPEECH_DEVICE",
+   "name": "MIC_SPEECH_MODEL",
    "kind": "managed",
    "type": [
     "str"
@@ -1807,7 +1847,33 @@
    "serialize": true,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "auto"
+   "default": ""
+  },
+  {
+   "name": "SPEAKER_SPEECH_MODEL",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": "callable",
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": ""
+  },
+  {
+   "name": "TRANSCRIPTION_FALLBACK_ENGINE",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": "callable",
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": "Whisper"
   },
   {
    "name": "SELECTED_PLAMO_MODEL",
@@ -2140,6 +2206,14 @@
    "serialize": true,
    "immediate_save": false,
    "env": true
+  },
+  {
+   "name": "SPEAKER_SOURCE_MEMORY",
+   "kind": "validated",
+   "validator": "_speaker_source_memory_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": { "app": "", "device": "", "auto": true }
   },
   {
    "name": "SELECTED_TRANSLATION_COMPUTE_DEVICE",
@@ -2564,12 +2638,15 @@
   "OBS_BROWSER_SOURCE_FONT_OUTLINE_COLOR",
   "ENABLE_TELEMETRY",
   "SELECTED_TAB_NO",
-  "SELECTED_TRANSCRIPTION_ENGINE",
+  "MIC_TRANSCRIPTION_ENGINE",
+  "SPEAKER_TRANSCRIPTION_ENGINE",
   "SELECTED_RELEASE_CHANNEL",
   "CTRANSLATE2_WEIGHT_TYPE",
+  "SELECTED_LLAMA_MODEL",
   "WHISPER_WEIGHT_TYPE",
-  "SPEECH_LANGUAGE_MODELS",
-  "SELECTED_SPEECH_DEVICE",
+  "MIC_SPEECH_MODEL",
+  "SPEAKER_SPEECH_MODEL",
+  "TRANSCRIPTION_FALLBACK_ENGINE",
   "SELECTED_PLAMO_MODEL",
   "SELECTED_GEMINI_MODEL",
   "SELECTED_OPENAI_MODEL",
@@ -2593,6 +2670,7 @@
   "SELECTED_MIC_HOST",
   "SELECTED_MIC_DEVICE",
   "SELECTED_SPEAKER_DEVICE",
+  "SPEAKER_SOURCE_MEMORY",
   "SELECTED_TRANSLATION_COMPUTE_DEVICE",
   "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE",
   "ENABLE_CLIPBOARD",

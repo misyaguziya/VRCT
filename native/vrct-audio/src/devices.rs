@@ -12,6 +12,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const LOOPBACK_SUFFIX: &str = " [Loopback]";
+pub const APPLICATION_SUFFIX: &str = " [Application]";
+mod application;
+pub use application::list_apps;
+
+pub fn application_exe(name: &str) -> Option<&str> {
+    name.strip_suffix(APPLICATION_SUFFIX).filter(|exe| !exe.is_empty() && !exe.contains(['/', '\\']))
+}
+
 /// What a capture keeps when nobody reads (older samples are dropped)
 const MAX_BUFFERED_SECONDS: usize = 10;
 
@@ -27,6 +35,7 @@ pub struct DeviceInfo {
 pub struct Devices {
     pub inputs: Vec<DeviceInfo>,
     pub loopbacks: Vec<DeviceInfo>,
+    pub apps: Vec<DeviceInfo>,
     pub default_input: Option<String>,
     /// The loopback of the default output
     pub default_loopback: Option<String>,
@@ -50,6 +59,7 @@ pub fn list() -> Result<Devices, String> {
     Ok(Devices {
         inputs,
         loopbacks,
+        apps: list_apps().unwrap_or_default(),
         default_input: host.default_input_device().and_then(|d| d.name().ok()),
         default_loopback: host.default_output_device().and_then(|d| d.name().ok()).map(|n| format!("{n}{LOOPBACK_SUFFIX}")),
     })
@@ -95,7 +105,7 @@ fn push_frames<T: Copy>(data: &[T], channels: usize, mono: bool, to_f32: impl Fn
 }
 
 impl Capture {
-    /// Opens `name` (an input, or "<output> [Loopback]"); None is the default input
+    /// Opens a microphone, output loopback, or application process tree. None is the default input.
     pub fn open(name: Option<&str>) -> Result<Self, String> {
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
@@ -104,6 +114,14 @@ impl Capture {
         let s = shared.clone();
         // the stream lives on its own thread (a cpal stream is not to be moved between threads)
         let thread = std::thread::Builder::new().name("audio-capture".into()).spawn(move || {
+            if let Some(exe) = name.as_deref().and_then(application_exe) {
+                let _ = ready_tx.send(Ok((application::RATE, application::CHANNELS)));
+                if let Err(e) = application::capture(exe, &s) {
+                    s.0.lock().unwrap().error = Some(e);
+                    s.1.notify_all();
+                }
+                return;
+            }
             let opened = (|| -> Result<(cpal::Stream, u32, u16), String> {
                 let (device, loopback) = match &name {
                     Some(n) => find(n)?,
@@ -192,6 +210,12 @@ impl Capture {
     /// Frames that can be read without waiting (get_read_available)
     pub fn available(&self) -> usize {
         self.shared.0.lock().unwrap().samples.len() / self.channels as usize
+    }
+
+    /// A live stream with no frames yet. A failed or stopped stream is ready to report its read error.
+    pub fn waiting_for_samples(&self) -> bool {
+        let shared = self.shared.0.lock().unwrap();
+        shared.samples.is_empty() && shared.error.is_none() && !shared.stopped
     }
 
     /// Ends reads in progress and later ones (stop_stream)

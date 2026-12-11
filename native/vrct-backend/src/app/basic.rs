@@ -205,8 +205,11 @@ pub fn set_selected_release_channel(app: &App, data: Data) -> Result<Reply> {
     validated(app, "SELECTED_RELEASE_CHANNEL", json!(py_str(&data_or_null(data))))
 }
 
+/// The Whisper weight (local transcription's model of the sides on "") and the routes that name it
 pub fn set_whisper_weight_type(app: &App, data: Data) -> Result<Reply> {
-    validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))
+    let reply = validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))?;
+    super::speech::publish_routes(app);
+    Ok(reply)
 }
 
 pub fn set_selected_transcription_compute_type(app: &App, data: Data) -> Result<Reply> {
@@ -229,7 +232,12 @@ fn translator_setting(app: &App, name: &str, data: Data) -> Result<Reply> {
 }
 
 pub fn set_ctranslate2_weight_type(app: &App, data: Data) -> Result<Reply> {
-    translator_setting(app, "CTRANSLATE2_WEIGHT_TYPE", data)
+    let before = app.config.get("CTRANSLATE2_WEIGHT_TYPE");
+    let reply = translator_setting(app, "CTRANSLATE2_WEIGHT_TYPE", data)?;
+    if before != reply.result {
+        super::engines::offline_model_changed(app)?;
+    }
+    Ok(reply)
 }
 
 pub fn set_selected_translation_compute_type(app: &App, data: Data) -> Result<Reply> {
@@ -248,13 +256,21 @@ fn compute_device(app: &App, device: &str, kind: &str, data: Data) -> Result<Rep
 }
 
 pub fn set_selected_translation_compute_device(app: &App, data: Data) -> Result<Reply> {
-    let reply = compute_device(app, "setSelectedTranslationComputeDevice", "TRANSLATION", data)?;
+    let (reply, _) = super::llama::update_selection(app, "SELECTED_TRANSLATION_COMPUTE_DEVICE", || {
+        compute_device(app, "setSelectedTranslationComputeDevice", "TRANSLATION", data)
+    })?;
     app.model.translator_changed.store(true, Ordering::SeqCst);
     Ok(reply)
 }
 
+/// Whisper's device, and speech.cpp's with it (its servers start again on the next need when it changed)
 pub fn set_selected_transcription_compute_device(app: &App, data: Data) -> Result<Reply> {
-    compute_device(app, "setSelectedTranscriptionComputeDevice", "TRANSCRIPTION", data)
+    let before = super::speech::server_device(app);
+    let reply = compute_device(app, "setSelectedTranscriptionComputeDevice", "TRANSCRIPTION", data)?;
+    if super::speech::server_device(app) != before {
+        app.speech.stop(app);
+    }
+    Ok(reply)
 }
 
 pub fn get_selectable_whisper_weight_type_dict(app: &App, _: Data) -> Result<Reply> {

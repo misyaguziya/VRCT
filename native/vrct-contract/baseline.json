@@ -83,6 +83,24 @@
       "pushes": false
     },
     {
+      "name": "get mic_transcription_engine",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speaker_transcription_engine",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
       "name": "get groq_whisper_auth_key",
       "endpoint": "/get/data/groq_whisper_auth_key",
       "data": null,
@@ -911,8 +929,8 @@
       "pushes": false
     },
     {
-      "name": "get speech_language_models",
-      "endpoint": "/get/data/speech_language_models",
+      "name": "get mic_speech_model",
+      "endpoint": "/get/data/mic_speech_model",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -920,8 +938,26 @@
       "pushes": false
     },
     {
-      "name": "get selectable_speech_language_models",
-      "endpoint": "/get/data/selectable_speech_language_models",
+      "name": "get speaker_speech_model",
+      "endpoint": "/get/data/speaker_speech_model",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get transcription_fallback_engine",
+      "endpoint": "/get/data/transcription_fallback_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get transcription_routes",
+      "endpoint": "/get/data/transcription_routes",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -931,24 +967,6 @@
     {
       "name": "get speech_server_state",
       "endpoint": "/get/data/speech_server_state",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selectable_speech_device_list",
-      "endpoint": "/get/data/selectable_speech_device_list",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selected_speech_device",
-      "endpoint": "/get/data/selected_speech_device",
       "data": null,
       "raw_data": null,
       "rule": "exact",
@@ -2677,41 +2695,44 @@
       "pushes": false
     },
     {
-      "name": "set speech_language_models",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "name": "set mic_speech_model",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set mic_speech_model not a speech model",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "base",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models not a speech model",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "base"
-      },
+      "name": "set speaker_speech_model",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "qwen3-asr-1.7b",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "English": "haas-ja-v1.0"
-      },
+      "name": "transcription_routes with both models (mic: Japanese on Haas-ja, speaker: English on Qwen3)",
+      "endpoint": "/get/data/transcription_routes",
+      "data": null,
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set speech_language_models not an object",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "set speaker_speech_model the microphone's (Haas-ja does not recognize English: the fallback)",
+      "endpoint": "/set/data/speaker_speech_model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
       "rule": "exact",
@@ -2719,36 +2740,54 @@
       "pushes": false
     },
     {
-      "name": "set speech_language_models back",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {},
+      "name": "transcription_routes with the speaker on the fallback",
+      "endpoint": "/get/data/transcription_routes",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set transcription_fallback_engine none",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set transcription_fallback_engine Deepgram is refused",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "Deepgram",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set selected_speech_device",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "cpu",
+      "name": "set transcription_fallback_engine back",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "data": "Whisper",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set selected_speech_device not a device",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "gpu",
+      "name": "set mic_speech_model back",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "set selected_speech_device back",
-      "endpoint": "/set/data/selected_speech_device",
-      "data": "auto",
+      "name": "set speaker_speech_model back",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -3166,6 +3205,51 @@
     {
       "name": "set transcription engine Whisper",
       "endpoint": "/set/data/selected_transcription_engine",
+      "data": "Whisper",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "both sides follow the one engine (mic)",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "both sides follow the one engine (speaker)",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "set speaker transcription engine Google (offline: not selectable)",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "data": "Google",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": true
+    },
+    {
+      "name": "set speaker transcription engine not an engine",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "data": "NoSuchEngine",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": 500,
+      "pushes": false
+    },
+    {
+      "name": "set mic transcription engine Whisper",
+      "endpoint": "/set/data/mic_transcription_engine",
       "data": "Whisper",
       "raw_data": null,
       "rule": "exact",
@@ -4128,18 +4212,25 @@
       "pushes": false
     },
     {
-      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "name": "both sides on local transcription (the delete below must be refused)",
+      "endpoint": "/set/data/selected_transcription_engine",
+      "data": "Whisper",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "delete model: the speech.cpp model a language is mapped to",
+      "name": "the microphone uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model the microphone uses",
       "endpoint": "/delete/data/model",
       "data": "haas-ja-v1.0",
       "raw_data": null,
@@ -4148,9 +4239,36 @@
       "pushes": false
     },
     {
-      "name": "empty speech_language_models again",
-      "endpoint": "/set/data/speech_language_models",
-      "data": {},
+      "name": "the microphone back to the Whisper weight",
+      "endpoint": "/set/data/mic_speech_model",
+      "data": "",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "the speaker uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "delete model: the speech.cpp model the speaker uses",
+      "endpoint": "/delete/data/model",
+      "data": "haas-ja-v1.0",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "the speaker back to the Whisper weight",
+      "endpoint": "/set/data/speaker_speech_model",
+      "data": "",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4198,6 +4316,186 @@
       "data": "https://huggingface.co",
       "raw_data": null,
       "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_llama_weight_type_dict",
+      "endpoint": "/get/data/selectable_llama_weight_type_dict",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selectable_llama_models",
+      "endpoint": "/get/data/selectable_llama_models",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get selected_llama_model",
+      "endpoint": "/get/data/selected_llama_model",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get llama_server_state",
+      "endpoint": "/get/data/llama_server_state",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "select the local GGUF with translation off",
+      "endpoint": "/set/data/selected_llama_model",
+      "data": "hy-mt3-1.8b",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "enable GGUF translation without loading CTranslate2",
+      "endpoint": "/set/enable/translation",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "disable translation with the GGUF still selected",
+      "endpoint": "/set/disable/translation",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore the CTranslate2 selection",
+      "endpoint": "/set/data/selected_llama_model",
+      "data": "",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "clearing the GGUF stops its server",
+      "endpoint": "/get/data/llama_server_state",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get speaker source memory",
+      "endpoint": "/get/data/speaker_source",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "select missing speaker application",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "app",
+        "target": "Contract.exe [Application]"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get active speaker application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get automatic following while capturing app",
+      "endpoint": "/get/data/auto_speaker_select",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore playback source and automatic following",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "device"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get automatic following after restoring playback",
+      "endpoint": "/get/data/auto_speaker_select",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "restore remembered application",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "app"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get restored application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "leave contract on playback",
+      "endpoint": "/set/data/speaker_source",
+      "data": {
+        "kind": "device"
+      },
+      "raw_data": null,
+      "rule": "shape",
+      "expect_status": null,
+      "pushes": false
+    },
+    {
+      "name": "get restored playback device",
+      "endpoint": "/get/data/selected_speaker_device",
+      "data": null,
+      "raw_data": null,
+      "rule": "shape",
       "expect_status": null,
       "pushes": false
     }
@@ -4835,6 +5133,8 @@
       "Whisper"
     ],
     "/get/data/selected_transcription_engine": "Whisper",
+    "/get/data/mic_transcription_engine": "Whisper",
+    "/get/data/speaker_transcription_engine": "Whisper",
     "/get/data/groq_whisper_auth_key": null,
     "/get/data/selectable_groq_whisper_model_list": [],
     "/get/data/selected_groq_whisper_model": null,
@@ -4995,107 +5295,49 @@
     "/get/data/selected_whisper_weight_type": "base",
     "/get/data/selectable_speech_weight_type_dict": {
       "haas-ja-v1.0": false,
-      "qwen3-asr-1.7b": false
+      "qwen3-asr-1.7b": false,
+      "cohere-transcribe-2.0": false,
+      "cohere-transcribe-2.0-q4k": false,
+      "cohere-transcribe-2.0-nano": false
     },
     "/get/data/selected_transcription_compute_type": "auto",
-    "/get/data/speech_language_models": {},
-    "/get/data/selectable_speech_language_models": {
-      "Japanese": [
-        "haas-ja-v1.0",
-        "qwen3-asr-1.7b"
-      ],
-      "Arabic": [
-        "qwen3-asr-1.7b"
-      ],
-      "Chinese Simplified": [
-        "qwen3-asr-1.7b"
-      ],
-      "Czech": [
-        "qwen3-asr-1.7b"
-      ],
-      "Danish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Dutch": [
-        "qwen3-asr-1.7b"
-      ],
-      "English": [
-        "qwen3-asr-1.7b"
-      ],
-      "Finnish": [
-        "qwen3-asr-1.7b"
-      ],
-      "French": [
-        "qwen3-asr-1.7b"
-      ],
-      "German": [
-        "qwen3-asr-1.7b"
-      ],
-      "Greek": [
-        "qwen3-asr-1.7b"
-      ],
-      "Hindi": [
-        "qwen3-asr-1.7b"
-      ],
-      "Hungarian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Indonesian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Italian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Korean": [
-        "qwen3-asr-1.7b"
-      ],
-      "Macedonian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Malay": [
-        "qwen3-asr-1.7b"
-      ],
-      "Persian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Polish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Portuguese": [
-        "qwen3-asr-1.7b"
-      ],
-      "Romanian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Russian": [
-        "qwen3-asr-1.7b"
-      ],
-      "Spanish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Swedish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Thai": [
-        "qwen3-asr-1.7b"
-      ],
-      "Turkish": [
-        "qwen3-asr-1.7b"
-      ],
-      "Vietnamese": [
-        "qwen3-asr-1.7b"
-      ]
+    "/get/data/mic_speech_model": "",
+    "/get/data/speaker_speech_model": "",
+    "/get/data/transcription_fallback_engine": "Whisper",
+    "/get/data/transcription_routes": {
+      "mic": {
+        "engine": "",
+        "model": "",
+        "language": null,
+        "route": "",
+        "fallback": null
+      },
+      "speaker": {
+        "engine": "",
+        "model": "",
+        "language": null,
+        "route": "",
+        "fallback": null
+      }
     },
     "/get/data/speech_server_state": {
       "state": "stopped",
       "reason": null,
       "models": {}
     },
-    "/get/data/selectable_speech_device_list": [
-      "auto",
-      "cpu"
+    "/get/data/selectable_llama_models": [
+      "hy-mt3-1.8b",
+      "plamo-3-translate-0.8b"
     ],
-    "/get/data/selected_speech_device": "auto",
+    "/get/data/selectable_llama_weight_type_dict": {
+      "hy-mt3-1.8b": false,
+      "plamo-3-translate-0.8b": false
+    },
+    "/get/data/selected_llama_model": "",
+    "/get/data/llama_server_state": {
+      "state": "stopped",
+      "reason": null
+    },
     "/get/data/model_catalog": [
       {
         "id": "tiny",
@@ -5241,6 +5483,89 @@
           "Turkish",
           "Vietnamese"
         ]
+      },
+      {
+        "id": "cohere-transcribe-2.0",
+        "family": "speech",
+        "size": 2294619296,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+        "languages": [
+          "Arabic",
+          "German",
+          "Greek",
+          "English",
+          "Spanish",
+          "French",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Dutch",
+          "Polish",
+          "Portuguese",
+          "Vietnamese",
+          "Chinese Simplified"
+        ]
+      },
+      {
+        "id": "cohere-transcribe-2.0-q4k",
+        "family": "speech",
+        "size": 1223161888,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+        "languages": [
+          "Arabic",
+          "German",
+          "Greek",
+          "English",
+          "Spanish",
+          "French",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Dutch",
+          "Polish",
+          "Portuguese",
+          "Vietnamese",
+          "Chinese Simplified"
+        ]
+      },
+      {
+        "id": "cohere-transcribe-2.0-nano",
+        "family": "speech",
+        "size": 493259520,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+        "languages": [
+          "Arabic",
+          "German",
+          "Greek",
+          "English",
+          "Spanish",
+          "French",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Dutch",
+          "Polish",
+          "Portuguese",
+          "Vietnamese",
+          "Chinese Simplified"
+        ]
+      },
+      {
+        "id": "hy-mt3-1.8b",
+        "family": "llama",
+        "size": 1348432160,
+        "license": "Apache-2.0",
+        "repo": "tencent/Hy-MT3-1.8B-GGUF"
+      },
+      {
+        "id": "plamo-3-translate-0.8b",
+        "family": "llama",
+        "size": 573126848,
+        "license": "PLaMo Community License",
+        "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
       }
     ],
     "/get/data/model_list": [
@@ -5453,7 +5778,12 @@
     "/get/data/keyboard_shortcut": "off",
     "/get/data/installed_edition": "cpu",
     "/get/data/transcription_hint_words": [],
-    "/get/data/keyboard_trigger_depth": 0
+    "/get/data/keyboard_trigger_depth": 0,
+    "/get/data/speaker_source": {
+      "app": "",
+      "device": "",
+      "auto": false
+    }
   },
   "init_ms": 0,
   "answers": [
@@ -6162,6 +6492,24 @@
       "ms": 0
     },
     {
+      "name": "get mic_transcription_engine",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speaker_transcription_engine",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
       "name": "get groq_whisper_auth_key",
       "endpoint": "/get/data/groq_whisper_auth_key",
       "status": 200,
@@ -6303,7 +6651,7 @@
       "name": "get available_releases",
       "endpoint": "/get/data/available_releases",
       "status": 200,
-      "result": [],
+      "result": null,
       "pushes": [
         "/run/software_update_info"
       ],
@@ -7055,111 +7403,61 @@
       "status": 200,
       "result": {
         "haas-ja-v1.0": false,
-        "qwen3-asr-1.7b": false
+        "qwen3-asr-1.7b": false,
+        "cohere-transcribe-2.0": false,
+        "cohere-transcribe-2.0-q4k": false,
+        "cohere-transcribe-2.0-nano": false
       },
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "get speech_language_models",
-      "endpoint": "/get/data/speech_language_models",
+      "name": "get mic_speech_model",
+      "endpoint": "/get/data/mic_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "get selectable_speech_language_models",
-      "endpoint": "/get/data/selectable_speech_language_models",
+      "name": "get speaker_speech_model",
+      "endpoint": "/get/data/speaker_speech_model",
+      "status": 200,
+      "result": "",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get transcription_fallback_engine",
+      "endpoint": "/get/data/transcription_fallback_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get transcription_routes",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
       "result": {
-        "Japanese": [
-          "haas-ja-v1.0",
-          "qwen3-asr-1.7b"
-        ],
-        "Arabic": [
-          "qwen3-asr-1.7b"
-        ],
-        "Chinese Simplified": [
-          "qwen3-asr-1.7b"
-        ],
-        "Czech": [
-          "qwen3-asr-1.7b"
-        ],
-        "Danish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Dutch": [
-          "qwen3-asr-1.7b"
-        ],
-        "English": [
-          "qwen3-asr-1.7b"
-        ],
-        "Finnish": [
-          "qwen3-asr-1.7b"
-        ],
-        "French": [
-          "qwen3-asr-1.7b"
-        ],
-        "German": [
-          "qwen3-asr-1.7b"
-        ],
-        "Greek": [
-          "qwen3-asr-1.7b"
-        ],
-        "Hindi": [
-          "qwen3-asr-1.7b"
-        ],
-        "Hungarian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Indonesian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Italian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Korean": [
-          "qwen3-asr-1.7b"
-        ],
-        "Macedonian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Malay": [
-          "qwen3-asr-1.7b"
-        ],
-        "Persian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Polish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Portuguese": [
-          "qwen3-asr-1.7b"
-        ],
-        "Romanian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Russian": [
-          "qwen3-asr-1.7b"
-        ],
-        "Spanish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Swedish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Thai": [
-          "qwen3-asr-1.7b"
-        ],
-        "Turkish": [
-          "qwen3-asr-1.7b"
-        ],
-        "Vietnamese": [
-          "qwen3-asr-1.7b"
-        ]
+        "mic": {
+          "engine": "Whisper",
+          "model": "base",
+          "language": null,
+          "route": "engine",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "Whisper",
+          "model": "base",
+          "language": null,
+          "route": "engine",
+          "fallback": null
+        }
       },
       "pushes": [],
       "push_results": [],
@@ -7174,27 +7472,6 @@
         "reason": null,
         "models": {}
       },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selectable_speech_device_list",
-      "endpoint": "/get/data/selectable_speech_device_list",
-      "status": 200,
-      "result": [
-        "auto",
-        "cpu"
-      ],
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selected_speech_device",
-      "endpoint": "/get/data/selected_speech_device",
-      "status": 200,
-      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -9604,98 +9881,180 @@
       "ms": 0
     },
     {
-      "name": "set speech_language_models",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "set mic_speech_model",
+      "endpoint": "/set/data/mic_speech_model",
       "status": 200,
-      "result": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
+      ],
+      "push_results": [
+        {
+          "endpoint": "/run/speech_server_state",
+          "status": 200,
+          "result": {
+            "state": "stopped",
+            "reason": null,
+            "models": {
+              "haas-ja-v1.0": {
+                "state": "stopped",
+                "reason": null
+              }
+            }
+          }
+        },
+        {
+          "endpoint": "/run/transcription_routes",
+          "status": 200,
+          "result": {
+            "mic": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "Japanese",
+              "route": "speech",
+              "fallback": null
+            },
+            "speaker": {
+              "engine": "Whisper",
+              "model": "base",
+              "language": null,
+              "route": "engine",
+              "fallback": null
+            }
+          }
+        }
+      ],
+      "ms": 0
+    },
+    {
+      "name": "set mic_speech_model not a speech model",
+      "endpoint": "/set/data/mic_speech_model",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "base",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "qwen3-asr-1.7b",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set speech_language_models not a speech model",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "Japanese": "base"
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models a language the model does not recognize",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": {
-          "English": "haas-ja-v1.0"
-        },
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models not an object",
-      "endpoint": "/set/data/speech_language_models",
-      "status": 400,
-      "result": {
-        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
-        "message": "The provided value was rejected",
-        "data": "haas-ja-v1.0",
-        "details": {},
-        "category": "validation",
-        "severity": "warning"
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set speech_language_models back",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "transcription_routes with both models (mic: Japanese on Haas-ja, speaker: English on Qwen3)",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
-      "result": {},
+      "result": {
+        "mic": {
+          "engine": "Whisper",
+          "model": "haas-ja-v1.0",
+          "language": "Japanese",
+          "route": "speech",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "Whisper",
+          "model": "qwen3-asr-1.7b",
+          "language": "English",
+          "route": "speech",
+          "fallback": null
+        }
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model the microphone's (Haas-ja does not recognize English: the fallback)",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set selected_speech_device",
-      "endpoint": "/set/data/selected_speech_device",
+      "name": "transcription_routes with the speaker on the fallback",
+      "endpoint": "/get/data/transcription_routes",
       "status": 200,
-      "result": "cpu",
+      "result": {
+        "mic": {
+          "engine": "",
+          "model": "",
+          "language": "",
+          "route": "",
+          "fallback": null
+        },
+        "speaker": {
+          "engine": "",
+          "model": "",
+          "language": "",
+          "route": "",
+          "fallback": ""
+        }
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "set selected_speech_device not a device",
-      "endpoint": "/set/data/selected_speech_device",
+      "name": "set transcription_fallback_engine none",
+      "endpoint": "/set/data/transcription_fallback_engine",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/transcription_routes"
+      ],
+      "push_results": [
+        {
+          "endpoint": "/run/transcription_routes",
+          "status": 200,
+          "result": {
+            "mic": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "Japanese",
+              "route": "speech",
+              "fallback": null
+            },
+            "speaker": {
+              "engine": "Whisper",
+              "model": "haas-ja-v1.0",
+              "language": "English",
+              "route": "none",
+              "fallback": null
+            }
+          }
+        }
+      ],
+      "ms": 0
+    },
+    {
+      "name": "set transcription_fallback_engine Deepgram is refused",
+      "endpoint": "/set/data/transcription_fallback_engine",
       "status": 400,
       "result": {
         "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
         "message": "The provided value was rejected",
-        "data": "gpu",
+        "data": "Deepgram",
         "details": {},
         "category": "validation",
         "severity": "warning"
@@ -9705,11 +10064,36 @@
       "ms": 0
     },
     {
-      "name": "set selected_speech_device back",
-      "endpoint": "/set/data/selected_speech_device",
+      "name": "set transcription_fallback_engine back",
+      "endpoint": "/set/data/transcription_fallback_engine",
       "status": 200,
-      "result": "auto",
-      "pushes": [],
+      "result": "Whisper",
+      "pushes": [
+        "/run/transcription_routes"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set mic_speech_model back",
+      "endpoint": "/set/data/mic_speech_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/transcription_routes"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker_speech_model back",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -10238,6 +10622,51 @@
     {
       "name": "set transcription engine Whisper",
       "endpoint": "/set/data/selected_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "both sides follow the one engine (mic)",
+      "endpoint": "/get/data/mic_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "both sides follow the one engine (speaker)",
+      "endpoint": "/get/data/speaker_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker transcription engine Google (offline: not selectable)",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "status": 200,
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set speaker transcription engine not an engine",
+      "endpoint": "/set/data/speaker_transcription_engine",
+      "status": 500,
+      "result": "Internal error",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "set mic transcription engine Whisper",
+      "endpoint": "/set/data/mic_transcription_engine",
       "status": 200,
       "result": "Whisper",
       "pushes": [],
@@ -11567,27 +11996,33 @@
         }
       },
       "pushes": [
-        "/run/selected_translation_engines",
-        "/run/translation_engines",
+        "/run/mic_transcription_engine",
+        "/run/speaker_transcription_engine",
+        "/run/mic_speech_model",
+        "/run/speaker_speech_model",
         "/run/selected_translation_engines",
         "/run/translation_engines"
       ],
       "push_results": [
         {
-          "endpoint": "/run/selected_translation_engines",
+          "endpoint": "/run/mic_transcription_engine",
           "status": 200,
-          "result": {
-            "1": "CTranslate2",
-            "2": "CTranslate2",
-            "3": "CTranslate2"
-          }
+          "result": "Whisper"
         },
         {
-          "endpoint": "/run/translation_engines",
+          "endpoint": "/run/speaker_transcription_engine",
           "status": 200,
-          "result": [
-            "CTranslate2"
-          ]
+          "result": "Whisper"
+        },
+        {
+          "endpoint": "/run/mic_speech_model",
+          "status": 200,
+          "result": ""
+        },
+        {
+          "endpoint": "/run/speaker_speech_model",
+          "status": 200,
+          "result": ""
         },
         {
           "endpoint": "/run/selected_translation_engines",
@@ -12278,6 +12713,89 @@
             "Turkish",
             "Vietnamese"
           ]
+        },
+        {
+          "id": "cohere-transcribe-2.0",
+          "family": "speech",
+          "size": 2294619296,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+          "languages": [
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese Simplified"
+          ]
+        },
+        {
+          "id": "cohere-transcribe-2.0-q4k",
+          "family": "speech",
+          "size": 1223161888,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+          "languages": [
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese Simplified"
+          ]
+        },
+        {
+          "id": "cohere-transcribe-2.0-nano",
+          "family": "speech",
+          "size": 493259520,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+          "languages": [
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese Simplified"
+          ]
+        },
+        {
+          "id": "hy-mt3-1.8b",
+          "family": "llama",
+          "size": 1348432160,
+          "license": "Apache-2.0",
+          "repo": "tencent/Hy-MT3-1.8B-GGUF"
+        },
+        {
+          "id": "plamo-3-translate-0.8b",
+          "family": "llama",
+          "size": 573126848,
+          "license": "PLaMo Community License",
+          "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
         }
       ],
       "pushes": [],
@@ -12345,20 +12863,28 @@
       "ms": 0
     },
     {
-      "name": "map Japanese to the speech.cpp model (the delete below must be refused)",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "both sides on local transcription (the delete below must be refused)",
+      "endpoint": "/set/data/selected_transcription_engine",
       "status": 200,
-      "result": {
-        "Japanese": "haas-ja-v1.0"
-      },
+      "result": "Whisper",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "the microphone uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/mic_speech_model",
+      "status": 200,
+      "result": "haas-ja-v1.0",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "delete model: the speech.cpp model a language is mapped to",
+      "name": "delete model: the speech.cpp model the microphone uses",
       "endpoint": "/delete/data/model",
       "status": 400,
       "result": {
@@ -12374,12 +12900,53 @@
       "ms": 0
     },
     {
-      "name": "empty speech_language_models again",
-      "endpoint": "/set/data/speech_language_models",
+      "name": "the microphone back to the Whisper weight",
+      "endpoint": "/set/data/mic_speech_model",
       "status": 200,
-      "result": {},
+      "result": "",
       "pushes": [
-        "/run/speech_server_state"
+        "/run/speech_server_state",
+        "/run/transcription_routes"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "the speaker uses the speech.cpp model (the delete below must be refused)",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "haas-ja-v1.0",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "delete model: the speech.cpp model the speaker uses",
+      "endpoint": "/delete/data/model",
+      "status": 400,
+      "result": {
+        "error_code": "WEIGHT_IN_USE",
+        "message": "The model is selected or downloading",
+        "data": "haas-ja-v1.0",
+        "details": {},
+        "category": "weight",
+        "severity": "warning"
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "the speaker back to the Whisper weight",
+      "endpoint": "/set/data/speaker_speech_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/speech_server_state",
+        "/run/transcription_routes"
       ],
       "push_results": [],
       "ms": 0
@@ -12432,6 +12999,221 @@
       "endpoint": "/set/data/hf_endpoint",
       "status": 200,
       "result": "https://huggingface.co",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_llama_weight_type_dict",
+      "endpoint": "/get/data/selectable_llama_weight_type_dict",
+      "status": 200,
+      "result": {
+        "hy-mt3-1.8b": false,
+        "plamo-3-translate-0.8b": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selectable_llama_models",
+      "endpoint": "/get/data/selectable_llama_models",
+      "status": 200,
+      "result": [
+        "hy-mt3-1.8b",
+        "plamo-3-translate-0.8b"
+      ],
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get selected_llama_model",
+      "endpoint": "/get/data/selected_llama_model",
+      "status": 200,
+      "result": "",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get llama_server_state",
+      "endpoint": "/get/data/llama_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "select the local GGUF with translation off",
+      "endpoint": "/set/data/selected_llama_model",
+      "status": 200,
+      "result": "hy-mt3-1.8b",
+      "pushes": [
+        "/run/selected_translation_engines",
+        "/run/translation_engines",
+        "/run/selectable_language_list"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "enable GGUF translation without loading CTranslate2",
+      "endpoint": "/set/enable/translation",
+      "status": 200,
+      "result": true,
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/error_llama_server"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "disable translation with the GGUF still selected",
+      "endpoint": "/set/disable/translation",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore the CTranslate2 selection",
+      "endpoint": "/set/data/selected_llama_model",
+      "status": 200,
+      "result": "",
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/selected_translation_engines",
+        "/run/translation_engines",
+        "/run/selectable_language_list"
+      ],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "clearing the GGUF stops its server",
+      "endpoint": "/get/data/llama_server_state",
+      "status": 200,
+      "result": {
+        "state": "stopped",
+        "reason": null
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get speaker source memory",
+      "endpoint": "/get/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "select missing speaker application",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get active speaker application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "Contract.exe [Application]",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get automatic following while capturing app",
+      "endpoint": "/get/data/auto_speaker_select",
+      "status": 200,
+      "result": false,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore playback source and automatic following",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get automatic following after restoring playback",
+      "endpoint": "/get/data/auto_speaker_select",
+      "status": 200,
+      "result": true,
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "restore remembered application",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get restored application",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "Contract.exe [Application]",
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "leave contract on playback",
+      "endpoint": "/set/data/speaker_source",
+      "status": 200,
+      "result": {
+        "app": "",
+        "device": "",
+        "auto": false
+      },
+      "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "get restored playback device",
+      "endpoint": "/get/data/selected_speaker_device",
+      "status": 200,
+      "result": "",
       "pushes": [],
       "push_results": [],
       "ms": 0

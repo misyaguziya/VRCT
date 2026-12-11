@@ -86,7 +86,6 @@ VRCT 可以：
 
 ## 作者
 - [みしゃ(misyaguzi)](https://github.com/misyaguziya) (主要開發)
-- [しいな(Shiina_12siy)](https://twitter.com/Shiina_12siy) (UI/UX, UI 多語系支援)
 - [レラ](https://github.com/soumt-r) (技術支援)
 - [どね](https://twitter.com/done_vrc) (Logo 設計)
 

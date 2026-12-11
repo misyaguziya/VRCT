@@ -117,7 +117,9 @@ export const VrPanelSyncController = () => {
                 return;
             }
             asyncStdoutToPython(payload.path, payload.value, payload.languageRequest).then(sent => {
-                if (sent === false && isLanguageMutation(payload.path)) emitState(atomEntries());
+                if (sent === false && (isLanguageMutation(payload.path) || payload.path === "/set/data/speaker_source")) {
+                    emitState(atomEntries());
+                }
             }).catch(console.error);
         });
         const unlistenConfigPage = listen("vr-panel-config-page", ({ payload: is_opened }) => {

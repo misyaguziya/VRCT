@@ -1,7 +1,7 @@
 @import "@scss_mixins";
 
 .container {
-    height: 100%;
+    height: var(--main_page_topbar_height);
 }
 
 .button_wrapper {

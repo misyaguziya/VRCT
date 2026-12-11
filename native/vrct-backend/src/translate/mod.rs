@@ -3,6 +3,7 @@
 pub mod ctranslate2;
 pub mod deepl;
 pub mod llm;
+pub mod llamacpp;
 
 use crate::net::Http;
 use anyhow::{Context, Result};
@@ -160,11 +161,19 @@ impl Translator {
                 };
                 &self.languages[translator]
             }
-            "CTranslate2" => &self.languages[translator][crate::weights::languages_key(weight_type)],
+            "CTranslate2" => {
+                let (section, key) = crate::weights::offline_language_table(weight_type);
+                &self.languages[section][key]
+            }
             _ => &self.languages[translator],
         };
         let code = |side: &str, name: &str| table[side][name].as_str().map(String::from);
-        Some((code("source", source_language)?, code("target", target)?))
+        let target_table = if translator == "CTranslate2" && table.get("target_zh").is_some() && llamacpp::chinese_pair(source_language, target) {
+            "target_zh"
+        } else {
+            "target"
+        };
+        Some((code("source", source_language)?, code(target_table, target)?))
     }
 
     /// translate(translator_name, weight_type, source, target, target_country, message,

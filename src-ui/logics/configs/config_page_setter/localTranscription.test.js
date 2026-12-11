@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+    speechModelInfo, localModelName, sideModelId, sideModelSelection, localModelChoices, localModelSides, speechModelStatus,
+} from "./localTranscription.js";
+import { speech_weight_type_status } from "../../ui_configs.js";
+
+test("model info uses the known name and falls back to the id", () => {
+    assert.deepEqual(speechModelInfo("qwen3-asr-1.7b", 28), { name: "Qwen3-ASR 1.7B", trait: "multilingual", count: 28 });
+    assert.equal(speechModelInfo("haas-ja-v1.0", 1).trait, "ja_fast");
+    assert.deepEqual(speechModelInfo("new-model", 1), { name: "new-model", trait: null, count: 1 });
+    assert.equal(speechModelInfo("new-model", 5).trait, "multilingual");
+});
+
+test("Cohere models have distinct names, traits, and download sizes", () => {
+    assert.deepEqual([
+        speechModelInfo("cohere-transcribe-2.0", 14),
+        speechModelInfo("cohere-transcribe-2.0-q4k", 14),
+        speechModelInfo("cohere-transcribe-2.0-nano", 14),
+    ].map(({ name, trait }) => [name, trait]), [
+        ["Cohere Transcribe 2.0 Q8_0", "cohere_q8"],
+        ["Cohere Transcribe 2.0 Q4_K", "cohere_q4k"],
+        ["Cohere Transcribe 2.0 Nano Q8_0", "cohere_nano"],
+    ]);
+    const capacities = Object.fromEntries(speech_weight_type_status.map(({ id, capacity }) => [id, capacity]));
+    assert.deepEqual([
+        capacities["cohere-transcribe-2.0"],
+        capacities["cohere-transcribe-2.0-q4k"],
+        capacities["cohere-transcribe-2.0-nano"],
+    ], ["2.29GB", "1.22GB", "493MB"]);
+});
+
+test("a side's menu value and what choosing one writes", () => {
+    assert.equal(sideModelId("", "base"), "whisper:base");
+    assert.equal(sideModelId("haas-ja-v1.0", "base"), "haas-ja-v1.0");
+    assert.equal(sideModelId("", ""), "");
+    assert.deepEqual(sideModelSelection("whisper:small"), { speechModel: "", whisperWeight: "small" });
+    assert.deepEqual(sideModelSelection("haas-ja-v1.0"), { speechModel: "haas-ja-v1.0", whisperWeight: null });
+    assert.equal(localModelName("whisper:large-v3-turbo"), "Whisper large-v3-turbo");
+    assert.equal(localModelName("haas-ja-v1.0"), "Haas-ja v1.0");
+});
+
+test("choices: installed Whisper weights, then installed speech.cpp models; the current one kept", () => {
+    const whisper = [{ id: "tiny", is_downloaded: false }, { id: "base", is_downloaded: true }];
+    const speech = [{ id: "haas-ja-v1.0", is_downloaded: true }, { id: "qwen3-asr-1.7b", is_downloaded: false }];
+    assert.deepEqual(localModelChoices(whisper, speech, "whisper:base"), [
+        { id: "whisper:base", kind: "whisper" }, { id: "haas-ja-v1.0", kind: "speech" }]);
+    assert.deepEqual(localModelChoices(whisper, speech, "qwen3-asr-1.7b").at(-1), { id: "qwen3-asr-1.7b", kind: "speech", missing: true });
+    assert.deepEqual(localModelChoices([], [], "whisper:tiny"), [{ id: "whisper:tiny", kind: "whisper", missing: true }]);
+});
+
+test("the sides each local model is on, from the routes", () => {
+    const routes = {
+        mic: { engine: "Whisper", model: "haas-ja-v1.0", route: "speech" },
+        speaker: { engine: "Whisper", model: "base", route: "engine" },
+    };
+    assert.deepEqual(localModelSides(routes), { "haas-ja-v1.0": ["mic"], base: ["speaker"] });
+    assert.deepEqual(localModelSides({ ...routes, mic: { ...routes.mic, model: "base" } }), { base: ["mic", "speaker"] });
+    assert.deepEqual(localModelSides({ mic: { engine: "Google", model: "" } }), {});
+    assert.deepEqual(localModelSides(undefined), {});
+});
+
+test("a model's server state ignores stopped and absent data", () => {
+    const state = { state: "ready", reason: null, models: { m: { state: "starting", reason: null }, s: { state: "stopped", reason: null } } };
+    assert.deepEqual(speechModelStatus(state, "m"), { state: "starting", reason: null });
+    assert.equal(speechModelStatus(state, "s"), null);
+    assert.equal(speechModelStatus(state, undefined), null);
+    assert.equal(speechModelStatus({ state: "ready", reason: null }, "m"), null);
+});

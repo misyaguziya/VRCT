@@ -58,14 +58,17 @@ fn wait_download(rx: Option<mpsc::Receiver<Outcome>>, title: &str) -> (bool, boo
 /// The weights: downloaded when missing (online), then checked; a weight still missing is
 /// downloaded once more (not one whose download was cancelled). Returns (CTranslate2, Whisper) available.
 fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
+    let needs_ct2 = || app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
     let ct2_type = || app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
     let whisper_type = || app.config.get_str("WHISPER_WEIGHT_TYPE");
     let (mut ct2_pre, mut whisper_pre) = (None, None);
     let (mut ct2_cancelled, mut whisper_cancelled) = (false, false);
     if online {
         // the weight folders' names before v3.6 are not renamed any more (only v3.6.x is supported)
-        ipc::log("Download CTranslate2 Model Weight");
-        ct2_pre = Some(ctranslate2_weight_ok(app, &ct2_type()));
+        if needs_ct2() {
+            ipc::log("Download CTranslate2 Model Weight");
+            ct2_pre = Some(ctranslate2_weight_ok(app, &ct2_type()));
+        }
         let ct2_job = (ct2_pre == Some(false)).then(|| download_in_background(app, "ctranslate2", ct2_type()));
         ipc::log("Download Whisper Model Weight");
         whisper_pre = Some(whisper_weight_ok(app, &whisper_type()));
@@ -83,7 +86,7 @@ fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
         }
     }
     let (mut ct2, mut whisper) = std::thread::scope(|s| {
-        let c = s.spawn(|| ct2_pre == Some(true) || ctranslate2_weight_ok(app, &ct2_type()));
+        let c = s.spawn(|| needs_ct2() && (ct2_pre == Some(true) || ctranslate2_weight_ok(app, &ct2_type())));
         let w = s.spawn(|| whisper_pre == Some(true) || whisper_weight_ok(app, &whisper_type()));
         (c.join().unwrap_or(false), w.join().unwrap_or(false))
     });
@@ -91,7 +94,7 @@ fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
     // download_weight only answers Done (that one goes on and tells its end by push, and a cancel the
     // user asked for meanwhile stands: the retry does not take it back); never after a cancel
     if online && !(ct2 && whisper) {
-        if !ct2 && !ct2_cancelled {
+        if needs_ct2() && !ct2 && !ct2_cancelled {
             ipc::log("CTranslate2 weight unavailable after first download; retrying once");
             features::download_weight(app, "ctranslate2", &ct2_type(), true);
         }
@@ -100,7 +103,7 @@ fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
             features::download_weight(app, "whisper", &whisper_type(), true);
         }
         (ct2, whisper) = std::thread::scope(|s| {
-            let c = s.spawn(|| ct2 || ctranslate2_weight_ok(app, &ct2_type()));
+            let c = s.spawn(|| needs_ct2() && (ct2 || ctranslate2_weight_ok(app, &ct2_type())));
             let w = s.spawn(|| whisper || whisper_weight_ok(app, &whisper_type()));
             (c.join().unwrap_or(false), w.join().unwrap_or(false))
         });
@@ -162,7 +165,7 @@ fn check_translation_engine(app: &App, engine: &str, ct2: bool, online: bool) ->
         Ok(())
     };
     match engine {
-        "CTranslate2" => f.status = ct2,
+        "CTranslate2" => f.status = ct2 || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty(),
         "DeepL_API" => {
             if let Some(key) = key_of(app, "AUTH_KEYS", engine) {
                 // ponytail: under the translator's lock (one request), a client outside it if this slows the start
@@ -445,26 +448,41 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     // _bootstrapModel: the overlay's callbacks tell their state at once
     super::overlay::push_initial_state(app)?;
 
+    if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+        app.llama.prepare_translation(app, false)?;
+    }
     let online = connected_network(app);
     app.run(200, "connected_network", json!(online))?;
     ipc::log(format!("Connected Network: {}", if online { "True" } else { "False" }));
     progress(app, 1)?;
 
     let (ct2, whisper) = prepare_weights(app, online);
-    app.run(200, "enable_ai_models", json!(ct2 && whisper))?;
+    update_weight_dict(app, "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT", "", false, &|id| {
+        crate::weights::model(id).is_some_and(|m| features::gguf_model_ok(app, m))
+    });
+    let selected_llama = app.config.get_str("SELECTED_LLAMA_MODEL");
+    let llama_installed = app.config.get("SELECTABLE_LLAMA_WEIGHT_TYPE_DICT")[&selected_llama] == true;
+    let local_available = if selected_llama.is_empty() {
+        app.llama.prepare_translation(app, false)?;
+        ct2
+    } else {
+        llama_installed
+    };
+    app.run(200, "enable_ai_models", json!(local_available && whisper))?;
 
     init_translation_engines(app, ct2, online);
     init_transcription_engines(app, whisper, online);
     progress(app, 2)?;
 
     ipc::log("Set Translation Engine");
-    update_weight_dict(app, "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT", &app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"), ct2,
+    let checked_ct2 = if selected_llama.is_empty() { app.config.get_str("CTRANSLATE2_WEIGHT_TYPE") } else { String::new() };
+    update_weight_dict(app, "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT", &checked_ct2, ct2,
                        &|t| ctranslate2_weight_ok(app, t));
     update_translation_engine_and_engine_list(app)?;
     ipc::log("Set Transcription Engine");
     update_weight_dict(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), whisper,
                        &|t| whisper_weight_ok(app, t));
-    update_transcription_engine(app, None)?;
+    update_transcription_engine(app, &[])?;
     // speech.cpp models: only checked, never downloaded here
     update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 
@@ -595,6 +613,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     audio::shutdown(app);
+    app.llama.shutdown(app);
     app.speech.stop(app);
     stop_service(app, "OSC receive server", |a| a.model.osc.stop_receive());
     stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
@@ -611,6 +630,24 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_with_a_gguf_does_not_fetch_ct2() {
+        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = requests.clone();
+        let root = super::super::test_server(move |_| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (404, vec![])
+        });
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        app.config.set("SELECTED_LLAMA_MODEL", json!("hy-mt3-1.8b")).unwrap();
+        let whisper = app.config.env().path_local.join("weights/whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
+        std::fs::create_dir_all(&whisper).unwrap();
+        std::fs::write(whisper.join("model.bin"), b"test").unwrap();
+        crate::weights::write_verified(&whisper);
+        assert_eq!(prepare_weights(&app, true), (false, true));
+        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
 
     #[test]
     fn a_cancelled_download_is_not_tried_again_at_start_up() {

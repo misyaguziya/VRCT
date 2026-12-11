@@ -28,22 +28,44 @@ name = "delete model: the selected one"
 endpoint = "/delete/data/model"
 data = "nllb-200-distilled-600M-ct2-int8"
 
-# speech.cpp のモデルは SPEECH_LANGUAGE_MODELS が言語に割り当てている間だけ「使用中」。割り当てないと削除が
-# 通ってしまうので、必ず割り当ててから削除し (拒否される)、すぐ空に戻す。この間に空にするケースを入れないこと。
+# speech.cpp のモデルは、ローカル文字起こし (エンジン Whisper) の側が選んでいる間だけ「使用中」。使用中でないと
+# 削除が通ってしまう (重みは本物へのジャンクション) ので、必ず両側のエンジンを Whisper にしてモデルを選んでから
+# 削除し (拒否される)、すぐ戻す。この間にエンジンやモデルを変えるケースを入れないこと。
 [[case]]
-name = "map Japanese to the speech.cpp model (the delete below must be refused)"
-endpoint = "/set/data/speech_language_models"
-data = { Japanese = "haas-ja-v1.0" }
+name = "both sides on local transcription (the delete below must be refused)"
+endpoint = "/set/data/selected_transcription_engine"
+data = "Whisper"
 
 [[case]]
-name = "delete model: the speech.cpp model a language is mapped to"
+name = "the microphone uses the speech.cpp model (the delete below must be refused)"
+endpoint = "/set/data/mic_speech_model"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "delete model: the speech.cpp model the microphone uses"
 endpoint = "/delete/data/model"
 data = "haas-ja-v1.0"
 
 [[case]]
-name = "empty speech_language_models again"
-endpoint = "/set/data/speech_language_models"
-data = {}
+name = "the microphone back to the Whisper weight"
+endpoint = "/set/data/mic_speech_model"
+data = ""
+
+# スピーカーだけが使っていても「使用中」
+[[case]]
+name = "the speaker uses the speech.cpp model (the delete below must be refused)"
+endpoint = "/set/data/speaker_speech_model"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "delete model: the speech.cpp model the speaker uses"
+endpoint = "/delete/data/model"
+data = "haas-ja-v1.0"
+
+[[case]]
+name = "the speaker back to the Whisper weight"
+endpoint = "/set/data/speaker_speech_model"
+data = ""
 
 [[case]]
 name = "cancel weight download: none runs"
@@ -68,3 +90,42 @@ data = "http://hf-mirror.com"
 name = "set hf_endpoint back to the default"
 endpoint = "/set/data/hf_endpoint"
 data = "https://huggingface.co"
+
+[[case]]
+name = "get selectable_llama_weight_type_dict"
+endpoint = "/get/data/selectable_llama_weight_type_dict"
+rule = "shape"  # Which GGUF files have been downloaded varies by installation.
+
+[[case]]
+name = "get selectable_llama_models"
+endpoint = "/get/data/selectable_llama_models"
+
+[[case]]
+name = "get selected_llama_model"
+endpoint = "/get/data/selected_llama_model"
+
+[[case]]
+name = "get llama_server_state"
+endpoint = "/get/data/llama_server_state"
+
+[[case]]
+name = "select the local GGUF with translation off"
+endpoint = "/set/data/selected_llama_model"
+data = "hy-mt3-1.8b"
+
+[[case]]
+name = "enable GGUF translation without loading CTranslate2"
+endpoint = "/set/enable/translation"
+
+[[case]]
+name = "disable translation with the GGUF still selected"
+endpoint = "/set/disable/translation"
+
+[[case]]
+name = "restore the CTranslate2 selection"
+endpoint = "/set/data/selected_llama_model"
+data = ""
+
+[[case]]
+name = "clearing the GGUF stops its server"
+endpoint = "/get/data/llama_server_state"

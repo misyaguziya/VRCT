@@ -1,11 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
+import { useStore_SelectedConfigTabId } from "@store";
 
 import {
     useTranslation,
+    useModels,
+    useRefreshModelListOnOpen,
 
     useSaveButtonLogic,
 } from "@logics_configs";
+import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
+import {
+    PLAMO_LICENSE_URL, isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions,
+    offlineSelectedId, resolvePendingLlama,
+} from "@logics_configs/config_page_setter/offlineTranslation";
+import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 
 import styles from "./Translation.module.scss";
 
@@ -15,11 +25,14 @@ import {
     EntryWithSaveButtonContainer,
     DropdownMenuContainer,
     ConnectionCheckButtonContainer,
+    LabelOnlyContainer,
+    TemplatesContainerWrapper,
 } from "../_templates/Templates";
 
 import {
     RadioButton,
     SectionLabelComponent,
+    LabelComponent,
 } from "../_components";
 
 import { ComputeDevice } from "../_components/compute_device/ComputeDevice";
@@ -49,7 +62,7 @@ const AITranslation_Container = () => {
     return (
         <div>
             <SectionLabelComponent label={t("config_page.translation.section_label_ai_translation")} />
-            <CTranslate2WeightType_Box />
+            <OfflineModel_Box />
             <TranslationComputeDevice_Box />
         </div>
     );
@@ -102,19 +115,103 @@ const TranslationServices_Container = () => {
     );
 };
 
-const CTranslate2WeightType_Box = () => {
-    const { t } = useI18n();
-    const { currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType } = useTranslation();
+// llama.cpp model chosen before its download; outside the component so it survives a tab switch
+const pendingLlamaAtom = atom(null);
+// the last llama.cpp model whose download was started here, to show its error after the pending choice is dropped
+const failedLlamaAtom = atom(null);
+
+// One menu for offline translation (proposal A): llama.cpp models first, then the installed CTranslate2 models.
+const OfflineModel_Box = () => {
+    const { t, i18n } = useI18n();
+    const {
+        currentLlamaWeightTypeStatus, currentSelectedLlamaModel, setSelectedLlamaModel, currentLlamaServerState,
+        pendingLlamaWeightTypeStatus, downloadLlamaWeightTypeStatus,
+        currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType,
+    } = useTranslation();
+    const { catalog } = useModels();
+    const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    const [pending, setPending] = useAtom(pendingLlamaAtom);
+    const [failed, setFailed] = useAtom(failedLlamaAtom);
+    useRefreshModelListOnOpen();
+    const prefix = "config_page.translation.offline_model";
+
+    const llamaWeights = currentLlamaWeightTypeStatus.data;
+    const selectedLlama = currentSelectedLlamaModel.data ?? "";
+    const selectedCt2 = currentSelectedCTranslate2WeightType.data ?? "";
+    const choices = offlineModelChoices(llamaWeights, currentCTranslate2WeightTypeStatus.data, selectedCt2);
+
+    // Select a model chosen before its download once it has arrived.
+    useEffect(() => {
+        if (!pending) return;
+        const resolved = resolvePendingLlama(pending, llamaWeights);
+        if (resolved.select) setSelectedLlamaModel(resolved.select);
+        if (resolved.pending !== pending) setPending(resolved.pending);
+    }, [pending, llamaWeights]);
+
+    const size = id => {
+        const bytes = catalog.find(model => model.id === id)?.size;
+        return bytes ? formatModelSize(bytes, i18n.language) : (llamaWeights.find(w => w.id === id)?.capacity ?? "");
+    };
+    const label = ({ id, kind, group, status }) => {
+        const name = kind === "llama" ? offlineModelName(id) : id;
+        const base = `${name} ・ ${t(`${prefix}.groups.${group}`)}`;
+        if (status === "installed" || kind === "ct2") return base;
+        return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: size(id) });
+    };
+    const list = Object.fromEntries(choices.map(choice => [choice.id, label(choice)]));
+
+    const selectFunction = ({ selected_id }) => {
+        for (const action of offlineSelectActions(selected_id, choices, { selectedLlama, selectedCt2 })) {
+            if (action.type === "clear_pending") setPending(null);
+            if (action.type === "pending_llama") setPending(action.id);
+            if (action.type === "set_llama") setSelectedLlamaModel(action.id);
+            if (action.type === "set_ct2") setSelectedCTranslate2WeightType(action.id);
+            if (action.type === "download_llama") {
+                setFailed(action.id);
+                pendingLlamaWeightTypeStatus(action.id);
+                downloadLlamaWeightTypeStatus(action.id);
+            }
+        }
+    };
+
+    const detail = offlineModelDetail({ selectedLlama, pendingLlama: pending, failedLlama: failed, llamaWeights,
+        serverState: currentLlamaServerState.data });
+    const desc = [t(`${prefix}.desc`), detail && t(detail.key, detail.values)].filter(Boolean).join(" ・ ");
+    const shown = offlineSelectedId(selectedLlama, selectedCt2, pending);
+    const hasModels = choices.some(choice => choice.status === "installed");
 
     return (
-        <ModelSelectorContainer
-            label={t("config_page.translation.ctranslate2_weight_type.label")}
-            desc={t("config_page.translation.ctranslate2_weight_type.desc")}
-            dropdown_id="ctranslate2_weight_type"
-            weights={currentCTranslate2WeightTypeStatus.data}
-            selected={currentSelectedCTranslate2WeightType}
-            selectFunction={setSelectedCTranslate2WeightType}
-        />
+        <>
+            <DropdownMenuContainer
+                dropdown_id="offline_translation_model"
+                label={t(`${prefix}.label`)}
+                desc={desc}
+                placeholder={t("config_page.models.select_model")}
+                selected_id={list[shown] ? shown : ""}
+                list={list}
+                selectFunction={selectFunction}
+                state={currentSelectedLlamaModel.state === "pending" ? "pending" : currentSelectedCTranslate2WeightType.state}
+                remove_border_bottom={isPlamoModel(shown)}
+            />
+            {isPlamoModel(shown) && (
+                <LabelOnlyContainer
+                    setting_id="built_with_plamo"
+                    label="Built with PLaMo"
+                    desc={t(`${prefix}.plamo_desc`)}
+                    webpage_url={PLAMO_LICENSE_URL}
+                    open_webpage_label="PLaMo Community License"
+                />
+            )}
+            <TemplatesContainerWrapper setting_id="offline_translation_manage_models" label={t(`${prefix}.manage_models.label`)}>
+                <LabelComponent label={t(`${prefix}.manage_models.label`)} desc={t(`${prefix}.manage_models.desc`)} />
+                <div className={modelSelectorStyles.controls}>
+                    <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
+                        onClick={() => updateSelectedConfigTabId("models")}>
+                        {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
+                    </button>
+                </div>
+            </TemplatesContainerWrapper>
+        </>
     );
 };
 

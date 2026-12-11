@@ -232,12 +232,14 @@
 /* ===== Subsection head with inline refresh button ===== */
 .subsection_head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.2rem;
 
     > :first-child {
         flex-grow: 1;
-        min-width: 0;
+        min-width: min-content;
+        max-width: 100%;
     }
 }
 

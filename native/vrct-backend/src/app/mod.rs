@@ -8,6 +8,7 @@ mod engines;
 mod features;
 pub mod init;
 mod keyboard;
+mod llama;
 mod model;
 mod ocr;
 pub mod overlay;
@@ -35,9 +36,10 @@ pub mod handlers {
     pub use super::features::*;
     pub use super::init::shutdown;
     pub use super::keyboard::*;
+    pub use super::llama::{get_llama_server_state, set_selected_llama_model};
     pub use super::ocr::*;
     pub use super::overlay::*;
-    pub use super::speech::{get_selectable_speech_language_models, get_speech_server_state, set_selected_speech_device, set_speech_language_models};
+    pub use super::speech::{get_speech_server_state, get_transcription_routes, set_mic_speech_model, set_speaker_speech_model, set_transcription_fallback_engine};
     pub use super::pipeline::{send_message_box, set_enable_translation};
     pub use super::getters::*;
     pub use super::transcription_api::*;
@@ -51,6 +53,7 @@ pub struct App {
     pub audio: audio::Audio,
     /// The speech.cpp server for Japanese speech
     pub speech: speech::SpeechCpp,
+    pub(crate) llama: llama::LlamaCpp,
     me: Weak<App>,
 }
 
@@ -58,7 +61,7 @@ impl App {
     pub fn new(config: Config, model: Model) -> Arc<App> {
         Arc::new_cyclic(|me| {
             let _ = model.overlay_app.set(me.clone());
-            App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), me: me.clone() }
+            App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), llama: llama::LlamaCpp::default(), me: me.clone() }
         })
     }
 
@@ -104,17 +107,34 @@ pub(crate) fn test_app(osc_port: u16) -> Arc<App> {
 /// `test_app` with its HTTP (e.g. `Http::redirected` to `test_server`)
 #[cfg(test)]
 pub(crate) fn test_app_with(osc_port: u16, http: crate::net::Http) -> Arc<App> {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let cpu = serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]});
+    test_app_with_resources(osc_port, http, Resources { dir: data }, vec![cpu])
+}
+
+/// `test_app` on a PC with a GPU CT2 can use (CUDA)
+#[cfg(test)]
+pub(crate) fn test_app_with_gpu() -> Arc<App> {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let devices = vec![
+        serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]}),
+        serde_json::json!({"device": "cuda", "device_index": 1, "device_name": "test GPU", "compute_types": ["auto", "float32"]}),
+    ];
+    test_app_with_resources(9, crate::net::Http::local().unwrap(), Resources { dir: data }, devices)
+}
+
+#[cfg(test)]
+fn test_app_with_resources(osc_port: u16, http: crate::net::Http, resources: Resources, compute_devices: Vec<Value>) -> Arc<App> {
     use crate::config::{DeviceLists, Env};
     use serde_json::json;
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("vrct-app-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
-    let transcription_lang: Value = serde_json::from_slice(&std::fs::read(data.join("transcription_languages.json")).unwrap()).unwrap();
+    let transcription_lang: Value = serde_json::from_str(include_str!("../../../data/transcription_languages.json")).unwrap();
     let config = Config::new(Env {
         path_local: dir,
-        compute_devices: vec![json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]})],
+        compute_devices,
         default_mic: ("NoHost".into(), "NoDevice".into()),
         default_speaker: "NoDevice".into(),
         devices: Arc::new(DeviceLists::default),
@@ -122,7 +142,7 @@ pub(crate) fn test_app_with(osc_port: u16, http: crate::net::Http) -> Arc<App> {
         new_token: || "token".into(),
     });
     config.set("OSC_PORT", json!(osc_port)).unwrap();
-    let model = Model::new(http, Resources { dir: data }, transcription_lang, &config).unwrap();
+    let model = Model::new(http, resources, transcription_lang, &config).unwrap();
     App::new(config, model)
 }
 

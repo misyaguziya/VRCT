@@ -24,6 +24,7 @@
 
 .keyboard {
     position: relative;
+    container-type: inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -218,6 +219,8 @@
 }
 
 .keys {
+    // All five rows share a pitch, including the two parts of the JIS Enter key.
+    zoom: min(1, calc(100cqi / var(--layout_width)));
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -503,10 +506,14 @@
     top: 4px;
     bottom: 16px;
     right: 16px;
-    width: 560px;
+    width: min(560px, calc(100% - 32px));
     padding: 10px;
     box-sizing: border-box;
     .settings { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+}
+@container (max-width: 560px) {
+    .settings_menu .setting { height: auto; min-height: 44px; flex-shrink: 0; }
+    .settings_menu .slider { width: min(220px, 40%); }
 }
 .setting_sub { display: block; margin-top: 2px; font-size: 13px; color: var(--kb_text_dim, #c7c8cc); }
 .setting.is_off { opacity: 0.45; }
@@ -558,7 +565,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 44px;
+    min-height: 44px;
     padding: 0 10px 0 20px;
     border: 0;
     border-radius: 10px;
@@ -570,7 +577,7 @@
     cursor: pointer;
     &[data-vr-hover], &[data-vr-hover2] { background: var(--kb_pointed, #4f5257); box-shadow: inset 0 0 0 3px var(--primary_200_color); }
 }
-.fold_current { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--kb_text_dim, #c7c8cc); }
+.fold_current { max-width: 250px; overflow-wrap: anywhere; font-size: 16px; color: var(--kb_text_dim, #c7c8cc); }
 .fold_chevron { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--kb_text_dim, #c7c8cc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--motion_base) var(--ease_move); }
 .fold.is_open .fold_chevron { transform: rotate(180deg); }
 .fold_panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion_base) var(--ease_move); }
@@ -583,7 +590,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 44px;
+    min-height: 44px;
     padding: 0 12px;
     border: 0;
     border-radius: 8px;
@@ -594,7 +601,7 @@
     text-align: left;
     cursor: pointer;
     svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--primary_300_color); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
-    span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    span { min-width: 0; overflow-wrap: anywhere; }
     &[aria-selected="true"] { font-weight: 700; color: #ffffff; svg { opacity: 1; } }
     &[data-vr-hover], &[data-vr-hover2] { background: var(--kb_pointed, #4f5257); box-shadow: inset 0 0 0 3px var(--primary_200_color); }
     &:active { background: var(--primary_300_color); color: var(--dark_1000_color); }

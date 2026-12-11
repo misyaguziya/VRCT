@@ -32,6 +32,10 @@ impl Resources {
         self.dir.join("sudachi")
     }
 
+    pub fn llama_exe(&self) -> PathBuf {
+        self.dir.join("llama").join("llama-server.exe")
+    }
+
     /// The bundled speech.cpp server (speech.exe beside its speech.dll)
     pub fn speech_exe(&self) -> PathBuf {
         self.dir.join("speech").join("speech.exe")
@@ -123,8 +127,16 @@ impl Model {
 
     /// getTranslationLanguagesForEngine: the source languages (CTranslate2: of the weight type)
     pub fn translation_languages_for_engine(&self, config: &Config, engine: &str) -> Vec<String> {
-        let table = &self.translation_lang[engine];
-        let table = if engine == "CTranslate2" { &table[crate::weights::languages_key(&config.get_str("CTRANSLATE2_WEIGHT_TYPE"))] } else { table };
+        let table = if engine == "CTranslate2" {
+            let mut model = config.get_str("SELECTED_LLAMA_MODEL");
+            if model.is_empty() {
+                model = config.get_str("CTRANSLATE2_WEIGHT_TYPE");
+            }
+            let (section, key) = crate::weights::offline_language_table(&model);
+            &self.translation_lang[section][key]
+        } else {
+            &self.translation_lang[engine]
+        };
         table["source"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
     }
 
@@ -148,7 +160,7 @@ impl Model {
         })
     }
 
-    /// findTranslationEngines: the available engines (in languages.yml's order) speaking every
+    /// findTranslationEngines: the available engines (in the configured order) speaking every
     /// enabled language
     pub fn find_translation_engines(&self, config: &Config, source: &Value, target: &Value, status: &Value) -> Vec<String> {
         let enabled = |slots: &Value| -> Vec<String> {
@@ -156,11 +168,11 @@ impl Model {
                 .unwrap_or_default()
         };
         let (sources, targets) = (enabled(source), enabled(target));
-        let engines: Vec<String> = self.translation_lang.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-        engines.into_iter().filter(|engine| {
+        let engines = config.get("SELECTABLE_TRANSLATION_ENGINE_LIST");
+        engines.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|engine| {
             let languages = self.translation_languages_for_engine(config, engine);
-            sources.iter().chain(&targets).all(|l| languages.contains(l)) && status.get(engine) == Some(&json!(true))
-        }).collect()
+            sources.iter().chain(&targets).all(|l| languages.contains(l)) && status.get(*engine) == Some(&json!(true))
+        }).map(String::from).collect()
     }
 
     // ---------------------------------------------------------------- transcription languages
@@ -210,12 +222,13 @@ impl Model {
     }
 
     /// getListLanguageAndCountry: every language some translation engine and transcription know,
-    /// filtered by the transcription engine, sorted by language
+    /// filtered by the transcription engines (the microphone's and the speaker's), sorted by language
     pub fn list_language_and_country(&self, config: &Config) -> Value {
-        let engine = config.get_str("SELECTED_TRANSCRIPTION_ENGINE");
+        let transcription_engines = ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"].map(|key| config.get_str(key));
         let table = self.transcription_lang.table();
         let mut languages: Vec<String> = vec![];
-        for engine in self.translation_lang.as_object().into_iter().flat_map(|m| m.keys()) {
+        let engines = config.get("SELECTABLE_TRANSLATION_ENGINE_LIST");
+        for engine in engines.as_array().into_iter().flatten().filter_map(Value::as_str) {
             for language in self.translation_languages_for_engine(config, engine) {
                 if table.get(&language).is_some() && !languages.contains(&language) {
                     languages.push(language);
@@ -226,7 +239,7 @@ impl Model {
         let mut out = vec![];
         for language in languages {
             for country in table[&language].as_object().into_iter().flat_map(|c| c.keys()) {
-                if self.is_language_supported_by_transcription_engine(config, &engine, &language, country) {
+                if transcription_engines.iter().all(|engine| self.is_language_supported_by_transcription_engine(config, engine, &language, country)) {
                     out.push(json!({"language": language, "country": country}));
                 }
             }

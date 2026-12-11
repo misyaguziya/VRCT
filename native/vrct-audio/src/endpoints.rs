@@ -106,10 +106,10 @@ impl Selector {
 }
 
 /// COM for the calling thread (multithreaded apartment), undone on drop
-struct Com;
+pub(crate) struct Com;
 
 impl Com {
-    fn init() -> Result<Self, String> {
+    pub(crate) fn init() -> Result<Self, String> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(|e| e.to_string())?;
         Ok(Com)
     }

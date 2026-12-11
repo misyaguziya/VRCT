@@ -5,12 +5,11 @@
 }
 
 .dropdown_toggle_button {
-    display: block; // was a block <div>: keep its full width as a <button>
+    display: block;
     width: 100%;
     text-align: start;
     position: relative;
     background-color: var(--dark_950_color);
-    min-width: 20rem;
     padding: 0.8rem 1.4rem;
     cursor: pointer;
     border-radius: 0.4rem;
@@ -31,19 +30,20 @@
     }
 }
 
-.dropdown_selected_text {
+.dropdown_selected_text, .value_text {
     font-size: 1.4rem;
-    padding-right: 3.6rem; // room for arrow + breathing space
-    overflow: visible;
-    white-space: normal; // allow wrapping
-    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.dropdown_selected_text {
+    padding-right: 3.6rem;
 }
 
 .dropdown_content_wrapper {
     display: none;
     position: absolute;
-    right: 0;
-    min-width: 20rem;
+    inset-inline: 0;
     z-index: 1;
 
     &.open_below {
@@ -74,12 +74,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.1rem;
-    white-space: nowrap;
     max-height: 20rem;
     overflow-y: scroll;
 }
 
 .value_button {
+    flex: none;
     text-align: start;
     background-color: var(--dark_875_color);
     padding: 1.2rem;
@@ -101,10 +101,6 @@
             font-weight: bold;
         }
     }
-}
-
-.value_text {
-    font-size: 1.4rem;
 }
 
 .loader {

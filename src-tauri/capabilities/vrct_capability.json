@@ -22,6 +22,7 @@
         "global-shortcut:allow-unregister",
         "global-shortcut:allow-unregister-all",
 
+        "shell:allow-open",
         "shell:allow-stdin-write",
         {
             "identifier": "shell:allow-spawn",

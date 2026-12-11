@@ -9,7 +9,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use support::{compare_requests, Mock};
 use vrct_backend::net::Http;
-use vrct_backend::update::{channel_for_version, is_version_supported, Settings, Updater, Version};
+use vrct_backend::update::{channel_for_version, is_version_supported, reset_releases_cache, Settings, Updater, Version};
+
+/// The releases cache is process-wide: the tests that touch it run one at a time
+static CACHE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn native() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -22,6 +25,7 @@ fn make_setup(size: usize) -> Vec<u8> {
 
 #[test]
 fn update_matches_python() {
+    let _guard = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let data: Value = serde_json::from_slice(&std::fs::read(native().join("testdata/update/update.json")).unwrap()).unwrap();
     let setup = make_setup(data["setup_size"].as_u64().unwrap() as usize);
     let sha: String = Sha256::digest(&setup).iter().map(|b| format!("{b:02x}")).collect();
@@ -72,6 +76,8 @@ fn update_matches_python() {
             path_local: temp.clone(),
         };
         let _ = std::fs::remove_file(temp.join("VRCT_setup.exe"));
+        let _ = std::fs::remove_file(temp.join("releases_cache.json"));
+        reset_releases_cache(); // each step makes its own requests, as the Python ones did
         let updater = Updater { http: &http, settings, log: &|_| {} };
         let launched = RefCell::new(vec![]);
         let launch = |args: &[String], cwd: &Path| launched.borrow_mut().push(json!({"args": args, "cwd_is_local": cwd == temp.as_path()}));
@@ -79,7 +85,7 @@ fn update_matches_python() {
             let (update, version) = updater.check_software_updated();
             json!({"is_update_available": update, "new_version": version})
         } else if label == "list releases" {
-            json!(updater.list_available_releases().into_iter().map(|r| json!({"tag": r.tag, "version": r.version,
+            json!(updater.list_available_releases().unwrap().into_iter().map(|r| json!({"tag": r.tag, "version": r.version,
                 "is_prerelease": r.is_prerelease, "published_at": r.published_at})).collect::<Vec<_>>())
         } else {
             let mut words = label.split(' ').skip(1);
@@ -141,4 +147,74 @@ fn versions_before_3_6_0_are_not_supported() {
     for v in ["3.5.1", "3.5.1-beta.1", "3.5.9", "3.4.3", "not a version"] {
         assert!(!is_version_supported(v), "{v}");
     }
+}
+
+fn beta_updater<'a>(http: &'a Http, dir: &Path) -> Updater<'a> {
+    let settings = Settings { channel: "beta".into(), version: "3.6.0".into(), ui_language: "ja".into(), path_local: dir.to_path_buf() };
+    Updater { http, settings, log: &|_| {} }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vrct-update-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn releases_body() -> Vec<u8> {
+    serde_json::to_vec(&json!([
+        {"name": "3.6.1-beta.1", "tag_name": "v3.6.1-beta.1", "prerelease": true, "published_at": "2026-01-01T00:00:00Z"},
+        {"name": "3.6.0", "tag_name": "v3.6.0", "prerelease": false, "published_at": "2025-12-01T00:00:00Z"},
+    ])).unwrap()
+}
+
+#[test]
+fn check_and_list_share_one_releases_request() {
+    let _guard = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    reset_releases_cache();
+    let body = releases_body();
+    let mock = Mock::start(Box::new(move |_: &Value| (200, vec![], body.clone())));
+    let http = Http::redirected(&mock.root).unwrap();
+    let dir = scratch("share");
+    let updater = beta_updater(&http, &dir);
+    assert_eq!(updater.check_software_updated(), (true, Some(json!("3.6.1-beta.1"))));
+    assert_eq!(updater.list_available_releases().unwrap().len(), 2);
+    assert_eq!(mock.take().len(), 1);
+    reset_releases_cache();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn failed_fetch_without_saved_list_is_not_empty() {
+    let _guard = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    reset_releases_cache();
+    let mock = Mock::start(Box::new(|_: &Value| (403, vec![("x-ratelimit-reset", "1700000000".to_string())], b"{}".to_vec())));
+    let http = Http::redirected(&mock.root).unwrap();
+    let dir = scratch("failed");
+    let updater = beta_updater(&http, &dir);
+    assert_eq!(updater.list_available_releases(), None);
+    assert_eq!(updater.check_software_updated(), (false, Some(json!(""))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saved_list_is_used_when_the_fetch_fails() {
+    let _guard = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    reset_releases_cache();
+    let dir = scratch("saved");
+    let body = releases_body();
+    let ok = Mock::start(Box::new(move |_: &Value| (200, vec![], body.clone())));
+    let http = Http::redirected(&ok.root).unwrap();
+    assert_eq!(beta_updater(&http, &dir).list_available_releases().unwrap().len(), 2);
+    assert!(dir.join("releases_cache.json").is_file());
+    // the process forgets (a restart) and GitHub is rate limited
+    reset_releases_cache();
+    let limited = Mock::start(Box::new(|_: &Value| (403, vec![], b"{}".to_vec())));
+    let http = Http::redirected(&limited.root).unwrap();
+    let list = beta_updater(&http, &dir).list_available_releases().unwrap();
+    assert_eq!(list.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["3.6.1-beta.1", "3.6.0"]);
+    // a corrupt file is no fallback
+    std::fs::write(dir.join("releases_cache.json"), b"{not json").unwrap();
+    assert_eq!(beta_updater(&http, &dir).list_available_releases(), None);
+    let _ = std::fs::remove_dir_all(&dir);
 }

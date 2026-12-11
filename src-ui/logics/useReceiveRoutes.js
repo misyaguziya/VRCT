@@ -222,6 +222,14 @@ export const useReceiveRoutes = () => {
         if (speechConnectionEndpoints.has(endpoint) && (status === 200 || status === 400)) {
             asyncStdoutToPython("/get/data/selectable_transcription_engines");
             asyncStdoutToPython("/get/data/selected_transcription_engine");
+            asyncStdoutToPython("/get/data/mic_transcription_engine");
+            asyncStdoutToPython("/get/data/speaker_transcription_engine");
+        }
+        if (endpoint === "/set/data/speaker_source" && status !== 200 && status !== 348) {
+            const device = hook_results.useDevice;
+            device.getEnableAutoSpeakerSelect();
+            device.getSelectedSpeakerDevice();
+            device.getSpeakerSource();
         }
         if (status !== 200) {
             receiveLanguageMutation(parsed_data, asyncStdoutToPython);

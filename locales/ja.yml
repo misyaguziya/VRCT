@@ -16,9 +16,15 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 モデルのダウンロードに失敗しました。"
     failed_download_weight_whisper: "Whisper モデルのダウンロードに失敗しました。"
     failed_download_weight_speech: "speech.cpp モデルのダウンロードに失敗しました。"
-    speech_unavailable_model_missing: "speech.cpp のモデルが取得されていないため、選んでいるエンジンで認識します。"
-    speech_unavailable_start_failed: "speech.cpp を起動できませんでした。選んでいるエンジンで認識します。"
-    speech_unavailable_crashed: "speech.cpp が停止しました。選んでいるエンジンで続けています。"
+    failed_download_weight_llama: "llama.cpp モデルのダウンロードに失敗しました。"
+    llama_unavailable_model_missing: "オフライン翻訳のモデルが取得されていません。設定の「モデル」で取得してください。"
+    llama_unavailable_start_failed: "オフライン翻訳（llama.cpp）を起動できませんでした。AI翻訳の処理デバイスを CPU にすると直ることがあります。"
+    llama_unavailable_crashed: "オフライン翻訳（llama.cpp）が停止し、起動し直せませんでした。"
+    speech_unavailable_model_missing: "speech.cpp のモデルが取得されていないため、その側の文字起こしを止めました。"
+    speech_unavailable_start_failed: "speech.cpp を起動できなかったため、その側の文字起こしを止めました。"
+    speech_unavailable_crashed: "speech.cpp が停止したため、その側の文字起こしを止めました。"
+    speech_fallback: "{{side}}のモデル（{{model}}）は「{{language}}」に対応していないため、予備のエンジン「{{engine}}」で認識します。モデルは設定の音声認識タブで変えられます。"
+    speech_off: "{{side}}のモデル（{{model}}）は「{{language}}」に対応しておらず、予備のエンジンも無いため、{{side}}は認識しません。設定の音声認識タブでモデルか予備のエンジンを変えてください。"
     failed_update_software: "インストーラのダウンロードに失敗しました。しばらくしてからもう一度お試しください。"
     failed_update_software_verify: "ダウンロードしたインストーラが公開されているチェックサムと一致しなかったため、更新を中止しました。"
     translation_limit: "翻訳エンジンの使用制限に達したか、一時的に利用制限がかけられています。"
@@ -95,6 +101,7 @@ update_modal:
     version_label: "インストールするバージョン"
     version_desc: "選択したチャンネルで公開されているリリースから選べます。"
     no_versions_available: "選択中のチャンネルには利用可能なバージョンがありません。"
+    fetch_failed: "バージョン一覧を取得できませんでした。しばらくしてからもう一度お試しください。"
     change_col_current: "現在"
     change_col_after: "インストール後"
     warn_downgrade: "{{from}} から {{to}} へのダウングレードになります。設定ファイルの互換性は保証されません。"
@@ -159,7 +166,19 @@ config_page:
             option_manual: "手動"
             desc_for_vad: "AI（Silero VAD）を用いて人の声を検出し、話し終わるごとに音声認識へ送信します。BGMや環境音の誤認識を抑えやすくなります。"
         speaker_device:
-            label: "スピーカー （デバイス）"
+            label: "スピーカーの入力元"
+            app: "アプリ"
+            deviceHelp: "選んだデバイスで再生される音声を使います。"
+            appHelp: "選んだアプリの音声を使います。"
+            selectedDevice: "再生デバイス"
+            selectedApp: "対象アプリ"
+            chooseApp: "アプリを選択"
+            chooseDevice: "デバイスを選択"
+            missing: "前回の一覧に見つかりません。アプリで音を再生して一覧を開き直してください。"
+            empty: "候補がありません。アプリで音を再生して一覧を開き直してください。"
+            keep: "アプリを選ぶまでは {{name}} を使います。"
+            autoHelp: "音を再生しているデバイスに合わせて切り替えます。"
+            noDevice: "利用できるデバイスがありません。"
         speaker_dynamic_energy_threshold:
             label: "スピーカー入力感度の調整"
             desc_for_automatic: "スピーカーの入力感度を自動的に調節する。"
@@ -216,6 +235,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 互換"
 
+        offline_model:
+            label: "オフライン翻訳のモデル"
+            desc: "インターネットを使わずに、この PC で翻訳します。"
+            groups:
+                quality: "高精度（GPU 推奨）"
+                light: "軽い（CPU でも速い）"
+            option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
+            option_downloading: "{{label}}（取得中）"
+            state:
+                stopped: "翻訳が必要になると起動します"
+                starting: "起動中…"
+                ready: "使用できます"
+            reason:
+                model_missing: "モデルが未取得です"
+                start_failed: "起動できませんでした（処理デバイスを CPU にすると直ることがあります）"
+                crashed: "停止しました"
+                unknown: "使用できません"
+            plamo_desc: "この翻訳には Preferred Networks の PLaMo 3 Translate を、PLaMo Community License のもとで使っています。"
+            manage_models:
+                label: "オフライン翻訳のモデル管理"
+                desc: "モデルの取得・中止・削除と容量の確認は「モデル」タブで行えます。"
         ctranslate2_weight_type:
             label: "CTranslate2 のモデルタイプ"
             desc: "翻訳エンジン「CTranslate2」で翻訳する際に、使用する翻訳モデルを選択できます。"
@@ -276,7 +316,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "ヒント語"
-            desc: "フレンドの名前や用語を数十語まで登録すると、Whisper が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。"
+            desc: "フレンドの名前や用語を数十語まで登録すると、Whisper が認識しやすくなります。マイクとスピーカーで共通です。雑音が登録語として出るときは、語を減らすか VAD を有効にしてください。あいさつなどの普段の言葉は登録しないでください。その言葉が文字起こしから抜けることがあります。"
             placeholder: "語を入力（カンマで区切って複数追加）"
         section_label_mic: "マイク"
         section_label_speaker: "スピーカー"
@@ -314,7 +354,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "Whisper"
+                Whisper: "AI音声認識（ローカル）"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -337,39 +377,34 @@ config_page:
             api_model_desc: "キーを保存すると、使えるモデルが一覧に表示されます。"
             api_warning: "API エンジンではヒント語は使われません。音声は接続先のサービスへ送信されます。"
             label: "音声認識で使用するエンジン"
-        whisper_weight_type:
-            label: "Whisperモデルのタイプ"
-            desc: "容量が大きいモデルほど精度は高いですが、その分CPUやGPUを占有します。\n※特にmediumより容量の大きいモデルは、CPU/GPUの性能によっては使用すらも困難です。"
+            side_label: "{{side}}の音声認識エンジン"
+            sides:
+                mic: "マイク"
+                speaker: "スピーカー"
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
-        speech:
-            label: "言語ごとの認識エンジン（speech.cpp）"
-            intro:
-                label: "この PC 内の高速なモデルで認識"
-                desc: "ここで設定した言語は、この PC 上の高速なモデル（speech.cpp）で認識します。設定していない言語は、上で選んだエンジンで認識します。その言語が唯一の候補のときに適用されます（マイクは「あなたの言語」、スピーカーは「相手の言語」）。Whisper 用のフィルター（avg_logprob / no_speech_prob）は適用されません。\n未取得のモデルは、選ぶとダウンロードして割り当てます。"
-            engine_option: "{{engine}}（上で選んだエンジン）"
-            option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
-            option_downloading: "{{label}}（取得中）"
+            note: "この PC で音声を認識するときは、Whisper と speech.cpp のどちらもこのデバイスを使います。"
+        transcription_routes:
+            label: "今の認識"
+            line: "{{side}}: {{target}}"
+            line_language: "{{side}}（{{language}}）: {{target}}"
+            fallback: "{{side}}（{{language}}）: {{model}} はこの言語に対応していないため、予備のエンジン「{{engine}}」で認識中"
+            none: "{{side}}（{{language}}）: {{model}} はこの言語に対応しておらず、予備のエンジンも無いため認識していません"
+        separate_speaker_engine:
+            label: "スピーカーは別のエンジンにする"
+            desc: "OFF のときは、マイクとスピーカーを同じエンジンで認識します。ON にすると、スピーカー用のエンジンを別に選べます。"
+        local_transcription_model:
+            label: "ローカルで使うAI音声認識モデル"
+            desc: "この PC で認識するモデルです。Whisper のモデルは全言語に対応し、マイクとスピーカーで共通です。speech.cpp のモデルは対応言語が限られますが高速です。対応していない言語は下の「予備のエンジン」で認識します。"
+            all_languages: "全言語"
+            not_installed: "{{label}}（未取得）"
             traits:
                 ja_fast: "日本語専用・高速"
                 multilingual: "{{count}}言語"
-            row:
-                used: "使用中の言語"
-                unused: "今は使っていない言語"
-            add_language:
-                label: "言語を追加"
-                desc: "上に出ていない言語にも、認識エンジンを設定できます。"
-                placeholder: "言語を選ぶ"
-            manage_models:
-                label: "speech.cpp のモデル"
-                desc: "モデルの取得・削除はモデルタブで行えます。"
-            no_supported_language: "speech.cpp のモデルに対応する言語がありません"
-            device:
-                label: "speech.cpp で使用する処理デバイス"
-                auto: "自動（GPU があれば GPU）"
-                cpu: "CPU"
+                cohere_q8: "{{count}}言語・Q8_0・VRAM約2.9 GB"
+                cohere_q4k: "{{count}}言語・Q4_K・VRAM約1.8 GB"
+                cohere_nano: "Nano・{{count}}言語・Q8_0・VRAM約1.0 GB"
             state:
-                label: "speech.cpp の状態"
                 stopped: "停止中"
                 starting: "起動中…（初回は数十秒かかります）"
                 ready: "使用できます"
@@ -379,6 +414,11 @@ config_page:
                 model_missing: "モデルが取得されていません"
                 start_failed: "起動できませんでした"
                 crashed: "停止しました（選んでいるエンジンで続けています）"
+        transcription_fallback_engine:
+            label: "予備のエンジン"
+            desc: "選んだモデルが話している言語に対応していないときに使うエンジンです。"
+            none: "使わない（認識しない）"
+            local: "ローカル（{{model}}）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "文字起こしの信頼度（有音らしさ）のしきい値です。0に近いほど確信度が高い発話のみを採用し、誤認識を抑えます。（初期値: -0.8）"
@@ -397,13 +437,14 @@ config_page:
         whisper_models: "音声認識モデル（Whisper）"
         speech_models: "speech.cpp のモデル"
         ctranslate2_models: "翻訳モデル（CTranslate2）"
+        offline_translation_models: "翻訳モデル（オフライン）"
         in_use: "使用中"
         downloaded: "ダウンロード済み"
         not_downloaded: "未ダウンロード"
         partially_downloaded: "途中まで"
         downloading: "ダウンロード中"
         downloading_model: "{{model}} をダウンロード中 {{progress}}"
-        assigned_to: "割り当て: {{languages}}"
+        assigned_to: "使用中: {{sides}}"
         download_other: "ほかのモデルをダウンロード →"
         no_models: "まだモデルがありません。"
         download_in_models: "モデルタブでダウンロード"
@@ -791,6 +832,7 @@ vr_panel:
         devices_unavailable: "利用できる処理デバイスがありません。PC の設定を確認してください。"
         types_unavailable: "利用できる処理タイプがありません。デバイスを確認してください。"
         prepare_model: "モデル未準備。PC の設定でダウンロードしてください。"
+        local_model: "{{side}}のモデル"
         unavailable: "利用できません。PC の設定を確認してください。"
         speaker_adjustments: "区切りと最大待機メッセージ数を調整"
         ui_log: "VR UI のログウィンドウ"

@@ -16,9 +16,15 @@ common_error:
     failed_download_weight_ctranslate2: "CTranslate2 weight download error."
     failed_download_weight_whisper: "Whisper weight download error."
     failed_download_weight_speech: "speech.cpp model download error."
-    speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so the selected engine is used."
-    speech_unavailable_start_failed: "speech.cpp could not be started. The selected engine is used instead."
-    speech_unavailable_crashed: "speech.cpp stopped. Continuing with the selected engine."
+    failed_download_weight_llama: "llama.cpp model download error."
+    llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
+    llama_unavailable_start_failed: "Offline translation (llama.cpp) could not be started. Try setting the AI translation device to CPU."
+    llama_unavailable_crashed: "Offline translation (llama.cpp) stopped and could not be restarted."
+    speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so transcription on that side was stopped."
+    speech_unavailable_start_failed: "speech.cpp could not be started, so transcription on that side was stopped."
+    speech_unavailable_crashed: "speech.cpp stopped, so transcription on that side was stopped."
+    speech_fallback: "The {{side}}'s model ({{model}}) does not support {{language}}, so the fallback engine '{{engine}}' is used. You can change the model in the Transcription tab of the settings."
+    speech_off: "The {{side}}'s model ({{model}}) does not support {{language}} and there is no fallback engine, so the {{side}} is not recognized. Change the model or the fallback engine in the Transcription tab of the settings."
     failed_update_software: "Failed to download the installer. Please try again later."
     failed_update_software_verify: "The downloaded installer did not match its published checksum, so the update was cancelled."
     translation_limit: "Translation engine limit reached or temporarily restricted."
@@ -95,6 +101,7 @@ update_modal:
     version_label: "Version to install"
     version_desc: "Pick from releases published on the selected channel."
     no_versions_available: "No releases are available on the selected channel yet."
+    fetch_failed: "Could not fetch the list of versions. Please try again later."
     change_col_current: "Current"
     change_col_after: "After install"
     warn_downgrade: "This is a downgrade from {{from}} to {{to}}. Config file compatibility is not guaranteed."
@@ -159,7 +166,19 @@ config_page:
             option_manual: "Manual"
             desc_for_vad: "Detects speech using AI (Silero VAD) and sends audio to transcription each time you finish speaking. Reduces background music and ambient noise."
         speaker_device:
-            label: "Speaker Device"
+            label: "Speaker audio source"
+            app: "App"
+            deviceHelp: "Use audio played on the selected device."
+            appHelp: "Use audio from the selected app."
+            selectedDevice: "Playback device"
+            selectedApp: "Selected app"
+            chooseApp: "Choose an app"
+            chooseDevice: "Choose a device"
+            missing: "Missing from the last list. Play audio in the app and reopen the list."
+            empty: "No apps found. Play audio in an app and reopen the list."
+            keep: "Until you choose an app, audio comes from {{name}}."
+            autoHelp: "Follow the device that is playing audio."
+            noDevice: "No playback devices are available."
         speaker_dynamic_energy_threshold:
             label: "Speaker Input Sensitivity Adjustment"
             desc_for_automatic: "Automatically control speaker input sensitivity."
@@ -216,6 +235,27 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI Compatible"
 
+        offline_model:
+            label: "Offline Translation Model"
+            desc: "Translates on this PC without the internet."
+            groups:
+                quality: "High accuracy (GPU recommended)"
+                light: "Light (fast on CPU)"
+            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
+            option_downloading: "{{label}} (downloading)"
+            state:
+                stopped: "Starts when translation is needed"
+                starting: "Starting…"
+                ready: "Ready"
+            reason:
+                model_missing: "Not downloaded"
+                start_failed: "Could not start (try CPU as the device)"
+                crashed: "Stopped unexpectedly"
+                unknown: "Not available"
+            plamo_desc: "This translation uses PLaMo 3 Translate by Preferred Networks, under the PLaMo Community License."
+            manage_models:
+                label: "Offline translation models"
+                desc: "Download, cancel and delete models and check their sizes in the Models tab."
         ctranslate2_weight_type:
             label: "CTranslate2 Model"
             desc: "You can choose the translation model when using the CTranslate2 translation engine."
@@ -276,7 +316,7 @@ config_page:
     transcription:
         transcription_hint_words:
             label: "Hint words"
-            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD."
+            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
             placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"
@@ -314,7 +354,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "Whisper"
+                Whisper: "AI Transcription (Local)"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -337,39 +377,34 @@ config_page:
             api_model_desc: "Save the key to see the models this service offers."
             api_warning: "API engines ignore hint words and send audio to the selected service."
             label: "Transcription Engine Used For Speech Recognition"
-        whisper_weight_type:
-            label: "Whisper Model"
-            desc: "Larger models have higher accuracy, but they also consume more CPU or GPU resources.\nEspecially for models larger than medium, it may be difficult or even impossible to use them depending on the performance of your CPU/GPU."
+            side_label: "{{side}} recognition engine"
+            sides:
+                mic: "Mic"
+                speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
-        speech:
-            label: "Recognition engine per language (speech.cpp)"
-            intro:
-                label: "Recognize with a fast model on this PC"
-                desc: "Languages set here are recognized by a fast model on this PC (speech.cpp). Other languages use the engine selected above. It applies when that language is the only candidate (your language for the mic, the target language for the speaker). The Whisper filters (avg_logprob / no_speech_prob) do not apply.\nChoosing a model that is not downloaded yet downloads it and assigns it."
-            engine_option: "{{engine}} (engine selected above)"
-            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
-            option_downloading: "{{label}} (downloading)"
+            note: "Whisper and speech.cpp both use this device for local transcription."
+        transcription_routes:
+            label: "Current recognition"
+            line: "{{side}}: {{target}}"
+            line_language: "{{side}} ({{language}}): {{target}}"
+            fallback: "{{side}} ({{language}}): {{model}} does not support this language, recognizing with the fallback engine '{{engine}}'"
+            none: "{{side}} ({{language}}): {{model}} does not support this language and there is no fallback engine, so nothing is recognized"
+        separate_speaker_engine:
+            label: "Use a different engine for the speaker"
+            desc: "When off, the mic and the speaker use the same engine. Turn on to choose a separate engine for the speaker."
+        local_transcription_model:
+            label: "Local AI transcription model"
+            desc: "The model that recognizes speech on this PC. Whisper models support all languages and are shared by the mic and the speaker. speech.cpp models are faster but support fewer languages; other languages use the fallback engine below."
+            all_languages: "all languages"
+            not_installed: "{{label}} (not downloaded)"
             traits:
                 ja_fast: "Japanese only, fast"
                 multilingual: "{{count}} languages"
-            row:
-                used: "Language in use"
-                unused: "Language not in use now"
-            add_language:
-                label: "Add a language"
-                desc: "You can also set a recognition engine for languages not listed above."
-                placeholder: "Choose a language"
-            manage_models:
-                label: "speech.cpp models"
-                desc: "Download and delete models in the Models tab."
-            no_supported_language: "No language is supported by a speech.cpp model"
-            device:
-                label: "Processing Device Used For speech.cpp"
-                auto: "Auto (GPU when available)"
-                cpu: "CPU"
+                cohere_q8: "{{count}} languages · Q8_0 · ~2.9 GB VRAM"
+                cohere_q4k: "{{count}} languages · Q4_K · ~1.8 GB VRAM"
+                cohere_nano: "Nano · {{count}} languages · Q8_0 · ~1.0 GB VRAM"
             state:
-                label: "speech.cpp Status"
                 stopped: "Stopped"
                 starting: "Starting... (the first start takes tens of seconds)"
                 ready: "Ready"
@@ -379,6 +414,11 @@ config_page:
                 model_missing: "The model has not been downloaded"
                 start_failed: "Could not be started"
                 crashed: "Stopped (continuing with the selected engine)"
+        transcription_fallback_engine:
+            label: "Fallback engine"
+            desc: "The engine used when the chosen model does not support the spoken language."
+            none: "None (do not recognize)"
+            local: "Local ({{model}})"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "Threshold for transcription confidence (avg_logprob). Closer to 0 means only high-confidence speech is accepted, suppressing hallucinations. (Default: -0.8)"
@@ -397,13 +437,14 @@ config_page:
         whisper_models: "Transcription (Whisper) models"
         speech_models: "speech.cpp models"
         ctranslate2_models: "Translation (CTranslate2) models"
+        offline_translation_models: "Translation models (offline)"
         in_use: "In use"
         downloaded: "Downloaded"
         not_downloaded: "Not downloaded"
         partially_downloaded: "Partially downloaded"
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
-        assigned_to: "Assigned: {{languages}}"
+        assigned_to: "In use: {{sides}}"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"
@@ -791,6 +832,7 @@ vr_panel:
         devices_unavailable: "No processing devices available. Check settings on your PC."
         types_unavailable: "No processing types available. Check the selected device."
         prepare_model: "No downloaded models. Download one in PC settings."
+        local_model: "{{side}} model"
         unavailable: "Unavailable. Check settings on your PC."
         speaker_adjustments: "Adjust phrase timing and max queued messages"
         ui_log: "VR UI log window"
