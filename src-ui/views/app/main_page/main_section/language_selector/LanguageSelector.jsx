@@ -1,11 +1,11 @@
 import { useI18n } from "@useI18n";
-import { languageLabel } from "@root/locales/languageLabel";
 
 import { useLanguageSettings } from "@logics_main";
 import styles from "./LanguageSelector.module.scss";
 
 import { LanguageSelectorTopBar } from "./language_selector_top_bar/LanguageSelectorTopBar";
 export const LanguageSelector = ({ title, onClickFunction }) => {
+    const { t } = useI18n();
     const { currentSelectableLanguageList } = useLanguageSettings();
 
     const groupLanguagesByFirstLetter = (languages) => {
@@ -47,7 +47,6 @@ const LanguageGroup = ({ onClickFunction, letter, languages }) => {
 };
 
 const LanguageButton = ({ onClickFunction, language_data }) => {
-    const { i18n } = useI18n();
 
     const adjustedOnClickFunction = () => {
         onClickFunction({
@@ -58,7 +57,7 @@ const LanguageButton = ({ onClickFunction, language_data }) => {
 
     return (
         <div className={styles.language_button} onClick={adjustedOnClickFunction}>
-            <p className={styles.language_label}>{languageLabel(language_data.language, i18n.language, true)} ({language_data.country})</p>
+            <p className={styles.language_label}>{language_data.language} ({language_data.country})</p>
         </div>
     );
 };
