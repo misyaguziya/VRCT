@@ -492,8 +492,8 @@ mod tests {
 
     /// The phrase as it is sent once more: the result and what was logged
     fn send(t: &mut Transcriber, candidates: &[&str]) -> (Result<bool, Failure>, Vec<String>) {
-        let languages = Languages::new(serde_json::json!({"Japanese": {"Japan": {"Google": "ja-JP"}},
-                                                          "English": {"United States": {"Google": "en-US"}}}));
+        let languages = Languages::new(serde_json::json!({"Japanese": {"Japan": {"Google": "ja-JP", "Whisper": "ja"}},
+                                                          "English": {"United States": {"Google": "en-US", "Whisper": "en"}}}));
         let candidates: Vec<(String, String)> = candidates.iter()
             .map(|l| (l.to_string(), if *l == "Japanese" { "Japan" } else { "United States" }.to_string())).collect();
         let lines = RefCell::new(vec![]);
@@ -695,8 +695,8 @@ mod tests {
 
     /// The real speech.exe and model through the app: a Japanese WAV comes out as text from speech.cpp.
     /// The request carries the catalog's speech_name, the name the real server knows the model by.
-    /// VRCT_SPEECH_EXE, VRCT_SPEECH_MODEL and optionally VRCT_SPEECH_WAV (a 16 kHz mono 16-bit WAV, default
-    /// native/testdata/whisper/audio/ja00.wav):
+    /// VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL point to the executable and GGUF. VRCT_SPEECH_MODEL_ID
+    /// defaults to haas-ja-v1.0; VRCT_SPEECH_WAV defaults to native/testdata/whisper/audio/ja00.wav.
     ///   cargo test --release -p vrct-backend --lib japanese_wav_through_the_app -- --ignored --nocapture
     #[test]
     #[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL"]
@@ -709,18 +709,21 @@ mod tests {
             .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/whisper/audio/ja00.wav"));
         let wav = std::fs::read(&wav).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
         let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
-        let app = crate::app::test_app(9);
-        let _model = fake::Model::install(&app);
+        // Keep the default CPU selection on a machine that also offers a GPU.
+        let app = crate::app::test_app_with_gpu();
+        let model_id = std::env::var("VRCT_SPEECH_MODEL_ID").unwrap_or_else(|_| "haas-ja-v1.0".into());
+        let catalog_model = crate::weights::speech_model(&model_id).expect("speech.cpp catalog model");
+        let _model = fake::Model::install_of(&app, catalog_model);
         app.speech.set_start(Arc::new(move |_, _, device, log| {
             crate::local_server::start_speech_server(std::path::Path::new(&exe), std::path::Path::new(&model), device, log)
         }));
         let mut t = google("http://127.0.0.1:9");
         t.last_sample = wav[data..].to_vec();
-        t.engine = Engine::Speech(Box::new(Handle { app: app.me(), model: crate::weights::model("haas-ja-v1.0").unwrap(),
-                                                    name: "speech.cpp:haas-ja-v1.0".into(), candidate: ("Japanese".into(), "Japan".into()) }));
+        t.engine = Engine::Speech(Box::new(Handle { app: app.me(), model: catalog_model,
+                                                    name: format!("speech.cpp:{model_id}"), candidate: ("Japanese".into(), "Japan".into()) }));
         assert_eq!(send(&mut t, &["Japanese"]).0, Ok(true));
         let end = Instant::now() + Duration::from_secs(150);
-        while app.speech.pid("haas-ja-v1.0").is_none() {
+        while app.speech.pid(&model_id).is_none() {
             assert!(Instant::now() < end, "the server did not start");
             std::thread::sleep(Duration::from_millis(100));
         }

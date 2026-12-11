@@ -667,6 +667,18 @@ mod tests {
         }
     }
 
+    /// Model IDs advertised by speech.cpp 0.15.0 at /v1/models. Both quantizations serve the same ID.
+    #[test]
+    fn cohere_transcription_uses_the_served_model_id() {
+        for (catalog_id, served_id) in [
+            ("cohere-transcribe-2.0", "cohere-transcribe-2.0"),
+            ("cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0"),
+            ("cohere-transcribe-2.0-nano", "cohere-transcribe-2.0-nano"),
+        ] {
+            assert_eq!(speech_model(catalog_id).unwrap().speech_name.as_deref(), Some(served_id));
+        }
+    }
+
     /// A speech.cpp model is there when its files are whole: the catalog's size, and "GGUF" first
     #[test]
     fn a_speech_model_loads_only_when_its_files_are_whole() {
