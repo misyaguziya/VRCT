@@ -508,6 +508,58 @@ fn channel_for_version(version: &str) -> &'static str {
     if BETA_MARKERS.iter().any(|m| version.contains(m)) { "beta" } else { "stable" }
 }
 
+/// Both legacy formats store language/country names shared by translation and recognition.
+/// Only presets using the affected offline model lose these choices. The model-token changes
+/// (Javanese, Santali and Cantonese) do not change any saved names.
+fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
+    use crate::weights::{model, Family};
+    if data.get("SELECTED_LLAMA_MODEL").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+        return;
+    }
+    let weight = data.get("CTRANSLATE2_WEIGHT_TYPE").or_else(|| default_of("CTRANSLATE2_WEIGHT_TYPE")).and_then(Value::as_str);
+    let removed: &[&str] = match weight.and_then(model).map(|m| m.family) {
+        Some(Family::M2m100) => &["Latin", "Maori", "Telugu", "Basque", "Shona", "Tajik", "Faroese", "Turkmen", "Nynorsk",
+                                  "Maltese", "Sanskrit", "Tibetan", "Assamese", "Tatar", "Hawaiian"],
+        Some(Family::Nllb) => &["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)"],
+        _ => return,
+    };
+    const YOUR: &str = "SELECTED_YOUR_LANGUAGES";
+    const TARGET: &str = "SELECTED_TARGET_LANGUAGES";
+    for tab in ["1", "2", "3"] {
+        let engine = data.get("SELECTED_TRANSLATION_ENGINES").and_then(|engines| engines[tab].as_str()).unwrap_or("CTranslate2");
+        if engine != "CTranslate2" {
+            continue;
+        }
+        let mut occupied = Vec::new();
+        let mut replacements = Vec::new();
+        for (key, slot) in [(YOUR, "1"), (TARGET, "1"), (TARGET, "2"), (TARGET, "3")] {
+            let entry = data.get(key).or_else(|| default_of(key)).map(|v| &v[tab][slot]);
+            let Some(entry) = entry else { continue };
+            let Some(name) = entry["language"].as_str() else { continue };
+            if removed.contains(&name) {
+                replacements.push((key, slot, entry["enable"] == true));
+            } else if key == YOUR || entry["enable"] == true {
+                occupied.push(name.to_owned());
+            }
+        }
+        // Keep valid enabled choices (including later slots) and assign the enabled replacements first.
+        replacements.sort_by_key(|&(_, _, enabled)| !enabled);
+        for (key, slot, _) in replacements {
+            let mut defaults = [("Japanese", "Japan"), ("English", "United States"), ("French", "France"), ("German", "Germany")];
+            if key == TARGET {
+                defaults.swap(0, 1);
+            }
+            // At most three other slots can already occupy these four languages.
+            let (language, country) = defaults.into_iter().find(|(l, _)| !occupied.iter().any(|name| name == l)).unwrap();
+            let entry = &mut data.get_mut(key).unwrap()[tab][slot];
+            logs::PROCESS.write(&format!("Migrated {key}[{tab}][{slot}]: {} -> {language} ({country})", entry["language"]));
+            entry["language"] = json!(language);
+            entry["country"] = json!(country);
+            occupied.push(language.into());
+        }
+    }
+}
+
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
@@ -549,6 +601,7 @@ fn migrate(data: &mut Map<String, Value>) {
     // speech.cpp's own device of 4.0.0-beta.1 (auto / cpu) is dropped: speech.cpp follows the transcription
     // device now. Its "cpu" is not moved to the transcription device, which would slow Whisper down on a GPU.
     data.remove("SELECTED_SPEECH_DEVICE");
+    migrate_removed_offline_languages(data);
 }
 
 // ------------------------------------------------------------------------------------- the store
@@ -871,6 +924,77 @@ mod tests {
         config.load();
         assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removed_offline_languages_migrate_per_preset_and_slot() {
+        let slot = |language, country, enable| json!({"language":language, "country":country, "enable":enable});
+        let basque = slot("Basque", "Spain", true);
+        let telugu = slot("Telugu", "India", true);
+        let english = slot("English", "United States", true);
+        let japanese = slot("Japanese", "Japan", true);
+        let mut saved = json!({
+            "CTRANSLATE2_WEIGHT_TYPE":"m2m100_418M-ct2-int8",
+            "SELECTED_TAB_NO":"1",
+            "SELECTED_TRANSLATION_ENGINES":{"1":"Google","2":"CTranslate2","3":"CTranslate2"},
+            "SELECTED_YOUR_LANGUAGES":{"1":{"1":basque},"2":{"1":telugu},"3":{"1":japanese}},
+            "SELECTED_TARGET_LANGUAGES":{
+                "1":{"1":telugu},
+                "2":{"1":basque,"2":english,"3":slot("Telugu","India", false)},
+                "3":{"1":slot("Chinese Traditional","Hong Kong",true),"2":slot("Basque","Spain",false)}
+            }
+        });
+        let original = saved.clone();
+        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
+        let your = &saved["SELECTED_YOUR_LANGUAGES"];
+        let target = &saved["SELECTED_TARGET_LANGUAGES"];
+        assert_eq!((your["1"]["1"].clone(), target["1"]["1"].clone()), (basque, telugu));
+        assert_eq!(your["2"]["1"], japanese);
+        assert_eq!(target["2"]["1"], slot("French","France",true));
+        assert_eq!(target["2"]["2"], english);
+        assert_eq!(target["2"]["3"], slot("German","Germany",false));
+        assert_eq!(target["3"]["1"], original["SELECTED_TARGET_LANGUAGES"]["3"]["1"]);
+        assert_eq!(target["3"]["2"], slot("English","United States",false));
+        let migrated = saved.clone();
+        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
+        assert_eq!(saved, migrated);
+
+        for (key, value) in [("SELECTED_LLAMA_MODEL", "example.gguf"), ("CTRANSLATE2_WEIGHT_TYPE", "nllb-200-distilled-600M-ct2-int8")] {
+            let mut other_model = original.clone();
+            other_model[key] = json!(value);
+            let expected = other_model.clone();
+            migrate_removed_offline_languages(other_model.as_object_mut().unwrap());
+            assert_eq!(other_model, expected);
+        }
+    }
+
+    #[test]
+    fn nllb_script_migration_precedes_language_validation_in_both_config_formats() {
+        for legacy in [true, false] {
+            let dir = std::env::temp_dir().join(format!("vrct-nllb-script-{}-{legacy}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut data = if legacy {
+                json!({"SELECTED_TRANSCRIPTION_ENGINE":"Whisper"})
+            } else {
+                json!({"MIC_TRANSCRIPTION_ENGINE":"Whisper","SPEAKER_TRANSCRIPTION_ENGINE":"Google"})
+            };
+            let key = "SELECTED_TARGET_LANGUAGES";
+            data[key] = default_of(key).unwrap().clone();
+            data[key]["3"]["1"] = json!({"language":"Modern Standard Arabic (Romanized)","country":"Saudi Arabia","enable":true});
+            data[key]["3"]["2"] = json!({"language":"Minangkabau (Arabic script)","country":"Indonesia","enable":true});
+            std::fs::write(dir.join("config.json"), data.to_string()).unwrap();
+            for _ in 0..2 {
+                let mut env = env(&dir);
+                env.transcription_lang = serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap();
+                let config = Config::new(env);
+                config.load();
+                assert_eq!(config.get(key)["3"]["1"], json!({"language":"English","country":"United States","enable":true}));
+                assert_eq!(config.get(key)["3"]["2"], json!({"language":"French","country":"France","enable":true}));
+                assert_eq!(config.get_str("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+                assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), if legacy { "Whisper" } else { "Google" });
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     /// 4.0.0-beta.1's speech.cpp tables: a side whose one language on the selected tab went to speech.cpp keeps

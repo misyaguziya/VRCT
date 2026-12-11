@@ -522,6 +522,19 @@ mod tests {
         let result = translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
         println!("CT2 {} {device} {compute} translation={result:?}", model.id);
         assert!(matches!(result, Translation::Text(s) if !s.trim().is_empty()));
+        // Exercise both directions through the names whose model tokens changed.
+        let language = match model.family {
+            crate::weights::Family::M2m100 => "Javanese",
+            crate::weights::Family::Nllb => "Santali",
+            _ => unreachable!(),
+        };
+        let Translation::Text(translated) = translate_one(&app, "CTranslate2", "English", language, "", "Good morning.") else {
+            panic!("{}: cannot translate to {language}", model.id);
+        };
+        assert!(!translated.trim().is_empty());
+        let back = translate_one(&app, "CTranslate2", language, "English", "", &translated);
+        println!("{} {language}: {translated} -> {back:?}", model.id);
+        assert!(matches!(back, Translation::Text(s) if !s.trim().is_empty()));
     }
 
     #[test]

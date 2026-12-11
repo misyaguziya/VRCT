@@ -696,7 +696,11 @@ mod tests {
     fn japanese_pcm() -> Vec<u8> {
         let wav = std::env::var_os("VRCT_SPEECH_WAV").map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/whisper/audio/ja00.wav"));
-        let wav = std::fs::read(&wav).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
+        wav_pcm(&wav)
+    }
+
+    fn wav_pcm(wav: &std::path::Path) -> Vec<u8> {
+        let wav = std::fs::read(wav).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
         let data = wav.windows(4).position(|w| w == b"data").expect("PCM WAV data") + 8;
         wav[data..].to_vec()
     }
@@ -780,6 +784,29 @@ mod tests {
         let text = t.take_transcript().expect("Whisper transcript").text;
         println!("WHISPER {} {device} {compute} transcript={text}", model.id);
         assert!(!text.trim().is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs VRCT_MODEL_ROOT, VRCT_MODEL_ID, VRCT_CT2_DEVICE and a 16 kHz mono PCM16 VRCT_CANTONESE_WAV"]
+    fn whisper_recognizes_the_saved_hong_kong_locale() {
+        let (model, root, device) = crate::app::ct2_test_selection();
+        let whisper = load_whisper(&model.dir(&root), device["device"].as_str().unwrap(), device["device_index"].as_i64().unwrap() as i32,
+                                   crate::compute::best_compute_type(&device)).unwrap();
+        let languages = Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap());
+        let candidate = [("Chinese Traditional".to_owned(), "Hong Kong".to_owned())];
+        let pcm = wav_pcm(std::path::Path::new(&std::env::var_os("VRCT_CANTONESE_WAV").unwrap()));
+        let mut t = google("http://127.0.0.1:9");
+        println!("{} Cantonese token: {}", model.id, whisper.language_code("yue"));
+        t.engine = Engine::Whisper(whisper);
+        for speaker in [false, true] {
+            t.speaker = speaker;
+            t.last_sample.clone_from(&pcm);
+            t.finalize_and_transcribe(&languages, &candidate, -0.8, 0.6, 0, &[], &|line| println!("{line}")).unwrap();
+            let heard = t.take_transcript().expect("Hong Kong transcript");
+            assert_eq!(heard.language.as_deref(), Some("Chinese Traditional"));
+            println!("{} speaker={speaker}: {}", model.id, heard.text);
+            assert!(!heard.text.trim().is_empty());
+        }
     }
 
     const STOPPED: Result<bool, Failure> = Err(Failure { code: "ASR_ERROR", stage: "asr" });
