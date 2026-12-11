@@ -67,6 +67,7 @@
 .list {
     flex: 1;
     min-width: 0;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -309,6 +310,19 @@
     min-height: 64px;
     &.is_disabled {
         color: var(--dark_500_color);
+    }
+}
+
+@container (max-width: 330px) {
+    .row:has(> .stepper, > .segment), .row_line {
+        flex-wrap: wrap;
+        .label { flex-basis: 100%; }
+    }
+    .segment { flex-wrap: wrap; max-width: 100%; }
+    .stepper {
+        max-width: 100%;
+        .step { flex-shrink: 1; }
+        .value { width: auto; flex: 1; }
     }
 }
 

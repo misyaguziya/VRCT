@@ -10,7 +10,7 @@
     text-align: start;
     position: relative;
     background-color: var(--dark_950_color);
-    padding: 0.8rem 2.8rem 0.8rem min(1.4rem, 5%);
+    padding: 0.8rem 1.4rem;
     cursor: pointer;
     border-radius: 0.4rem;
     &:hover {
@@ -20,7 +20,6 @@
         background-color: var(--dark_975_color);
     }
     &.is_pending {
-        padding-right: 3.6rem;
         pointer-events: none;
     }
     &.is_disabled {
@@ -35,6 +34,10 @@
     font-size: 1.4rem;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.dropdown_selected_text {
+    padding-right: 3.6rem;
 }
 
 .dropdown_content_wrapper {

@@ -13,6 +13,10 @@ $toggle_config_size: 3rem;
     flex-direction: column;
     justify-content: center;
     align-items: center;
+    [data-setting-id="textbox_ui_size"] > :first-child {
+        max-width: 100%;
+        p { max-width: 100%; white-space: normal; }
+    }
     &.to_visible_toggle_bar {
         top: calc(-#{$container_height} + 1rem);
         & .config_svg_wrapper {

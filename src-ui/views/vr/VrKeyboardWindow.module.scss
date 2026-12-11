@@ -24,6 +24,7 @@
 
 .keyboard {
     position: relative;
+    container-type: inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -218,6 +219,8 @@
 }
 
 .keys {
+    // All five rows share a pitch, including the two parts of the JIS Enter key.
+    zoom: min(1, calc(100cqi / var(--layout_width)));
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -503,10 +506,14 @@
     top: 4px;
     bottom: 16px;
     right: 16px;
-    width: 560px;
+    width: min(560px, calc(100% - 32px));
     padding: 10px;
     box-sizing: border-box;
     .settings { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+}
+@container (max-width: 560px) {
+    .settings_menu .setting { height: auto; min-height: 44px; flex-shrink: 0; }
+    .settings_menu .slider { width: min(220px, 40%); }
 }
 .setting_sub { display: block; margin-top: 2px; font-size: 13px; color: var(--kb_text_dim, #c7c8cc); }
 .setting.is_off { opacity: 0.45; }
