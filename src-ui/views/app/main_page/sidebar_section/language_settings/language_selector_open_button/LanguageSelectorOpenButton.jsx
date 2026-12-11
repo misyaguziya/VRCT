@@ -1,4 +1,5 @@
 import { useI18n } from "@useI18n";
+import { languageLabel } from "@root/locales/languageLabel";
 import clsx from "clsx";
 import styles from "./LanguageSelectorOpenButton.module.scss";
 import ArrowLeftSvg from "@images/arrow_left.svg?react";
@@ -8,7 +9,7 @@ import {
 } from "@logics_main";
 
 export const LanguageSelectorOpenButton = ({ TurnedOnSvgComponent, is_turned_on, selector_key, target_key }) => {
-    const { t } = useI18n();
+    const { t, i18n } = useI18n();
     const { updateIsOpenedLanguageSelector, currentIsOpenedLanguageSelector } = useStore_IsOpenedLanguageSelector();
 
     const {
@@ -64,7 +65,7 @@ export const LanguageSelectorOpenButton = ({ TurnedOnSvgComponent, is_turned_on,
                 <p className={styles.title}>{title}</p>
             </div>
             <div className={styles.dropdown_menu_container} onClick={toggleSelector}>
-                <p className={styles.selected_language}>{language_text}</p>
+                <p className={styles.selected_language} title={language_text}>{languageLabel(language_text, i18n.language)}</p>
                 <p className={styles.selected_language}>({country_text})</p>
                 <ArrowLeftSvg className={arrow_class_names} />
             </div>

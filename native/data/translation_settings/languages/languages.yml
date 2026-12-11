@@ -1,5 +1,6 @@
 # Translation Language Mappings
-# Each backend defines source (input) and target (output) language codes
+# Keys are canonical UI/settings names from native/data/language_names.json.
+# Values are provider codes or prompt tokens and need not match those names.
 
 DeepL_API:
   source:
@@ -102,7 +103,7 @@ Google:
     Romanian: ro
     Swedish: sv
     Slovenian: sl
-    Persian/Farsi: fa
+    Persian: fa
     Bosnian: bs
     Serbian: sr
     Croatian: hr
@@ -147,7 +148,7 @@ Google:
     Zulu: zu
     Xhosa: xh
     Afrikaans: af
-    Sesotho: st
+    Southern Sotho: st
     Chichewa: ny
     Malagasy: mg
     Esperanto: eo
@@ -213,7 +214,7 @@ Bing:
     Romanian: ro
     Swedish: sv
     Slovenian: sl
-    Persian/Farsi: fa
+    Persian: fa
     Bosnian: bs
     Serbian: sr
     Croatian: hr
@@ -239,7 +240,6 @@ Bing:
     Haitian Creole: ht
     Catalan: ca
     Fijian: fj
-    Kiswahili: sw
     Tahitian: ty
     Tongan: to
     Klingon: tlh
@@ -346,10 +346,10 @@ CTranslate2:
       Yiddish: yi
       Lao: lo
       Uzbek: uz
-      Haitian creole: ht
+      Haitian Creole: ht
       Pashto: ps
       Luxembourgish: lb
-      Myanmar: my
+      Burmese: my
       Filipino: tl
       Malagasy: mg
       Lingala: ln
@@ -493,12 +493,12 @@ CTranslate2:
       Nepali: npi_Deva
       Northern Sotho: nso_Latn
       Nuer: nus_Latn
-      Nyanja: nya_Latn
+      Chichewa: nya_Latn
       Occitan: oci_Latn
       Oromo: gaz_Latn
       Odia: ory_Orya
       Pangasinan: pag_Latn
-      Eastern Panjabi: pan_Guru
+      Punjabi: pan_Guru
       Papiamento: pap_Latn
       Persian: pes_Arab
       Polish: pol_Latn
@@ -535,7 +535,7 @@ CTranslate2:
       Tatar: tat_Cyrl
       Telugu: tel_Telu
       Tajik: tgk_Cyrl
-      Tagalog: tgl_Latn
+      Filipino: tgl_Latn
       Thai: tha_Thai
       Tigrinya: tir_Ethi
       Tamasheq (Latin script): taq_Latn
@@ -701,7 +701,7 @@ OpenAI_API:
     Spanish: Spanish
     Swahili: Swahili
     Swedish: Swedish
-    Tagalog: Tagalog
+    Filipino: Tagalog
     Tamil: Tamil
     Thai: Thai
     Turkish: Turkish
@@ -768,7 +768,6 @@ LlamaCpp:
       Greek: "Greek"
       Gujarati: "Gujarati"
       Haitian Creole: "Haitian Creole"
-      Haitian creole: "Haitian Creole"
       Hebrew: "Hebrew"
       Hindi: "Hindi"
       Hungarian: "Hungarian"
@@ -781,7 +780,6 @@ LlamaCpp:
       Kannada: "Kannada"
       Kazakh: "Cyrillic Kazakh"
       Khmer: "Khmer"
-      Kiswahili: "Swahili"
       Korean: "Korean"
       Kurdish: "Kurdish"
       Kyrgyz: "Kyrgyz"
@@ -796,19 +794,15 @@ LlamaCpp:
       Maltese: "Maltese"
       Marathi: "Marathi"
       Mongolian: "Cyrillic Mongolian"
-      Myanmar: "Burmese"
       Nepali: "Nepali"
       Norwegian: "Norwegian"
       Norwegian Nynorsk: "Norwegian Nynorsk"
-      Nynorsk: "Norwegian Nynorsk"
       Odia: "Odia"
       Pashto: "Pashto"
       Persian: "Persian"
-      Persian/Farsi: "Persian"
       Polish: "Polish"
       Portuguese: "Portuguese"
       Punjabi: "Punjabi"
-      Eastern Panjabi: "Punjabi"
       Romanian: "Romanian"
       Russian: "Russian"
       Sanskrit: "Sanskrit"
@@ -823,7 +817,6 @@ LlamaCpp:
       Sundanese: "Sundanese"
       Swahili: "Swahili"
       Swedish: "Swedish"
-      Tagalog: "Filipino"
       Tajik: "Tajik"
       Tamil: "Tamil"
       Tatar: "Tatar"
@@ -877,7 +870,6 @@ LlamaCpp:
       Greek: 希腊语
       Gujarati: 古吉拉特语
       Haitian Creole: 海地克里奥尔语
-      Haitian creole: 海地克里奥尔语
       Hebrew: 希伯来语
       Hindi: 印地语
       Hungarian: 匈牙利语
@@ -890,7 +882,6 @@ LlamaCpp:
       Kannada: 卡纳达语
       Kazakh: 西里尔哈萨克语
       Khmer: 高棉语
-      Kiswahili: 斯瓦希里语
       Korean: 韩语
       Kurdish: 库尔德语
       Kyrgyz: 吉尔吉斯语
@@ -905,19 +896,15 @@ LlamaCpp:
       Maltese: 马耳他语
       Marathi: 马拉地语
       Mongolian: 西里尔蒙古语
-      Myanmar: 缅甸语
       Nepali: 尼泊尔语
       Norwegian: 挪威语
       Norwegian Nynorsk: 新挪威语
-      Nynorsk: 新挪威语
       Odia: 奥里亚语
       Pashto: 普什图语
       Persian: 波斯语
-      Persian/Farsi: 波斯语
       Polish: 波兰语
       Portuguese: 葡萄牙语
       Punjabi: 旁遮普语
-      Eastern Panjabi: 旁遮普语
       Romanian: 罗马尼亚语
       Russian: 俄语
       Sanskrit: 梵语
@@ -932,7 +919,6 @@ LlamaCpp:
       Sundanese: 巽他语
       Swahili: 斯瓦希里语
       Swedish: 瑞典语
-      Tagalog: 菲律宾语
       Tajik: 塔吉克语
       Tamil: 泰米尔语
       Tatar: 鞑靼语
@@ -982,20 +968,16 @@ LlamaCpp:
       Javanese: "jv"
       Kazakh: "kk"
       Khmer: "km"
-      Kiswahili: "sw"
       Korean: "ko"
       Latvian: "lv"
       Lithuanian: "lt"
       Malay: "ms"
       Malayalam: "ml"
       Marathi: "mr"
-      Myanmar: "my"
       Nepali: "ne"
       Persian: "fa"
-      Persian/Farsi: "fa"
       Polish: "pl"
       Punjabi: "pa"
-      Eastern Panjabi: "pa"
       Russian: "ru"
       Serbian: "sr"
       Sinhala: "si"
@@ -1003,7 +985,6 @@ LlamaCpp:
       Slovenian: "sl"
       Spanish: "es"
       Swahili: "sw"
-      Tagalog: "tl"
       Tamil: "ta"
       Telugu: "te"
       Thai: "th"

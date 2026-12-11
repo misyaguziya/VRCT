@@ -247,3 +247,94 @@ impl Model {
         json!(out)
     }
 }
+
+#[cfg(test)]
+mod language_tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn engine_tables_share_canonical_names_and_codes() {
+        let app = super::super::test_app(9);
+        let registry: BTreeMap<String, String> = serde_json::from_str(include_str!("../../../data/language_names.json")).unwrap();
+        let mut owners = BTreeMap::new();
+        let mut used = BTreeSet::new();
+        let mut check = |name: &str, token: &str| {
+            assert!(registry.contains_key(name), "unregistered name {name} ({token})");
+            used.insert(name.to_owned());
+            let code = token.to_lowercase();
+            // Providers can omit the Chinese script; HK Traditional recognition uses Cantonese.
+            // DeepL's regional target keys encode the country stored separately by recognition.
+            let identity = match (code.as_str(), name) {
+                ("zh", "Chinese Simplified" | "Chinese Traditional") => "Chinese",
+                ("yue", "Chinese Traditional") => "Yue Chinese",
+                ("en-us", "English") => "English American",
+                ("en-gb", "English") => "English British",
+                ("pt-br", "Portuguese") => "Portuguese Brazilian",
+                ("pt-pt", "Portuguese") => "Portuguese European",
+                _ => name,
+            };
+            if let Some(other) = owners.insert(code, identity.to_owned()) {
+                assert_eq!(other, identity, "conflicting names for {token}");
+            }
+        };
+        for (section, group) in app.model.translation_lang.as_object().unwrap() {
+            let tables = if matches!(section.as_str(), "CTranslate2" | "LlamaCpp") {
+                group.as_object().unwrap().values().collect()
+            } else {
+                vec![group]
+            };
+            for table in tables {
+                for side in table.as_object().unwrap().values() {
+                    for (name, token) in side.as_object().unwrap() {
+                        check(name, token.as_str().unwrap());
+                    }
+                }
+            }
+        }
+        for (name, countries) in app.model.transcription_lang.table().as_object().unwrap() {
+            for country in countries.as_object().unwrap().values() {
+                for code in country.as_object().unwrap().values() {
+                    check(name, code.as_str().unwrap());
+                }
+            }
+        }
+        for model in crate::weights::catalog() {
+            for name in &model.speech_languages {
+                assert!(registry.contains_key(name), "{}: {name}", model.id);
+            }
+        }
+        for (name, tag) in &registry {
+            assert!(used.contains(name), "unused canonical language {name}");
+            // Compare registry tags with all observed engine tokens as well.
+            if let Some(owner) = owners.get(&tag.to_lowercase()) {
+                assert_eq!(owner, name, "registry tag {tag}");
+            }
+        }
+        assert_eq!(registry.values().collect::<BTreeSet<_>>().len(), registry.len(), "duplicate registry tag");
+    }
+
+    #[test]
+    fn recognition_names_resolve_in_both_translation_directions() {
+        let app = super::super::test_app(9);
+        let translator = app.model.translator.read().unwrap();
+        let mut missing = Vec::new();
+        for (language, country, whisper, engines) in [
+            ("Burmese", "Myanmar", "my", &["m2m100_418M-ct2-int8", "m2m100_1.2B-ct2-int8"][..]),
+            ("Filipino", "Philippines", "tl", &["OpenAI_API", "OpenAI_Compatible", "LMStudio", "Ollama", "Groq_API", "OpenRouter_API",
+                "nllb-200-distilled-600M-ct2-int8", "nllb-200-distilled-1.3B-ct2-int8", "nllb-200-3.3B-ct2-int8"]),
+            ("Swahili", "Kenya", "sw", &["Bing"]),
+            ("Persian", "Iran", "fa", &["Bing", "Google"]),
+        ] {
+            assert_eq!(app.model.transcription_lang.code(language, country, "Whisper"), Some(whisper));
+            for &engine in engines {
+                let backend = if crate::weights::model(engine).is_some() { "CTranslate2" } else { engine };
+                for (source, target) in [(language, "Japanese"), ("Japanese", language)] {
+                    if translator.language_code(backend, engine, country, source, target).is_none() {
+                        missing.push(format!("{engine}: {source} -> {target}"));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+}

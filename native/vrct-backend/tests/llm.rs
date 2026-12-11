@@ -15,7 +15,18 @@ fn native() -> PathBuf {
 }
 
 fn data() -> Value {
-    serde_json::from_slice(&std::fs::read(native().join("testdata/llm/llm.json")).unwrap()).unwrap()
+    let mut data: Value = serde_json::from_slice(&std::fs::read(native().join("testdata/llm/llm.json")).unwrap()).unwrap();
+    // The legacy supported-language list used UI keys. These two providers use different
+    // prompt names for the Chinese scripts. Compare the rest of each recorded request verbatim.
+    for engine in data["engines"].as_array_mut().unwrap() {
+        if matches!(engine["engine"].as_str(), Some("Plamo_API" | "Gemini_API")) {
+            let expected = engine["steps"].to_string()
+                .replace("'Chinese Simplified'", "'Simplified Chinese'")
+                .replace("'Chinese Traditional'", "'Traditional Chinese'");
+            engine["steps"] = serde_json::from_str(&expected).unwrap();
+        }
+    }
+    data
 }
 
 /// export_llm.responder

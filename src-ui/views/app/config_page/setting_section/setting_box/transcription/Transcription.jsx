@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
+import { languageLabel } from "@root/locales/languageLabel";
 import styles from "./Transcription.module.scss";
 import { genNumObjArray } from "@utils";
 import { useStore_SelectedConfigTabId } from "@store";
@@ -290,7 +291,7 @@ const TranscriptionEngine_Box = ({ side }) => {
 
 // What each side recognizes with now, as the backend routes it (a side on its fallback says so)
 const TranscriptionRoutes_Box = () => {
-    const { t } = useI18n();
+    const { t, i18n } = useI18n();
     const { currentTranscriptionRoutes, currentSpeechServerState, currentSelectedWhisperWeightType } = useTranscription();
     const prefix = "config_page.transcription.transcription_routes";
     const engineName = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`, { defaultValue: id });
@@ -304,14 +305,14 @@ const TranscriptionRoutes_Box = () => {
             const engine = route.fallback === "Whisper"
                 ? t("config_page.transcription.transcription_fallback_engine.local", { model: localModelName(`whisper:${currentSelectedWhisperWeightType.data}`) })
                 : engineName(route.fallback ?? "");
-            return { side, warn: true, text: t(`${prefix}.${key}`, { side: sideName, language: route.language, model: modelName, engine }) };
+            return { side, warn: true, text: t(`${prefix}.${key}`, { side: sideName, language: languageLabel(route.language, i18n.language), model: modelName, engine }) };
         }
         const target = route.engine === "Whisper" ? `${engineName("Whisper")} ・ ${modelName}` : engineName(route.engine);
         const status = route.route === "speech" ? speechModelStatus(currentSpeechServerState.data, route.model) : null;
         const state = status && (status.state === "unavailable"
             ? t("config_page.transcription.local_transcription_model.state.unavailable_reason", { reason: t(`config_page.transcription.local_transcription_model.reason.${status.reason}`, { defaultValue: status.reason ?? "" }) })
             : t(`config_page.transcription.local_transcription_model.state.${status.state}`, { defaultValue: status.state }));
-        const text = route.language ? t(`${prefix}.line_language`, { side: sideName, language: route.language, target }) : t(`${prefix}.line`, { side: sideName, target });
+        const text = route.language ? t(`${prefix}.line_language`, { side: sideName, language: languageLabel(route.language, i18n.language), target }) : t(`${prefix}.line`, { side: sideName, target });
         return { side, warn: status?.state === "unavailable", text: state ? `${text}（${state}）` : text };
     }).filter(Boolean);
     const label = t(`${prefix}.label`);

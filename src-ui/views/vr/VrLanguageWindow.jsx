@@ -7,6 +7,7 @@ import XMarkSvg from '@images/x_mark.svg?react';
 import WarningSvg from '@images/warning.svg?react';
 import { useLanguageSettings } from '@logics_main';
 import { useI18n } from '@useI18n';
+import { languageLabel } from '@root/locales/languageLabel';
 import { useIsOpenedConfigPage } from '@logics_common';
 import { LANGUAGE_RESPONSE_WAIT_MS } from '../../logics/main/languageMutations';
 import styles from './VrLanguageWindow.module.scss';
@@ -19,7 +20,7 @@ const engineLabel = engine => engine?.label?.replace('\n', ' ') ?? '';
 
 // Shares the confirmed settings components; language changes wait for their final backend response.
 export function VrLanguageWindow({ onClose }) {
-    const { t } = useI18n();
+    const { t, i18n } = useI18n();
     const { currentIsOpenedConfigPage } = useIsOpenedConfigPage();
     const c = (key, variables) => t(key === 'busy' ? 'vr_panel.settings.changing' : `vr_panel.language.${key}`, variables);
     const settings = useLanguageSettings();
@@ -233,12 +234,12 @@ export function VrLanguageWindow({ onClose }) {
                 <section className={styles.targets}>
                     <div className={styles.target_heading}><h2 className={settingsStyles.section_label}>{t('main_page.target_language')}<span>{c('range')}</span></h2><span className={styles.count}>{targets.length} / 3{duplicates && <span> · {c('duplicate')}</span>}</span></div>
                     <div className={styles.selected_rows}>{targets.map((entry, index) => <div className={clsx(settingsStyles.row, styles.target_row)} key={index}>
-                        <button className={styles.target_change} ref={mainRef(`target:${index}`)} aria-label={`${c('change_target', { n: index + 1 })}: ${entry.language} / ${entry.country}`} aria-disabled={busy ? true : undefined}
+                        <button className={styles.target_change} ref={mainRef(`target:${index}`)} aria-label={`${c('change_target', { n: index + 1 })}: ${languageLabel(entry.language, i18n.language)} / ${entry.country}`} aria-disabled={busy ? true : undefined}
                             onClick={() => open({ kind: 'target-replace', index, stage: 'saved' }, `target:${index}`)}>
                             <span className={styles.order}>{index + 1}</span><LanguageText entry={entry} /><span className={settingsStyles.chevron} aria-hidden="true">›</span>
                         </button>
                         <button className={clsx(settingsStyles.button, styles.remove)} disabled={targets.length === 1} aria-disabled={busy && targets.length > 1 ? true : undefined}
-                            aria-label={targets.length === 1 ? c('min_reason') : c('remove', { n: index + 1, language: entry.language, country: entry.country })}
+                            aria-label={targets.length === 1 ? c('min_reason') : c('remove', { n: index + 1, language: languageLabel(entry.language, i18n.language), country: entry.country })}
                             onClick={() => targets.length > 1 && remove(index)}>{targets.length === 1 ? <span>{c('required')}</span> : <XMarkSvg aria-hidden="true" />}</button>
                     </div>)}</div>
                     {targets.length >= 3 ? <p className={styles.limit}>{c('full')}</p> : <button className={clsx(settingsStyles.button, styles.add)} ref={mainRef('add')} aria-disabled={busy ? true : undefined}
@@ -276,8 +277,8 @@ export function VrLanguageWindow({ onClose }) {
                         {view.stage === 'saved' && <p className={styles.helper}>{c('saved_hint')}</p>}
                         <div className={styles.choice_grid}>{languageChoices.map(entry => <button key={`${entry.language}/${entry.country}`} className={clsx(settingsStyles.row, settingsStyles.clickable, settingsStyles.option, styles.choice, languageSelected(entry) && settingsStyles.is_selected)}
                             aria-pressed={languageSelected(entry)} disabled={!selectable.data.some(option => same(entry, option)) || (!busy && (languageSelected(entry) || (view.kind === 'target-add' && targets.length >= 3)))} aria-disabled={busy ? true : undefined}
-                            aria-label={`${entry.language} / ${entry.country}${languageSelected(entry) ? ` · ${selectionLabel(entry)}` : ''}`} onClick={() => choose(entry)}>
-                            <LanguageText entry={entry} />{languageSelected(entry) && <span className={styles.check} aria-hidden="true">✓</span>}
+                            aria-label={`${languageLabel(entry.language, i18n.language, true)} / ${entry.country}${languageSelected(entry) ? ` · ${selectionLabel(entry)}` : ''}`} onClick={() => choose(entry)}>
+                            <LanguageText entry={entry} showKey />{languageSelected(entry) && <span className={styles.check} aria-hidden="true">✓</span>}
                         </button>)}</div>
                     </>}
                 </div>
@@ -286,8 +287,9 @@ export function VrLanguageWindow({ onClose }) {
     </VrWindow>;
 }
 
-function LanguageText({ entry, className }) {
-    return <span className={clsx(settingsStyles.label, className)}><span>{entry?.language}</span><span className={settingsStyles.sub}>{entry?.country}</span></span>;
+function LanguageText({ entry, className, showKey = false }) {
+    const { i18n } = useI18n();
+    return <span className={clsx(settingsStyles.label, className)}><span>{languageLabel(entry?.language, i18n.language, showKey)}</span><span className={settingsStyles.sub}>{entry?.country}</span></span>;
 }
 function EngineChoice({ engine, current, busy, t, c, onPick }) {
     const selected = engine.id === current;

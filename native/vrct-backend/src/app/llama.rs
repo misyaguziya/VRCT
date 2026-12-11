@@ -343,8 +343,8 @@ mod tests {
         assert_eq!(code(HY, "Chinese Traditional", "Japanese"), "日语");
         assert_eq!(code(HY, "Chinese Simplified", "English"), "英语");
         assert_eq!(code(HY, "Yue Chinese", "English"), "英语");
-        assert_eq!(code(HY, "Chinese Simplified", "Eastern Panjabi"), "旁遮普语");
-        assert_eq!(code(PLAMO, "Eastern Panjabi", "Persian/Farsi"), "fa");
+        assert_eq!(code(HY, "Chinese Simplified", "Punjabi"), "旁遮普语");
+        assert_eq!(code(PLAMO, "Punjabi", "Persian"), "fa");
         assert_eq!(code(HY, "Japanese", "Chinese Traditional"), "繁体中文");
         assert_eq!(code(PLAMO, "Japanese", "Chinese Simplified"), "zh-hans");
         assert_eq!(code(PLAMO, "English", "Chinese Traditional"), "zh-hant");

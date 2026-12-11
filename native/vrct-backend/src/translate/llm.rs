@@ -258,8 +258,9 @@ impl LlmClient {
         let supported_languages = languages[engine.key()]["source"]
             .as_mapping()
             .with_context(|| format!("languages.yml: {}", engine.key()))?
-            .keys()
-            .map(|k| k.as_str().map(String::from).context("language name"))
+            // Use the same provider vocabulary as input_lang / output_lang in the prompt.
+            .values()
+            .map(|v| v.as_str().map(String::from).context("provider language name"))
             .collect::<Result<_>>()?;
         let h = &prompt["history"];
         let history_cfg = if h.is_mapping() {

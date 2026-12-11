@@ -367,7 +367,7 @@ fn dict_structure(v: &Value, structure: &Value) -> bool {
 
 /// The selected languages (_selected_your_languages_validator / _selected_target_languages_validator):
 /// an entry with an unknown language / country or a non-bool enable keeps its old value
-fn selected_languages(v: &Value, old: &Value, lang: &Value) -> Option<Value> {
+fn selected_languages(v: &Value, old: &Value, lang: &Value, loading: bool) -> Option<Value> {
     let map = v.as_object()?;
     let mut new = Map::new();
     for (k0, v0) in map {
@@ -380,7 +380,15 @@ fn selected_languages(v: &Value, old: &Value, lang: &Value) -> Option<Value> {
                 return None;
             }
             let (language, country, enable) = (get("language"), get("country"), get("enable"));
-            let known = language.as_str().and_then(|l| lang.get(l)).is_some_and(|countries| country.as_str().is_some_and(|c| countries.get(c).is_some()));
+            let known = match (language.as_str(), country.as_str()) {
+                (Some(name), Some(region)) => match lang.get(name) {
+                    Some(countries) => countries.get(region).is_some(),
+                    // Retain a renamed translation-only preset on every reload. New microphone
+                    // and speaker selections still require a supported language/country pair.
+                    None => loading && LANGUAGE_ALIASES.iter().any(|&(_, new)| new == name),
+                },
+                _ => false,
+            };
             let entry = if known && enable.is_boolean() {
                 json!({"language": language, "country": country, "enable": enable})
             } else {
@@ -394,7 +402,7 @@ fn selected_languages(v: &Value, old: &Value, lang: &Value) -> Option<Value> {
 }
 
 /// The ValidatedProperty checks: the value to keep (normalized), None to reject
-fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
+fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
     let current = c.get(name);
     match name {
         "MAIN_WINDOW_GEOMETRY" => {
@@ -454,7 +462,7 @@ fn validate(name: &str, v: &Value, c: &View) -> Option<Value> {
                 (k.clone(), if contains(engines, x) { x.clone() } else { current.get(k).cloned().unwrap_or(Value::Null) })
             }).collect()))
         }
-        "SELECTED_YOUR_LANGUAGES" | "SELECTED_TARGET_LANGUAGES" => selected_languages(v, current, &c.env.transcription_lang),
+        "SELECTED_YOUR_LANGUAGES" | "SELECTED_TARGET_LANGUAGES" => selected_languages(v, current, &c.env.transcription_lang, loading),
         "SELECTED_MIC_HOST" => {
             let host = v.as_str()?;
             // the device-less state kept across a removal
@@ -508,6 +516,44 @@ fn channel_for_version(version: &str) -> &'static str {
     if BETA_MARKERS.iter().any(|m| version.contains(m)) { "beta" } else { "stable" }
 }
 
+const LANGUAGE_ALIASES: &[(&str, &str)] = &[
+    ("Myanmar", "Burmese"),
+    ("Tagalog", "Filipino"),
+    ("Kiswahili", "Swahili"),
+    ("Persian/Farsi", "Persian"),
+    ("Haitian creole", "Haitian Creole"),
+    ("Nynorsk", "Norwegian Nynorsk"),
+    ("Eastern Panjabi", "Punjabi"),
+    ("Nyanja", "Chichewa"),
+    ("Sesotho", "Southern Sotho"),
+];
+
+fn migrate_language_names(data: &mut Map<String, Value>) {
+    for key in ["SELECTED_YOUR_LANGUAGES", "SELECTED_TARGET_LANGUAGES"] {
+        let Some(tabs) = data.get_mut(key).and_then(Value::as_object_mut) else { continue };
+        for (tab, entries) in tabs {
+            let Some(slots) = entries.as_object_mut() else { continue };
+            for (slot, entry) in slots {
+                let Some(name) = entry.get_mut("language") else { continue };
+                if let Some(&(old, new)) = LANGUAGE_ALIASES.iter().find(|&&(old, _)| name.as_str() == Some(old)) {
+                    logs::PROCESS.write(&format!("Migrated {key}[{tab}][{slot}]: {old} -> {new}"));
+                    *name = json!(new);
+                }
+            }
+        }
+    }
+    // The beta.1 per-language speech.cpp overrides are consumed by the next migration.
+    for key in ["SPEECH_LANGUAGE_MODELS", "SPEAKER_SPEECH_LANGUAGE_MODELS"] {
+        let Some(models) = data.get_mut(key).and_then(Value::as_object_mut) else { continue };
+        for &(old, new) in LANGUAGE_ALIASES {
+            if let Some(model) = models.remove(old) {
+                models.entry(new).or_insert(model);
+                logs::PROCESS.write(&format!("Migrated {key}: {old} -> {new}"));
+            }
+        }
+    }
+}
+
 /// Both legacy formats store language/country names shared by translation and recognition.
 /// Only presets using the affected offline model lose these choices. The model-token changes
 /// (Javanese, Santali and Cantonese) do not change any saved names.
@@ -518,7 +564,7 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
     }
     let weight = data.get("CTRANSLATE2_WEIGHT_TYPE").or_else(|| default_of("CTRANSLATE2_WEIGHT_TYPE")).and_then(Value::as_str);
     let removed: &[&str] = match weight.and_then(model).map(|m| m.family) {
-        Some(Family::M2m100) => &["Latin", "Maori", "Telugu", "Basque", "Shona", "Tajik", "Faroese", "Turkmen", "Nynorsk",
+        Some(Family::M2m100) => &["Latin", "Maori", "Telugu", "Basque", "Shona", "Tajik", "Faroese", "Turkmen", "Norwegian Nynorsk",
                                   "Maltese", "Sanskrit", "Tibetan", "Assamese", "Tatar", "Hawaiian"],
         Some(Family::Nllb) => &["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)"],
         _ => return,
@@ -563,6 +609,7 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    migrate_language_names(data);
     // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
     if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
         let selected = data.get("SELECTED_SPEAKER_DEVICE").and_then(Value::as_str).unwrap_or_default();
@@ -689,6 +736,10 @@ impl Config {
 
     /// `config.NAME = value`: checked as config.py does, then saved (debounced or at once)
     pub fn set(&self, name: &str, value: Value) -> Result<(), Rejected> {
+        self.set_checked(name, value, false)
+    }
+
+    fn set_checked(&self, name: &str, value: Value, loading: bool) -> Result<(), Rejected> {
         let index = schema().1[name];
         let prop = &props()[index];
         let rejected = || Rejected { name: name.into(), value: value.clone() };
@@ -696,7 +747,7 @@ impl Config {
         let mut values = self.0.values.lock().unwrap();
         let view = View { values: &values, env: &self.0.env };
         let stored = if prop.validated {
-            validate(name, &value, &view).ok_or_else(rejected)?
+            validate(name, &value, &view, loading).ok_or_else(rejected)?
         } else {
             if !prop.types.is_empty() && !value.is_null() && !is_instance(&value, &prop.types) {
                 return Err(rejected());
@@ -791,7 +842,7 @@ impl Config {
                 if p.readonly || !p.serialize {
                     continue;
                 }
-                if let Err(e) = self.set(&key, value) {
+                if let Err(e) = self.set_checked(&key, value, true) {
                     logs::error("load_config", &e);
                 }
             }
@@ -965,6 +1016,55 @@ mod tests {
             let expected = other_model.clone();
             migrate_removed_offline_languages(other_model.as_object_mut().unwrap());
             assert_eq!(other_model, expected);
+        }
+    }
+
+    #[test]
+    fn language_names_survive_load_and_resave_in_both_config_formats() {
+        for legacy in [true, false] {
+            let dir = std::env::temp_dir().join(format!("vrct-language-aliases-{}-{legacy}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut data = if legacy {
+                json!({"VERSION":"3.6.1", "SELECTED_TRANSCRIPTION_ENGINE":"Google"})
+            } else {
+                json!({"VERSION":"4.0.0-beta.2", "MIC_TRANSCRIPTION_ENGINE":"Whisper", "SPEAKER_TRANSCRIPTION_ENGINE":"Google"})
+            };
+            data["SELECTED_TRANSLATION_ENGINES"] = json!({"1":"Google", "2":"Bing", "3":"CTranslate2"});
+            data["CTRANSLATE2_WEIGHT_TYPE"] = json!("nllb-200-distilled-600M-ct2-int8");
+            let cases = [
+                ("Myanmar", "Burmese", "Myanmar"), ("Tagalog", "Filipino", "Philippines"),
+                ("Persian/Farsi", "Persian", "Iran"), ("Kiswahili", "Swahili", "Kenya"),
+                ("Haitian creole", "Haitian Creole", "Haiti"), ("Nynorsk", "Norwegian Nynorsk", "Norway"),
+                ("Eastern Panjabi", "Punjabi", "India"), ("Nyanja", "Chichewa", "Malawi"),
+                ("Sesotho", "Southern Sotho", "Lesotho"),
+            ];
+            let mut expected = json!({});
+            for (i, tab) in ["1", "2", "3"].iter().enumerate() {
+                for (j, (key, slot)) in [("SELECTED_YOUR_LANGUAGES", "1"), ("SELECTED_TARGET_LANGUAGES", "1"),
+                    ("SELECTED_TARGET_LANGUAGES", "2"), ("SELECTED_TARGET_LANGUAGES", "3")].iter().enumerate() {
+                    let (old, new, country) = cases[(i * 4 + j) % cases.len()];
+                    let entry = json!({"language":old, "country":country, "enable":j != 3});
+                    data[*key][*tab][*slot] = entry.clone();
+                    expected[*key][*tab][*slot] = entry;
+                    expected[*key][*tab][*slot]["language"] = json!(new);
+                }
+            }
+            let path = dir.join("config.json");
+            std::fs::write(&path, data.to_string()).unwrap();
+            for _ in 0..2 {
+                let mut settings = env(&dir);
+                settings.transcription_lang = serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap();
+                let config = Config::new(settings);
+                config.load();
+                let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                for (key, slots) in expected.as_object().unwrap() {
+                    assert_eq!(&config.get(key), slots);
+                    assert_eq!(&saved[key], slots);
+                }
+                assert_eq!(config.get_str("MIC_TRANSCRIPTION_ENGINE"), if legacy { "Google" } else { "Whisper" });
+                assert_eq!(config.get_str("SPEAKER_TRANSCRIPTION_ENGINE"), "Google");
+            }
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 
