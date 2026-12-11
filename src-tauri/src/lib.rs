@@ -6,6 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
 mod offscreen;
+#[cfg(windows)]
+mod webview_runtime;
 
 // WebView2は同じプロセス内の全ウィンドウで起動引数が一致している必要があるため、
 // tauri.conf.json の main ウィンドウと同じ値にする。Tauri既定の --disable-features に加えて、
@@ -128,6 +130,8 @@ fn startup_log(message: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     startup_log("VRCT startup began");
+    #[cfg(windows)]
+    webview_runtime::use_installed_runtime();
     let result = tauri::Builder::default()
         .setup(|app| {
             let main_window = app.get_webview_window("main").ok_or_else(|| {

@@ -638,8 +638,30 @@ Section WebView2
   ${EndIf}
   ReadRegStr $5 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
 
-  StrCmp $4 "" 0 webview2_done
-  StrCmp $5 "" 0 webview2_done
+  ${If} $4 != ""
+  ${AndIf} $4 != "0.0.0.0"
+  ${AndIf} ${FileExists} "$PROGRAMFILES32\Microsoft\EdgeWebView\Application\$4\msedgewebview2.exe"
+    Goto webview2_done
+  ${EndIf}
+  ${If} $5 != ""
+  ${AndIf} $5 != "0.0.0.0"
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\Microsoft\EdgeWebView\Application\$5\msedgewebview2.exe"
+    Goto webview2_done
+  ${EndIf}
+
+  ; Sandbox can have a stale Edge Update version and a newer runtime already on disk.
+  ; VRCT checks these folders with the WebView2 loader at launch.
+  FindFirst $2 $3 "$PROGRAMFILES32\Microsoft\EdgeWebView\Application\*.*.*.*"
+  ${DoWhile} $3 != ""
+    ${If} ${FileExists} "$PROGRAMFILES32\Microsoft\EdgeWebView\Application\$3\msedgewebview2.exe"
+    ${AndIf} ${FileExists} "$PROGRAMFILES32\Microsoft\EdgeWebView\Application\$3\msedge.dll"
+      FindClose $2
+      DetailPrint "Using the existing WebView2 Runtime in $3."
+      Goto webview2_done
+    ${EndIf}
+    FindNext $2 $3
+  ${Loop}
+  FindClose $2
 
   ; Webview2 install modes
   !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
@@ -659,10 +681,10 @@ Section WebView2
   !endif
 
   !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
-    Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-    File "/oname=$TEMP\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
     DetailPrint "$(installingWebview2)"
-    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
     Goto install_webview2
   !endif
 
@@ -679,7 +701,10 @@ Section WebView2
   install_webview2:
     DetailPrint "$(installingWebview2)"
     ; $6 holds the path to the webview2 installer
-    ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
+    ClearErrors
+    ExecWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' $1
+    IfErrors 0 +2
+      StrCpy $1 -1
     ; The bootstrapper/offline installer is only needed for this invocation.
     ; Remove it before handling the exit code so failure paths do not leave a
     ; stale multi-megabyte installer in %TEMP% either.
@@ -1272,6 +1297,21 @@ Section Install
     Abort
 
   install_ready:
+  ; Tauri provides the redistributable x64 CRT as top-level bundle resources.
+  ; The downloaded archive supplies the app-specific files under _internal.
+  SetOutPath "$INSTDIR"
+  {{#each resources}}
+    {{#unless this.[0]}}
+      File "/oname={{this.[1]}}" "{{@key}}"
+      ; The llama server is a separate process with its own DLL search directory.
+      ${If} ${FileExists} "$INSTDIR\_internal\llama\llama-server.exe"
+        ClearErrors
+        CopyFiles /SILENT "$INSTDIR\\{{this.[1]}}" "$INSTDIR\_internal\llama"
+        IfErrors 0 +2
+          Abort "Could not install {{this.[1]}} for llama-server.exe."
+      ${EndIf}
+    {{/unless}}
+  {{/each}}
   ; The archive is no longer needed once it is unpacked; reclaim the space.
   Delete "$TEMP\$file_name"
   RmDir /r "$INSTDIR\_internal.old"
