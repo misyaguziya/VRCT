@@ -23,8 +23,11 @@ export const TranslatorSelectorOpenButton = () => {
         selectedId, name => get(dynamicStoreRegistry[`Atom_${name}`]).data
     )), [selectedId]);
     const model = useAtomValue(modelAtom);
-    const family = translationEngineName(selectedId, t);
-    const label = t("main_page.translator");
+    const isLocal = selectedId === "CTranslate2";
+    const loading = currentTranslationEngines.state === "pending";
+    const engine = currentTranslationEngines.data.find(item => item.id === selectedId);
+    const name = loading ? "Loading..." : isLocal ? translationEngineName(selectedId, t) : engine?.label;
+    const localModel = !loading && isLocal ? model : null;
     const yourLanguage = currentSelectedYourLanguages.data[preset]?.[1];
     const targets = Object.values(currentSelectedTargetLanguages.data[preset] ?? {});
     const sameLanguage = targets.some(target => target.enable
@@ -35,15 +38,15 @@ export const TranslatorSelectorOpenButton = () => {
     return (
         <div className={styles.container}>
             <button type="button" className={styles.translator_selector_button}
+                data-has-model={localModel ? true : undefined}
                 aria-expanded={open} onClick={() => updateIsOpenedTranslatorSelector(!open)}
-                aria-label={[label, family, model?.name].filter(Boolean).join(" · ")}
-                title={[family, model?.id, model?.backend].filter(Boolean).join(" · ")}>
-                <span className={styles.labels}>
-                    <span className={model ? styles.family : styles.name}>{family || label}</span>
-                    {model && <span className={styles.name}>{model.name}</span>}
+                title={localModel && `${localModel.backend} · ${localModel.id}`}>
+                <span className={styles.label}>
+                    <span>{t("main_page.translator")}:</span>
+                    <span>{name}</span>
+                    {sameLanguage && <WarningSvg className={styles.warning_svg} aria-hidden="true" />}
                 </span>
-                {sameLanguage && <WarningSvg className={styles.warning_svg} aria-hidden="true" />}
-                <span className={styles.caret} aria-hidden="true" />
+                {localModel && <span className={styles.model}>{localModel.name}</span>}
             </button>
             {open && <TranslatorSelector
                 selected_id={selectedId}
