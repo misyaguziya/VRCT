@@ -28,6 +28,7 @@ pub enum DownloadError {
     Status(u16),
     /// `download_from` asked for the rest but the server sent something else (nothing was written)
     RangeIgnored,
+    Cancelled,
     Other(anyhow::Error),
 }
 
@@ -123,9 +124,15 @@ impl Http {
     /// 206 starting there is read, anything else is `RangeIgnored` before the body
     pub fn download_from(&self, url: &str, from: u64, write: &mut OnChunk)
                          -> std::result::Result<(), DownloadError> {
+        self.download_interruptible(url, from, None, write)
+    }
+
+    /// Drop a stalled request promptly when the user cancels, even before the next chunk arrives.
+    pub(crate) fn download_interruptible(&self, url: &str, from: u64, cancel: Option<&std::sync::atomic::AtomicBool>,
+                                         write: &mut OnChunk) -> std::result::Result<(), DownloadError> {
         let (target, origin) = self.target(url)?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-        runtime.block_on(async {
+        let transfer = async {
             let mut request = self.download_client.get(target);
             if let Some(origin) = origin {
                 request = request.header(ORIGINAL_ORIGIN_HEADER, origin);
@@ -149,6 +156,17 @@ impl Http {
                 write(&chunk, length)?;
             }
             Ok(())
+        };
+        runtime.block_on(async {
+            let Some(cancel) = cancel else { return transfer.await };
+            tokio::select! {
+                result = transfer => result,
+                _ = async {
+                    while !cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                } => Err(DownloadError::Cancelled),
+            }
         })
     }
 }

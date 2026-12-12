@@ -348,44 +348,20 @@ pub fn set_disable_clipboard(app: &App, _: Data) -> Result<Reply> {
     current(app, "ENABLE_CLIPBOARD")
 }
 
-/// startTransliteration: the dictionary loads once (until both conversions are off)
-pub fn start_transliteration(app: &App) -> Result<()> {
-    let mut t = app.model.transliterator.lock().unwrap();
-    if t.is_none() {
-        let dir = app.model.resources.sudachi();
-        *t = Some(crate::translit::Transliterator::new(&dir, &dir.join("system.dic"))?);
-    }
-    Ok(())
-}
-
-fn transliteration(app: &App, name: &str, other: &str, on: bool) -> Result<Reply> {
-    if app.config.get(name) == json!(!on) {
-        if app.config.get(other) == json!(false) {
-            if on {
-                start_transliteration(app)?;
-            } else {
-                *app.model.transliterator.lock().unwrap() = None;
-            }
-        }
-        app.config.set(name, json!(on))?;
-    }
-    current(app, name)
-}
-
 pub fn set_enable_convert_message_to_romaji(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_ROMAJI", "CONVERT_MESSAGE_TO_HIRAGANA", true)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_ROMAJI", true)
 }
 
 pub fn set_disable_convert_message_to_romaji(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_ROMAJI", "CONVERT_MESSAGE_TO_HIRAGANA", false)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_ROMAJI", false)
 }
 
 pub fn set_enable_convert_message_to_hiragana(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_HIRAGANA", "CONVERT_MESSAGE_TO_ROMAJI", true)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_HIRAGANA", true)
 }
 
 pub fn set_disable_convert_message_to_hiragana(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_HIRAGANA", "CONVERT_MESSAGE_TO_ROMAJI", false)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_HIRAGANA", false)
 }
 
 /// addKeywords: MIC_WORD_FILTER's words into the filter

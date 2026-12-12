@@ -329,7 +329,7 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
 }
 
 /// The sidecar as installed: `<exe_name>` and `_internal` (CUDA DLLs with --cuda, ct2-rocm/ with --amd),
-/// the translators' settings, SudachiPy's resources and dictionary, the overlay's fonts, Silero VAD,
+/// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
 /// speech.cpp and the OCR models. Everything but the repository's files comes from fetch-native.
 fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
@@ -397,8 +397,6 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     copy_dir(&data.join("translation_settings"), &internal.join("translation_settings"))?;
     copy_dir(&data.join("fonts"), &internal.join("fonts"))?;
     copy_dir(&data.join("sudachi"), &internal.join("sudachi"))?;
-    fs::copy(third_party.join("sudachidict-full/system_full.dic"), internal.join("sudachi/system.dic"))
-        .context("sudachidict-full: run fetch-native")?;
     fs::create_dir_all(internal.join("silero"))?;
     for name in ["silero_encoder_v5.onnx", "silero_decoder_v5.onnx"] {
         fs::copy(third_party.join("faster-whisper").join(name), internal.join("silero").join(name))?;
@@ -431,6 +429,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
             copy_dir(&path.join("licenses"), &licenses.join(&name))?;
         }
     }
+    copy_dir(&data.join("sudachidict_licenses"), &licenses.join("sudachidict-full"))?;
     copy_dir(&native.join("data/llama_licenses"), &licenses.join("llama-cpp"))?;
     fs::create_dir_all(&licenses)?;
     for (from, to) in [("vrct-backend/THIRD_PARTY_LICENSES.txt", "rust-crates.txt"),
@@ -464,6 +463,8 @@ fn release_zip(out: &Path) -> Result<()> {
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let name = format!("{prefix}/{}", e.file_name().to_string_lossy());
+            // An incremental Tauri build may still have the old bundled dictionary.
+            if name == "_internal/sudachi/system.dic" { continue; }
             if e.file_type()?.is_dir() { collect(&e.path(), &name, files)?; } else { files.push((e.path(), name)); }
         }
         Ok(())

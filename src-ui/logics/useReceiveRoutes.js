@@ -143,6 +143,8 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/get/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "updateHotkeys" },
     { endpoint: "/set/data/hotkeys", ns: configs, hook_name: "useHotkeys", method_name: "setSuccessHotkeys" },
 
+    { endpoint: "/run/retry_sudachi_dictionary", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/cancel_sudachi_dictionary", ns: null, hook_name: null, method_name: null },
     { endpoint: "/get/data/model_catalog", ns: configs, hook_name: "useModels", method_name: "receiveCatalog" },
     { endpoint: "/get/data/model_list", ns: configs, hook_name: "useModels", method_name: "receiveList" },
     { endpoint: "/delete/data/model", ns: configs, hook_name: "useModels", method_name: "receiveDeleted" },
@@ -335,7 +337,9 @@ const buildRouteMetaList = () => {
                 endpoint: `/set/enable/${ep}`,
                 ns: namespace_module,
                 hook_name: hookName,
-                method_name: setSuccessMethodName,
+                // A reading request can return false while the dictionary is being prepared.
+                method_name: ["convert_message_to_romaji", "convert_message_to_hiragana"].includes(ep)
+                    ? updateFromBackendMethodName : setSuccessMethodName,
             });
             generated.push({
                 endpoint: `/set/disable/${ep}`,

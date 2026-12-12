@@ -27,7 +27,7 @@ impl Resources {
         self.dir.join("translation_settings")
     }
 
-    /// SudachiPy's resources and SudachiDict-full's system.dic
+    /// SudachiPy's bundled tokenizer definitions
     pub fn sudachi(&self) -> PathBuf {
         self.dir.join("sudachi")
     }
@@ -60,6 +60,7 @@ pub struct Model {
     pub keywords: Mutex<Keywords>,
     /// the chat log (logger), while LOGGER_FEATURE is on
     pub logger: Mutex<Option<LogFile>>,
+    pub(super) dictionary: Mutex<super::dictionary::State>,
     pub transliterator: Mutex<Option<Transliterator>>,
     /// VRChat's MuteSelf as last seen (None: not known yet)
     pub mic_mute_status: Mutex<Option<bool>>,
@@ -101,6 +102,7 @@ impl Model {
             telemetry: Telemetry::new(option_env!("VRCT_TELEMETRY_APP_KEY").map(String::from)),
             keywords: Mutex::default(),
             logger: Mutex::new(None),
+            dictionary: Mutex::default(),
             transliterator: Mutex::new(None),
             mic_mute_status: Mutex::new(None),
             translation_history: Mutex::default(),

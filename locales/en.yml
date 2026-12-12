@@ -590,6 +590,41 @@ config_page:
         received_message_format:
             label: "Message Format (Speaker2Chatbox)"
             desc: "Currently, it is used in Speaker2Chatbox."
+        sudachi_dictionary:
+            label: Dictionary for romaji and hiragana
+            romaji: Romaji display
+            hiragana: Hiragana display
+            both: Romaji and hiragana display
+            unavailable: |-
+                The dictionary has not been downloaded (about 121 MiB).
+                Select a display option to download it. The option turns on after verification.
+            downloading: |-
+                Downloading ({{percent}}%)
+                {{target}} will turn on after verification.
+            verifying: |-
+                Verifying the downloaded dictionary.
+                {{target}} will turn on after verification.
+            ready: The dictionary is ready.
+            ready_other: |-
+                The dictionary is ready.
+                {{other}} can use the same dictionary.
+            failed: |-
+                Dictionary verification failed.
+                Please download it again.
+            offline: |-
+                The dictionary could not be downloaded while offline.
+                Retry when the connection is back.
+            network: The download failed. Please try again later.
+            disk_space: There is not enough space for the dictionary. Free up space and retry.
+            write: Could not save the dictionary. Check the destination and retry.
+            cancelled: |-
+                Download cancelled.
+                {{target}} is off.
+            missing: |-
+                The dictionary was missing at startup, so {{target}} is off.
+                Download it again to turn the display back on after verification.
+            retry: Retry
+            redownload: Download again
         common_convert_message_hiragana_romaji:
             desc_1: "Supported only when Japanese is selected as the translation language."
             desc_2: "Due to the complexity of Japanese, it has limitations on accuracy."

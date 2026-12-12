@@ -1,5 +1,7 @@
 import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
+import buttons from "../_components/_atoms/_download_button/_DownloadButton.module.scss";
+import { useStdoutToPython } from "@useStdoutToPython";
 
 import {
     useOpenFolder,
@@ -13,6 +15,7 @@ import {
 
 import {
     CheckboxContainer,
+    TemplatesContainerWrapper,
     MessageFormatContainer,
 } from "../_templates/Templates";
 
@@ -53,6 +56,7 @@ export const Others = () => {
                 <ReceivedMessageFormatPartsContainer />
             </div>
             <div>
+                <SudachiDictionaryContainer />
                 <ConvertMessageToRomajiContainer />
                 <ConvertMessageToHiraganaContainer />
             </div>
@@ -235,6 +239,38 @@ const ReceivedMessageFormatPartsContainer = () => {
             setFunction={setReceivedMessageFormatParts}
             format_id="received"
         />
+    );
+};
+
+const SudachiDictionaryContainer = () => {
+    const { t } = useI18n();
+    const { currentSudachiDictionary } = useOthers();
+    const { asyncStdoutToPython } = useStdoutToPython();
+    const { phase, percent, romaji, hiragana, reason } = currentSudachiDictionary.data;
+    const prefix = "config_page.others.sudachi_dictionary";
+    const target = romaji && hiragana ? "both" : hiragana ? "hiragana" : "romaji";
+    const params = { percent, target: t(`${prefix}.${target}`), other: t(`${prefix}.${romaji ? "hiragana" : "romaji"}`) };
+    const busy = phase === "downloading" || phase === "verifying";
+    const retry = phase === "failed" || phase === "offline";
+    const redownload = phase === "missing" || phase === "cancelled";
+    let description = phase;
+    if (phase === "ready" && romaji !== hiragana) description = "ready_other";
+    if (phase === "failed" && ["disk_space", "write", "network"].includes(reason)) description = reason;
+    const label = t(`${prefix}.label`);
+    const action = busy ? t("config_page.models.cancel") : t(`${prefix}.${retry ? "retry" : "redownload"}`);
+
+    return (
+        <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={label} add_break_point={false}>
+            <LabelComponent label={label} desc={<span className={styles.dictionary_desc}>{t(`${prefix}.${description}`, params)}</span>} />
+            {(busy || retry || redownload) && (
+                <div className={buttons.download_container}>
+                    <button type="button" className={`${buttons.download_button} ${busy ? "" : buttons.primary}`}
+                        onClick={() => asyncStdoutToPython(`/run/${busy ? "cancel" : "retry"}_sudachi_dictionary`)}>
+                        {action}
+                    </button>
+                </div>
+            )}
+        </TemplatesContainerWrapper>
     );
 };
 

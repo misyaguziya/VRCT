@@ -1185,6 +1185,14 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Others",
+        Base_Name: "SudachiDictionary",
+        default_value: { phase: "unavailable" },
+        ui_template_id: "list",
+        logics_template_id: "get_only",
+        base_endpoint_name: "sudachi_dictionary",
+    },
+    {
+        Category: "Others",
         Base_Name: "ConvertMessageToRomaji",
         default_value: false,
         ui_template_id: "toggle",

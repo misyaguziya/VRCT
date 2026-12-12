@@ -3,7 +3,6 @@
 //! translation and transliteration, then to VRChat (OSC), the overlays, the clipboard, the UI, the
 //! WebSocket clients and the chat log.
 use super::engines::change_to_ctranslate2_process;
-use super::features::start_transliteration;
 use super::{current, overlay, App};
 use crate::ipc::{self, Reply};
 use crate::logs;
@@ -201,15 +200,20 @@ fn translate(app: &App, engine: &str, input: bool, message: &str, source: Option
     })
 }
 
-fn transliterate(app: &App, text: &str) -> Result<Value> {
+fn transliterate(app: &App, text: &str) -> Value {
     let (hiragana, romaji) = (app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA"), app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI"));
     if !hiragana && !romaji {
-        return Ok(json!([]));
+        return json!([]);
     }
-    start_transliteration(app)?;
-    let t = app.model.transliterator.lock().unwrap();
-    let t = t.as_ref().ok_or_else(|| anyhow!("no transliterator"))?;
-    Ok(json!(translit::convert_message(t, text, hiragana, romaji)?))
+    let reader = app.model.transliterator.lock().unwrap();
+    let Some(reader) = reader.as_ref() else { return json!([]) };
+    match translit::convert_message(reader, text, hiragana, romaji) {
+        Ok(readings) => json!(readings),
+        Err(e) => {
+            ipc::log(format!("Sudachi: {e}"));
+            json!([])
+        }
+    }
 }
 
 /// messageFormatter: the message and the translations as the format parts say
@@ -281,7 +285,8 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
         translate_ms = t.elapsed().as_millis();
     }
 
-    let translit_on = app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") || app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI");
+    let translit_on = (app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") || app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI"))
+        && app.model.transliterator.lock().unwrap().is_some();
     let translation_on = app.config.get_bool("ENABLE_TRANSLATION");
     let slots: Vec<String> = app.config.get("SELECTED_TAB_TARGET_LANGUAGES_NO_LIST").as_array().into_iter().flatten()
         .map(crate::pyjson::py_str).collect();
@@ -295,21 +300,21 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             language == Some("Japanese")
         };
         if own_japanese {
-            translit_message = transliterate(app, message)?;
+            translit_message = transliterate(app, message);
         }
         if spec.input {
             let targets = of_tab(app, "SELECTED_TARGET_LANGUAGES");
             for (i, no) in slots.iter().enumerate() {
                 let target = &targets[no.as_str()];
                 translit_translation.push(if translation_on && target["language"] == json!("Japanese") && target["enable"] == json!(true) {
-                    transliterate(app, at(i)?)?
+                    transliterate(app, at(i)?)
                 } else {
                     json!([])
                 });
             }
         } else {
             translit_translation.push(if translation_on && your_language(app)["language"] == json!("Japanese") {
-                transliterate(app, at(0)?)?
+                transliterate(app, at(0)?)
             } else {
                 json!([])
             });
@@ -623,6 +628,17 @@ mod tests {
         assert_eq!(answer, json!({"id": "id-1", "original": {"message": "hello", "transliteration": []}, "translations": []}));
         assert_eq!(r.chatbox(), ["hello"]);
         assert_eq!(r.pushes(), []); // the chat box answers, it does not push
+    }
+
+    #[test]
+    fn missing_reader_preserves_japanese_text_and_translations() {
+        let r = rig();
+        r.fake(echo);
+        r.set("CONVERT_MESSAGE_TO_ROMAJI", json!(true));
+        super::super::dictionary::initialize(&r.app);
+        let answer = r.process(&CHAT, "こんにちは", None).unwrap();
+        assert_eq!(answer["original"], json!({"message": "こんにちは", "transliteration": []}));
+        assert_eq!(answer["translations"], json!([{"message": "こんにちは [English]", "transliteration": []}]));
     }
 
     #[test]

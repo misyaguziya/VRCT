@@ -377,6 +377,18 @@ Function PageLeaveReinstall
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
+      ; The old uninstaller removes _internal but preserves weights during an upgrade.
+      ${If} $4 != ""
+      ${AndIf} ${FileExists} "$4\_internal\sudachi\system.dic"
+      ${AndIfNot} ${FileExists} "$4\weights\sudachi\legacy.dic"
+        CreateDirectory "$4\weights\sudachi"
+        System::Call 'kernel32::CopyFileW(w "$4\_internal\sudachi\system.dic", w "$4\weights\sudachi\legacy.part", i 0) i .r0'
+        ${If} $0 <> 0
+          Rename "$4\weights\sudachi\legacy.part" "$4\weights\sudachi\legacy.dic"
+        ${EndIf}
+        Delete "$4\weights\sudachi\legacy.part"
+        ClearErrors
+      ${EndIf}
       ExecWait '$R1 /P _?=$4' $0
     ${EndIf}
 
@@ -1314,6 +1326,13 @@ Section Install
   {{/each}}
   ; The archive is no longer needed once it is unpacked; reclaim the space.
   Delete "$TEMP\$file_name"
+  ; Preserve the candidate until the sidecar verifies its pinned hash and opens it.
+  ${IfNot} ${FileExists} "$INSTDIR\_internal\sudachi\system.dic"
+  ${AndIf} ${FileExists} "$INSTDIR\_internal.old\sudachi\system.dic"
+  ${AndIfNot} ${FileExists} "$INSTDIR\weights\sudachi\legacy.dic"
+    CreateDirectory "$INSTDIR\weights\sudachi"
+    Rename "$INSTDIR\_internal.old\sudachi\system.dic" "$INSTDIR\weights\sudachi\legacy.dic"
+  ${EndIf}
   RmDir /r "$INSTDIR\_internal.old"
 
   ; Create uninstaller

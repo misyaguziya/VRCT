@@ -590,6 +590,41 @@ config_page:
         received_message_format:
             label: メッセージフォーマット（Speaker2Chatbox）
             desc: 今のところ、Speaker2Chatboxで送信した時の表示に使われます。
+        sudachi_dictionary:
+            label: ローマ字・ひらがな用の辞書
+            romaji: ローマ字表示
+            hiragana: ひらがな表示
+            both: ローマ字表示とひらがな表示
+            unavailable: |-
+                辞書は未取得です（約121 MiB）。
+                使いたい表示を選ぶとダウンロードが始まり、検証後に有効になります。
+            downloading: |-
+                ダウンロード中（{{percent}}%）
+                検証が終わると、{{target}}が有効になります。
+            verifying: |-
+                ダウンロードした辞書を検証しています。
+                検証が終わると、{{target}}が有効になります。
+            ready: 辞書の準備ができました。
+            ready_other: |-
+                辞書の準備ができました。
+                {{other}}にも同じ辞書を使えます。
+            failed: |-
+                辞書の検証に失敗しました。
+                もう一度ダウンロードしてください。
+            offline: |-
+                オフラインのため、辞書をダウンロードできません。
+                接続が戻ったら再試行してください。
+            network: 辞書を取得できませんでした。時間をおいて再試行してください。
+            disk_space: 辞書を保存する空き容量が足りません。空き容量を増やして再試行してください。
+            write: 辞書を保存できませんでした。保存先を確認して再試行してください。
+            cancelled: |-
+                ダウンロードを中止しました。
+                {{target}}はオフです。
+            missing: |-
+                起動時に辞書が見つからず、{{target}}をオフにしました。
+                再ダウンロードして検証が終わると、表示が有効になります。
+            retry: 再試行
+            redownload: 再ダウンロード
         common_convert_message_hiragana_romaji:
             desc_1: "翻訳言語として日本語を選択した時のみサポート。"
             desc_2: "日本語は特殊なため、精度には限界があります。"

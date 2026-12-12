@@ -6,6 +6,7 @@ mod audio;
 mod basic;
 mod engines;
 mod features;
+mod dictionary;
 pub mod init;
 mod keyboard;
 mod llama;
@@ -34,6 +35,7 @@ pub mod handlers {
     pub use super::basic::*;
     pub use super::engines::*;
     pub use super::features::*;
+    pub use super::dictionary::{get_sudachi_dictionary, get_convert_message_to_romaji, get_convert_message_to_hiragana};
     pub use super::init::shutdown;
     pub use super::keyboard::*;
     pub use super::llama::{get_llama_server_state, set_selected_llama_model};
@@ -59,10 +61,12 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config, model: Model) -> Arc<App> {
-        Arc::new_cyclic(|me| {
+        let app = Arc::new_cyclic(|me| {
             let _ = model.overlay_app.set(me.clone());
             App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), llama: llama::LlamaCpp::default(), me: me.clone() }
-        })
+        });
+        dictionary::initialize(&app);
+        app
     }
 
     /// For the threads and callbacks that outlive a request

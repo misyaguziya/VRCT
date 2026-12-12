@@ -133,15 +133,6 @@ url = "https://github.com/misyaguziya/librime/releases/download/vrct-7bc3fb0/rim
 sha256 = "22f6f05724e58934fd411c5bfc54cb945e2d492a4608bd9f5cbe2d05242f2969"
 files = ["share/opencc/*"]
 
-[sudachidict-full]
-# SudachiPy の辞書 (今の Python 版の sudachidict_full 20250825 と同じ system.dic。PyPI のものは
-# インストール時にこの zip を取ってくるだけなので、元の zip から取る)。Apache-2.0 (LICENSE-2.0.txt, LEGAL)
-version = "20250825"
-url = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip"
-sha256 = "7ce16d45e9ff0ccb70a3c8ba70346240ef246e6ad499cfab033fc2c1da4d19b4"
-files = ["sudachi-dictionary-20250825/system_full.dic"]
-licenses = ["sudachi-dictionary-20250825/LEGAL", "sudachi-dictionary-20250825/LICENSE-2.0.txt"]
-
 [faster-whisper]
 # Silero VAD v5 (faster-whisper が同梱しているもの)
 version = "1.1.1"
