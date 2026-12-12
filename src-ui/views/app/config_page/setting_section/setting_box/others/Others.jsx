@@ -2,6 +2,7 @@ import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
 import { DownloadProgress } from "../_components/_atoms/_download_button/_DownloadButton";
 import { useStdoutToPython } from "@useStdoutToPython";
+import { CANCEL_ENDPOINT, readingDisplay } from "./readingDisplay";
 
 import {
     useOpenFolder,
@@ -246,12 +247,12 @@ export const ReadingDisplaySettings = () => {
         currentConvertMessageToRomaji, toggleConvertMessageToRomaji,
         currentConvertMessageToHiragana, toggleConvertMessageToHiragana,
     } = useOthers();
-    const { phase, reason, romaji, hiragana } = dictionary;
+    const display = readingDisplay(dictionary, {
+        romaji: currentConvertMessageToRomaji.data,
+        hiragana: currentConvertMessageToHiragana.data,
+    });
     const prefix = "config_page.others.sudachi_dictionary";
-    const target = romaji && hiragana ? "both" : hiragana ? "hiragana" : "romaji";
-    const error = phase === "failed" && ["disk_space", "write", "network"].includes(reason) ? reason : phase;
-    const busy = phase === "downloading" || phase === "verifying";
-    const cancel = () => asyncStdoutToPython("/run/cancel_sudachi_dictionary");
+    const cancel = () => asyncStdoutToPython(CANCEL_ENDPOINT);
     const commonDesc = [
         t("config_page.others.common_convert_message_hiragana_romaji.desc_1"),
         t("config_page.others.common_convert_message_hiragana_romaji.desc_2"),
@@ -261,10 +262,10 @@ export const ReadingDisplaySettings = () => {
 
     return (
         <div>
-            {["failed", "offline", "missing"].includes(phase) && (
+            {display.notice && (
                 <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={t(`${prefix}.label`)} add_break_point={false}>
                     <LabelComponent label={t(`${prefix}.label`)} desc={<span role="status" className={styles.dictionary_desc}>
-                        {t(`${prefix}.${error}`, { target: t(`${prefix}.${target}`) })}
+                        {t(`${prefix}.${display.error}`, { target: t(`${prefix}.${display.target}`) })}
                     </span>} />
                 </TemplatesContainerWrapper>
             )}
@@ -273,25 +274,27 @@ export const ReadingDisplaySettings = () => {
                 label={t("config_page.others.convert_message_to_romaji.label")}
                 desc={[...commonDesc, romajiDesc].join("\n")}
                 variable={currentConvertMessageToRomaji}
+                checked={display.options.romaji.checked}
                 toggleFunction={toggleConvertMessageToRomaji}
-                downloading={busy && romaji} progress={dictionary.percent} cancel={cancel}
+                downloading={display.options.romaji.downloading} progress={display.progress} cancel={cancel}
             />
             <ReadingOption
                 setting_id="convert_message_to_hiragana" label={hiraganaLabel} desc={commonDesc.join("\n")}
                 variable={currentConvertMessageToHiragana}
+                checked={display.options.hiragana.checked}
                 toggleFunction={toggleConvertMessageToHiragana}
-                downloading={busy && hiragana} progress={dictionary.percent} cancel={cancel}
+                downloading={display.options.hiragana.downloading} progress={display.progress} cancel={cancel}
             />
         </div>
     );
 };
 
-const ReadingOption = ({ setting_id, label, desc, variable, toggleFunction, downloading, progress, cancel }) => (
+const ReadingOption = ({ setting_id, label, desc, variable, checked, toggleFunction, downloading, progress, cancel }) => (
     <TemplatesContainerWrapper setting_id={setting_id} label={label} add_break_point={false}>
         <LabelComponent label={label} desc={desc} />
         {downloading
             ? <DownloadProgress id={label} progress={progress} onCancel={cancel} />
-            : <Checkbox label={label} variable={variable} toggleFunction={toggleFunction} />}
+            : <Checkbox label={label} variable={{ ...variable, data: checked }} toggleFunction={toggleFunction} />}
     </TemplatesContainerWrapper>
 );
 
