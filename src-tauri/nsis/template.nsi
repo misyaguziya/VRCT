@@ -128,51 +128,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !insertmacro MULTIUSER_PAGE_INSTALLMODE
 !endif
 
-; 4-1. Choose language page
-Var DropListLanguages
-Var SelectedLangage
-Var DialogChooseLanguage
-Var UILang ; set from /UILANG= in .onInit; declared here, before its first use
-Page custom PageChooseLanguage PageLeaveChooseLanguage
-Function PageChooseLanguage
-    !insertmacro MUI_HEADER_TEXT "Initial Settings" "Set the language of the VRCT UI (can be changed later)."
-    nsDialogs::Create 1018
-    Pop $DialogChooseLanguage
-
-    ${If} $DialogChooseLanguage == error
-        Abort
-    ${EndIf}
-
-    ${NSD_CreateLabel} 0 21u 30% 12u "UI Language"
-    ${NSD_CreateDropList} 33% 20u 33% 12u ""
-    Pop $DropListLanguages
-    ${NSD_CB_AddString} $DropListLanguages "English"
-    ${NSD_CB_AddString} $DropListLanguages "日本語"
-    ${NSD_CB_AddString} $DropListLanguages "한국어"
-    ${NSD_CB_AddString} $DropListLanguages "繁體中文"
-    ${NSD_CB_AddString} $DropListLanguages "简体中文"
-
-    ; Preselect based on /UILANG= (passed from the app when launched from
-    ; within VRCT). Falls back to English on first-time installs.
-    ${If} $UILang == "ja"
-        ${NSD_CB_SelectString} $DropListLanguages "日本語"
-        StrCpy $SelectedLangage "ja"
-    ${ElseIf} $UILang == "ko"
-        ${NSD_CB_SelectString} $DropListLanguages "한국어"
-        StrCpy $SelectedLangage "ko"
-    ${ElseIf} $UILang == "zh-Hant"
-        ${NSD_CB_SelectString} $DropListLanguages "繁體中文"
-        StrCpy $SelectedLangage "zh-Hant"
-    ${ElseIf} $UILang == "zh-Hans"
-        ${NSD_CB_SelectString} $DropListLanguages "简体中文"
-        StrCpy $SelectedLangage "zh-Hans"
-    ${Else}
-        ${NSD_CB_SelectString} $DropListLanguages "English"
-        StrCpy $SelectedLangage "en"
-    ${EndIf}
-    nsDialogs::Show
-FunctionEnd
-; PageLeaveChooseLanguage is defined after the languages (it uses ${LANG_*})
+Var PassiveMode
 
 ; 4-2. Choose CPU, NVIDIA or AMD edition
 Var RadioCpuEdition
@@ -182,7 +138,8 @@ Var DialogChooseEdition
 Var SelectedEdition
 Page custom PageChooseEdition PageLeaveChooseEdition
 Function PageChooseEdition
-    !insertmacro MUI_HEADER_TEXT "Initial Settings" "Choose the version of VRCT to install (can be changed later by reinstalling)."
+    Call SkipIfPassive
+    !insertmacro MUI_HEADER_TEXT "$(EditionTitle)" "$(EditionDescription)"
     nsDialogs::Create 1018
     Pop $DialogChooseEdition
 
@@ -190,11 +147,11 @@ Function PageChooseEdition
         Abort
     ${EndIf}
 
-    ${NSD_CreateRadioButton} 0 20u 100% 12u "CPU version (smaller download, works on any PC)"
+    ${NSD_CreateRadioButton} 0 20u 100% 12u "$(EditionCpu)"
     Pop $RadioCpuEdition
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "NVIDIA GPU version (larger download, faster recognition)"
+    ${NSD_CreateRadioButton} 0 40u 100% 12u "$(EditionNvidia)"
     Pop $RadioGpuEdition
-    ${NSD_CreateRadioButton} 0 60u 100% 24u "AMD GPU version (Radeon RX 7000 / 9000 series and Ryzen AI 300 series, needs a recent AMD driver)"
+    ${NSD_CreateRadioButton} 0 60u 100% 24u "$(EditionAmd)"
     Pop $RadioAmdEdition
 
     ${If} $SelectedEdition == "gpu"
@@ -495,31 +452,7 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
-; Leave callback of the language page (4-1). Defined here because ${LANG_*}
-; only exist after MUI_LANGUAGE, which must come after the pages.
-Function PageLeaveChooseLanguage
-    ; When the user picks a language here, apply it to the rest of the
-    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
-    ; Pages already rendered before this one stay in their prior language;
-    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
-    ${NSD_GetText} $DropListLanguages $0
-    ${If} "English" == $0
-        StrCpy $SelectedLangage "en"
-        StrCpy $LANGUAGE ${LANG_ENGLISH}
-    ${ElseIf} "日本語" == $0
-        StrCpy $SelectedLangage "ja"
-        StrCpy $LANGUAGE ${LANG_JAPANESE}
-    ${ElseIf} "한국어" == $0
-        StrCpy $SelectedLangage "ko"
-        StrCpy $LANGUAGE ${LANG_KOREAN}
-    ${ElseIf} "繁體中文" == $0
-        StrCpy $SelectedLangage "zh-Hant"
-        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
-    ${ElseIf} "简体中文" == $0
-        StrCpy $SelectedLangage "zh-Hans"
-        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
-    ${EndIf}
-FunctionEnd
+!include "..\..\..\..\nsis\ui-language.nsh"
 
 !macro SetContext
   !if "${INSTALLMODE}" == "currentUser"
@@ -539,7 +472,6 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-Var PassiveMode
 Var TargetVersion
 Var SelectedChannel
 Function .onInit
@@ -582,30 +514,8 @@ Function .onInit
   IfErrors +2 0
     StrCpy $SelectedChannel $0
 
-  ; Preselect the UI language when launched from within the app (e.g.
-  ; "/UILANG=ja" from the in-app updater). Both the installer chrome
-  ; (via MUI_LANGDLL_REGISTRY_VALUENAME) and the initial value of the
-  ; custom PageChooseLanguage default to it. The page is still shown so
-  ; the user can change their mind before installing.
-  ${GetOptions} $CMDLINE "/UILANG=" $UILang
-  ClearErrors
-  ${If} $UILang == "en"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1033"
-  ${ElseIf} $UILang == "ja"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1041"
-  ${ElseIf} $UILang == "ko"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1042"
-  ${ElseIf} $UILang == "zh-Hant"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1028"
-  ${ElseIf} $UILang == "zh-Hans"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "2052"
-  ${EndIf}
-
-  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
-  !endif
-
   !insertmacro SetContext
+  Call SelectInstallerLanguage
 
   ${If} $INSTDIR == ""
     ; Set default install location
@@ -1384,6 +1294,9 @@ Section Install
       Call CreateStartMenuShortcut
   shortcuts_done:
 
+  ; Both the Finish page and silent /R can launch VRCT after this section.
+  Call WriteInstallerLanguage
+
   ; Auto close this page for passive mode
   ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
 SectionEnd
@@ -1435,19 +1348,6 @@ Function .onInstSuccess
       ${GetOptions} $CMDLINE "/ARGS" $R0
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
   run_done:
-
-  ; インストーラで選んだ UI 言語を config.json に直接書き込まない。
-  ; config.json はバックエンド側が UTF-8 (BOM無し、ensure_ascii=False) で書くため
-  ; 日本語等の非ASCII文字を含み得るが、NSIS の nsJSON プラグインでこれを
-  ; 読み込むと実機で確実にパース失敗することを診断ログで確認した
-  ; (2026-08-21)。そのため NSIS 側では JSON を一切パースせず、選択言語
-  ; コード (常に ASCII: en/ja/ko/zh-Hant/zh-Hans) だけを書いた単純なテキスト
-  ; マーカーファイルを置く。実際の config.json への反映は起動時にバックエンド側
-  ; (config.rs) が行う — 既に動作実績のある json 読み書き
-  ; パスをそのまま使えるため、エンコーディング起因の失敗が起こらない。
-  FileOpen $0 "$INSTDIR\installer_language.txt" w
-  FileWrite $0 "$SelectedLangage"
-  FileClose $0
 FunctionEnd
 
 Function un.onInit
