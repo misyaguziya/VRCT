@@ -49,6 +49,57 @@ fn child_never() {
     std::thread::sleep(Duration::from_secs(600));
 }
 
+#[test]
+fn child_owns_starting_server() {
+    let Some(args) = child_args("child_owns_starting_server") else { return };
+    let args = fake_args("child_spawns_descendant", &[&args[0], "声 \"A\"\\", "", "{port}"]);
+    let _ = LocalServer::start(&fake_server(), &args, "/health", Duration::from_secs(30), &log("owner"));
+}
+
+#[test]
+fn child_spawns_descendant() {
+    let Some(args) = child_args("child_spawns_descendant") else { return };
+    assert_eq!(&args[1..3], ["声 \"A\"\\", ""]);
+    assert!(args[3].parse::<u16>().unwrap() > 0);
+    let mut child = std::process::Command::new(fake_server()).args(fake_args("child_waits", &[])).spawn().unwrap();
+    let pending = Path::new(&args[0]).with_extension("tmp");
+    std::fs::write(&pending, format!("{} {}", std::process::id(), child.id())).unwrap();
+    std::fs::rename(pending, &args[0]).unwrap();
+    child.wait().unwrap();
+}
+
+#[test]
+fn child_waits() {
+    if child_args("child_waits").is_some() { std::thread::sleep(Duration::from_secs(30)); }
+}
+
+#[test]
+fn losing_the_owner_during_startup_ends_the_server_and_its_descendant() {
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+    let marker = log("starting server processes");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&marker);
+    let mut owner = std::process::Command::new(fake_server())
+        .args(fake_args("child_owns_starting_server", &[marker.to_str().unwrap()]))
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pids = loop {
+        let text = std::fs::read_to_string(&marker).unwrap_or_default();
+        let ids: Vec<u32> = text.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        if ids.len() == 2 || Instant::now() >= deadline { break ids; }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    assert_eq!(pids.len(), 2, "the server must have started its own child before the owner is killed");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while pids.iter().any(|&pid| alive(pid)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(pids.iter().all(|&pid| !alive(pid)), "server tree survived the owner: {pids:?}");
+}
+
 fn log(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("vrct-local-server-{}", std::process::id())).join(format!("{name}.log"))
 }
