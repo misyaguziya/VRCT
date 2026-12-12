@@ -445,6 +445,7 @@ config_page:
         downloading: "ダウンロード中"
         downloading_model: "{{model}} をダウンロード中 {{progress}}"
         assigned_to: "使用中: {{sides}}"
+        multilingual: "多言語（{{count}}言語）"
         download_other: "ほかのモデルをダウンロード →"
         no_models: "まだモデルがありません。"
         download_in_models: "モデルタブでダウンロード"

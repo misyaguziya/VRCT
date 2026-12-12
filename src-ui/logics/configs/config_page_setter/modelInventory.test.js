@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
+import { readFileSync } from "node:fs";
+import { createInstance } from "i18next";
+import yaml from "js-yaml";
+import { formatModelLanguages, getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
+
+test("model rows list five language names and show the localized count at six", async () => {
+    const languages = ["Japanese", "English", "French", "German", "Spanish", "Italian"];
+    for (const [locale, expected] of [["ja", "多言語（6言語）"], ["en", "Multilingual (6 languages)"]]) {
+        const file = new URL(`../../../../locales/${locale}.yml`, import.meta.url);
+        const translation = yaml.load(readFileSync(file, "utf8"));
+        const t = await createInstance().init({ lng: locale, resources: { [locale]: { translation } } });
+        assert.equal(formatModelLanguages(languages.slice(0, 5), t), "Japanese, English, French, German, Spanish");
+        assert.equal(formatModelLanguages(languages, t), expected);
+    }
+});
 
 test("inventory retains live progress until the worker is idle and preserves pending deletes", () => {
     const weight = { id: "base", progress: 76, awaiting_idle: true, is_deleting: true };

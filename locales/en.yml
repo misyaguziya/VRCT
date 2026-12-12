@@ -445,6 +445,7 @@ config_page:
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
         assigned_to: "In use: {{sides}}"
+        multilingual: "Multilingual ({{count}} languages)"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
-import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
+import { formatModelLanguages, formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
 import { localModelSides } from "@logics_configs/config_page_setter/localTranscription";
 import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
 import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
@@ -90,7 +90,7 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                                     <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
                                 )}
                                 {model?.languages?.length > 0 && (
-                                    <span className={styles.languages}>{model.languages.join(", ")}</span>
+                                    <span className={styles.languages}>{formatModelLanguages(model.languages, t)}</span>
                                 )}
                                 {assigned?.[weight.id] && (
                                     <span className={styles.languages}>{t("config_page.models.assigned_to", { sides: assigned[weight.id].join(", ") })}</span>
