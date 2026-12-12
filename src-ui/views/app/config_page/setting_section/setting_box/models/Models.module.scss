@@ -43,6 +43,44 @@
 }
 
 .size, .status, .total { font-variant-numeric: tabular-nums; }
+.model_toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.4rem;
+    text-align: start;
+    overflow-wrap: anywhere;
+    &::before {
+        content: "";
+        width: 0.7rem;
+        height: 0.7rem;
+        flex: none;
+        border: solid currentColor;
+        border-width: 0 0.15rem 0.15rem 0;
+        transform: rotate(-45deg);
+    }
+    &[aria-expanded="true"]::before { transform: rotate(45deg); }
+    &:hover, &[aria-expanded="true"] { color: var(--primary_200_color); }
+}
+
+.license_details {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    gap: 0.4rem 1.6rem;
+    border-top: 0.1rem solid var(--dark_750_color);
+    padding: 0.8rem 0 0.2rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    dt { color: var(--dark_400_color); font-weight: normal; }
+    a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; }
+}
+
+.model_toggle:focus-visible, .license_details a:focus-visible {
+    outline: 0.2rem solid var(--primary_200_color);
+    outline-offset: 0.2rem;
+}
+
 .languages { font-size: 1.2rem; }
 .size { text-align: end; white-space: nowrap; }
 .license, .in_use {

@@ -838,7 +838,8 @@ pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
 /// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(weights::catalog().iter().map(|m| {
-        let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license, "repo": m.weights.repo});
+        let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license,
+            "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url, "repo": m.weights.repo});
         if m.family == weights::Family::Speech {
             model["languages"] = json!(m.speech_languages);
         }
@@ -1138,6 +1139,23 @@ mod tests {
         }
         assert_eq!(app.config.get("HF_ENDPOINT"), json!("https://example.com"));
         ipc::take_printed();
+    }
+
+    #[test]
+    fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
+        let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
+        let rows = catalog.as_array().unwrap();
+        assert_eq!(rows.len(), 23);
+        let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
+        for row in rows {
+            let id = &row["id"];
+            for key in ["license", "author"] {
+                assert!(row[key].as_str().is_some_and(|value| !value.trim().is_empty()), "{id}: {key}");
+            }
+            assert!(matches!(row["commercial_use"].as_str(), Some("non_commercial" | "conditional" | "allowed")), "{id}: commercial use");
+            let url = row["license_url"].as_str().expect("license URL");
+            assert!(pinned_file.is_match(url) || url == "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en", "{id}: {url}");
+        }
     }
 
     #[test]

@@ -5,6 +5,9 @@
       "id": "tiny",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-tiny",
       "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
       "files": [
@@ -18,6 +21,9 @@
       "id": "base",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-base",
       "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
       "files": [
@@ -31,6 +37,9 @@
       "id": "small",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-small",
       "revision": "536b0662742c02347bc0e980a01041f333bce120",
       "files": [
@@ -44,6 +53,9 @@
       "id": "medium",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-medium",
       "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
       "files": [
@@ -57,6 +69,9 @@
       "id": "large-v1",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-large-v1",
       "revision": "b07c8d4be0be90092aa01a29c975077acb8d15c9",
       "files": [
@@ -70,6 +85,9 @@
       "id": "large-v2",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-large-v2",
       "revision": "f0fe81560cb8b68660e564f55dd99207059c092e",
       "files": [
@@ -83,6 +101,9 @@
       "id": "large-v3",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Systran/faster-whisper-large-v3",
       "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
       "files": [
@@ -97,6 +118,9 @@
       "id": "large-v3-turbo-int8",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2",
       "revision": "846f74797293e5f605d509a6ab5395a1f2f2874e",
       "files": [
@@ -111,6 +135,9 @@
       "id": "large-v3-turbo",
       "family": "whisper",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
       "repo": "deepdml/faster-whisper-large-v3-turbo-ct2",
       "revision": "4df90f75321148c3a29a9e2351b7ddf8f5b115a8",
       "files": [
@@ -126,6 +153,9 @@
       "family": "m2m100",
       "languages": "m2m100_418M-ct2-int8",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "Facebook AI",
+      "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
       "repo": "jncraton/m2m100_418M-ct2-int8",
       "revision": "7c1b2620a4e58dacecbd8bf89cfd6da7eb9eb7b0",
       "files": [
@@ -152,6 +182,9 @@
       "family": "m2m100",
       "languages": "m2m100_1.2B-ct2-int8",
       "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "Facebook AI",
+      "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
       "repo": "jncraton/m2m100_1.2B-ct2-int8",
       "revision": "e50078df6be13a88592b70ea42f4d74c2082e448",
       "files": [
@@ -178,6 +211,9 @@
       "family": "nllb",
       "languages": "nllb-200-distilled-600M-ct2-int8",
       "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
       "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
       "revision": "302d78f00e6fdb50a1064059df7c392b735e9d05",
       "files": [
@@ -202,6 +238,9 @@
       "family": "nllb",
       "languages": "nllb-200-distilled-1.3B-ct2-int8",
       "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
       "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8",
       "revision": "70f572adafa4794890ce7826156a4209717855af",
       "files": [
@@ -226,6 +265,9 @@
       "family": "nllb",
       "languages": "nllb-200-3.3B-ct2-int8",
       "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
       "repo": "OpenNMT/nllb-200-3.3B-ct2-int8",
       "revision": "28d998cc8548ad62f4f98cf8860928c3af99b97b",
       "files": [
@@ -251,6 +293,9 @@
       "languages": ["Japanese"],
       "speech_name": "Haas-ja-v1.0",
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Third Intelligence",
+      "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
       "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
       "revision": "6b965d5007ba780585de51549d57a8c1c0d67c7e",
       "files": [
@@ -264,6 +309,9 @@
       "speech_name": "Qwen3-ASR-1.7B",
       "takes_language": true,
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Qwen Team",
+      "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
       "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
       "revision": "81e2423d24073cdeeccb5951df16accc89e075a2",
       "files": [
@@ -277,6 +325,9 @@
       "speech_name": "cohere-transcribe-2.0",
       "takes_language": true,
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
       "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
       "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
       "files": [
@@ -290,6 +341,9 @@
       "speech_name": "cohere-transcribe-2.0",
       "takes_language": true,
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
       "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
       "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
       "files": [
@@ -303,6 +357,9 @@
       "speech_name": "cohere-transcribe-2.0-nano",
       "takes_language": true,
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/LICENSE",
       "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
       "revision": "4155e4a616703c5ca9c62e75b3fb73c12abaaecf",
       "files": [
@@ -315,6 +372,9 @@
       "languages": ["Japanese"],
       "speech_name": "Kanaria-v1.0",
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Parakeet Inc.",
+      "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
       "repo": "sakasegawa/kanaria-GGUF",
       "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
       "files": [
@@ -327,6 +387,9 @@
       "languages": ["Japanese"],
       "speech_name": "KLab-ASR-v1.0",
       "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "TUT-SLP-lab",
+      "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
       "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
       "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
       "files": [
@@ -339,6 +402,9 @@
       "languages": "hy-mt3-1.8b",
       "prompt_style": "hy",
       "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Tencent",
+      "license_url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt",
       "repo": "tencent/Hy-MT3-1.8B-GGUF",
       "revision": "02969629feae5b30a9c084179517a5de188f8862",
       "files": [
@@ -351,6 +417,9 @@
       "languages": "plamo-3-translate-0.8b",
       "prompt_style": "plamo",
       "license": "PLaMo Community License",
+      "commercial_use": "conditional",
+      "author": "Preferred Networks, Inc.",
+      "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
       "repo": "pfnet/plamo-3-translate-0.8b-GGUF",
       "revision": "7de4409f84a9d70e3a5e87b81e84883d49f77b58",
       "files": [

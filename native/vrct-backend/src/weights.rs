@@ -93,6 +93,9 @@ pub struct CatalogModel {
     /// speech.cpp: the model takes a `language` (the Whisper column's code of the one candidate language); Haas-ja refuses it
     pub takes_language: bool,
     pub license: String,
+    pub commercial_use: String,
+    pub author: String,
+    pub license_url: String,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
@@ -219,8 +222,13 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             (_, Value::Null) => None,
             _ => bail!("{id}: unexpected prompt style"),
         };
+        let required = |key: &str| m[key].as_str().filter(|s| !s.trim().is_empty()).map(String::from)
+            .ok_or_else(|| anyhow::anyhow!("{id}: missing {key}"));
         models.push(CatalogModel {
-            license: m["license"].as_str().unwrap_or("").to_string(),
+            license: required("license")?,
+            commercial_use: required("commercial_use")?,
+            author: required("author")?,
+            license_url: required("license_url")?,
             weights,
             prompt_style,
             id,
@@ -720,7 +728,8 @@ mod tests {
         let rev = "0123456789abcdef0123456789abcdef01234567";
         let catalog = |model: &str| format!(r#"{{"version": 1, "models": [{model}]}}"#);
         let whisper = |id: &str, rev: &str, file: &str| catalog(&format!(
-            r#"{{"id": "{id}", "family": "whisper", "license": "MIT", "repo": "a/b", "revision": "{rev}", "files": [{file}]}}"#));
+            r#"{{"id": "{id}", "family": "whisper", "license": "MIT", "commercial_use": "allowed", "author": "Test",
+                 "license_url": "https://example.com/v1/LICENSE", "repo": "a/b", "revision": "{rev}", "files": [{file}]}}"#));
         assert_eq!(parse_catalog(&whisper("tiny", rev, file)).unwrap()[0].size(), 1);
         for bad_id in ["", ".x", "a/b", "a b", "..", r"a\\b"] {
             assert!(parse_catalog(&whisper(bad_id, rev, file)).is_err(), "{bad_id}");

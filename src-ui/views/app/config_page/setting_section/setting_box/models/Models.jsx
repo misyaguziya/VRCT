@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
@@ -19,7 +19,9 @@ export const Models = () => {
     const whisper = useTranscription();
     const translation = useTranslation();
     useRefreshModelListOnOpen();
-    const rowProps = { catalog, list, cancel, remove };
+    const [expandedId, setExpandedId] = useState(null);
+    const toggleLicense = id => setExpandedId(current => current === id ? null : id);
+    const rowProps = { catalog, list, cancel, remove, expandedId, toggleLicense };
     const assigned = Object.fromEntries(Object.entries(localModelSides(whisper.currentTranscriptionRoutes.data))
         .map(([id, sides]) => [id, sides.map(side => t(`config_page.transcription.select_transcription_engine.sides.${side}`))]));
 
@@ -59,7 +61,7 @@ export const Models = () => {
     );
 };
 
-const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, downloadStartFunction, cancel, remove }) => {
+const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, downloadStartFunction, cancel, remove, expandedId, toggleLicense }) => {
     const { t, i18n } = useI18n();
     const label = t(`config_page.models.${settingId}`);
     return (
@@ -71,10 +73,18 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                     const status = list.find(item => item.id === weight.id);
                     const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
                     const state = getModelStatus(weight, status, selected.data);
+                    const name = offlineModelName(weight.id);
+                    const expanded = expandedId === weight.id;
                     return (
                         <li key={weight.id} className={styles.row}>
                             <div className={styles.model_name}>
-                                {offlineModelName(weight.id)}
+                                {model?.license_url ? (
+                                    <button type="button" className={styles.model_toggle} aria-expanded={expanded}
+                                        aria-label={t("config_page.models.license.for_model", { model: name })}
+                                        onClick={() => toggleLicense(weight.id)}>
+                                        {name}
+                                    </button>
+                                ) : name}
                                 {isPlamoModel(weight.id) && <span className={styles.license}>Built with PLaMo</span>}
                                 {model?.license === "CC-BY-NC-4.0" && (
                                     <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
@@ -92,6 +102,7 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                             </span>
                             <_DownloadButton option={weight} status={status} selected={selected}
                                 downloadStartFunction={downloadStartFunction} cancel={cancel} remove={remove} />
+                            {expanded && model && <ModelLicense model={model} />}
                             {weight.error && (
                                 <p className={styles.error} role="alert">{t(`config_page.models.${weight.error}`, { size })}</p>
                             )}
@@ -100,6 +111,27 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                 })}
             </ul>
         </section>
+    );
+};
+
+const ModelLicense = ({ model }) => {
+    const { t } = useI18n();
+    const panel = useRef(null);
+    useEffect(() => {
+        panel.current?.scrollIntoView({ block: "nearest" });
+    }, []);
+    return (
+        <dl className={styles.license_details} ref={panel}>
+            <dt>{t("config_page.models.license.commercial_use")}</dt>
+            <dd>{t(`config_page.models.license.usage.${model.commercial_use}`)}</dd>
+            <dt>{t("config_page.models.license.name")}</dt>
+            <dd>
+                {model.license}
+                <a href={model.license_url} target="_blank" rel="noreferrer">{t("config_page.models.license.full_text")}</a>
+            </dd>
+            <dt>{t("config_page.models.license.author")}</dt>
+            <dd>{model.author}</dd>
+        </dl>
     );
 };
 

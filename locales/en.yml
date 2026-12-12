@@ -451,6 +451,16 @@ config_page:
         total_size: "Total size of models on this PC: {{size}}"
         select_model: "Select a model"
         non_commercial: "Non-commercial"
+        license:
+            for_model: "License for {{model}}"
+            commercial_use: "Commercial use"
+            usage:
+                non_commercial: "Non-commercial only"
+                conditional: "Allowed with conditions"
+                allowed: "Allowed"
+            name: "License"
+            author: "Original author"
+            full_text: "Read full license"
         resume: "Resume"
         cancel: "Cancel"
         delete: "Delete"

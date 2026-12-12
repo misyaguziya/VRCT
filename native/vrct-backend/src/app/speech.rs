@@ -548,6 +548,7 @@ pub(crate) mod fake {
         MODELS.get_or_init(|| {
             let entry = |id: &str, language: &str| format!(r#"{{"id": "{id}", "family": "speech", "languages": ["{language}"], "speech_name": "Name-{id}",
                 "license": "MIT", "repo": "a/b", "revision": "0123456789abcdef0123456789abcdef01234567",
+                "commercial_use": "allowed", "author": "Test", "license_url": "https://example.com/v1/LICENSE",
                 "files": [{{"path": "{id}.gguf", "size": 16, "sha256": "{}"}}]}}"#, "0".repeat(64));
             weights::parse_catalog(&format!(r#"{{"version": 1, "models": [{}, {}]}}"#, entry("fake-ja", "Japanese"), entry("fake-en", "English"))).unwrap()
         })

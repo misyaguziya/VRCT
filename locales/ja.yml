@@ -451,6 +451,16 @@ config_page:
         total_size: "この PC のモデルの合計：{{size}}"
         select_model: "モデルを選択"
         non_commercial: "非商用"
+        license:
+            for_model: "{{model}} のライセンス"
+            commercial_use: "商用利用"
+            usage:
+                non_commercial: "非商用のみ"
+                conditional: "条件付き"
+                allowed: "商用利用可"
+            name: "ライセンス名"
+            author: "原作者"
+            full_text: "ライセンス本文"
         resume: "続きから"
         cancel: "中止"
         delete: "削除"
