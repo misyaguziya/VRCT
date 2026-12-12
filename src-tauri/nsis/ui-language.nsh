@@ -24,15 +24,10 @@
   "CPU 版（下载较小，适用于所有电脑）" "NVIDIA GPU 版（下载较大，语音识别更快）" \
   "AMD GPU 版（适用于 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要较新的 AMD 驱动程序）"
 
-Var WriteUiLanguage
-Function SelectInstallerLanguage
-  ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
-  ${If} $0 != ""
-    StrCpy $LANGUAGE $0
-  ${EndIf}
+; On return $0 contains the recognized locale or an empty string.
+!macro ReadUiLanguageOption
   ${GetOptions} $CMDLINE "/UILANG=" $0
   ClearErrors
-  StrCpy $WriteUiLanguage 1
   ${If} $0 == "en"
     StrCpy $LANGUAGE ${LANG_ENGLISH}
   ${ElseIf} $0 == "ja"
@@ -44,9 +39,20 @@ Function SelectInstallerLanguage
   ${ElseIf} $0 == "zh-Hans"
     StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
   ${Else}
-    ; An unattended update without a language selection keeps the app setting.
-    StrCpy $WriteUiLanguage 0
+    StrCpy $0 ""
   ${EndIf}
+!macroend
+
+Var WriteUiLanguage
+Function SelectInstallerLanguage
+  ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+  ${If} $0 != ""
+    StrCpy $LANGUAGE $0
+  ${EndIf}
+  !insertmacro ReadUiLanguageOption
+  ; An unattended update without a language selection keeps the app setting.
+  StrCpy $WriteUiLanguage 0
+  ${IfThen} $0 != "" ${|} StrCpy $WriteUiLanguage 1 ${|}
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
     ${IfNot} ${Silent}
     ${AndIf} $PassiveMode != 1

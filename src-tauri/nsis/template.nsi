@@ -376,7 +376,7 @@ Function PageLeaveReinstall
         ClearErrors
       ${EndIf}
       HideWindow
-      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" /P _?=$4' $0
+      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" /P /UILANG=$(AppLocale) _?=$4' $0
     ${EndIf}
 
     BringToFront
@@ -1429,7 +1429,11 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  ; Maintenance starts before setup saves its new language in the registry.
+  !insertmacro ReadUiLanguageOption
+  ${If} $0 == ""
+    !insertmacro MUI_UNGETLANGUAGE
+  ${EndIf}
 FunctionEnd
 
 !macro DeleteAppUserModelId

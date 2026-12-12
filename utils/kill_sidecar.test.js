@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,9 +10,17 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../src-tauri/nsis/target-process.ps1", import.meta.url));
 
+function run(...args) {
+    const result = spawnSync("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args,
+    ], { windowsHide: true, encoding: "utf8", timeout: 30000 });
+    assert.ifError(result.error);
+    return result;
+}
+
 test("dev and installer distinguish colocated copies by executable path", {
     skip: process.platform !== "win32",
-}, async () => {
+}, async t => {
     const root = await mkdtemp(path.join(tmpdir(), "VRCT process scope "));
     const children = [];
     async function start(relativePath) {
@@ -24,14 +33,6 @@ test("dev and installer distinguish colocated copies by executable path", {
         await once(child, "spawn");
         return { child, exited, exe };
     }
-    function run(...args) {
-        const result = spawnSync("powershell.exe", [
-            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args,
-        ], { windowsHide: true, encoding: "utf8", timeout: 30000 });
-        assert.ifError(result.error);
-        return result;
-    }
-
     try {
         const ours = await start("worktree/src-tauri/target/debug/VRCT-sidecar.exe");
         const release = await start("worktree/src-tauri/target/release/VRCT-sidecar.exe");
@@ -62,6 +63,8 @@ test("dev and installer distinguish colocated copies by executable path", {
         const app = await start("installed/VRCT-fixture.exe");
         const otherApp = await start("portable/VRCT-fixture.exe");
         assert.equal(run("-Mode", "Check", "-ExecutablePath", app.exe).status, 2);
+        const folded = path.join(root, "INSTALLED/vrct-fixture.EXE");
+        if (existsSync(folded)) assert.equal(run("-Mode", "Check", "-ExecutablePath", folded).status, 2);
         // A process with no main window stays alive and blocks replacement.
         const blocked = run("-Mode", "Close", "-ExecutablePath", app.exe);
         assert.equal(blocked.status, 1, blocked.stderr);
@@ -72,13 +75,95 @@ test("dev and installer distinguish colocated copies by executable path", {
         assert.equal(close.status, 0, close.stderr);
         assert.equal(otherApp.child.exitCode, null);
         assert.equal(run("-Mode", "Check", "-ExecutablePath", otherApp.exe).status, 2);
+        await t.test("a file symlink cannot select the process of another installation", async t => {
+            const linked = path.join(root, "VRCT-fixture.exe");
+            try {
+                await symlink(otherApp.exe, linked, "file");
+            } catch (error) {
+                if (error.code === "EPERM") return t.skip("account cannot create file symlinks");
+                throw error;
+            }
+            // The file is locked, but the portable process is not ours to close.
+            assert.equal(run("-Mode", "Check", "-ExecutablePath", linked).status, 1);
+        });
         assert.equal(run("-Mode", "Check", "-ExecutablePath", app.exe, "-SidecarPath", installedSidecar.exe).status, 1);
         assert.equal(run("-Mode", "Check", "-ExecutablePath", installedSidecar.exe).status, 2);
+
+        await t.test("case-sensitive NTFS siblings keep separate processes", async t => {
+            const base = path.join(root, "case-sensitive");
+            await mkdir(base);
+            const enabled = spawnSync("fsutil.exe", ["file", "setCaseSensitiveInfo", base, "enable"], { windowsHide: true });
+            if (enabled.status !== 0) return t.skip("volume or account does not support case-sensitive directories");
+            const relative = "native/target/sidecar-stage/VRCT-sidecar.exe";
+            const selected = await start("case-sensitive/Work/" + relative);
+            const neighbor = await start("case-sensitive/work/" + relative);
+            assert.equal(run("-Worktree", path.join(base, "Work")).status, 0);
+            await selected.exited;
+            assert.equal(run("-Mode", "Check", "-ExecutablePath", selected.exe).status, 0);
+            assert.equal(run("-Mode", "Check", "-ExecutablePath", neighbor.exe).status, 2);
+        });
     } finally {
         for (const { child } of children) {
             if (child.exitCode === null && child.signalCode === null) child.kill();
         }
         await Promise.allSettled(children.map(({ exited }) => exited));
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("the desktop receives WM_CLOSE while the VR panel is the visible window", {
+    skip: process.platform !== "win32",
+}, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), "VRCT window selection "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const exe = path.join(root, "fixture-windows.exe");
+    const src = path.join(root, "fixture-windows.cs");
+    const result = path.join(root, "closed.txt");
+    await writeFile(src, `
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+class Fixture {
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(IntPtr window, int command);
+    [STAThread] static void Main(string[] args) {
+        var desktop = new Form { Text = "VRCT" };
+        var panel = new Form { Text = "VRCT VR Panel", StartPosition = FormStartPosition.Manual,
+            Location = new Point(-30000, -30000) };
+        // Both HWNDs exist; only the VR panel is visible to CloseMainWindow().
+        var handle = desktop.Handle;
+        desktop.FormClosing += (s, e) => { File.WriteAllText(args[0], "desktop"); Environment.Exit(0); };
+        panel.FormClosing += (s, e) => { File.WriteAllText(args[0], "panel"); };
+        panel.Show();
+        // The test runner starts children hidden. Override the initial show
+        // state after startup without bringing the offscreen form to the front.
+        ShowWindow(panel.Handle, 8 /* SW_SHOWNA */);
+        panel.BeginInvoke(new Action(() => Console.WriteLine(Process.GetCurrentProcess().MainWindowTitle)));
+        Application.Run();
+    }
+}`);
+    const compiler = path.join(process.env.SystemRoot, "Microsoft.NET/Framework64/v4.0.30319/csc.exe");
+    const built = spawnSync(compiler, ["/nologo", "/out:" + exe, "/r:System.Windows.Forms.dll",
+        "/r:System.Drawing.dll", src], { windowsHide: true, encoding: "utf8" });
+    assert.ifError(built.error);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    const child = spawn(exe, [result], { windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+    const exited = once(child, "exit");
+    try {
+        const [title] = await Promise.race([
+            once(child.stdout, "data"),
+            exited.then(() => { throw new Error("Window fixture exited before startup"); }),
+        ]);
+        assert.equal(title.toString().trim(), "VRCT VR Panel");
+        const close = run("-Mode", "Close", "-ExecutablePath", exe);
+        assert.equal(close.status, 0, close.stderr);
+        await exited;
+        assert.equal(await readFile(result, "utf8"), "desktop");
+    } finally {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+        await exited;
     }
 });

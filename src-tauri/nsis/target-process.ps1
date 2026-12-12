@@ -25,10 +25,74 @@ if ($dev) {
     $targets = @([IO.Path]::GetFullPath($ExecutablePath))
     $name = [IO.Path]::GetFileNameWithoutExtension($ExecutablePath)
 }
-$targetPaths = [Collections.Generic.HashSet[string]]::new([string[]]$targets, [StringComparer]::OrdinalIgnoreCase)
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+$candidates = [Diagnostics.Process]::GetProcessesByName($name)
+if ($candidates.Length -gt 0) {
+    if (!('Vrct.InstallerTarget' -as [type])) {
+        Add-Type -Namespace Vrct -Name InstallerTarget -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(
+    string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+private static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+    System.Text.StringBuilder path, int capacity, uint flags);
 
-foreach ($candidate in [Diagnostics.Process]::GetProcessesByName($name)) {
+// Resolve the spelling on disk, including junctions and 8.3 names. Comparing
+// the result ordinally keeps distinct entries in case-sensitive NTFS directories apart.
+public static string FinalImagePath(string path) {
+    // Open the directory entry itself so a file symlink into another installation
+    // does not authorize closing that installation's process.
+    const uint openReparsePoint = 0x00200000;
+    using (var file = CreateFileW(path, 0, 7, IntPtr.Zero, 3, openReparsePoint, IntPtr.Zero)) {
+        if (file.IsInvalid) return null;
+        var result = new System.Text.StringBuilder(32768);
+        uint length = GetFinalPathNameByHandleW(file, result, result.Capacity, 0);
+        return length > 0 && length < result.Capacity ? result.ToString() : null;
+    }
+}
+
+private delegate bool EnumWindowProc(IntPtr window, IntPtr data);
+[DllImport("user32.dll")]
+private static extern bool EnumWindows(EnumWindowProc callback, IntPtr data);
+[DllImport("user32.dll")]
+private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+[DllImport("user32.dll")]
+private static extern IntPtr GetWindow(IntPtr window, uint command);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+private static extern int GetWindowTextW(IntPtr window, System.Text.StringBuilder title, int capacity);
+[DllImport("user32.dll")]
+private static extern bool IsWindowEnabled(IntPtr window);
+[DllImport("user32.dll")]
+private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+public static bool RequestDesktopClose(int pid) {
+    // The main window title in tauri.conf.json is stable, also in older releases.
+    // Closing the visible offscreen "VRCT VR Panel" leaves the host running.
+    IntPtr main = IntPtr.Zero;
+    var title = new System.Text.StringBuilder(64);
+    bool complete = EnumWindows(delegate(IntPtr window, IntPtr data) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (owner != pid || GetWindow(window, 4 /* GW_OWNER */) != IntPtr.Zero) return true;
+        if (GetWindowTextW(window, title, title.Capacity) == 0 || title.ToString() != "VRCT") return true;
+        if (main != IntPtr.Zero) return false; // Ambiguous, leave both windows alone.
+        main = window;
+        return true;
+    }, IntPtr.Zero);
+    uint currentOwner;
+    return complete && main != IntPtr.Zero && GetWindowThreadProcessId(main, out currentOwner) != 0
+        && currentOwner == pid && IsWindowEnabled(main) && PostMessageW(main, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+}
+'@
+    }
+    $targetPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($target in $targets) {
+        $resolved = [Vrct.InstallerTarget]::FinalImagePath($target)
+        if ($resolved) { $null = $targetPaths.Add($resolved) }
+    }
+}
+
+foreach ($candidate in $candidates) {
     try {
         try {
             # Keep the handle open from identification through exit, so a PID
@@ -39,17 +103,25 @@ foreach ($candidate in [Diagnostics.Process]::GetProcessesByName($name)) {
         } catch [ComponentModel.Win32Exception], [InvalidOperationException] {
             continue
         }
-        if (!$targetPaths.Contains($imagePath)) { continue }
+        if (!$targetPaths.Contains([Vrct.InstallerTarget]::FinalImagePath($imagePath))) { continue }
 
         if (!$dev -and $Mode -eq 'Check') { exit 2 }
+        $timeout = 10000
         if (!$candidate.HasExited) {
             if ($dev) {
                 try { $candidate.Kill() } catch { if (!$candidate.HasExited) { throw } }
             } else {
-                $null = $candidate.CloseMainWindow()
+                # The process may still be creating its main window. Use the
+                # same deadline for finding it and completing a graceful exit.
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                while (!$candidate.HasExited -and ![Vrct.InstallerTarget]::RequestDesktopClose($candidate.Id)) {
+                    if ($timer.ElapsedMilliseconds -ge $timeout) { throw "Could not close the VRCT desktop window: $imagePath" }
+                    $null = $candidate.WaitForExit(200)
+                }
+                $timeout = [Math]::Max(0, $timeout - [int]$timer.ElapsedMilliseconds)
             }
         }
-        if (!$candidate.WaitForExit(10000)) { throw "Still running: $imagePath" }
+        if (!$candidate.WaitForExit($timeout)) { throw "Still running: $imagePath" }
     } finally {
         $candidate.Dispose()
     }

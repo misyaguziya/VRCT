@@ -32,7 +32,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
     const functions = ["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "FinalDirectoryPath",
-        "MatchMaintenanceDirectory", "PageLeaveReinstall"].map(name => {
+        "MatchMaintenanceDirectory", "PageLeaveReinstall", "un.onInit"].map(name => {
         const source = template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0];
         // Substitute only the registry storage. Each key gets its own INI section.
         return source.replace(/ReadRegStr (\$\w+) (?:SHCTX|HKLM) /g, 'ReadINIStr $1 "${REGFILE}" ')
@@ -51,14 +51,17 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const fixture = [
         "Unicode true", "RequestExecutionLevel user", "SilentUnInstall silent", 'Name "Maintenance test"', 'OutFile "portable B\\setup.exe"',
         "!include MUI2.nsh", "!include FileFunc.nsh", "!include StrFunc.nsh", "${StrLoc}", "${StrCase}",
-        "!insertmacro MUI_PAGE_INSTFILES", '!insertmacro MUI_LANGUAGE "English"',
+        "!insertmacro MUI_PAGE_INSTFILES",
+        ...["English", "Japanese", "Korean", "TradChinese", "SimpChinese"].map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"'),
         '!define REGFILE "' + reg + '"', '!define MANUPRODUCTKEY "manufacturer"', '!define UNINSTKEY "uninstall"',
         '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
         'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
-        "Var PassiveMode", "Var MatchesInstallDirectory",
+        "Var PassiveMode", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
+        "!macro SetContext", "!macroend", '!define DISPLAYLANGUAGESELECTOR "true"',
+        '!include "' + path.join(nsis, "ui-language.nsh") + '"',
         ...["appRunningOkKill", "appRunning", "failedToKillApp"].map(key => 'LangString ' + key + ' 1033 "' + key + '"'),
         guard, ...functions,
-        "Function .onInit", '${If} $INSTDIR == ""', "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
+        "Function .onInit", "Call SelectInstallerLanguage", '${If} $INSTDIR == ""', "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
         "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call FindMaintenanceRegistration",
         // Simulate a user choosing another directory, then navigating forward again.
         '${GetOptions} $CMDLINE "/PICK" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
@@ -72,7 +75,8 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         'Delete "$INSTDIR\\payload.txt"', "${EndIf}",
         'FileOpen $0 "$EXEDIR\\selection.txt" w', 'FileWriteUTF16LE $0 "$INSTDIR|$R7"', "FileClose $0", "SectionEnd",
         "Section Uninstall", "!insertmacro CheckIfAppIsRunning", 'Delete "$INSTDIR\\app.exe"',
-        'Delete "$INSTDIR\\payload.txt"', "SectionEnd",
+        'Delete "$INSTDIR\\payload.txt"', 'FileOpen $0 "$INSTDIR\\uninstall-language.txt" w',
+        'FileWrite $0 "$(AppLocale)"', "FileClose $0", "SectionEnd",
     ].join("\n");
     await writeFile(path.join(dir, "test.nsi"), fixture);
     const built = spawnSync(compiler, ["/INPUTCHARSET", "UTF8", "/V2", "test.nsi"], { cwd: dir, encoding: "utf8", windowsHide: true });
@@ -167,5 +171,13 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         assert.equal(ps.status, 1, ps.stderr);
         assert.match(ps.stderr, /fixture\.dll/);
         assert.equal(run(["/APPLY", "/D=" + b]), 0);
+    });
+    await t.test("the maintenance uninstaller inherits the current setup language", async () => {
+        await register("");
+        for (const locale of ["en", "ja", "ko", "zh-Hant", "zh-Hans"]) {
+            await writeFile(path.join(a, "app.exe"), "fixture");
+            assert.equal(run(["/MAINTAIN", "/UILANG=" + locale, "/D=" + a]), 0);
+            assert.equal(await readFile(path.join(a, "uninstall-language.txt"), "utf8"), locale);
+        }
     });
 });
