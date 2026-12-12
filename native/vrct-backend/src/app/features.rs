@@ -1147,7 +1147,7 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 21);
+        assert_eq!(catalog.as_array().unwrap().len(), 23);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only

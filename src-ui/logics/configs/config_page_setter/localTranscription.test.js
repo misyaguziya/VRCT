@@ -8,6 +8,8 @@ import { speech_weight_type_status } from "../../ui_configs.js";
 test("model info uses the known name and falls back to the id", () => {
     assert.deepEqual(speechModelInfo("qwen3-asr-1.7b", 28), { name: "Qwen3-ASR 1.7B", trait: "multilingual", count: 28 });
     assert.equal(speechModelInfo("haas-ja-v1.0", 1).trait, "ja_fast");
+    assert.equal(localModelName("kanaria-v1.0"), "Kanaria v1.0");
+    assert.equal(localModelName("klab-asr-v1.0"), "KLab-ASR v1.0");
     assert.deepEqual(speechModelInfo("new-model", 1), { name: "new-model", trait: null, count: 1 });
     assert.equal(speechModelInfo("new-model", 5).trait, "multilingual");
 });

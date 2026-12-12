@@ -5298,7 +5298,9 @@
       "qwen3-asr-1.7b": false,
       "cohere-transcribe-2.0": false,
       "cohere-transcribe-2.0-q4k": false,
-      "cohere-transcribe-2.0-nano": false
+      "cohere-transcribe-2.0-nano": false,
+      "kanaria-v1.0": false,
+      "klab-asr-v1.0": false
     },
     "/get/data/selected_transcription_compute_type": "auto",
     "/get/data/mic_speech_model": "",
@@ -5551,6 +5553,26 @@
           "Portuguese",
           "Vietnamese",
           "Chinese Simplified"
+        ]
+      },
+      {
+        "id": "kanaria-v1.0",
+        "family": "speech",
+        "size": 281774656,
+        "license": "Apache-2.0",
+        "repo": "sakasegawa/kanaria-GGUF",
+        "languages": [
+          "Japanese"
+        ]
+      },
+      {
+        "id": "klab-asr-v1.0",
+        "family": "speech",
+        "size": 653036544,
+        "license": "CC-BY-NC-4.0",
+        "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+        "languages": [
+          "Japanese"
         ]
       },
       {
@@ -7406,7 +7428,9 @@
         "qwen3-asr-1.7b": false,
         "cohere-transcribe-2.0": false,
         "cohere-transcribe-2.0-q4k": false,
-        "cohere-transcribe-2.0-nano": false
+        "cohere-transcribe-2.0-nano": false,
+        "kanaria-v1.0": false,
+        "klab-asr-v1.0": false
       },
       "pushes": [],
       "push_results": [],
@@ -12781,6 +12805,26 @@
             "Portuguese",
             "Vietnamese",
             "Chinese Simplified"
+          ]
+        },
+        {
+          "id": "kanaria-v1.0",
+          "family": "speech",
+          "size": 281774656,
+          "license": "Apache-2.0",
+          "repo": "sakasegawa/kanaria-GGUF",
+          "languages": [
+            "Japanese"
+          ]
+        },
+        {
+          "id": "klab-asr-v1.0",
+          "family": "speech",
+          "size": 653036544,
+          "license": "CC-BY-NC-4.0",
+          "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+          "languages": [
+            "Japanese"
           ]
         },
         {

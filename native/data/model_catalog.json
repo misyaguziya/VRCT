@@ -310,6 +310,30 @@
       ]
     },
     {
+      "id": "kanaria-v1.0",
+      "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "Kanaria-v1.0",
+      "license": "Apache-2.0",
+      "repo": "sakasegawa/kanaria-GGUF",
+      "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
+      "files": [
+        {"path": "Kanaria-262M-v1.0-Q8_0.gguf", "size": 281774656, "sha256": "733435c6e149bd9085386d4510ae6d8d2f69c59b1c98bbc677d198e387050e01"}
+      ]
+    },
+    {
+      "id": "klab-asr-v1.0",
+      "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "KLab-ASR-v1.0",
+      "license": "CC-BY-NC-4.0",
+      "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+      "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
+      "files": [
+        {"path": "KLab-ASR-613M-v1.0-Q8_0.gguf", "size": 653036544, "sha256": "cfc5b05aa860d9bf3d19b97d784c1c3b240d958149068969bf54b9f4463688e1"}
+      ]
+    },
+    {
       "id": "hy-mt3-1.8b",
       "family": "llama",
       "languages": "hy-mt3-1.8b",
