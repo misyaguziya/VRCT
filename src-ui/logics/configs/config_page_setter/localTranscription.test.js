@@ -20,9 +20,9 @@ test("Cohere models use short names, traits, and download sizes", () => {
         speechModelInfo("cohere-transcribe-2.0-q4k", 14),
         speechModelInfo("cohere-transcribe-2.0-nano", 14),
     ].map(({ name, trait }) => [name, trait]), [
-        ["Cohere 2.0 Q8_0", "cohere_q8"],
-        ["Cohere 2.0 Q4_K", "cohere_q4k"],
-        ["Cohere 2.0 Nano", "cohere_nano"],
+        ["Cohere 2.0 Q8_0", "multilingual"],
+        ["Cohere 2.0 Q4_K", "multilingual"],
+        ["Cohere 2.0 Nano", "multilingual"],
     ]);
     // the ids and what selecting them writes stay exactly as speech.cpp expects
     assert.deepEqual([
