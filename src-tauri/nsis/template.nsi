@@ -368,18 +368,32 @@ Function PageLeaveReinstall
   StrCmp $R1 "1" reinst_done ; Same version? skip uninstalling
 
   reinst_uninstall:
-    HideWindow
     ClearErrors
 
     ${If} $R7 == "wix"
+      StrCpy $4 "$INSTDIR"
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
+      HideWindow
       ExecWait '$R1' $0
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+      ; Run this setup's path-scoped uninstaller. Old uninstallers use an
+      ; image-name kill even when launched with the correct _?= directory.
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ; The old uninstaller removes _internal but preserves weights during an upgrade.
-      ${If} $4 != ""
-      ${AndIf} ${FileExists} "$4\_internal\sudachi\system.dic"
+      ${If} $4 == ""
+      ${OrIfNot} ${FileExists} "$4\uninstall.exe"
+        Abort "$(unableToUninstall)"
+      ${EndIf}
+      ${If} $R1 != '$\"$4\uninstall.exe$\"'
+      ${AndIf} $R1 != "$4\uninstall.exe"
+        Abort "$(unableToUninstall)"
+      ${EndIf}
+      InitPluginsDir
+      WriteUninstaller "$PLUGINSDIR\vrct-maintenance.exe"
+      IfErrors 0 +2
+        Abort "$(unableToUninstall)"
+      ; Preserve the legacy dictionary before the uninstaller removes _internal.
+      ${If} ${FileExists} "$4\_internal\sudachi\system.dic"
       ${AndIfNot} ${FileExists} "$4\weights\sudachi\legacy.dic"
         CreateDirectory "$4\weights\sudachi"
         System::Call 'kernel32::CopyFileW(w "$4\_internal\sudachi\system.dic", w "$4\weights\sudachi\legacy.part", i 0) i .r0'
@@ -389,7 +403,8 @@ Function PageLeaveReinstall
         Delete "$4\weights\sudachi\legacy.part"
         ClearErrors
       ${EndIf}
-      ExecWait '$R1 /P _?=$4' $0
+      HideWindow
+      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" /P _?=$4' $0
     ${EndIf}
 
     BringToFront
@@ -397,7 +412,7 @@ Function PageLeaveReinstall
     ${IfThen} ${Errors} ${|} StrCpy $0 2 ${|} ; ExecWait failed, set fake exit code
 
     ${If} $0 <> 0
-    ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${OrIf} ${FileExists} "$4\${MAINBINARYNAME}.exe"
       ${If} $0 = 1 ; User aborted uninstaller?
         StrCmp $R5 "2" 0 +2 ; Is the existing install the same version?
           Quit ; ...yes, already installed, we are done
@@ -405,11 +420,9 @@ Function PageLeaveReinstall
       ${EndIf}
       MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
       Abort
-    ${Else}
-      StrCpy $0 $R1 1
-      ${IfThen} $0 == '"' ${|} StrCpy $R1 $R1 -1 1 ${|} ; Strip quotes from UninstallString
-      Delete $R1
-      RMDir $INSTDIR
+    ${ElseIf} $R5 == "2"
+      SetErrorLevel 0
+      Quit ; The user selected Uninstall, not Reinstall.
     ${EndIf}
   reinst_done:
 FunctionEnd
@@ -731,43 +744,35 @@ Section WebView2
   webview2_done:
 SectionEnd
 
-!macro CheckIfAppIsRunning
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
-  !else
-    nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-      IfSilent kill 0
-      ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK kill IDCANCEL cancel ${|}
-      kill:
-        !if "${INSTALLMODE}" == "currentUser"
-          nsis_tauri_utils::KillProcessCurrentUser "${MAINBINARYNAME}.exe"
-        !else
-          nsis_tauri_utils::KillProcess "${MAINBINARYNAME}.exe"
-        !endif
-        Pop $R0
-        Sleep 500
-        ${If} $R0 = 0
-          Goto app_check_done
-        ${Else}
-          IfSilent silent ui
-          silent:
-            System::Call 'kernel32::AttachConsole(i -1)i.r0'
-            ${If} $0 != 0
-              System::Call 'kernel32::GetStdHandle(i -11)i.r0'
-              System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
-              FileWrite $0 "$(appRunning)$\n"
-            ${EndIf}
-            Abort
-          ui:
-            Abort "$(failedToKillApp)"
-        ${EndIf}
-      cancel:
-        Abort "$(appRunning)"
+!macro RunTargetProcess mode
+  ; A 32-bit PowerShell cannot read MainModule of a 64-bit VRCT.
+  StrCpy $R0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $R0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
-  app_check_done:
+  nsExec::ExecToLog '"$R0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\vrct-target-process.ps1" -Mode ${mode} -ExecutablePath "$INSTDIR\${MAINBINARYNAME}.exe" -SidecarPath "$INSTDIR\VRCT-sidecar.exe"'
+  Pop $R0
+!macroend
+
+!macro CheckIfAppIsRunning
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${OrIf} ${FileExists} "$INSTDIR\VRCT-sidecar.exe"
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\vrct-target-process.ps1" "..\..\..\..\nsis\target-process.ps1"
+    !insertmacro RunTargetProcess Check
+    ${If} $R0 == 2
+      ${IfNot} ${Silent}
+      ${AndIf} $PassiveMode != 1
+        MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK +2
+        Abort "$(appRunning)"
+      ${EndIf}
+      !insertmacro RunTargetProcess Close
+    ${EndIf}
+    ${If} $R0 != 0
+      DetailPrint "$(failedToKillApp)"
+      Abort "$(failedToKillApp)"
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 ; In: $R0 = the Windows "ProxyServer" setting. Out: $R0 = the proxy for HTTPS,
