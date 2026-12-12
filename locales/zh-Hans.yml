@@ -578,6 +578,35 @@ config_page:
         received_message_format:
             label: "消息格式（Speaker2Chatbox）"
             desc: "目前用于通过 Speaker2Chatbox 发送时的显示。"
+        sudachi_dictionary:
+            label: 罗马音和平假名显示用词典
+            romaji: 罗马音显示
+            hiragana: 平假名显示
+            both: 罗马音和平假名显示
+            unavailable: |-
+                尚未下载词典（约 121 MiB）。
+                下载词典并通过验证后，即可选择需要的显示选项。
+            downloading: |-
+                正在下载（{{percent}}%）
+                验证完成后即可选择需要的显示选项。
+            verifying: |-
+                正在验证已下载的词典。
+                验证完成后即可选择需要的显示选项。
+            ready: 词典已就绪。
+            ready_other: |-
+                词典已就绪。
+                {{other}}也可以使用同一部词典。
+            failed: 词典验证失败。请重新下载。
+            offline: 当前处于离线状态，无法下载词典。请在恢复连接后重试。
+            network: 无法下载词典。请稍后重试。
+            disk_space: 空间不足，无法保存词典。请释放空间后重试。
+            write: 无法保存词典。请检查保存位置后重试。
+            cancelled: 下载已取消。
+            missing: |-
+                启动时未找到词典，已关闭{{target}}。
+                重新下载并通过验证后，即可选择需要的显示选项。
+            retry: 重试
+            redownload: 重新下载
         common_convert_message_hiragana_romaji:
             desc_1: "仅在选择日语作为翻译语言时支持。"
             desc_2: "由于日语的特殊性，精度有限。"

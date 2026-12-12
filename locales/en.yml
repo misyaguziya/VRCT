@@ -597,13 +597,13 @@ config_page:
             both: Romaji and hiragana display
             unavailable: |-
                 The dictionary has not been downloaded (about 121 MiB).
-                Select a display option to download it. The option turns on after verification.
+                Download the dictionary to choose your display options after verification.
             downloading: |-
                 Downloading ({{percent}}%)
-                {{target}} will turn on after verification.
+                You can choose your display options after verification.
             verifying: |-
                 Verifying the downloaded dictionary.
-                {{target}} will turn on after verification.
+                You can choose your display options after verification.
             ready: The dictionary is ready.
             ready_other: |-
                 The dictionary is ready.
@@ -617,12 +617,10 @@ config_page:
             network: The download failed. Please try again later.
             disk_space: There is not enough space for the dictionary. Free up space and retry.
             write: Could not save the dictionary. Check the destination and retry.
-            cancelled: |-
-                Download cancelled.
-                {{target}} is off.
+            cancelled: Download cancelled.
             missing: |-
                 The dictionary was missing at startup, so {{target}} is off.
-                Download it again to turn the display back on after verification.
+                Download it again to choose your display options after verification.
             retry: Retry
             redownload: Download again
         common_convert_message_hiragana_romaji:

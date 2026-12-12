@@ -32,6 +32,7 @@ export const Checkbox = ({
                         type="checkbox"
                         aria-label={label}
                         checked={variable.data}
+                        disabled={!is_available}
                         onClick={(e) => e.stopPropagation()}
                         onChange={() => {
                             if (toggleFunction) {

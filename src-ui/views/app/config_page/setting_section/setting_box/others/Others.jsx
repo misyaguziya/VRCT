@@ -55,11 +55,7 @@ export const Others = () => {
                 <SendMessageFormatPartsContainer />
                 <ReceivedMessageFormatPartsContainer />
             </div>
-            <div>
-                <SudachiDictionaryContainer />
-                <ConvertMessageToRomajiContainer />
-                <ConvertMessageToHiraganaContainer />
-            </div>
+            <ReadingDisplaySettings />
             <div>
                 <TelemetryContainer />
             </div>
@@ -242,31 +238,49 @@ const ReceivedMessageFormatPartsContainer = () => {
     );
 };
 
-const SudachiDictionaryContainer = () => {
-    const { t } = useI18n();
+export const ReadingDisplaySettings = () => {
     const { currentSudachiDictionary } = useOthers();
+    const dictionary = currentSudachiDictionary.data;
+    const available = dictionary.phase === "ready";
+    return (
+        <div>
+            <SudachiDictionaryContainer dictionary={dictionary} />
+            <ConvertMessageToRomajiContainer available={available} />
+            <ConvertMessageToHiraganaContainer available={available} />
+        </div>
+    );
+};
+
+const SudachiDictionaryContainer = ({ dictionary }) => {
+    const { t } = useI18n();
     const { asyncStdoutToPython } = useStdoutToPython();
-    const { phase, percent, romaji, hiragana, reason } = currentSudachiDictionary.data;
+    const { phase, percent, romaji, hiragana, reason } = dictionary;
     const prefix = "config_page.others.sudachi_dictionary";
     const target = romaji && hiragana ? "both" : hiragana ? "hiragana" : "romaji";
     const params = { percent, target: t(`${prefix}.${target}`), other: t(`${prefix}.${romaji ? "hiragana" : "romaji"}`) };
     const busy = phase === "downloading" || phase === "verifying";
-    const retry = phase === "failed" || phase === "offline";
-    const redownload = phase === "missing" || phase === "cancelled";
+    const action = {
+        unavailable: "config_page.common.model_download_button_label",
+        downloading: "config_page.models.cancel",
+        verifying: "config_page.models.cancel",
+        failed: `${prefix}.retry`,
+        offline: `${prefix}.retry`,
+        missing: `${prefix}.redownload`,
+        cancelled: `${prefix}.redownload`,
+    }[phase];
     let description = phase;
     if (phase === "ready" && romaji !== hiragana) description = "ready_other";
     if (phase === "failed" && ["disk_space", "write", "network"].includes(reason)) description = reason;
     const label = t(`${prefix}.label`);
-    const action = busy ? t("config_page.models.cancel") : t(`${prefix}.${retry ? "retry" : "redownload"}`);
 
     return (
         <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={label} add_break_point={false}>
             <LabelComponent label={label} desc={<span className={styles.dictionary_desc}>{t(`${prefix}.${description}`, params)}</span>} />
-            {(busy || retry || redownload) && (
+            {action && (
                 <div className={buttons.download_container}>
                     <button type="button" className={`${buttons.download_button} ${busy ? "" : buttons.primary}`}
                         onClick={() => asyncStdoutToPython(`/run/${busy ? "cancel" : "retry"}_sudachi_dictionary`)}>
-                        {action}
+                        {t(action)}
                     </button>
                 </div>
             )}
@@ -274,7 +288,7 @@ const SudachiDictionaryContainer = () => {
     );
 };
 
-const ConvertMessageToRomajiContainer = () => {
+const ConvertMessageToRomajiContainer = ({ available }) => {
     const { t } = useI18n();
     const { currentConvertMessageToRomaji, toggleConvertMessageToRomaji } = useOthers();
 
@@ -292,12 +306,13 @@ const ConvertMessageToRomajiContainer = () => {
             label={t("config_page.others.convert_message_to_romaji.label")}
             desc={desc}
             variable={currentConvertMessageToRomaji}
+            is_available={available}
             toggleFunction={toggleConvertMessageToRomaji}
         />
     );
 };
 
-const ConvertMessageToHiraganaContainer = () => {
+const ConvertMessageToHiraganaContainer = ({ available }) => {
     const { t } = useI18n();
     const { currentConvertMessageToHiragana, toggleConvertMessageToHiragana } = useOthers();
 
@@ -311,6 +326,7 @@ const ConvertMessageToHiraganaContainer = () => {
             label={t("config_page.others.convert_message_to_hiragana.label")}
             desc={desc}
             variable={currentConvertMessageToHiragana}
+            is_available={available}
             toggleFunction={toggleConvertMessageToHiragana}
         />
     );
