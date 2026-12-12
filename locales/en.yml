@@ -461,6 +461,7 @@ config_page:
             name: "License"
             author: "Original author"
             full_text: "Read full license"
+            notice: "Additional notices"
         resume: "Resume"
         cancel: "Cancel"
         delete: "Delete"

@@ -96,6 +96,7 @@ pub struct CatalogModel {
     pub commercial_use: String,
     pub author: String,
     pub license_url: String,
+    pub notice_url: Option<String>,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
@@ -229,6 +230,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             commercial_use: required("commercial_use")?,
             author: required("author")?,
             license_url: required("license_url")?,
+            notice_url: m["notice_url"].as_str().map(String::from),
             weights,
             prompt_style,
             id,

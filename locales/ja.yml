@@ -461,6 +461,7 @@ config_page:
             name: "ライセンス名"
             author: "原作者"
             full_text: "ライセンス本文"
+            notice: "追加の表記"
         resume: "続きから"
         cancel: "中止"
         delete: "削除"

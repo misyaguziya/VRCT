@@ -5349,6 +5349,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-tiny"
       },
       {
@@ -5359,6 +5360,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-base"
       },
       {
@@ -5369,6 +5371,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-small"
       },
       {
@@ -5379,6 +5382,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-medium"
       },
       {
@@ -5389,6 +5393,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-large-v1"
       },
       {
@@ -5399,6 +5404,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-large-v2"
       },
       {
@@ -5409,6 +5415,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Systran/faster-whisper-large-v3"
       },
       {
@@ -5419,6 +5426,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2"
       },
       {
@@ -5429,6 +5437,7 @@
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+        "notice_url": null,
         "repo": "deepdml/faster-whisper-large-v3-turbo-ct2"
       },
       {
@@ -5439,6 +5448,7 @@
         "commercial_use": "allowed",
         "author": "Facebook AI",
         "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+        "notice_url": null,
         "repo": "jncraton/m2m100_418M-ct2-int8"
       },
       {
@@ -5449,6 +5459,7 @@
         "commercial_use": "allowed",
         "author": "Facebook AI",
         "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+        "notice_url": null,
         "repo": "jncraton/m2m100_1.2B-ct2-int8"
       },
       {
@@ -5459,6 +5470,7 @@
         "commercial_use": "non_commercial",
         "author": "Meta AI (NLLB Team)",
         "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+        "notice_url": null,
         "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8"
       },
       {
@@ -5469,6 +5481,7 @@
         "commercial_use": "non_commercial",
         "author": "Meta AI (NLLB Team)",
         "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+        "notice_url": null,
         "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8"
       },
       {
@@ -5479,6 +5492,7 @@
         "commercial_use": "non_commercial",
         "author": "Meta AI (NLLB Team)",
         "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+        "notice_url": null,
         "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
       },
       {
@@ -5489,6 +5503,7 @@
         "commercial_use": "allowed",
         "author": "Third Intelligence",
         "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
         "languages": [
           "Japanese"
@@ -5502,6 +5517,7 @@
         "commercial_use": "allowed",
         "author": "Qwen Team",
         "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
         "languages": [
           "Arabic",
@@ -5542,6 +5558,7 @@
         "commercial_use": "allowed",
         "author": "Cohere Labs",
         "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
         "languages": [
           "Arabic",
@@ -5568,6 +5585,7 @@
         "commercial_use": "allowed",
         "author": "Cohere Labs",
         "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
         "languages": [
           "Arabic",
@@ -5594,6 +5612,7 @@
         "commercial_use": "allowed",
         "author": "Cohere Labs",
         "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
         "languages": [
           "Arabic",
@@ -5620,6 +5639,7 @@
         "commercial_use": "allowed",
         "author": "Parakeet Inc.",
         "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
+        "notice_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/NOTICE",
         "repo": "sakasegawa/kanaria-GGUF",
         "languages": [
           "Japanese"
@@ -5633,6 +5653,7 @@
         "commercial_use": "non_commercial",
         "author": "TUT-SLP-lab",
         "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
+        "notice_url": null,
         "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
         "languages": [
           "Japanese"
@@ -5646,6 +5667,7 @@
         "commercial_use": "allowed",
         "author": "Tencent",
         "license_url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt",
+        "notice_url": null,
         "repo": "tencent/Hy-MT3-1.8B-GGUF"
       },
       {
@@ -5656,6 +5678,7 @@
         "commercial_use": "conditional",
         "author": "Preferred Networks, Inc.",
         "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
+        "notice_url": null,
         "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
       }
     ],
@@ -12670,6 +12693,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-tiny"
         },
         {
@@ -12680,6 +12704,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-base"
         },
         {
@@ -12690,6 +12715,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-small"
         },
         {
@@ -12700,6 +12726,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-medium"
         },
         {
@@ -12710,6 +12737,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-large-v1"
         },
         {
@@ -12720,6 +12748,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-large-v2"
         },
         {
@@ -12730,6 +12759,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Systran/faster-whisper-large-v3"
         },
         {
@@ -12740,6 +12770,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2"
         },
         {
@@ -12750,6 +12781,7 @@
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+          "notice_url": null,
           "repo": "deepdml/faster-whisper-large-v3-turbo-ct2"
         },
         {
@@ -12760,6 +12792,7 @@
           "commercial_use": "allowed",
           "author": "Facebook AI",
           "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+          "notice_url": null,
           "repo": "jncraton/m2m100_418M-ct2-int8"
         },
         {
@@ -12770,6 +12803,7 @@
           "commercial_use": "allowed",
           "author": "Facebook AI",
           "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+          "notice_url": null,
           "repo": "jncraton/m2m100_1.2B-ct2-int8"
         },
         {
@@ -12780,6 +12814,7 @@
           "commercial_use": "non_commercial",
           "author": "Meta AI (NLLB Team)",
           "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "notice_url": null,
           "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8"
         },
         {
@@ -12790,6 +12825,7 @@
           "commercial_use": "non_commercial",
           "author": "Meta AI (NLLB Team)",
           "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "notice_url": null,
           "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8"
         },
         {
@@ -12800,6 +12836,7 @@
           "commercial_use": "non_commercial",
           "author": "Meta AI (NLLB Team)",
           "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "notice_url": null,
           "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
         },
         {
@@ -12810,6 +12847,7 @@
           "commercial_use": "allowed",
           "author": "Third Intelligence",
           "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
           "languages": [
             "Japanese"
@@ -12823,6 +12861,7 @@
           "commercial_use": "allowed",
           "author": "Qwen Team",
           "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
           "languages": [
             "Arabic",
@@ -12863,6 +12902,7 @@
           "commercial_use": "allowed",
           "author": "Cohere Labs",
           "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
           "languages": [
             "Arabic",
@@ -12889,6 +12929,7 @@
           "commercial_use": "allowed",
           "author": "Cohere Labs",
           "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
           "languages": [
             "Arabic",
@@ -12915,6 +12956,7 @@
           "commercial_use": "allowed",
           "author": "Cohere Labs",
           "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
           "languages": [
             "Arabic",
@@ -12941,6 +12983,7 @@
           "commercial_use": "allowed",
           "author": "Parakeet Inc.",
           "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
+          "notice_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/NOTICE",
           "repo": "sakasegawa/kanaria-GGUF",
           "languages": [
             "Japanese"
@@ -12954,6 +12997,7 @@
           "commercial_use": "non_commercial",
           "author": "TUT-SLP-lab",
           "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
+          "notice_url": null,
           "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
           "languages": [
             "Japanese"
@@ -12967,6 +13011,7 @@
           "commercial_use": "allowed",
           "author": "Tencent",
           "license_url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt",
+          "notice_url": null,
           "repo": "tencent/Hy-MT3-1.8B-GGUF"
         },
         {
@@ -12977,6 +13022,7 @@
           "commercial_use": "conditional",
           "author": "Preferred Networks, Inc.",
           "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
+          "notice_url": null,
           "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
         }
       ],

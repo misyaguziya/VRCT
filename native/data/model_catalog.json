@@ -375,6 +375,7 @@
       "commercial_use": "allowed",
       "author": "Parakeet Inc.",
       "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
+      "notice_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/NOTICE",
       "repo": "sakasegawa/kanaria-GGUF",
       "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
       "files": [

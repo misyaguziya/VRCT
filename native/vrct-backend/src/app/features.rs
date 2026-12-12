@@ -839,7 +839,8 @@ pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(weights::catalog().iter().map(|m| {
         let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license,
-            "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url, "repo": m.weights.repo});
+            "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url,
+            "notice_url": m.notice_url, "repo": m.weights.repo});
         if m.family == weights::Family::Speech {
             model["languages"] = json!(m.speech_languages);
         }
@@ -1155,6 +1156,9 @@ mod tests {
             assert!(matches!(row["commercial_use"].as_str(), Some("non_commercial" | "conditional" | "allowed")), "{id}: commercial use");
             let url = row["license_url"].as_str().expect("license URL");
             assert!(pinned_file.is_match(url) || url == "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en", "{id}: {url}");
+            if let Some(notice_url) = row["notice_url"].as_str() {
+                assert!(pinned_file.is_match(notice_url), "{id}: {notice_url}");
+            }
         }
     }
 

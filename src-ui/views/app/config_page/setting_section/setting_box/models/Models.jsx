@@ -128,6 +128,7 @@ const ModelLicense = ({ model }) => {
             <dd>
                 {model.license}
                 <a href={model.license_url} target="_blank" rel="noreferrer">{t("config_page.models.license.full_text")}</a>
+                {model.notice_url && <a href={model.notice_url} target="_blank" rel="noreferrer">{t("config_page.models.license.notice")}</a>}
             </dd>
             <dt>{t("config_page.models.license.author")}</dt>
             <dd>{model.author}</dd>
