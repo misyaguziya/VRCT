@@ -1,6 +1,6 @@
 import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
-import buttons from "../_components/_atoms/_download_button/_DownloadButton.module.scss";
+import { DownloadProgress } from "../_components/_atoms/_download_button/_DownloadButton";
 import { useStdoutToPython } from "@useStdoutToPython";
 
 import {
@@ -239,98 +239,61 @@ const ReceivedMessageFormatPartsContainer = () => {
 };
 
 export const ReadingDisplaySettings = () => {
-    const { currentSudachiDictionary } = useOthers();
-    const dictionary = currentSudachiDictionary.data;
-    const available = dictionary.phase === "ready";
+    const { t } = useI18n();
+    const { asyncStdoutToPython } = useStdoutToPython();
+    const {
+        currentSudachiDictionary: { data: dictionary },
+        currentConvertMessageToRomaji, toggleConvertMessageToRomaji,
+        currentConvertMessageToHiragana, toggleConvertMessageToHiragana,
+    } = useOthers();
+    const { phase, reason, romaji, hiragana } = dictionary;
+    const prefix = "config_page.others.sudachi_dictionary";
+    const target = romaji && hiragana ? "both" : hiragana ? "hiragana" : "romaji";
+    const error = phase === "failed" && ["disk_space", "write", "network"].includes(reason) ? reason : phase;
+    const busy = phase === "downloading" || phase === "verifying";
+    const cancel = () => asyncStdoutToPython("/run/cancel_sudachi_dictionary");
+    const commonDesc = [
+        t("config_page.others.common_convert_message_hiragana_romaji.desc_1"),
+        t("config_page.others.common_convert_message_hiragana_romaji.desc_2"),
+    ];
+    const hiraganaLabel = t("config_page.others.convert_message_to_hiragana.label");
+    const romajiDesc = t("config_page.others.convert_message_to_romaji.desc", { convert_message_to_hiragana: hiraganaLabel });
+
     return (
         <div>
-            <SudachiDictionaryContainer dictionary={dictionary} />
-            <ConvertMessageToRomajiContainer available={available} />
-            <ConvertMessageToHiraganaContainer available={available} />
+            {["failed", "offline", "missing"].includes(phase) && (
+                <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={t(`${prefix}.label`)} add_break_point={false}>
+                    <LabelComponent label={t(`${prefix}.label`)} desc={<span role="status" className={styles.dictionary_desc}>
+                        {t(`${prefix}.${error}`, { target: t(`${prefix}.${target}`) })}
+                    </span>} />
+                </TemplatesContainerWrapper>
+            )}
+            <ReadingOption
+                setting_id="convert_message_to_romaji"
+                label={t("config_page.others.convert_message_to_romaji.label")}
+                desc={[...commonDesc, romajiDesc].join("\n")}
+                variable={currentConvertMessageToRomaji}
+                toggleFunction={toggleConvertMessageToRomaji}
+                downloading={busy && romaji} progress={dictionary.percent} cancel={cancel}
+            />
+            <ReadingOption
+                setting_id="convert_message_to_hiragana" label={hiraganaLabel} desc={commonDesc.join("\n")}
+                variable={currentConvertMessageToHiragana}
+                toggleFunction={toggleConvertMessageToHiragana}
+                downloading={busy && hiragana} progress={dictionary.percent} cancel={cancel}
+            />
         </div>
     );
 };
 
-const SudachiDictionaryContainer = ({ dictionary }) => {
-    const { t } = useI18n();
-    const { asyncStdoutToPython } = useStdoutToPython();
-    const { phase, percent, romaji, hiragana, reason } = dictionary;
-    const prefix = "config_page.others.sudachi_dictionary";
-    const target = romaji && hiragana ? "both" : hiragana ? "hiragana" : "romaji";
-    const params = { percent, target: t(`${prefix}.${target}`), other: t(`${prefix}.${romaji ? "hiragana" : "romaji"}`) };
-    const busy = phase === "downloading" || phase === "verifying";
-    const action = {
-        unavailable: "config_page.common.model_download_button_label",
-        downloading: "config_page.models.cancel",
-        verifying: "config_page.models.cancel",
-        failed: `${prefix}.retry`,
-        offline: `${prefix}.retry`,
-        missing: `${prefix}.redownload`,
-        cancelled: `${prefix}.redownload`,
-    }[phase];
-    let description = phase;
-    if (phase === "ready" && romaji !== hiragana) description = "ready_other";
-    if (phase === "failed" && ["disk_space", "write", "network"].includes(reason)) description = reason;
-    const label = t(`${prefix}.label`);
-
-    return (
-        <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={label} add_break_point={false}>
-            <LabelComponent label={label} desc={<span className={styles.dictionary_desc}>{t(`${prefix}.${description}`, params)}</span>} />
-            {action && (
-                <div className={buttons.download_container}>
-                    <button type="button" className={`${buttons.download_button} ${busy ? "" : buttons.primary}`}
-                        onClick={() => asyncStdoutToPython(`/run/${busy ? "cancel" : "retry"}_sudachi_dictionary`)}>
-                        {t(action)}
-                    </button>
-                </div>
-            )}
-        </TemplatesContainerWrapper>
-    );
-};
-
-const ConvertMessageToRomajiContainer = ({ available }) => {
-    const { t } = useI18n();
-    const { currentConvertMessageToRomaji, toggleConvertMessageToRomaji } = useOthers();
-
-    const desc_1 = t("config_page.others.common_convert_message_hiragana_romaji.desc_1");
-    const desc_2 = t("config_page.others.common_convert_message_hiragana_romaji.desc_2");
-    const desc_romaji = t(
-        "config_page.others.convert_message_to_romaji.desc",
-        { convert_message_to_hiragana: t("config_page.others.convert_message_to_hiragana.label") }
-    );
-    const desc = [desc_1, desc_2, desc_romaji].join("\n");
-
-    return (
-        <CheckboxContainer
-            setting_id="convert_message_to_romaji"
-            label={t("config_page.others.convert_message_to_romaji.label")}
-            desc={desc}
-            variable={currentConvertMessageToRomaji}
-            is_available={available}
-            toggleFunction={toggleConvertMessageToRomaji}
-        />
-    );
-};
-
-const ConvertMessageToHiraganaContainer = ({ available }) => {
-    const { t } = useI18n();
-    const { currentConvertMessageToHiragana, toggleConvertMessageToHiragana } = useOthers();
-
-    const desc_1 = t("config_page.others.common_convert_message_hiragana_romaji.desc_1");
-    const desc_2 = t("config_page.others.common_convert_message_hiragana_romaji.desc_2");
-    const desc = [desc_1, desc_2].join("\n");
-
-    return (
-        <CheckboxContainer
-            setting_id="convert_message_to_hiragana"
-            label={t("config_page.others.convert_message_to_hiragana.label")}
-            desc={desc}
-            variable={currentConvertMessageToHiragana}
-            is_available={available}
-            toggleFunction={toggleConvertMessageToHiragana}
-        />
-    );
-};
+const ReadingOption = ({ setting_id, label, desc, variable, toggleFunction, downloading, progress, cancel }) => (
+    <TemplatesContainerWrapper setting_id={setting_id} label={label} add_break_point={false}>
+        <LabelComponent label={label} desc={desc} />
+        {downloading
+            ? <DownloadProgress id={label} progress={progress} onCancel={cancel} />
+            : <Checkbox label={label} variable={variable} toggleFunction={toggleFunction} />}
+    </TemplatesContainerWrapper>
+);
 
 const TelemetryContainer = () => {
     const { t } = useI18n();

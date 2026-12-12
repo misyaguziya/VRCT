@@ -583,30 +583,14 @@ config_page:
             romaji: 羅馬字顯示
             hiragana: 平假名顯示
             both: 羅馬字和平假名顯示
-            unavailable: |-
-                尚未下載辭典（約 121 MiB）。
-                下載辭典並通過驗證後，即可選擇需要的顯示選項。
-            downloading: |-
-                正在下載（{{percent}}%）
-                驗證完成後即可選擇需要的顯示選項。
-            verifying: |-
-                正在驗證已下載的辭典。
-                驗證完成後即可選擇需要的顯示選項。
-            ready: 辭典已就緒。
-            ready_other: |-
-                辭典已就緒。
-                {{other}}也可以使用同一部辭典。
             failed: 辭典驗證失敗。請重新下載。
             offline: 目前處於離線狀態，無法下載辭典。請在恢復連線後重試。
             network: 無法下載辭典。請稍後重試。
             disk_space: 空間不足，無法儲存辭典。請釋出空間後重試。
             write: 無法儲存辭典。請檢查儲存位置後重試。
-            cancelled: 已取消下載。
             missing: |-
                 啟動時找不到辭典，已關閉{{target}}。
-                重新下載並通過驗證後，即可選擇需要的顯示選項。
-            retry: 重試
-            redownload: 重新下載
+                勾選想用的顯示選項即可重新下載辭典。
         common_convert_message_hiragana_romaji:
             desc_1: "僅在選擇日語作為翻譯語言時支援。"
             desc_2: "由於日語的特殊性，精度有限。"
