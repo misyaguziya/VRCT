@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const nsis = fileURLToPath(new URL("../src-tauri/nsis/", import.meta.url));
+
+test("installer scopes maintenance and preflights the selected runtime", { skip: process.platform !== "win32" }, async t => {
+    const bundled = path.join(process.env.LOCALAPPDATA, "tauri", "NSIS-3.13", "makensis.exe");
+    const compiler = process.env.MAKENSIS ?? (existsSync(bundled) ? bundled : "makensis.exe");
+    if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).error?.code === "ENOENT") {
+        return t.skip("makensis is required");
+    }
+    const dir = await mkdtemp(path.join(tmpdir(), "VRCT maintenance "));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const a = path.join(dir, "registered A");
+    const b = path.join(dir, "portable B");
+    for (const target of [a, b]) {
+        await mkdir(target);
+        await writeFile(path.join(target, "app.exe"), "fixture");
+        await writeFile(path.join(target, "uninstall.exe"), "fixture");
+    }
+    const template = await readFile(path.join(nsis, "template.nsi"), "utf8");
+    assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
+    assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
+    assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning/);
+    const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
+        .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
+    const functions = ["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "FinalDirectoryPath",
+        "MatchMaintenanceDirectory", "PageLeaveReinstall"].map(name => {
+        const source = template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0];
+        // Substitute only the registry storage. Each key gets its own INI section.
+        return source.replace(/ReadRegStr (\$\w+) (?:SHCTX|HKLM) /g, 'ReadINIStr $1 "${REGFILE}" ')
+            .replace(/EnumRegKey (\$\w+) HKLM ("[^"]+") (\$\w+)/g, 'ReadINIStr $1 "${REGFILE}" $2 $3')
+            .replaceAll('"${MANUPRODUCTKEY}" ""', '"${MANUPRODUCTKEY}" "default"');
+    });
+    const hive = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    const reg = path.join(dir, "registry.ini");
+    async function register(msiPath, nsisPath = a) {
+        const ini = ["[manufacturer]", "default=" + nsisPath, "[uninstall]", 'UninstallString="' + nsisPath + '\\uninstall.exe"',
+            "[" + hive + "]", "0=first", "1=second", "[" + hive + "\\first]", "DisplayName=Fixture",
+            "Publisher=Test", "UninstallString=other", "[" + hive + "\\second]", "DisplayName=Fixture",
+            "Publisher=Test", "UninstallString=msiexec.exe /x dummy", "InstallLocation=" + msiPath];
+        await writeFile(reg, "\ufeff" + ini.join("\r\n"), "utf16le");
+    }
+    const fixture = [
+        "Unicode true", "RequestExecutionLevel user", "SilentUnInstall silent", 'Name "Maintenance test"', 'OutFile "portable B\\setup.exe"',
+        "!include MUI2.nsh", "!include FileFunc.nsh", "!include StrFunc.nsh", "${StrLoc}", "${StrCase}",
+        "!insertmacro MUI_PAGE_INSTFILES", '!insertmacro MUI_LANGUAGE "English"',
+        '!define REGFILE "' + reg + '"', '!define MANUPRODUCTKEY "manufacturer"', '!define UNINSTKEY "uninstall"',
+        '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
+        'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
+        "Var PassiveMode", "Var MatchesInstallDirectory",
+        ...["appRunningOkKill", "appRunning", "failedToKillApp"].map(key => 'LangString ' + key + ' 1033 "' + key + '"'),
+        guard, ...functions,
+        "Function .onInit", '${If} $INSTDIR == ""', "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
+        "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call FindMaintenanceRegistration",
+        // Simulate a user choosing another directory, then navigating forward again.
+        '${GetOptions} $CMDLINE "/PICK" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
+        "Call FindMaintenanceRegistration", "${EndIf}",
+        // Force a stale page selection through the real leave callback.
+        '${GetOptions} $CMDLINE "/STALE" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
+        "StrCpy $R5 2", "StrCpy $R2 0", "Call PageLeaveReinstall", "${EndIf}",
+        '${GetOptions} $CMDLINE "/MAINTAIN" $0', "${IfNot} ${Errors}",
+        "StrCpy $R5 2", "StrCpy $R2 0", "Call PageLeaveReinstall", "${EndIf}",
+        '${GetOptions} $CMDLINE "/APPLY" $0', "${IfNot} ${Errors}", "Call CheckInstallProcesses",
+        'Delete "$INSTDIR\\payload.txt"', "${EndIf}",
+        'FileOpen $0 "$EXEDIR\\selection.txt" w', 'FileWriteUTF16LE $0 "$INSTDIR|$R7"', "FileClose $0", "SectionEnd",
+        "Section Uninstall", "!insertmacro CheckIfAppIsRunning", 'Delete "$INSTDIR\\app.exe"',
+        'Delete "$INSTDIR\\payload.txt"', "SectionEnd",
+    ].join("\n");
+    await writeFile(path.join(dir, "test.nsi"), fixture);
+    const built = spawnSync(compiler, ["/INPUTCHARSET", "UTF8", "/V2", "test.nsi"], { cwd: dir, encoding: "utf8", windowsHide: true });
+    assert.ifError(built.error);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    const setup = path.join(b, "setup.exe");
+    function run(args, exe = setup) {
+        // NSIS consumes /D= and all remaining text as an unquoted directory.
+        const result = spawnSync(exe, ["/S", ...args], {
+            argv0: '"' + exe + '"', windowsVerbatimArguments: true, windowsHide: true, timeout: 30000,
+        });
+        assert.ifError(result.error);
+        return result.status;
+    }
+    async function check(args, folder, kind) {
+        assert.equal(run(args), 0);
+        assert.equal(await readFile(path.join(b, "selection.txt"), "utf16le"), folder + "|" + kind);
+    }
+    await t.test("registration, directory changes and in-app updates", async () => {
+        await register("");
+        await check([], a, "nsis");
+        await check(["/D=" + b], b, "");
+        await check(["/PICK"], b, "");
+        await check(["/EDITION=cpu", "/CHANNEL=stable"], b, "");
+        await check(["/EDITION=cpu", "/CHANNEL=stable", "/D=" + a], a, "nsis");
+        assert.notEqual(run(["/STALE"]), 0);
+        assert.equal(await readFile(path.join(a, "app.exe"), "utf8"), "fixture");
+        assert.equal(await readFile(path.join(b, "app.exe"), "utf8"), "fixture");
+        await register(b);
+        await check([], a, "nsis");
+        await check(["/D=" + b], b, "wix");
+    });
+    async function withServer(relative, check) {
+        const exe = path.join(b, relative);
+        await mkdir(path.dirname(exe), { recursive: true });
+        await copyFile(path.join(process.env.SystemRoot, "System32", "ping.exe"), exe);
+        const child = spawn(exe, ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+        const exited = once(child, "exit");
+        await once(child, "spawn");
+        try {
+            await check();
+            assert.equal(child.exitCode, null);
+        } finally {
+            child.kill();
+            await exited;
+        }
+    }
+    await t.test("live inference servers block replacement and removal before any file is deleted", async () => {
+        await register("");
+        const payload = path.join(b, "payload.txt");
+        await writeFile(payload, "preserve");
+        await writeFile(path.join(a, "payload.txt"), "replace");
+        await withServer("_internal/llama/llama-server.exe", async () => {
+            await register("", b);
+            await mkdir(path.join(b, "_internal/sudachi"));
+            await writeFile(path.join(b, "_internal/sudachi/system.dic"), "dictionary");
+            assert.notEqual(run(["/MAINTAIN", "/D=" + b]), 0);
+            assert.equal(existsSync(path.join(b, "weights/sudachi/legacy.dic")), false);
+            assert.equal(await readFile(path.join(b, "app.exe"), "utf8"), "fixture");
+            assert.notEqual(run(["/APPLY", "/D=" + b]), 0);
+            assert.equal(await readFile(payload, "utf8"), "preserve");
+            assert.equal(run(["/APPLY", "/D=" + a]), 0);
+            assert.equal(existsSync(path.join(a, "payload.txt")), false);
+        });
+        await rm(path.join(b, "app.exe"));
+        const uninstaller = path.join(b, "fixture-uninstaller.exe");
+        await withServer("_internal.old/speech/speech.exe", async () => {
+            assert.notEqual(run(["_?=" + b], uninstaller), 0);
+            assert.equal(await readFile(payload, "utf8"), "preserve");
+        });
+        assert.equal(run(["_?=" + b], uninstaller), 0);
+        assert.equal(existsSync(payload), false);
+        await register("");
+        assert.equal(run(["/MAINTAIN", "/D=" + a]), 0);
+        assert.equal(existsSync(path.join(a, "app.exe")), false);
+    });
+    await t.test("a DLL still in use blocks an orphan-only installation", async () => {
+        const dll = path.join(b, "_internal", "llama", "fixture.dll");
+        await mkdir(path.dirname(dll), { recursive: true });
+        await writeFile(dll, "library");
+        const ps = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-Command", [
+                "$lock = [IO.File]::OpenRead($env:FIXTURE_DLL)",
+                "try { & $env:TARGET_SCRIPT -Mode Check -ExecutablePath $env:FIXTURE_HOST } finally { $lock.Dispose() }",
+                "exit $LASTEXITCODE",
+            ].join("\n")], {
+            windowsHide: true, timeout: 30000, encoding: "utf8",
+            env: { ...process.env, FIXTURE_DLL: dll, FIXTURE_HOST: path.join(b, "app.exe"),
+                TARGET_SCRIPT: path.join(nsis, "target-process.ps1") },
+        });
+        assert.ifError(ps.error);
+        assert.equal(ps.status, 1, ps.stderr);
+        assert.match(ps.stderr, /fixture\.dll/);
+        assert.equal(run(["/APPLY", "/D=" + b]), 0);
+    });
+});

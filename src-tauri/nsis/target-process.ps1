@@ -63,18 +63,38 @@ foreach ($target in $targets) {
         $file.Dispose()
     }
 }
-if ($SidecarPath) {
-    # The host may have exited just before its child. An orphan must block
-    # replacement of the backend and its DLLs until the owner closes it.
+if (!$dev) {
+    # Legacy servers may outlive the sidecar. Test the files the installer
+    # will replace or remove, even when neither root executable exists.
+    $root = [IO.Path]::GetDirectoryName($targets[0])
+    $runtimeFiles = @(
+        if ($SidecarPath -and (Test-Path -LiteralPath $SidecarPath -PathType Leaf)) { $SidecarPath }
+        foreach ($tree in '_internal', '_internal.old') {
+            foreach ($engine in 'speech', 'llama') {
+                $dir = Join-Path $root "$tree\$engine"
+                if (Test-Path -LiteralPath $dir -PathType Container) {
+                    Get-ChildItem -LiteralPath $dir -File -Force |
+                        Where-Object { $_.Extension -in '.exe', '.dll' } |
+                        ForEach-Object { $_.FullName }
+                }
+            }
+        }
+    )
+    # Allow a normally exiting child a single bounded grace period. Never
+    # terminate a standalone server or an executable from another install.
     $wait = [Diagnostics.Stopwatch]::StartNew()
-    while ([IO.File]::Exists($SidecarPath)) {
-        try {
-            $file = [IO.File]::Open($SidecarPath, 'Open', 'Write', 'Read')
-            $file.Dispose()
-            break
-        } catch [IO.IOException] {
-            if ($wait.ElapsedMilliseconds -ge 5000) { throw }
-            Start-Sleep -Milliseconds 200
+    foreach ($target in $runtimeFiles) {
+        while ($true) {
+            try {
+                $file = [IO.File]::Open($target, 'Open', 'Write', 'Read')
+                $file.Dispose()
+                break
+            } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+                break
+            } catch [IO.IOException] {
+                if ($wait.ElapsedMilliseconds -ge 5000) { throw }
+                Start-Sleep -Milliseconds 200
+            }
         }
     }
 }

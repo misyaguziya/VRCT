@@ -186,27 +186,28 @@ FunctionEnd
 
 !insertmacro MUI_PAGE_COMPONENTS
 
-; 4-4. Custom page to ask user if he wants to reinstall/uninstall
-;    only if a previous installtion was detected
+; Maintenance can uninstall on Next. Choose the destination first, including
+; when the user goes Back and selects a different folder.
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!insertmacro MUI_PAGE_DIRECTORY
+
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+Var AppStartMenuFolder
+!insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
+
+; Offer maintenance only for a registration belonging to the selected folder.
 Var ReinstallPageCheck
+Var RegisteredDirectory
+Var MatchesInstallDirectory
 ; Used by the bundler's language files (olderOrUnknownVersionInstalled, webview2*Error),
 ; so they must be declared before the language files are included
 Var ExistingVersionKind
 Var Webview2DownloadResult
 Var Webview2InstallExitCode
 Page custom PageReinstall PageLeaveReinstall
-Function PageReinstall
-  ; Uninstall previous WiX installation if exists.
-  ;
-  ; A WiX installer stores the isntallation info in registry
-  ; using a UUID and so we have to loop through all keys under
-  ; `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
-  ; and check if `DisplayName` and `Publisher` keys match ${PRODUCTNAME} and ${MANUFACTURER}
-  ;
-  ; This has a potentional issue that there maybe another installation that matches
-  ; our ${PRODUCTNAME} and ${MANUFACTURER} but wasn't installed by our WiX installer,
-  ; however, this should be fine since the user will have to confirm the uninstallation
-  ; and they can chose to abort it if doesn't make sense.
+Function FindMaintenanceRegistration
+  StrCpy $R7 ""
+  StrCpy $R6 ""
   StrCpy $0 0
   wix_loop:
     EnumRegKey $1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $0
@@ -214,24 +215,31 @@ Function PageReinstall
     IntOp $0 $0 + 1
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
     ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
-    StrCmp "$R0$R1" "${PRODUCTNAME}${MANUFACTURER}" 0 wix_loop
+    StrCmp $R0 "${PRODUCTNAME}" 0 wix_loop
+    StrCmp $R1 "${MANUFACTURER}" 0 wix_loop
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
     ${StrCase} $R1 $R0 "L"
     ${StrLoc} $R0 $R1 "msiexec" ">"
-    StrCmp $R0 0 0 wix_done
+    StrCmp $R0 0 0 wix_loop
+    ReadRegStr $RegisteredDirectory HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "InstallLocation"
+    Call MatchMaintenanceDirectory
+    StrCmp $MatchesInstallDirectory "1" 0 wix_loop
     StrCpy $R7 "wix"
     StrCpy $R6 "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1"
-    Goto compare_version
+    Return
   wix_done:
 
-  ; Check if there is an existing installation, if not, abort the reinstall page
-  ReadRegStr $R0 SHCTX "${UNINSTKEY}" ""
+  ; Older NSIS installers also store their unquoted destination here.
   ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-  ${IfThen} "$R0$R1" == "" ${|} Abort ${|}
+  ${IfThen} $R1 == "" ${|} Return ${|}
+  ReadRegStr $RegisteredDirectory SHCTX "${MANUPRODUCTKEY}" ""
+  Call MatchMaintenanceDirectory
+  ${IfThen} $MatchesInstallDirectory == "1" ${|} StrCpy $R7 "nsis" ${|}
+FunctionEnd
 
-  ; Compare this installar version with the existing installation
-  ; and modify the messages presented to the user accordingly
-  compare_version:
+Function PageReinstall
+  Call FindMaintenanceRegistration
+  ${IfThen} $R7 == "" ${|} Abort ${|}
   StrCpy $ExistingVersionKind "$(older)"
   ${If} $R7 == "wix"
     ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
@@ -325,24 +333,31 @@ Function PageLeaveReinstall
   StrCmp $R1 "1" reinst_done ; Same version? skip uninstalling
 
   reinst_uninstall:
-    ClearErrors
-
+    ; Re-read the registration just before maintenance. Always operate on
+    ; the directory chosen by the user, even when it has a filesystem alias.
     ${If} $R7 == "wix"
-      StrCpy $4 "$INSTDIR"
+      ReadRegStr $RegisteredDirectory HKLM "$R6" "InstallLocation"
+    ${Else}
+      ReadRegStr $RegisteredDirectory SHCTX "${MANUPRODUCTKEY}" ""
+    ${EndIf}
+    Call MatchMaintenanceDirectory
+    ${IfThen} $MatchesInstallDirectory != "1" ${|} Abort "$(unableToUninstall)" ${|}
+    Call CheckInstallProcesses
+    StrCpy $4 "$INSTDIR"
+    ClearErrors
+    ${If} $R7 == "wix"
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       HideWindow
       ExecWait '$R1' $0
     ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
       ; Run this setup's path-scoped uninstaller. Old uninstallers use an
       ; image-name kill even when launched with the correct _?= directory.
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ${If} $4 == ""
-      ${OrIfNot} ${FileExists} "$4\uninstall.exe"
+      ${IfNot} ${FileExists} "$4\uninstall.exe"
         Abort "$(unableToUninstall)"
       ${EndIf}
-      ${If} $R1 != '$\"$4\uninstall.exe$\"'
-      ${AndIf} $R1 != "$4\uninstall.exe"
+      ${If} $R1 != '$\"$RegisteredDirectory\uninstall.exe$\"'
+      ${AndIf} $R1 != "$RegisteredDirectory\uninstall.exe"
         Abort "$(unableToUninstall)"
       ${EndIf}
       InitPluginsDir
@@ -384,14 +399,50 @@ Function PageLeaveReinstall
   reinst_done:
 FunctionEnd
 
-; 5. Choose install directoy page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_DIRECTORY
+; Get the normalized path of an existing directory, including through a
+; junction or a short name. Preserve the caller's WiX enumeration registers.
+Function FinalDirectoryPath
+  Exch $0
+  Push $1
+  Push $2
+  StrCpy $1 $0 1
+  StrCpy $2 $0 1 -1
+  ${If} $1 == '"'
+  ${AndIf} $2 == '"'
+    StrCpy $0 $0 -1 1
+  ${EndIf}
+  System::Call 'kernel32::CreateFileW(w r0, i 0, i 7, p 0, i 3, i 0x02000000, p 0) p.r1'
+  StrCpy $0 ""
+  ${If} $1 P<> -1
+    System::Call 'kernel32::GetFinalPathNameByHandleW(p r1, w .r0, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+    ${If} $2 == 0
+    ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+      StrCpy $0 ""
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
 
-; 6. Start menu shortcut page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-Var AppStartMenuFolder
-!insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
+Function MatchMaintenanceDirectory
+  Push $0
+  Push $1
+  Push $RegisteredDirectory
+  Call FinalDirectoryPath
+  Pop $0
+  StrCpy $MatchesInstallDirectory "0"
+  ${If} $0 != ""
+    Push $INSTDIR
+    Call FinalDirectoryPath
+    Pop $1
+    StrCmpS $0 $1 0 +2
+      StrCpy $MatchesInstallDirectory "1"
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
 
 ; 7. Installation page
 !insertmacro MUI_PAGE_INSTFILES
@@ -665,8 +716,7 @@ SectionEnd
 !macroend
 
 !macro CheckIfAppIsRunning
-  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-  ${OrIf} ${FileExists} "$INSTDIR\VRCT-sidecar.exe"
+  ${If} ${FileExists} "$INSTDIR\*.*"
     InitPluginsDir
     File "/oname=$PLUGINSDIR\vrct-target-process.ps1" "..\..\..\..\nsis\target-process.ps1"
     !insertmacro RunTargetProcess Check
@@ -684,6 +734,10 @@ SectionEnd
     ${EndIf}
   ${EndIf}
 !macroend
+
+Function CheckInstallProcesses
+  !insertmacro CheckIfAppIsRunning
+FunctionEnd
 
 ; In: $R0 = the Windows "ProxyServer" setting. Out: $R0 = the proxy for HTTPS,
 ; or "" when there is none. The setting is either "host:port" for every
@@ -723,10 +777,12 @@ Section Install
   ${If} ${FileExists} "$INSTDIR\uninstall.exe"
   ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\config.json"
+  ${OrIf} ${FileExists} "$INSTDIR\_internal\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\_internal.old\*.*"
     StrCpy $existing_install "1"
   ${EndIf}
 
-  !insertmacro CheckIfAppIsRunning
+  Call CheckInstallProcesses
 
   !addplugindir "..\..\..\..\nsis\plugins\x86-unicode"
   ; 指定のURLからファイルをダウンロード
@@ -755,6 +811,7 @@ Section Install
   Var /GLOBAL cmder_version
   Var /GLOBAL file_name
   Var /GLOBAL dl_retries
+  Var /GLOBAL runtime_prepared
   Var /GLOBAL dl_transfer_id
   Var /GLOBAL dl_tick
   Var /GLOBAL dl_percent
@@ -995,14 +1052,7 @@ Section Install
   ; multi-GB files), which only surfaces when the unpack fails. So on ANY
   ; failure (download error, or an unpack that yields no ${MAINBINARYNAME}.exe)
   ; we wipe the archive and pull a completely fresh copy.
-  ; The app's own files in _internal are replaced as a whole, so files of the
-  ; installed version (a different backend's, for one) do not stay mixed with
-  ; the new ones. Kept aside until the new package unpacks, put back if it does not.
-  RmDir /r "$INSTDIR\_internal.old"
-  ${If} ${FileExists} "$INSTDIR\_internal\*.*"
-    Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
-  ${EndIf}
-
+  StrCpy $runtime_prepared 0
   StrCpy $dl_retries 0
   install_attempt:
     Delete "$TEMP\$file_name"
@@ -1184,6 +1234,22 @@ Section Install
     ${EndIf}
     Delete "$package_hash_path"
 
+    ; The app can restart during a download. Recheck before each unpack and
+    ; keep the original runtime until the package is ready to extract.
+    Call CheckInstallProcesses
+    ${If} $runtime_prepared == 0
+      RmDir /r "$INSTDIR\_internal.old"
+      ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
+        Abort "Could not remove the previous runtime backup."
+      ${EndIf}
+      ${If} ${FileExists} "$INSTDIR\_internal\*.*"
+        ClearErrors
+        Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
+        IfErrors 0 +2
+          Abort "Could not move the installed runtime."
+      ${EndIf}
+      StrCpy $runtime_prepared 1
+    ${EndIf}
     DetailPrint "Extracting $file_name ..."
     ; NSIS unzip plugins (nsisunz, and Nsis7z regardless of its embedded 7-Zip
     ; version) use 32-bit file I/O in their glue code and silently fail on
@@ -1215,9 +1281,12 @@ Section Install
     Delete "$TEMP\$file_name.bad"
     Rename "$TEMP\$file_name" "$TEMP\$file_name.bad"
     DetailPrint "Giving up after 3 attempts; kept archive at $TEMP\$file_name.bad"
-    ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
-      RmDir /r "$INSTDIR\_internal"
-      Rename "$INSTDIR\_internal.old" "$INSTDIR\_internal"
+    ${If} $runtime_prepared == 1
+      Call CheckInstallProcesses
+      ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
+        RmDir /r "$INSTDIR\_internal"
+        Rename "$INSTDIR\_internal.old" "$INSTDIR\_internal"
+      ${EndIf}
     ${EndIf}
     Call CleanupFailedInstall
     MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack $file_name after 3 attempts.$\r$\n$\r$\nYour connection may be unstable or the disk may be full. The last download was kept for troubleshooting at:$\r$\n$TEMP\$file_name.bad$\r$\n$\r$\nPlease try again later." /SD IDOK
@@ -1311,6 +1380,9 @@ Function CleanupFailedInstall
   Delete "$TEMP\$file_name.p2"
   Delete "$TEMP\$file_name.p3"
   Delete "$package_hash_path"
+
+  ; Download-only failures have not modified the destination.
+  ${IfThen} $runtime_prepared != 1 ${|} Return ${|}
 
   ; Updating in place can leave a mixture of old and new files after a failed
   ; extraction.  Without a staging directory or rollback manifest, preserving
@@ -1479,6 +1551,17 @@ Section Uninstall
 SectionEnd
 
 Function RestorePreviousInstallLocation
+  ; The in-app updater saves setup beside the running app and supplies both
+  ; flags. Use that copy as the default when no explicit /D= was supplied.
+  ${GetOptions} $CMDLINE "/EDITION=" $4
+  ${IfNot} ${Errors}
+    ${GetOptions} $CMDLINE "/CHANNEL=" $4
+    ${IfNot} ${Errors}
+    ${AndIf} ${FileExists} "$EXEDIR\${MAINBINARYNAME}.exe"
+      StrCpy $INSTDIR "$EXEDIR"
+      Return
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
