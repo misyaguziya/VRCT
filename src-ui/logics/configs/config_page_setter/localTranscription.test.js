@@ -38,6 +38,20 @@ test("Cohere models use short names, traits, and download sizes", () => {
     ], ["2.29GB", "1.22GB", "493MB"]);
 });
 
+test("every speech.cpp model in the download list and menus has a short name", () => {
+    // the models tab shows these names too (Models.jsx passes localModelName for speech.cpp models);
+    // Qwen is not in the default list, it comes with the model list (installed ones only)
+    assert.deepEqual([...speech_weight_type_status.map(({ id }) => localModelName(id)), localModelName("qwen3-asr-1.7b")], [
+        "Haas-ja v1.0",
+        "Cohere 2.0 Q8_0",
+        "Cohere 2.0 Q4_K",
+        "Cohere 2.0 Nano",
+        "Kanaria v1.0",
+        "KLab-ASR v1.0",
+        "Qwen3-ASR 1.7B",
+    ]);
+});
+
 test("a side's menu value and what choosing one writes", () => {
     assert.equal(sideModelId("", "base"), "whisper:base");
     assert.equal(sideModelId("haas-ja-v1.0", "base"), "haas-ja-v1.0");

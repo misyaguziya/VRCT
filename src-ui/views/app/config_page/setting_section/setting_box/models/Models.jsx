@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelLanguages, formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
-import { localModelSides } from "@logics_configs/config_page_setter/localTranscription";
+import { localModelName, localModelSides } from "@logics_configs/config_page_setter/localTranscription";
 import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
 import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
@@ -36,6 +36,7 @@ export const Models = () => {
                 }} />
             <ModelSection {...rowProps} settingId="speech_models"
                 weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection} assigned={assigned}
+                modelName={localModelName}
                 downloadStartFunction={id => {
                     whisper.pendingSpeechWeightTypeStatus(id);
                     whisper.downloadSpeechWeightTypeStatus(id);
@@ -61,7 +62,9 @@ export const Models = () => {
     );
 };
 
-const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, downloadStartFunction, cancel, remove, expandedId, toggleLicense }) => {
+// A row's name: the speech.cpp models use the local model menus' short names (localTranscription's map);
+// the other lists keep the names their selectors show, falling back to the id.
+const ModelSection = ({ settingId, weights, selected, assigned, modelName = offlineModelName, catalog, list, downloadStartFunction, cancel, remove, expandedId, toggleLicense }) => {
     const { t, i18n } = useI18n();
     const label = t(`config_page.models.${settingId}`);
     return (
@@ -73,7 +76,7 @@ const ModelSection = ({ settingId, weights, selected, assigned, catalog, list, d
                     const status = list.find(item => item.id === weight.id);
                     const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
                     const state = getModelStatus(weight, status, selected.data);
-                    const name = offlineModelName(weight.id);
+                    const name = modelName(weight.id);
                     const expanded = expandedId === weight.id;
                     return (
                         <li key={weight.id} className={styles.row}>
