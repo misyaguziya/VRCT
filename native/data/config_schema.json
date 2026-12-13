@@ -219,7 +219,10 @@
     "cohere-transcribe-2.0-q4k",
     "cohere-transcribe-2.0-nano",
     "kanaria-v1.0",
-    "klab-asr-v1.0"
+    "klab-asr-v1.0",
+    "qwen3-asr-0.6b",
+    "parakeet-tdt-0.6b-v3",
+    "parakeet-tdt_ctc-0.6b-ja-dialogue"
    ]
   },
   {
@@ -503,7 +506,10 @@
     "cohere-transcribe-2.0-q4k": false,
     "cohere-transcribe-2.0-nano": false,
     "kanaria-v1.0": false,
-    "klab-asr-v1.0": false
+    "klab-asr-v1.0": false,
+    "qwen3-asr-0.6b": false,
+    "parakeet-tdt-0.6b-v3": false,
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": false
    }
   },
   {

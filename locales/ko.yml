@@ -401,6 +401,7 @@ config_page:
             traits:
                 ja_fast: "일본어 전용・고속"
                 multilingual: "{{count}}개 언어"
+                european: "유럽 언어 {{count}}개"
             state:
                 stopped: "중지됨"
                 starting: "시작 중... (처음에는 수십 초 걸립니다)"
@@ -448,6 +449,29 @@ config_page:
         total_size: "이 PC에 설치된 모델의 총용량: {{size}}"
         select_model: "모델 선택"
         non_commercial: "비상업용"
+        license:
+            changes: "변경 내용"
+            redistribution: "재배포 시 표시 사항"
+            sources: "출처"
+            change_text:
+                gguf_quantized: "sakasegawa가 원본 모델을 GGUF로 변환하고 가중치를 양자화했습니다."
+                gguf_f16: "sakasegawa가 원본 모델을 F16 GGUF로 변환했습니다."
+                dialogue: "DeNA가 NVIDIA 모델을 대화용으로 추가 학습했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+                kanaria: "Parakeet Inc.가 ReazonSpeech k2 v2를 추가 학습하고 인코더 일부에 SB Intuitions의 ModernBERT-Ja-70M(MIT)을 사용했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+                klab: "원본 모델은 SB Intuitions의 NEST(MIT)로 인코더를 초기화했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+            redistribution_text:
+                apache: "Apache 라이선스 전문을 첨부하고 변경한 파일에 변경 사실을 표시하세요. 해당 권리 고지와 원본 NOTICE의 저작자 표시를 유지하세요."
+                cc_by: "저작자와 출처, 라이선스, 변경 내용을 표시하고 제공된 저작자 표시 및 면책 고지를 유지하세요."
+                kanaria: "Apache 라이선스 전문과 ReazonSpeech를 포함한 NOTICE의 저작자 표시를 첨부하세요. ModernBERT의 MIT 라이선스 전문과 저작권 고지를 포함하고 변경한 파일을 표시하세요."
+                klab: "비상업적으로 공유할 때는 저작자, 출처, 라이선스 및 변경 내용을 표시하세요. 이후 갱신된 원저작자의 모델 카드에는 연구 목적도 명시되어 있습니다."
+            source_labels:
+                original: "원본 모델"
+                base_nvidia: "NVIDIA 기반 모델"
+                fine_tuned: "추가 학습 모델"
+                gguf: "GGUF 배포처"
+                mit: "MIT 라이선스 전문"
+                upstream_card: "갱신된 원저작자의 설명"
+                nest: "NEST 인코더"
         resume: "이어서 받기"
         cancel: "취소"
         delete: "삭제"

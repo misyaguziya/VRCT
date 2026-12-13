@@ -74,6 +74,8 @@
     overflow-wrap: anywhere;
     dt { color: var(--dark_400_color); font-weight: normal; }
     a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; }
+    .source_links { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
+    .source_links a { margin-inline-start: 0; }
 }
 
 .model_toggle:focus-visible, .license_details a:focus-visible {

@@ -78,6 +78,23 @@ pub struct CatalogRepo {
     pub files: Vec<CatalogFile>,
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct LicenseDetails {
+    // Keys in config_page.models.license for the localized text and link labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    redistribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<LicenseSource>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct LicenseSource {
+    label: String,
+    url: String,
+}
+
 #[derive(Debug)]
 pub struct CatalogModel {
     /// the weight type: the settings' value, the folder's name and the push's weight_type
@@ -97,6 +114,7 @@ pub struct CatalogModel {
     pub author: String,
     pub license_url: String,
     pub notice_url: Option<String>,
+    pub license_details: Option<LicenseDetails>,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
@@ -231,6 +249,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             author: required("author")?,
             license_url: required("license_url")?,
             notice_url: m["notice_url"].as_str().map(String::from),
+            license_details: serde_json::from_value(m["license_details"].clone())?,
             weights,
             prompt_style,
             id,

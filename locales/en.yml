@@ -401,6 +401,7 @@ config_page:
             traits:
                 ja_fast: "Japanese only, fast"
                 multilingual: "{{count}} languages"
+                european: "European languages ({{count}})"
             state:
                 stopped: "Stopped"
                 starting: "Starting... (the first start takes tens of seconds)"
@@ -460,6 +461,28 @@ config_page:
             author: "Original author"
             full_text: "Read full license"
             notice: "Additional notices"
+            changes: "Changes"
+            redistribution: "Redistribution notices"
+            sources: "Sources"
+            change_text:
+                gguf_quantized: "sakasegawa converted the original model to GGUF and quantized the weights."
+                gguf_f16: "sakasegawa converted the original model to GGUF in F16."
+                dialogue: "DeNA fine-tuned NVIDIA’s model for dialogue. sakasegawa converted it to GGUF and quantized the weights."
+                kanaria: "Parakeet Inc. fine-tuned ReazonSpeech k2 v2 and used SB Intuitions’ ModernBERT-Ja-70M (MIT) in the encoder. sakasegawa converted the model to GGUF and quantized the weights."
+                klab: "The upstream encoder was initialized from SB Intuitions’ NEST (MIT). sakasegawa converted the model to GGUF and quantized the weights."
+            redistribution_text:
+                apache: "Include the Apache license, mark modified files, and retain applicable rights notices and attributions from any upstream NOTICE."
+                cc_by: "Credit the creators, link to the source and license, describe changes, and retain any supplied attribution and disclaimer notices."
+                kanaria: "Include the Apache license and the attributions in NOTICE, including the ReazonSpeech credit. Include the ModernBERT MIT license and copyright notice, and mark modified files."
+                klab: "When sharing for non-commercial use, credit the creators and source, identify the license, and indicate changes. The upstream author’s later model card also specifies research use."
+            source_labels:
+                original: "Original model"
+                base_nvidia: "NVIDIA base model"
+                fine_tuned: "Fine-tuned model"
+                gguf: "GGUF model card"
+                mit: "MIT license"
+                upstream_card: "Updated upstream model card"
+                nest: "NEST encoder"
         resume: "Resume"
         cancel: "Cancel"
         delete: "Delete"

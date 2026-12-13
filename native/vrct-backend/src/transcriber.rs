@@ -735,13 +735,18 @@ mod tests {
         let ids: Vec<_> = response["data"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
         println!("SPEECH {id} request model={:?}, GET /v1/models={ids:?}", api.model);
         assert_eq!(ids, [api.model.as_str()], "{id}");
-        assert!(catalog_model.speech_languages.iter().any(|lang| lang == "Japanese"),
-            "{id}: add a WAV and a candidate in a supported language to this test");
+        let (language, country, pcm) = if catalog_model.speech_languages.iter().any(|lang| lang == "Japanese") {
+            ("Japanese", "Japan", japanese_pcm())
+        } else {
+            assert!(catalog_model.speech_languages.iter().any(|lang| lang == "English"), "{id}: no test WAV in a supported language");
+            let wav = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/whisper/audio/en00.wav");
+            ("English", "United States", wav_pcm(&wav))
+        };
         let mut t = google("http://127.0.0.1:9");
-        t.last_sample = japanese_pcm();
+        t.last_sample = pcm;
         t.engine = Engine::Speech(Box::new(Handle { app: app.me(), model: catalog_model,
-            name: format!("speech.cpp:{id}"), candidate: ("Japanese".into(), "Japan".into()) }));
-        let (result, lines) = send(&mut t, &["Japanese"]);
+            name: format!("speech.cpp:{id}"), candidate: (language.into(), country.into()) }));
+        let (result, lines) = send(&mut t, &[language]);
         assert_eq!(result, Ok(true), "{id}: {lines:?}");
         let text = t.take_transcript().expect("a transcript from speech.cpp").text;
         println!("SPEECH {id} transcript={text}");
@@ -751,7 +756,7 @@ mod tests {
 
     #[test]
     #[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_MODEL"]
-    fn japanese_wav_through_the_app_to_speech_cpp() {
+    fn wav_through_the_app_to_speech_cpp() {
         let id = std::env::var("VRCT_SPEECH_MODEL_ID").unwrap_or_else(|_| "haas-ja-v1.0".into());
         let model = std::env::var_os("VRCT_SPEECH_MODEL").expect("set VRCT_SPEECH_MODEL");
         check_real_speech(crate::weights::speech_model(&id).unwrap(), model.into());

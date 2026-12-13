@@ -48,6 +48,9 @@ test("every speech.cpp model in the download list and menus has a short name", (
         "Cohere 2.0 Nano",
         "Kanaria v1.0",
         "KLab-ASR v1.0",
+        "Qwen3-ASR 0.6B",
+        "Parakeet v3",
+        "Parakeet ja dialogue",
         "Qwen3-ASR 1.7B",
     ]);
 });

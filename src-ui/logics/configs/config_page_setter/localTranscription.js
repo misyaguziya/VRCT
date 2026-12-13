@@ -11,6 +11,9 @@ const speechModelNames = {
     "cohere-transcribe-2.0-nano": { name: "Cohere 2.0 Nano", trait: "multilingual" },
     "kanaria-v1.0": { name: "Kanaria v1.0" },
     "klab-asr-v1.0": { name: "KLab-ASR v1.0" },
+    "qwen3-asr-0.6b": { name: "Qwen3-ASR 0.6B", trait: "multilingual" },
+    "parakeet-tdt-0.6b-v3": { name: "Parakeet v3", trait: "european" },
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": { name: "Parakeet ja dialogue" },
 };
 export const speechModelInfo = (id, languageCount = 0) => {
     const known = speechModelNames[id];

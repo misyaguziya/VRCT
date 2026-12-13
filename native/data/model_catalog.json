@@ -296,6 +296,14 @@
       "commercial_use": "allowed",
       "author": "Third Intelligence",
       "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/third-intelligence/Haas-ja-v1.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/README.md"}
+        ]
+      },
       "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
       "revision": "6b965d5007ba780585de51549d57a8c1c0d67c7e",
       "files": [
@@ -312,6 +320,14 @@
       "commercial_use": "allowed",
       "author": "Qwen Team",
       "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/blob/81e2423d24073cdeeccb5951df16accc89e075a2/README.md"}
+        ]
+      },
       "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
       "revision": "81e2423d24073cdeeccb5951df16accc89e075a2",
       "files": [
@@ -328,6 +344,14 @@
       "commercial_use": "allowed",
       "author": "Cohere Labs",
       "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/README.md"}
+        ]
+      },
       "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
       "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
       "files": [
@@ -344,6 +368,14 @@
       "commercial_use": "allowed",
       "author": "Cohere Labs",
       "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/README.md"}
+        ]
+      },
       "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
       "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
       "files": [
@@ -360,6 +392,14 @@
       "commercial_use": "allowed",
       "author": "Cohere Labs",
       "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/README.md"}
+        ]
+      },
       "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
       "revision": "4155e4a616703c5ca9c62e75b3fb73c12abaaecf",
       "files": [
@@ -376,6 +416,15 @@
       "author": "Parakeet Inc.",
       "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
       "notice_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/NOTICE",
+      "license_details": {
+        "changes": "kanaria",
+        "redistribution": "kanaria",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Parakeet-Inc/kanaria"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/README.md"},
+          {"label": "mit", "url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE-MIT-ModernBERT-Ja-70M.txt"}
+        ]
+      },
       "repo": "sakasegawa/kanaria-GGUF",
       "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
       "files": [
@@ -391,10 +440,91 @@
       "commercial_use": "non_commercial",
       "author": "TUT-SLP-lab",
       "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
+      "license_details": {
+        "changes": "klab",
+        "redistribution": "klab",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/TUT-SLP-lab/KLab-ASR-v1.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/README.md"},
+          {"label": "upstream_card", "url": "https://huggingface.co/TUT-SLP-lab/KLab-ASR-v1.0/blob/6091f0c81019a09062e80c9940a5fc718e31b4df/README.md"},
+          {"label": "nest", "url": "https://huggingface.co/sbintuitions/nest-ja-0.6b"}
+        ]
+      },
       "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
       "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
       "files": [
         {"path": "KLab-ASR-613M-v1.0-Q8_0.gguf", "size": 653036544, "sha256": "cfc5b05aa860d9bf3d19b97d784c1c3b240d958149068969bf54b9f4463688e1"}
+      ]
+    },
+    {
+      "id": "qwen3-asr-0.6b",
+      "family": "speech",
+      "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
+      "speech_name": "Qwen3-ASR-0.6B",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Qwen Team",
+      "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF/blob/e6744a19008a6296a361d58868077101e85d210b/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/Qwen3-ASR-0.6B-GGUF",
+      "revision": "e6744a19008a6296a361d58868077101e85d210b",
+      "files": [
+        {"path": "Qwen3-ASR-0.6B-Q8_0.gguf", "size": 841502336, "sha256": "416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0"}
+      ]
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3",
+      "family": "speech",
+      "languages": ["Bulgarian", "Croatian", "Czech", "Danish", "Dutch", "English", "Estonian", "Finnish", "French", "German", "Greek", "Hungarian", "Italian", "Latvian", "Lithuanian", "Polish", "Portuguese", "Romanian", "Russian", "Slovak", "Slovenian", "Spanish", "Swedish", "Ukrainian"],
+      "speech_name": "parakeet-tdt-0.6b-v3",
+      "license": "CC-BY-4.0",
+      "commercial_use": "allowed",
+      "author": "NVIDIA",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+      "license_details": {
+        "changes": "gguf_f16",
+        "redistribution": "cc_by",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF/blob/b7ed82dbfba6e63da0ef9cf5104f5fc67da44414/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/parakeet-tdt-0.6b-v3-GGUF",
+      "revision": "b7ed82dbfba6e63da0ef9cf5104f5fc67da44414",
+      "files": [
+        {"path": "parakeet-tdt-0.6B-v3-F16.gguf", "size": 1255370688, "sha256": "7b74de31ac48427934104f0d074613f8d759d7d108777c114476346789d94426"}
+      ]
+    },
+    {
+      "id": "parakeet-tdt_ctc-0.6b-ja-dialogue",
+      "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "parakeet-tdt_ctc-0.6b-ja-dialogue",
+      "license": "CC-BY-4.0",
+      "commercial_use": "allowed",
+      "author": "DeNA, NVIDIA",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+      "license_details": {
+        "changes": "dialogue",
+        "redistribution": "cc_by",
+        "sources": [
+          {"label": "base_nvidia", "url": "https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja"},
+          {"label": "fine_tuned", "url": "https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF/blob/e61a8410766c464040e5c03bdafa75e39f885548/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF",
+      "revision": "e61a8410766c464040e5c03bdafa75e39f885548",
+      "files": [
+        {"path": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf", "size": 661012608, "sha256": "d0239343a9148010e54e55e24b703395a356a06d50980494b3f2d15ac26d3ab3"}
       ]
     },
     {

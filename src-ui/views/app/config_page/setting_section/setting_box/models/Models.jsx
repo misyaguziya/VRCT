@@ -119,6 +119,8 @@ const ModelSection = ({ settingId, weights, selected, assigned, modelName = offl
 
 const ModelLicense = ({ model }) => {
     const { t } = useI18n();
+    const details = model.license_details;
+    const hasSources = details?.sources?.length > 0;
     const panel = useRef(null);
     useEffect(() => {
         panel.current?.scrollIntoView({ block: "nearest" });
@@ -131,10 +133,27 @@ const ModelLicense = ({ model }) => {
             <dd>
                 {model.license}
                 <a href={model.license_url} target="_blank" rel="noreferrer">{t("config_page.models.license.full_text")}</a>
-                {model.notice_url && <a href={model.notice_url} target="_blank" rel="noreferrer">{t("config_page.models.license.notice")}</a>}
+                {model.notice_url && !hasSources && <a href={model.notice_url} target="_blank" rel="noreferrer">{t("config_page.models.license.notice")}</a>}
             </dd>
             <dt>{t("config_page.models.license.author")}</dt>
             <dd>{model.author}</dd>
+            {details?.changes && <>
+                <dt>{t("config_page.models.license.changes")}</dt>
+                <dd>{t(`config_page.models.license.change_text.${details.changes}`)}</dd>
+            </>}
+            {details?.redistribution && <>
+                <dt>{t("config_page.models.license.redistribution")}</dt>
+                <dd>{t(`config_page.models.license.redistribution_text.${details.redistribution}`)}</dd>
+            </>}
+            {hasSources && <>
+                <dt>{t("config_page.models.license.sources")}</dt>
+                <dd className={styles.source_links}>
+                    {details.sources.map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">
+                        {t(`config_page.models.license.source_labels.${source.label}`)}
+                    </a>)}
+                    {model.notice_url && <a href={model.notice_url} target="_blank" rel="noreferrer">NOTICE</a>}
+                </dd>
+            </>}
         </dl>
     );
 };

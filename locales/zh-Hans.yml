@@ -401,6 +401,7 @@ config_page:
             traits:
                 ja_fast: "仅限日语・高速"
                 multilingual: "{{count}} 种语言"
+                european: "{{count}} 种欧洲语言"
             state:
                 stopped: "已停止"
                 starting: "启动中…（首次需要数十秒）"
@@ -448,6 +449,29 @@ config_page:
         total_size: "本机已安装模型的总大小：{{size}}"
         select_model: "选择模型"
         non_commercial: "非商用"
+        license:
+            changes: "更改内容"
+            redistribution: "再分发时的声明"
+            sources: "来源"
+            change_text:
+                gguf_quantized: "sakasegawa 将原模型转换为 GGUF 并对权重进行了量化。"
+                gguf_f16: "sakasegawa 将原模型转换为 F16 格式的 GGUF。"
+                dialogue: "DeNA 针对对话场景微调了 NVIDIA 的原模型。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                kanaria: "Parakeet Inc. 微调了 ReazonSpeech k2 v2，并在编码器中使用了 SB Intuitions 的 ModernBERT-Ja-70M（MIT）。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                klab: "原模型使用 SB Intuitions 的 NEST（MIT）初始化编码器。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+            redistribution_text:
+                apache: "附上 Apache 许可证全文，注明哪些文件经过修改，并保留适用的权利声明及上游 NOTICE 中的署名。"
+                cc_by: "注明作者、来源、许可证及更改内容，并保留随附的署名及免责声明。"
+                kanaria: "附上 Apache 许可证全文和 NOTICE 中的署名（包括 ReazonSpeech），同时附上 ModernBERT 的 MIT 许可证全文及版权声明，并标明修改过的文件。"
+                klab: "出于非商业目的分享时，请注明作者、来源、许可证及更改内容。原作者随后更新的模型卡还注明了研究用途。"
+            source_labels:
+                original: "原模型"
+                base_nvidia: "NVIDIA 基础模型"
+                fine_tuned: "微调模型"
+                gguf: "GGUF 发布页"
+                mit: "MIT 许可证全文"
+                upstream_card: "原作者更新后的说明"
+                nest: "NEST 编码器"
         resume: "继续下载"
         cancel: "取消"
         delete: "删除"

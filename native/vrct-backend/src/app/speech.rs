@@ -961,9 +961,13 @@ mod tests {
     #[test]
     fn a_side_hears_the_first_language_its_model_knows_or_falls_back() {
         let app = super::super::test_app(9);
+        // the defaults: you Japanese, the target English
+        local(&app, Kind::Mic, "parakeet-tdt-0.6b-v3");
+        local(&app, Kind::Speaker, "parakeet-tdt-0.6b-v3");
+        assert_eq!(plan(&app, Kind::Mic), Plan::Fallback { model: "parakeet-tdt-0.6b-v3", language: "Japanese".into(), engine: None });
+        assert_eq!(plan(&app, Kind::Speaker), Plan::Speech { model: "parakeet-tdt-0.6b-v3", language: "English".into(), country: "United States".into() });
         local(&app, Kind::Mic, HAAS);
         local(&app, Kind::Speaker, QWEN);
-        // the defaults: you Japanese, the target English
         assert_eq!(plan(&app, Kind::Mic), Plan::Speech { model: HAAS, language: "Japanese".into(), country: "Japan".into() });
         assert_eq!(plan(&app, Kind::Speaker), Plan::Speech { model: QWEN, language: "English".into(), country: "United States".into() });
         // several targets: the first the model knows
