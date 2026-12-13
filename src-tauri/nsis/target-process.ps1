@@ -9,21 +9,75 @@ param(
     [string] $ExecutablePath,
     [Parameter(ParameterSetName = 'Install')]
     [string] $SidecarPath,
+    [Parameter(ParameterSetName = 'Install')]
+    [switch] $PreserveDictionary,
+    [Parameter(ParameterSetName = 'Install')]
+    [switch] $RemoveAppData,
     [Parameter(Mandatory, ParameterSetName = 'Dev')]
     [string] $Worktree
 )
 
 $ErrorActionPreference = 'Stop'
+
+# A junction below the selected directory can put an explicit Delete, File or
+# CopyFile in another installation even when the two root directories differ.
+function Assert-LocalEntry([string] $Path, [switch] $Tree) {
+    try { $attributes = [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing to modify a linked installation entry: $Path"
+    }
+    if (!$Tree -or !($attributes -band [IO.FileAttributes]::Directory)) { return }
+    $pending = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($Path))
+    while ($pending.Count) {
+        foreach ($entry in $pending.Pop().EnumerateFileSystemInfos()) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing to modify a linked installation entry: $($entry.FullName)"
+            }
+            if ($entry -is [IO.DirectoryInfo]) { $pending.Push($entry) }
+        }
+    }
+}
+
 $dev = $PSCmdlet.ParameterSetName -eq 'Dev'
 if ($dev) {
     $name = 'VRCT-sidecar'
     # tauri dev's cached externalBin and the real child used by dev-fast.
     $targets = foreach ($dir in 'src-tauri/target/debug', 'src-tauri/target/release', 'native/target/sidecar-stage') {
-        [IO.Path]::GetFullPath((Join-Path $Worktree "$dir/$name.exe"))
+        $path = $Worktree
+        foreach ($part in "$dir/$name.exe".Split('/')) {
+            $path = Join-Path $path $part
+            Assert-LocalEntry $path
+        }
+        [IO.Path]::GetFullPath($path)
     }
 } else {
     $targets = @([IO.Path]::GetFullPath($ExecutablePath))
     $name = [IO.Path]::GetFileNameWithoutExtension($ExecutablePath)
+    Assert-LocalEntry $targets[0]
+    if ($SidecarPath) { Assert-LocalEntry $SidecarPath }
+    $root = [IO.Path]::GetDirectoryName($targets[0])
+    foreach ($tree in '_internal', '_internal.old') {
+        Assert-LocalEntry (Join-Path $root $tree) -Tree
+    }
+    Assert-LocalEntry (Join-Path $root 'uninstall.exe')
+    if ($RemoveAppData) {
+        foreach ($tree in 'logs', 'weights', 'ime') {
+            Assert-LocalEntry (Join-Path $root $tree) -Tree
+        }
+    }
+    # An update may preserve the old dictionary under weights. Normal updates
+    # that have no dictionary to migrate leave external model storage alone.
+    if ($PreserveDictionary -and ![IO.File]::Exists((Join-Path $root 'weights\sudachi\legacy.dic'))) {
+        foreach ($tree in '_internal', '_internal.old') {
+            if ([IO.File]::Exists((Join-Path $root "$tree\sudachi\system.dic"))) {
+                Assert-LocalEntry (Join-Path $root 'weights')
+                Assert-LocalEntry (Join-Path $root 'weights\sudachi')
+                break
+            }
+        }
+    }
 }
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 $candidates = [Diagnostics.Process]::GetProcessesByName($name)
@@ -138,14 +192,13 @@ foreach ($target in $targets) {
 if (!$dev) {
     # Legacy servers may outlive the sidecar. Test the files the installer
     # will replace or remove, even when neither root executable exists.
-    $root = [IO.Path]::GetDirectoryName($targets[0])
     $runtimeFiles = @(
         if ($SidecarPath -and (Test-Path -LiteralPath $SidecarPath -PathType Leaf)) { $SidecarPath }
         foreach ($tree in '_internal', '_internal.old') {
             foreach ($engine in 'speech', 'llama') {
                 $dir = Join-Path $root "$tree\$engine"
                 if (Test-Path -LiteralPath $dir -PathType Container) {
-                    Get-ChildItem -LiteralPath $dir -File -Force |
+                    Get-ChildItem -LiteralPath $dir -File -Force -Recurse |
                         Where-Object { $_.Extension -in '.exe', '.dll' } |
                         ForEach-Object { $_.FullName }
                 }

@@ -18,6 +18,57 @@ function run(...args) {
     return result;
 }
 
+test("a junction below the selected installation or worktree blocks maintenance", {
+    skip: process.platform !== "win32",
+}, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), "VRCT linked runtime "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const selected = path.join(root, "selected");
+    const other = path.join(root, "other");
+    await mkdir(selected);
+    await mkdir(other);
+    const payload = path.join(other, "library.dll");
+    await writeFile(payload, "other installation");
+    await mkdir(path.join(selected, "_internal"));
+    await symlink(other, path.join(selected, "_internal", "speech"), "junction");
+    const host = path.join(selected, "fixture-host.exe");
+    const check = run("-Mode", "Check", "-ExecutablePath", host);
+    assert.equal(check.status, 1, check.stderr);
+    assert.match(check.stderr, /linked installation entry/);
+    await symlink(other, path.join(selected, "src-tauri"), "junction");
+    const dev = run("-Worktree", selected);
+    assert.equal(dev.status, 1, dev.stderr);
+    assert.match(dev.stderr, /linked installation entry/);
+    assert.equal(await readFile(payload, "utf8"), "other installation");
+});
+
+test("a locked backend DLL blocks only its own Unicode installation", {
+    skip: process.platform !== "win32",
+}, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), "VRCT runtime lock "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const names = ["Caf\u00e9", "Cafe\u0301"];
+    const relative = "_internal.old/llama/backends/fixture.dll";
+    for (const name of names) {
+        const dll = path.join(root, name, relative);
+        await mkdir(path.dirname(dll), { recursive: true });
+        await writeFile(dll, "fixture");
+    }
+    for (const [i, name] of names.entries()) {
+        const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-Command", "$lock = [IO.File]::OpenRead($env:LOCKED_DLL)\n" +
+                "try { & $env:TARGET_SCRIPT -Mode Check -ExecutablePath $env:FIXTURE_HOST } finally { $lock.Dispose() }\n" +
+                "exit $LASTEXITCODE"], {
+            windowsHide: true, encoding: "utf8", timeout: 30000,
+            env: { ...process.env, LOCKED_DLL: path.join(root, names[0], relative), TARGET_SCRIPT: script,
+                FIXTURE_HOST: path.join(root, name, "runtime-lock-fixture.exe") },
+        });
+        assert.ifError(result.error);
+        assert.equal(result.status, i === 0 ? 1 : 0, result.stderr);
+        if (i === 0) assert.match(result.stderr, /fixture\.dll/);
+    }
+});
+
 test("dev and installer distinguish colocated copies by executable path", {
     skip: process.platform !== "win32",
 }, async t => {

@@ -69,16 +69,21 @@ FunctionEnd
 Function WriteInstallerLanguage
   ${If} $WriteUiLanguage == 1
     ClearErrors
-    FileOpen $0 "$INSTDIR\installer_language.txt.tmp" w
+    GetTempFileName $1 "$INSTDIR"
     IfErrors language_write_failed
+    FileOpen $0 "$1" w
+    IfErrors language_temp_failed
     FileWrite $0 "$(AppLocale)"
     FileClose $0
-    IfErrors language_write_failed
-    System::Call 'kernel32::MoveFileExW(w "$INSTDIR\installer_language.txt.tmp", w "$INSTDIR\installer_language.txt", i 9) i.r0'
-    StrCmp $0 0 language_write_failed
+    IfErrors language_temp_failed
+    System::Call 'kernel32::MoveFileExW(w r1, w "$INSTDIR\installer_language.txt", i 9) i.r0'
+    StrCmp $0 0 language_temp_failed
+    ; Silent installations do not visit MUI's page that saves the language.
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
   ${EndIf}
   Return
+  language_temp_failed:
+    Delete "$1"
   language_write_failed:
-    Delete "$INSTDIR\installer_language.txt.tmp"
     Abort "Could not save the UI language to $INSTDIR\installer_language.txt"
 FunctionEnd

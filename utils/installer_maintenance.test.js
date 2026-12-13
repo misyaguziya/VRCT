@@ -29,20 +29,25 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
     assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
     assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning/);
+    assert.match(template, /Call un\.MatchNsisRegistration\s+\$\{If\} \$MatchesInstallDirectory == 1[\s\S]*?DeleteRegKey SHCTX "\$\{UNINSTKEY\}"/);
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
-    const functions = ["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "FinalDirectoryPath",
-        "MatchMaintenanceDirectory", "PageLeaveReinstall", "un.onInit"].map(name => {
-        const source = template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0];
+    const registryFunctions = template.match(/^!macro MaintenanceDirectoryFunctions[\s\S]*?^!insertmacro MaintenanceDirectoryFunctions "un\."/m)[0];
+    const functions = [registryFunctions, ...["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "MatchMsiProduct",
+        "PreserveDictionary", "PageLeaveReinstall", "un.RemoveOwnedShortcut", "un.onInit"].map(name =>
+        template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0])].map(source => {
         // Substitute only the registry storage. Each key gets its own INI section.
-        return source.replace(/ReadRegStr (\$\w+) (?:SHCTX|HKLM) /g, 'ReadINIStr $1 "${REGFILE}" ')
+        return source.replace(/ReadRegStr (\$\w+) (?:SHCTX|HKLM|HKCU) /g, 'ReadINIStr $1 "${REGFILE}" ')
+            .replace(/^  System::Call 'msi::MsiGetProductInfoW\(.*$/m,
+                '  ReadINIStr $0 "${REGFILE}" "msi" "$R6"\n  StrCpy $1 0')
             .replace(/EnumRegKey (\$\w+) HKLM ("[^"]+") (\$\w+)/g, 'ReadINIStr $1 "${REGFILE}" $2 $3')
             .replaceAll('"${MANUPRODUCTKEY}" ""', '"${MANUPRODUCTKEY}" "default"');
     });
     const hive = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
     const reg = path.join(dir, "registry.ini");
-    async function register(msiPath, nsisPath = a) {
-        const ini = ["[manufacturer]", "default=" + nsisPath, "[uninstall]", 'UninstallString="' + nsisPath + '\\uninstall.exe"',
+    async function register(msiPath, nsisPath = a, commandDir = nsisPath) {
+        const ini = ["[manufacturer]", "default=" + nsisPath, "[uninstall]", 'UninstallString="' + commandDir + '\\uninstall.exe"',
+            "[msi]", "second=" + msiPath,
             "[" + hive + "]", "0=first", "1=second", "[" + hive + "\\first]", "DisplayName=Fixture",
             "Publisher=Test", "UninstallString=other", "[" + hive + "\\second]", "DisplayName=Fixture",
             "Publisher=Test", "UninstallString=msiexec.exe /x dummy", "InstallLocation=" + msiPath];
@@ -50,19 +55,23 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     }
     const fixture = [
         "Unicode true", "RequestExecutionLevel user", "SilentUnInstall silent", 'Name "Maintenance test"', 'OutFile "portable B\\setup.exe"',
-        "!include MUI2.nsh", "!include FileFunc.nsh", "!include StrFunc.nsh", "${StrLoc}", "${StrCase}",
+        "!include MUI2.nsh", "!include FileFunc.nsh", "!include StrFunc.nsh", "!include Win\\COM.nsh", "${StrLoc}",
         "!insertmacro MUI_PAGE_INSTFILES",
         ...["English", "Japanese", "Korean", "TradChinese", "SimpChinese"].map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"'),
         '!define REGFILE "' + reg + '"', '!define MANUPRODUCTKEY "manufacturer"', '!define UNINSTKEY "uninstall"',
         '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
         'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
-        "Var PassiveMode", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
-        "!macro SetContext", "!macroend", '!define DISPLAYLANGUAGESELECTOR "true"',
+        "Var PassiveMode", "Var DeleteAppDataCheckboxState", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
+        "!macro SetContext", "!macroend", "!macro UnpinShortcut link", "!macroend", '!define DISPLAYLANGUAGESELECTOR "true"',
         '!include "' + path.join(nsis, "ui-language.nsh") + '"',
         ...["appRunningOkKill", "appRunning", "failedToKillApp"].map(key => 'LangString ' + key + ' 1033 "' + key + '"'),
         guard, ...functions,
-        "Function .onInit", "Call SelectInstallerLanguage", '${If} $INSTDIR == ""', "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
+        "Function .onInit", "Call SelectInstallerLanguage", '${If} $INSTDIR == ""', 'StrCpy $INSTDIR "$EXEDIR\\default"',
+        "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
         "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call FindMaintenanceRegistration",
+        '${GetOptions} $CMDLINE "/LINKS" $0', "${IfNot} ${Errors}",
+        'CreateShortcut "$INSTDIR\\owned.lnk" "$INSTDIR\\app.exe"',
+        'CreateShortcut "$INSTDIR\\other.lnk" "$EXEDIR\\app.exe"', "${EndIf}",
         // Simulate a user choosing another directory, then navigating forward again.
         '${GetOptions} $CMDLINE "/PICK" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
         "Call FindMaintenanceRegistration", "${EndIf}",
@@ -74,7 +83,10 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         '${GetOptions} $CMDLINE "/APPLY" $0', "${IfNot} ${Errors}", "Call CheckInstallProcesses",
         'Delete "$INSTDIR\\payload.txt"', "${EndIf}",
         'FileOpen $0 "$EXEDIR\\selection.txt" w', 'FileWriteUTF16LE $0 "$INSTDIR|$R7"', "FileClose $0", "SectionEnd",
-        "Section Uninstall", "!insertmacro CheckIfAppIsRunning", 'Delete "$INSTDIR\\app.exe"',
+        "Section Uninstall", "Call un.MatchNsisRegistration", 'FileOpen $0 "$INSTDIR\\owns-registration.txt" w',
+        'FileWrite $0 "$MatchesInstallDirectory"', "FileClose $0", '!insertmacro CheckIfAppIsRunning ""',
+        'Push "$INSTDIR\\owned.lnk"', "Call un.RemoveOwnedShortcut", 'Push "$INSTDIR\\other.lnk"', "Call un.RemoveOwnedShortcut",
+        'Delete "$INSTDIR\\app.exe"',
         'Delete "$INSTDIR\\payload.txt"', 'FileOpen $0 "$INSTDIR\\uninstall-language.txt" w',
         'FileWrite $0 "$(AppLocale)"', "FileClose $0", "SectionEnd",
     ].join("\n");
@@ -108,6 +120,18 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         await register(b);
         await check([], a, "nsis");
         await check(["/D=" + b], b, "wix");
+    });
+    await t.test("Unicode-equivalent NTFS names cannot select another registration", async () => {
+        const composed = path.join(dir, "Caf\u00e9");
+        const decomposed = path.join(dir, "Cafe\u0301");
+        await mkdir(composed);
+        await mkdir(decomposed);
+        await register(composed + "\\", composed);
+        await check(["/D=" + composed], composed, "wix");
+        await check(["/D=" + decomposed], decomposed, "");
+        await register("", decomposed, composed);
+        await check(["/D=" + decomposed], decomposed, "");
+        await check([], path.join(b, "default"), "");
     });
     async function withServer(relative, check) {
         const exe = path.join(b, relative);
@@ -147,14 +171,38 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
             assert.notEqual(run(["_?=" + b], uninstaller), 0);
             assert.equal(await readFile(payload, "utf8"), "preserve");
         });
+        await register("");
         assert.equal(run(["_?=" + b], uninstaller), 0);
+        assert.equal(await readFile(path.join(b, "owns-registration.txt"), "utf8"), "0");
         assert.equal(existsSync(payload), false);
         await register("");
         assert.equal(run(["/MAINTAIN", "/D=" + a]), 0);
         assert.equal(existsSync(path.join(a, "app.exe")), false);
+        assert.equal(await readFile(path.join(a, "owns-registration.txt"), "utf8"), "1");
+    });
+    await t.test("a failed dictionary migration leaves the old installation intact", async () => {
+        const target = path.join(dir, "migration");
+        await mkdir(path.join(target, "_internal/sudachi"), { recursive: true });
+        await writeFile(path.join(target, "_internal/sudachi/system.dic"), "dictionary");
+        await writeFile(path.join(target, "weights"), "blocks directory creation");
+        for (const file of ["app.exe", "uninstall.exe"]) await writeFile(path.join(target, file), "fixture");
+        await register("", target);
+        assert.notEqual(run(["/MAINTAIN", "/D=" + target]), 0);
+        assert.equal(await readFile(path.join(target, "app.exe"), "utf8"), "fixture");
+        assert.equal(await readFile(path.join(target, "_internal/sudachi/system.dic"), "utf8"), "dictionary");
+    });
+    await t.test("uninstall removes only shortcuts targeting the selected copy", async () => {
+        await register("", b);
+        for (const target of [a, b]) await writeFile(path.join(target, "app.exe"), "fixture");
+        assert.equal(run(["/LINKS", "/D=" + a]), 0);
+        for (const link of ["owned.lnk", "other.lnk"]) assert.ok(existsSync(path.join(a, link)));
+        assert.equal(run(["_?=" + a], path.join(b, "fixture-uninstaller.exe")), 0);
+        assert.equal(existsSync(path.join(a, "owned.lnk")), false);
+        assert.ok(existsSync(path.join(a, "other.lnk")));
+        assert.equal(await readFile(path.join(b, "app.exe"), "utf8"), "fixture");
     });
     await t.test("a DLL still in use blocks an orphan-only installation", async () => {
-        const dll = path.join(b, "_internal", "llama", "fixture.dll");
+        const dll = path.join(b, "_internal", "llama", "backends", "fixture.dll");
         await mkdir(path.dirname(dll), { recursive: true });
         await writeFile(dll, "library");
         const ps = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",

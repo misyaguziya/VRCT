@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,10 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
     const dir = await mkdtemp(path.join(tmpdir(), "VRCT installer language "));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const source = fileURLToPath(new URL("../src-tauri/nsis/ui-language.nsh", import.meta.url));
+    const fixtureLanguage = (await readFile(source, "utf8"))
+        .replace(/ReadRegStr (\$\w+) HKCU /g, 'ReadINIStr $1 "$EXEDIR\\registry.ini" ')
+        .replace(/WriteRegStr HKCU /g, 'WriteINIStr "$EXEDIR\\registry.ini" ');
+    await writeFile(path.join(dir, "language.nsh"), fixtureLanguage);
     const template = await readFile(path.join(path.dirname(source), "template.nsi"), "utf8");
     // Finish-page launch and silent /R both happen after the install section.
     const install = template.match(/^Section Install\r?\n[\s\S]*?^SectionEnd/m);
@@ -26,7 +30,7 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
         "!include MUI2.nsh", "!include FileFunc.nsh", "!insertmacro MUI_PAGE_INSTFILES",
         ...["English", "Japanese", "Korean", "TradChinese", "SimpChinese"].map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"'),
         '!define MANUPRODUCTKEY "Software\\VRCTLanguageTest-' + process.pid + '"',
-        '!define DISPLAYLANGUAGESELECTOR "true"', "Var PassiveMode", '!include "' + source + '"',
+        '!define DISPLAYLANGUAGESELECTOR "true"', "Var PassiveMode", '!include "language.nsh"',
         "Function .onInit", "  StrCpy $INSTDIR $EXEDIR", "  Call SelectInstallerLanguage", "FunctionEnd",
         "Section", "  Call WriteInstallerLanguage", "SectionEnd",
         "Function .onInstSuccess",
@@ -42,6 +46,9 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
     run(compiler, ["/INPUTCHARSET", "UTF8", "/V2", "test.nsi"]);
     const installer = path.join(dir, "test-setup.exe");
     const marker = path.join(dir, "installer_language.txt");
+    const other = path.join(dir, "other-installation.txt");
+    await writeFile(other, "preserve");
+    await link(other, marker + ".tmp");
     for (const [lang, title] of Object.entries({
         en: "Initial settings", ja: "初期設定", ko: "초기 설정", "zh-Hant": "初始設定", "zh-Hans": "初始设置",
     })) {
@@ -49,6 +56,7 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
         assert.equal(await readFile(marker, "utf8"), lang);
         assert.equal(await readFile(path.join(dir, "page.txt"), "utf16le"), title);
     }
+    assert.equal(await readFile(other, "utf8"), "preserve");
     for (const flags of [[], ["/UILANG=invalid"]]) {
         run(installer, ["/S", ...flags]);
         assert.equal(await readFile(marker, "utf8"), "zh-Hans");
