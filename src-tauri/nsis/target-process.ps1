@@ -35,7 +35,17 @@ function Assert-LocalEntry([string] $Path, [switch] $Tree) {
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw "Refusing to modify a linked installation entry: $($entry.FullName)"
             }
-            if ($entry -is [IO.DirectoryInfo]) { $pending.Push($entry) }
+            if ($entry -is [IO.DirectoryInfo]) {
+                $pending.Push($entry)
+            } elseif ($entry.Name -in "$name.exe", 'VRCT-sidecar.exe', 'vrct-maintenance.ini', 'VRCT-package-transaction-v1') {
+                # Only our own staged/backed-up executables belong under
+                # these two exact paths. An installation deeper inside does not.
+                $parent = $entry.DirectoryName
+                if ($entry.FullName -ceq $transactionMarker) { continue }
+                if ($entry.Name -in "$name.exe", 'VRCT-sidecar.exe' -and
+                    $parent -cin $transactionPackages -and [IO.File]::Exists($transactionMarker)) { continue }
+                throw "The selected installation contains another VRCT placement: $parent"
+            }
         }
     }
 }
@@ -58,6 +68,8 @@ if ($dev) {
     Assert-LocalEntry $targets[0]
     if ($SidecarPath) { Assert-LocalEntry $SidecarPath }
     $root = [IO.Path]::GetDirectoryName($targets[0])
+    $transactionMarker = Join-Path $root '.vrct-update\VRCT-package-transaction-v1'
+    $transactionPackages = @((Join-Path $root '.vrct-update\new'), (Join-Path $root '.vrct-update\old'))
     foreach ($tree in '_internal', '_internal.old', '.vrct-update') {
         Assert-LocalEntry (Join-Path $root $tree) -Tree
     }

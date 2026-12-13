@@ -29,7 +29,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const template = await readFile(path.join(nsis, "template.nsi"), "utf8");
     assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
     assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
-    assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning "" "un\."/);
+    assert.match(template, /Section Uninstall\s+Call un\.LockRegistration\s+!insertmacro CheckIfAppIsRunning "" "un\."/);
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
     const registryFunctions = template.match(/^!macro MaintenanceDirectoryFunctions[\s\S]*?^!insertmacro MaintenanceDirectoryFunctions "un\."/m)[0];
@@ -84,7 +84,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
         'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
         "Var PassiveMode", "Var DeleteAppDataCheckboxState", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
-        "Var SelectedInstallPath", "Var InstallDirectoryHandle", "Var CreatedInstallDirectory", "Var SelectedEdition", "Var DestinationShortcut",
+        "Var RemovePreviousPackage", "Var SelectedInstallPath", "Var InstallDirectoryHandle", "Var CreatedInstallDirectory", "Var SelectedEdition", "Var DestinationShortcut",
         '!define BUNDLEID "VRCT.fixture.' + process.pid + '"', '!define ESTIMATEDSIZE "1"', '!define VERSION "1.0.0"',
         "!macro SetLnkAppUserModelId shortcut", "!macroend",
         '!define ARCH "x64"', '!include "' + path.join(nsis, "registration.nsh") + '"',
@@ -299,7 +299,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         assert.equal(await readFile(path.join(target, "app.exe"), "utf8"), "fixture");
         assert.equal(await readFile(path.join(target, "_internal/sudachi/system.dic"), "utf8"), "dictionary");
     });
-    await t.test("uninstall-before-update preserves a dictionary found only in the backup", async () => {
+    await t.test("explicit maintenance uninstall preserves a dictionary found only in the backup", async () => {
         const target = path.join(dir, "backup dictionary");
         await mkdir(path.join(target, "_internal.old/sudachi"), { recursive: true });
         await writeFile(path.join(target, "_internal.old/sudachi/system.dic"), "legacy");

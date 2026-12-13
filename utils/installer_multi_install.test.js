@@ -25,11 +25,13 @@ test("two independent placements can update, repair and uninstall through NSIS",
     const id = "PFVRCTTest-" + randomUUID();
     const menu = path.join(dir, "Start Menu");
     const desktop = path.join(dir, "Desktop");
+    const roaming = path.join(dir, "Roaming");
+    const local = path.join(dir, "Local");
     const a = path.join(dir, "registered");
     const b = path.join(dir, "portable");
     const alias = path.join(dir, "junction");
     const payload = path.join(dir, "payload");
-    for (const folder of [a, b, menu, desktop, path.join(payload, "_internal")]) await mkdir(folder, { recursive: true });
+    for (const folder of [a, b, menu, desktop, roaming, local, path.join(payload, "_internal")]) await mkdir(folder, { recursive: true });
     await symlink(b, alias, "junction");
 
     // The only writable registry keys in this fixture use its fresh product
@@ -69,8 +71,12 @@ test("two independent placements can update, repair and uninstall through NSIS",
         .replaceAll("{{@key}}", bundledDll).replaceAll("{{this.[1]}}", "fixture.dll")
         .replaceAll("{{#each binaries}}", "").replaceAll("{{this}}", "VRCT-sidecar.exe")
         .replace(/\{\{(\w+)\}\}/g, (_, name) => fields[name] ?? "")
-        .replaceAll("$SMPROGRAMS", menu).replaceAll("$DESKTOP", desktop);
+        .replaceAll("$SMPROGRAMS", menu).replaceAll("$DESKTOP", desktop)
+        .replaceAll("$LOCALAPPDATA", local).replaceAll("$APPDATA", roaming);
     assert.doesNotMatch(source, /com\.vrct\.app|\{\{|\$(?:SMPROGRAMS|DESKTOP)\b/);
+    // A per-copy uninstall may unpin its own link. Clearing the shared
+    // AppID's destinations would also clear every other copy's Jump List.
+    assert.doesNotMatch(template, /ICustomDestinationList::DeleteList|IApplicationDestinations::RemoveAllDestinations/i);
     const script = path.join(dir, "setup.nsi");
     const options = { cwd: dir, windowsHide: true, timeout: 120000 };
     async function compile() {
@@ -80,11 +86,50 @@ test("two independent placements can update, repair and uninstall through NSIS",
     // Compile the complete production transfer path too. The executable
     // exercised below reads a local ZIP instead of contacting a release host.
     await compile();
-    source = source.replace(/  StrCpy \$cmder_dl "https:[\s\S]*?    Delete "\$package_hash_path"\r?\n\r?\n    Call CheckInstallProcesses/,
-        '  StrCpy $dl_retries 0\n  install_attempt:\n    CopyFiles /SILENT "' + archive +
-        '" "$PLUGINSDIR\\$file_name"\n    Call CheckInstallProcesses');
+    source = source.replace(/  StrCpy \$cmder_dl "https:[\s\S]*?    Delete "\$package_hash_path"\n\n(?=    ; Claim staging)/,
+        '  StrCpy $dl_retries 0\n  install_attempt:\n    CopyFiles /SILENT "' + archive + '" "$PLUGINSDIR\\$file_name"\n');
     assert.doesNotMatch(source, /NScurl::http/);
-    source = source.replace("  Call WriteInstallerLanguage", '  ${GetOptions} $CMDLINE "/TESTMENU=" $AppStartMenuFolder\n  Call WriteInstallerLanguage');
+    source = source.replace("  Call WriteInstallerLanguage", [
+        '  ${GetOptions} $CMDLINE "/TESTMENU=" $0', '  ${IfNot} ${Errors}', '    StrCpy $AppStartMenuFolder $0',
+        '  ${EndIf}', '  Call WriteInstallerLanguage',
+    ].join("\n"));
+    for (const [checkpoint, flag] of [['  WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR', "/TESTCLAIM"],
+        ['  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName"', "/TESTINTERRUPT"]]) {
+        source = source.replace(checkpoint, ['  ${GetOptions} $CMDLINE "' + flag + '" $0', '  ${IfNot} ${Errors}',
+            '    SetErrorLevel 42', '    Quit', '  ${EndIf}', '  ClearErrors', checkpoint].join("\n"));
+    }
+    source = source.replace("Function un.onInit\n", ['Function un.onInit', '  ${GetOptions} $CMDLINE "/DELETELOCAL" $0',
+        '  ${IfNot} ${Errors}', '    StrCpy $DeleteAppDataCheckboxState 1', '  ${EndIf}', ''].join("\n"));
+    // /P skips the unrelated welcome/edition pages. Exercise the actual
+    // StartMenu plugin, radio buttons and leave callback on a private desktop.
+    source = source.replace("Function InitStartMenuFolder\n", [
+        "Function InitStartMenuFolder", '  ${GetOptions} $CMDLINE "/WIZARD" $0',
+        '  ${IfNot} ${Errors}', "    StrCpy $PassiveMode 0", '  ${EndIf}', "",
+    ].join("\n")).replace("!insertmacro MUI_PAGE_STARTMENU Application",
+        "!define MUI_PAGE_CUSTOMFUNCTION_SHOW FixtureMenuShown\n!insertmacro MUI_PAGE_STARTMENU Application")
+        .replace('  ${NSD_SetFocus} $R2\n  nsDialogs::Show', [
+            '  ${NSD_SetFocus} $R2', "  System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'", '  nsDialogs::Show',
+        ].join("\n"));
+    source += [
+        "\nFunction FixtureMenuShown", '  ${NSD_GetText} $mui.StartMenuPage.Location $0',
+        '  FileOpen $1 "$EXEDIR\\shown-menu.txt" w', '  FileWriteUTF16LE $1 "$0"', "  FileClose $1",
+        "  System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'", "FunctionEnd",
+        "Function FixtureWizardDownload", '  ${GetOptions} $CMDLINE "/WIZARD" $0',
+        '  ${IfThen} ${Errors} ${|} Return ${|}', "  StrCpy $PassiveMode 1", "  SetSilent silent",
+        '  FileOpen $0 "$EXEDIR\\wizard-choice.txt" w', '  FileWrite $0 "$R5|$RemovePreviousPackage"', "  FileClose $0",
+        '  ${DoWhile} ${FileExists} "$EXEDIR\\hold-download"', "    Sleep 50", "  ${Loop}", "FunctionEnd",
+    ].join("\n");
+    source = source.replace("Section Install\n", "Section Install\n  Call FixtureWizardDownload\n");
+    // Nobody dismisses the result pages on the private desktop. Return
+    // after real rollback or after the final shortcut has been published.
+    function exitWizard(code) {
+        return ['  ${GetOptions} $CMDLINE "/WIZARD" $0', '  ${IfNot} ${Errors}',
+            "    SetErrorLevel " + code, "    Quit", '  ${EndIf}', ""].join("\n");
+    }
+    source = source.replace('    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack',
+        exitWizard(2) + '    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack');
+    source = source.replace('  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}\nSectionEnd',
+        exitWizard(0) + '  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}\nSectionEnd');
     await compile();
     async function pack(version, includeSidecar = true) {
         await writeFile(path.join(payload, "_internal", "version"), version);
@@ -99,15 +144,15 @@ test("two independent placements can update, repair and uninstall through NSIS",
         try {
             await execute(exe, ["/S", ...flags, ...(target ? ["/D=" + target] : [])], args);
         } catch (error) {
-            error.message += "\nInstalled files: " + (await readdir(target ?? b)).join(", ");
+            if (existsSync(target ?? b)) error.message += "\nInstalled files: " + (await readdir(target ?? b)).join(", ");
             throw error;
         }
     }
-    async function uninstall(target) {
+    async function uninstall(target, flags = []) {
         // Launch from outside the target, as the standard NSIS self-copy does.
         const child = path.join(dir, randomUUID() + ".exe");
         await copyFile(path.join(target, "uninstall.exe"), child);
-        await execute(child, ["/S", "_?=" + target], args);
+        await execute(child, ["/S", ...flags, "_?=" + target], args);
     }
     async function runBoth(first, second) {
         for (const result of await Promise.allSettled([first, second])) {
@@ -119,6 +164,41 @@ test("two independent placements can update, repair and uninstall through NSIS",
     await install(a, ["/TESTMENU=custom", "/UILANG=ja"]);
     assert.ok(registration().includes(a));
     const links = [await readFile(menuLink), await readFile(desktopLink)];
+    await t.test("nested targets are rejected before creation and existing portable children survive parent maintenance", async () => {
+        const viaRuntime = path.join(dir, "runtime junction");
+        await symlink(path.join(a, "_internal"), viaRuntime, "junction");
+        for (const root of [viaRuntime, ...["_internal.old", ".vrct-update", "weights", "logs", "ime"].map(name => path.join(a, name))]) {
+            const target = path.join(root, "never-created", "child");
+            await assert.rejects(install(target), { code: 2 });
+            assert.equal(existsSync(path.dirname(target)), false);
+        }
+        const child = path.join(a, "_internal", "existing portable");
+        await mkdir(child);
+        await copyFile(dummy, path.join(child, main));
+        await writeFile(path.join(child, "config.json"), "portable settings");
+        try {
+            await assert.rejects(install(a), { code: 2 });
+            await assert.rejects(uninstall(a), { code: 2 });
+            assert.equal(await readFile(path.join(child, "config.json"), "utf8"), "portable settings");
+            assert.ok(existsSync(path.join(child, main)));
+            assert.ok(existsSync(path.join(a, main)));
+            assert.ok(registration().includes(a));
+            assert.deepEqual(await readFile(menuLink), links[0]);
+        } finally {
+            await rm(child, { recursive: true });
+            await rm(viaRuntime);
+        }
+        const dataChild = path.join(a, "weights", "existing portable");
+        await mkdir(dataChild, { recursive: true });
+        try {
+            await copyFile(dummy, path.join(dataChild, main));
+            await assert.rejects(uninstall(a, ["/DELETELOCAL"]), { code: 2 });
+            assert.ok(existsSync(path.join(dataChild, main)));
+            assert.ok(existsSync(path.join(a, main)));
+        } finally {
+            await rm(dataChild, { recursive: true });
+        }
+    });
     const inApp = path.join(b, "setup.exe");
     await copyFile(setup, inApp);
     await copyFile(dummy, path.join(b, main));
@@ -136,7 +216,16 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.ok(registration().includes(a));
         assert.deepEqual(await readFile(desktopLink), links[1]);
         assert.deepEqual(await readFile(menuLink), links[0]);
-        await uninstall(b);
+        await t.test("Delete AppData removes local settings and preserves both shared profiles", async () => {
+            for (const profile of [roaming, local]) {
+                await mkdir(path.join(profile, id));
+                await writeFile(path.join(profile, id, "profile"), "shared");
+            }
+            await writeFile(path.join(b, "config.json"), "local");
+            await uninstall(b, ["/DELETELOCAL"]);
+            assert.equal(existsSync(path.join(b, "config.json")), false);
+            for (const profile of [roaming, local]) assert.equal(await readFile(path.join(profile, id, "profile"), "utf8"), "shared");
+        });
         assert.equal(existsSync(path.join(b, main)), false);
         assert.equal(active.exitCode, null);
         assert.ok(registration().includes(a));
@@ -164,6 +253,56 @@ test("two independent placements can update, repair and uninstall through NSIS",
     }
     await install(a);
     await install(b, ["/NS"]);
+    await t.test("the interactive clean update holds its registration and shortcuts through download and failed extraction", async () => {
+        const choice = path.join(dir, "wizard-choice.txt");
+        const hold = path.join(dir, "hold-download");
+        const shownMenu = path.join(dir, "shown-menu.txt");
+        const oldUpdater = path.join(a, "update.exe");
+        function wizard() {
+            return execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                path.join(import.meta.dirname, "fixtures", "nsis-wizard.ps1"), setup, a], options);
+        }
+        assert.equal(reg(["add", arp, "/v", "DisplayVersion", "/d", "0.9.0", "/f"]).status, 0);
+        await writeFile(oldUpdater, "old updater");
+        await writeFile(hold, "");
+        const update = wizard().then(() => 0, error => {
+            if (typeof error.code !== "number" || error.stderr) throw error;
+            return error.code;
+        });
+        try {
+            const deadline = Date.now() + 30000;
+            while (!existsSync(choice)) {
+                assert.ok(Date.now() < deadline, "Wizard did not reach the download");
+                await Promise.race([new Promise(resolve => setTimeout(resolve, 50)),
+                    update.then(code => { throw new Error("Wizard ended before download: " + code); })]);
+            }
+            assert.equal(await readFile(choice, "utf8"), "1|1");
+            await install(b);
+            assert.ok(registration().includes(a));
+            assert.deepEqual(await readFile(menuLink), links[0]);
+            assert.deepEqual(await readFile(desktopLink), links[1]);
+            await pack("incomplete", false);
+        } finally {
+            await rm(hold, { force: true });
+            await update;
+        }
+        assert.equal(await update, 2);
+        assert.equal(await version(a), "v1");
+        await execute(path.join(a, main), ["-n", "1", "127.0.0.1"], options);
+        assert.equal(await readFile(oldUpdater, "utf8"), "old updater");
+        assert.ok(existsSync(path.join(a, "uninstall.exe")));
+        await pack("v1");
+        await wizard();
+        assert.equal(existsSync(oldUpdater), false);
+        assert.ok(registration().includes(a));
+        assert.deepEqual(await readFile(menuLink), links[0]);
+        assert.deepEqual(await readFile(desktopLink), links[1]);
+        // Same-version repair: leave the real Start Menu control untouched.
+        await wizard();
+        assert.equal(await readFile(choice, "utf8"), "2|0");
+        assert.equal(await readFile(shownMenu, "utf16le"), "custom");
+        assert.deepEqual(await readFile(menuLink), links[0]);
+    });
     const linkedDll = path.join(b, "fixture.dll");
     await rm(linkedDll);
     await link(path.join(a, "fixture.dll"), linkedDll);
@@ -190,7 +329,12 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.ok(registration().includes(a));
         assert.deepEqual(await readFile(menuLink), links[0]);
         assert.deepEqual(await readFile(desktopLink), links[1]);
-        await runBoth(uninstall(a), install(alias));
+        // Earlier uninstallers erased the shared profiles specifically when
+        // the registered owner selected Delete AppData.
+        await writeFile(path.join(a, "config.json"), "registered settings");
+        await runBoth(uninstall(a, ["/DELETELOCAL"]), install(alias));
+        assert.equal(existsSync(path.join(a, "config.json")), false);
+        for (const profile of [roaming, local]) assert.equal(await readFile(path.join(profile, id, "profile"), "utf8"), "shared");
         assert.equal(existsSync(path.join(a, main)), false);
         assert.equal(existsSync(menuLink), false);
         const owner = reg(["query", arp, "/v", "InstallLocation"]);
@@ -205,6 +349,55 @@ test("two independent placements can update, repair and uninstall through NSIS",
         neighbor.kill();
         await stopped;
     }
+    const product = manufacturer + "\\" + id;
+    function value(key, name) {
+        const result = reg(["query", key, ...(name ? ["/v", name] : ["/ve"])]);
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.match(/REG_SZ\s+([^\r\n]+)/)[1].trim();
+    }
+    await t.test("first installs racing for an empty registration publish one consistent owner", async () => {
+        const c = path.join(dir, "fresh C");
+        const d = path.join(dir, "fresh D");
+        assert.equal(reg(["query", arp]).status, 1);
+        await runBoth(install(c), install(d));
+        const owner = value(product, "");
+        assert.ok([c, d].includes(owner));
+        assert.equal(value(arp, "InstallLocation"), '"' + owner + '"');
+        assert.equal(value(arp, "UninstallString"), '"' + path.join(owner, "uninstall.exe") + '"');
+        for (const target of [c, d]) {
+            assert.equal(await version(target), "v2");
+            await execute(path.join(target, main), ["-n", "1", "127.0.0.1"], options);
+        }
+        await runBoth(uninstall(c), uninstall(d));
+    });
+    await t.test("an interrupted first registration reserves its owner and can be repaired or removed", async () => {
+        await assert.rejects(install(a, ["/TESTCLAIM"]), { code: 42 });
+        assert.equal(value(product, "PendingRegistration"), a);
+        assert.equal(reg(["query", arp]).status, 1);
+        await install(b);
+        assert.equal(reg(["query", arp]).status, 1);
+        await uninstall(a);
+        assert.equal(reg(["query", product, "/v", "PendingRegistration"]).status, 1);
+        await assert.rejects(install(a, ["/TESTINTERRUPT"]), { code: 42 });
+        assert.equal(value(product, "PendingRegistration"), a);
+        assert.equal(reg(["query", arp, "/v", "UninstallString"]).status, 1);
+        await install(b);
+        assert.equal(value(product, ""), a);
+        assert.equal(reg(["query", arp, "/v", "UninstallString"]).status, 1);
+        await install(a);
+        assert.equal(value(arp, "UninstallString"), '"' + path.join(a, "uninstall.exe") + '"');
+        assert.equal(reg(["query", product, "/v", "PendingRegistration"]).status, 1);
+        // The previous build wrote MainBinaryName before UninstallString and
+        // had no journal. Recognize that partial registration as A's too.
+        assert.equal(reg(["delete", arp, "/v", "UninstallString", "/f"]).status, 0);
+        await uninstall(a);
+        assert.equal(reg(["query", arp]).status, 1);
+        await assert.rejects(install(b, ["/TESTINTERRUPT"]), { code: 42 });
+        await uninstall(b);
+        assert.equal(reg(["query", arp]).status, 1);
+        assert.equal(reg(["query", product, "/v", "PendingRegistration"]).status, 1);
+    });
+
 });
 
 test("a partially published package rolls back to its previous files on retry", { skip: process.platform !== "win32" }, async t => {

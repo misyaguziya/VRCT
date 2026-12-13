@@ -1,5 +1,6 @@
 Var RegistrationMutex
 Var RegistrationState
+Var RegistrationPending
 !define /math REG_STRING_BYTES ${NSIS_MAX_STRLEN} * 2
 
 !macro CheckMissingRegistrationFile path
@@ -43,6 +44,7 @@ Function ${prefix}MatchNsisRegistration
   System::Store S
   StrCpy $MatchesInstallDirectory 0
   StrCpy $RegistrationState "error"
+  StrCpy $RegistrationPending 0
   StrCpy $0 0x80000001 ; HKCU
   !if "${INSTALLMODE}" == "perMachine"
     StrCpy $0 0x80000002
@@ -64,18 +66,63 @@ Function ${prefix}MatchNsisRegistration
   StrCmp $6 2 0 inspected
     StrCpy $5 ""
   product_read:
+  ; The journal is the first write of a claim, before either shared key
+  ; identifies the new owner. A lone legacy default does not reserve it.
+  ; An access/type error must not be mistaken for an absent journal.
+  System::Call 'advapi32::RegGetValueW(p r0, w "${MANUPRODUCTKEY}", w "PendingRegistration", i r2, p 0, w .R1, *i ${REG_STRING_BYTES}) i.R2'
+  ${IfThen} $R2 == 0 ${|} StrCpy $RegistrationPending 1 ${|}
+  ${If} $R2 != 0
+  ${AndIf} $R2 != 2
+    Goto inspected
+  ${EndIf}
   System::Call 'advapi32::RegOpenKeyExW(p r0, w "${UNINSTKEY}", i 0, i r1, *p .r3) i.r6'
   ${If} $6 == 2
-    StrCpy $RegistrationState "empty"
-    Goto inspected
+    ${If} $R2 == 2
+      StrCpy $RegistrationState "empty"
+      Goto inspected
+    ${EndIf}
+    StrCpy $5 $R1
+    StrCpy $8 2
+    Goto pending_registration
   ${EndIf}
   StrCmp $6 0 0 inspected
   System::Call 'advapi32::RegGetValueW(p r3, p 0, w "UninstallString", i 2, p 0, w .r4, *i ${REG_STRING_BYTES}) i.r6'
   System::Call 'advapi32::RegGetValueW(p r3, p 0, w "InstallLocation", i 2, p 0, w .r7, *i ${REG_STRING_BYTES}) i.r8'
+  ${If} $R2 == 0
+    System::Call 'kernel32::CompareStringOrdinal(w R1, i -1, w r5, i -1, i 0) i.R4'
+    ${If} $R4 != 2
+      System::Call 'advapi32::RegCloseKey(p r3)'
+      Goto inspected
+    ${EndIf}
+  ${EndIf}
+  ${If} $6 == 2
+  ${AndIf} $R2 == 2
+    ; a05675b5 predates the journal. It created this key and wrote
+    ; MainBinaryName before UninstallString. Only recognize that signature
+    ; or a genuinely empty, readable key immediately after creation.
+    System::Call 'advapi32::RegGetValueW(p r3, p 0, w "MainBinaryName", i 2, p 0, w .R3, *i ${REG_STRING_BYTES}) i.R4'
+    ${If} $R4 == 0
+      System::Call 'kernel32::CompareStringOrdinal(w R3, i -1, w "${MAINBINARYNAME}.exe", i -1, i 1) i.R4'
+      ${IfThen} $R4 == 2 ${|} StrCpy $R2 0 ${|}
+    ${ElseIf} $R4 == 2
+      System::Call 'advapi32::RegQueryInfoKeyW(p r3, p 0, p 0, p 0, *i .R3, p 0, p 0, *i .R4, p 0, p 0, p 0, p 0) i.R5'
+      ${If} $R5 == 0
+      ${AndIf} $R3 == 0
+      ${AndIf} $R4 == 0
+        StrCpy $R2 0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   System::Call 'advapi32::RegCloseKey(p r3)'
-  StrCmp $6 0 0 inspected
   StrCmp $8 0 +2
     StrCmp $8 2 0 inspected ; legacy setup omitted InstallLocation
+  StrCmp $6 0 check_command
+  StrCmp $6 2 0 inspected
+  StrCmp $R2 0 0 inspected
+  pending_registration:
+    StrCmp $5 "" inspected
+    StrCpy $4 "$5\uninstall.exe"
+  check_command:
   StrCpy $2 $4 1
   ${If} $2 == '"'
     StrCpy $2 $4 1 -1

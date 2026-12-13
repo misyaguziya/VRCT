@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Prepare', 'Commit', 'Recover')][string] $Action,
     [Parameter(Mandatory)][string] $Root,
-    [Parameter(Mandatory)][string] $MainBinary
+    [Parameter(Mandatory)][string] $MainBinary,
+    [switch] $RemovePrevious
 )
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $Root '.vrct-update'
@@ -11,6 +12,8 @@ $stage = Join-Path $work 'new'
 $backup = Join-Path $work 'old'
 $owner = Join-Path $work 'VRCT-package-transaction-v1'
 $pending = Join-Path $work 'pending'
+
+$obsolete = @('update.exe', 'installer_language.txt')
 
 function Assert-PackageName([string] $name) {
     if ($name -notin @($MainBinary, 'VRCT-sidecar.exe', '_internal', 'uninstall.exe') -and
@@ -27,7 +30,7 @@ function Restore-Package {
     if (![IO.File]::Exists($pending)) { return }
     foreach ($line in [IO.File]::ReadAllLines($pending)) {
         $present, $name = $line.Split('|', 2)
-        Assert-PackageName $name
+        if ($name -notin $obsolete) { Assert-PackageName $name }
         $saved = Join-Path $backup $name
         $live = Join-Path $Root $name
         if (Test-Path -LiteralPath $saved) {
@@ -76,10 +79,21 @@ foreach ($file in $MainBinary, 'VRCT-sidecar.exe', 'uninstall.exe') {
 }
 if (![IO.Directory]::Exists((Join-Path $stage '_internal'))) { throw 'Missing package runtime' }
 $entries = [IO.Directory]::GetFileSystemEntries($stage)
-$manifest = foreach ($entry in $entries) {
+$names = @(foreach ($entry in $entries) {
     $name = [IO.Path]::GetFileName($entry)
     Assert-PackageName $name
-    $exists = Test-Path -LiteralPath (Join-Path $Root $name)
+    $name
+})
+if ($RemovePrevious) { $names += $obsolete }
+$manifest = foreach ($name in $names) {
+    $live = Join-Path $Root $name
+    $exists = Test-Path -LiteralPath $live
+    if ($exists -and $name -ne '_internal') {
+        $attributes = [IO.File]::GetAttributes($live)
+        if ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+            throw "Expected a local package file: $live"
+        }
+    }
     "$([int]$exists)|$name"
 }
 # Publish a complete rollback manifest before the first rename. Recovery is
@@ -88,11 +102,10 @@ $draft = Join-Path $work 'manifest.tmp'
 [IO.File]::WriteAllLines($draft, [string[]]$manifest)
 [IO.File]::Move($draft, $pending)
 try {
-    foreach ($entry in $entries) {
-        $name = [IO.Path]::GetFileName($entry)
+    foreach ($name in $names) {
         $live = Join-Path $Root $name
         if (Test-Path -LiteralPath $live) { Move-Entry $live (Join-Path $backup $name) }
-        Move-Entry $entry $live
+        if ($name -notin $obsolete) { Move-Entry (Join-Path $stage $name) $live }
     }
     [IO.File]::Delete($pending)
 } catch {

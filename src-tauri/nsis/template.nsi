@@ -206,12 +206,25 @@ FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE PinInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+Var MenuInstallDirectory
+!define MUI_PAGE_CUSTOMFUNCTION_PRE InitStartMenuFolder
 Var SavedMenuFolder
 Var AppStartMenuFolder
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
+Function InitStartMenuFolder
+  Call SkipIfPassive
+  ; Preserve edits on Back within a copy. On a different destination load
+  ; its saved choice (or MUI's default for a new installation).
+  System::Call 'kernel32::CompareStringOrdinal(w "$MenuInstallDirectory", i -1, w "$INSTDIR", i -1, i 0) i.r0'
+  ${If} $0 != 2
+    ReadINIStr $AppStartMenuFolder "$INSTDIR\vrct-maintenance.ini" "Maintenance" "StartMenu"
+    StrCpy $MenuInstallDirectory $INSTDIR
+  ${EndIf}
+FunctionEnd
+
 ; Offer maintenance only for a registration belonging to the selected folder.
+Var RemovePreviousPackage
 Var RegisteredDirectory
 Var MatchesInstallDirectory
 Var SelectedInstallPath
@@ -333,6 +346,7 @@ Function PageReinstall
   nsDialogs::Show
 FunctionEnd
 Function PageLeaveReinstall
+  StrCpy $RemovePreviousPackage 0
   ${NSD_GetState} $R2 $R1
 
   ; $R5 holds whether we are reinstalling the same version or not
@@ -353,6 +367,13 @@ Function PageLeaveReinstall
       Call MatchNsisRegistration
     ${EndIf}
     ${IfThen} $MatchesInstallDirectory != "1" ${|} Abort "$(unableToUninstall)" ${|}
+    ${If} $R7 == "nsis"
+    ${AndIf} $R5 == "1"
+      ; A clean update retires obsolete files in the package transaction.
+      ; Keep the registration, links and working runtime during download.
+      StrCpy $RemovePreviousPackage 1
+      Return
+    ${EndIf}
     Call CheckInstallProcesses
     StrCpy $4 "$INSTDIR"
     ClearErrors
@@ -381,13 +402,9 @@ Function PageLeaveReinstall
       Call PreserveDictionary
       Push "_internal.old"
       Call PreserveDictionary
-      ; An upgrade must keep user data. An explicit uninstall can offer
-      ; the usual confirmation and the option to remove it.
-      StrCpy $1 "/P"
-      ${IfThen} $R5 == "2" ${|} StrCpy $1 "" ${|}
       HideWindow
       ClearErrors
-      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" $1 /UILANG=$(AppLocale) _?=$4' $0
+      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" /UILANG=$(AppLocale) _?=$4' $0
     ${EndIf}
 
     BringToFront
@@ -516,9 +533,66 @@ Function ${prefix}ReleaseInstallDirectory
   ${EndIf}
 FunctionEnd
 
+!if "${prefix}" == ""
+Function CheckInstallAncestors
+  ; Resolve the deepest existing ancestor first. The destination itself
+  ; may not exist yet and an earlier component may be a junction/8.3 name.
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i.r1'
+  ${IfThen} $1 == 0 ${|} Goto ancestor_error ${|}
+  ${IfThen} $1 >= ${NSIS_MAX_STRLEN} ${|} Goto ancestor_error ${|}
+  StrCpy $3 ""
+  ${Do}
+    System::Call 'kernel32::GetFileAttributesW(w r0) i.r1 ?e'
+    Pop $2
+    ${IfThen} $1 != -1 ${|} ${ExitDo} ${|}
+    StrCmp $2 2 +2
+      StrCmp $2 3 0 ancestor_error
+    ${GetFileName} "$0" $1
+    StrCmp $1 "" ancestor_error
+    StrCpy $3 "\$1$3"
+    ${GetParent} "$0" $0
+    ; FileFunc returns "D:" for a child of the volume root. Win32 treats
+    ; that spelling as the drive's current directory.
+    StrCpy $1 $0 "" 1
+    ${IfThen} $1 == ":" ${|} StrCpy $0 "$0\" ${|}
+  ${Loop}
+  Push $0
+  Call FinalDirectoryPath
+  Pop $0
+  StrCmp $0 "" ancestor_error
+  StrCpy $0 "$0$3"
+  ${Do}
+    ${GetFileName} "$0" $1
+    ${GetParent} "$0" $2
+    StrCmp $2 "" ancestor_done
+    StrCmp $2 $0 ancestor_done
+    StrCpy $0 $2
+    ${If} $1 == "_internal"
+    ${OrIf} $1 == "_internal.old"
+    ${OrIf} $1 == ".vrct-update"
+    ${OrIf} $1 == "weights"
+    ${OrIf} $1 == "logs"
+    ${OrIf} $1 == "ime"
+      ${If} ${FileExists} "$0\${MAINBINARYNAME}.exe"
+      ${OrIf} ${FileExists} "$0\VRCT-sidecar.exe"
+      ${OrIf} ${FileExists} "$0\vrct-maintenance.ini"
+      ${OrIf} ${FileExists} "$0\.vrct-update\VRCT-package-transaction-v1"
+        Abort "Choose a folder outside the managed files of the installation at $0."
+      ${EndIf}
+    ${EndIf}
+  ${Loop}
+  ancestor_error:
+    Abort "Could not inspect the selected installation path."
+  ancestor_done:
+FunctionEnd
+!endif
+
 Function ${prefix}PinInstallDirectory
   Call ${prefix}ReleaseInstallDirectory
   StrCpy $SelectedInstallPath $INSTDIR
+  !if "${prefix}" == ""
+    Call CheckInstallAncestors
+  !endif
   StrCpy $3 0
   !if "${prefix}" == ""
     ${IfNot} ${FileExists} "$INSTDIR\."
@@ -926,7 +1000,11 @@ FunctionEnd
 !macro PackageTransaction action
   InitPluginsDir
   File "/oname=$PLUGINSDIR\package-transaction.ps1" "..\..\..\..\nsis\package-transaction.ps1"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\package-transaction.ps1" -Action ${action} -Root "$INSTDIR" -MainBinary "${MAINBINARYNAME}.exe"'
+  StrCpy $0 ""
+  !if "${action}" == "Commit"
+    ${IfThen} $RemovePreviousPackage == 1 ${|} StrCpy $0 "-RemovePrevious" ${|}
+  !endif
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\package-transaction.ps1" -Action ${action} -Root "$INSTDIR" -MainBinary "${MAINBINARYNAME}.exe" $0'
   Pop $0
   ${IfThen} $0 != 0 ${|} Abort "Could not ${action} the VRCT package in $INSTDIR." ${|}
 !macroend
@@ -1389,8 +1467,13 @@ Section Install
     ${EndIf}
     Delete "$package_hash_path"
 
+    ; Claim staging under the same lock that guards publication and removal.
+    ; Its marker identifies this root until the live package takes over.
+    Call LockRegistration
+    Call CheckInstallAncestors
     Call CheckInstallProcesses
     !insertmacro PackageTransaction Prepare
+    Call UnlockRegistration
     DetailPrint "Extracting $file_name ..."
     ; NSIS unzip plugins (nsisunz, and Nsis7z regardless of its embedded 7-Zip
     ; version) use 32-bit file I/O in their glue code and silently fail on
@@ -1498,7 +1581,22 @@ SectionEnd
 Function WriteOwnedRegistration
   ${IfThen} $RegistrationState == "foreign" ${|} Return ${|}
   ClearErrors
+  ${If} $RegistrationState == "stale"
+    ; The old owner is gone. Retire its conflicting fields before starting
+    ; a new claim, which may itself be interrupted after any registry call.
+    DeleteRegKey SHCTX "${UNINSTKEY}"
+    DeleteRegValue SHCTX "${MANUPRODUCTKEY}" "PendingRegistration"
+    ClearErrors
+    Call MatchNsisRegistration
+    ${IfThen} $RegistrationState != "empty" ${|} Abort "Could not retire the stale registration." ${|}
+  ${EndIf}
+  ${If} $RegistrationState == "empty"
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "PendingRegistration" $INSTDIR
+    IfErrors registration_failed
+    StrCpy $RegistrationPending 1
+  ${EndIf}
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+  IfErrors registration_failed
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
 
   !if "${INSTALLMODE}" == "both"
@@ -1520,9 +1618,14 @@ Function WriteOwnedRegistration
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" "${ESTIMATEDSIZE}"
-  IfErrors 0 +2
+  IfErrors registration_failed
+  ${If} $RegistrationPending == 1
+    DeleteRegValue SHCTX "${MANUPRODUCTKEY}" "PendingRegistration"
+    IfErrors registration_failed
+  ${EndIf}
+  Return
+  registration_failed:
     Abort "Could not write the VRCT registration."
-
 FunctionEnd
 
 Function SaveMaintenanceSettings
@@ -1682,11 +1785,11 @@ FunctionEnd
 !macroend
 
 Section Uninstall
+  Call un.LockRegistration
   !insertmacro CheckIfAppIsRunning "" "un."
   ${If} ${FileExists} "$INSTDIR\.vrct-update\."
     !insertmacro PackageTransaction Recover
   ${EndIf}
-  Call un.LockRegistration
   Call un.MatchNsisRegistration
   ${IfThen} $RegistrationState == "error" ${|} Abort "Could not verify the VRCT registration." ${|}
 
@@ -1729,6 +1832,7 @@ Section Uninstall
   !insertmacro RemoveInstalled Delete "uninstall.exe"
   ${If} $RegistrationState == "owned"
     DeleteRegKey SHCTX "${UNINSTKEY}"
+    DeleteRegValue SHCTX "${MANUPRODUCTKEY}" "PendingRegistration"
     DeleteRegValue SHCTX "${MANUPRODUCTKEY}" ""
     DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
   ${EndIf}
