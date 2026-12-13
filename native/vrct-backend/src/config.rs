@@ -808,8 +808,8 @@ impl Config {
 
     /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json
     pub fn save_to_file(&self) -> std::io::Result<()> {
-        let text = pyjson::dump_config(&Value::Object(self.serialized()));
         let _guard = self.0.file_lock.lock().unwrap();
+        let text = pyjson::dump_config(&Value::Object(self.serialized()));
         let path = self.path_config();
         let tmp = PathBuf::from(format!("{}.tmp", path.display()));
         {
@@ -852,19 +852,21 @@ impl Config {
             logs::error("load_config", &e);
         }
         let marker = self.0.env.path_local.join("installer_language.txt");
-        if marker.is_file() {
-            if let Ok(text) = std::fs::read_to_string(&marker) {
-                let language = text.trim();
-                if contains(&self.get("SELECTABLE_UI_LANGUAGE_LIST"), &json!(language)) {
-                    let _ = self.set("UI_LANGUAGE", json!(language));
-                }
-            }
-            if let Err(e) = std::fs::remove_file(&marker) {
-                logs::error("load_config", &e);
-            }
+        let selection = match std::fs::read_to_string(&marker) {
+            Ok(s) => Some(s),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => { logs::error("read installer language", &e); None }
+        };
+        if let Some(language) = selection.as_deref() {
+            // An empty or unknown marker from an older installer keeps the saved language.
+            let _ = self.set("UI_LANGUAGE", json!(language.trim()));
         }
         if let Err(e) = self.save_to_file() {
             logs::error("saveConfigToFile", &e);
+        } else if selection.is_some() {
+            if let Err(e) = std::fs::remove_file(&marker) {
+                logs::error("remove installer language", &e);
+            }
         }
     }
 
@@ -922,6 +924,51 @@ mod tests {
             transcription_lang: json!({"Japanese": {"Japan": {"Google": "ja-JP"}}, "English": {"United States": {"Google": "en-US"}}}),
             new_token: || "token".into(),
         }
+    }
+
+    #[test]
+    fn installer_language_applies_once_and_survives_restart() {
+        let root = std::env::temp_dir().join(format!("vrct-installer-languages-{}", std::process::id()));
+        for lang in ["en", "ja", "ko", "zh-Hant", "zh-Hans"] {
+            let dir = root.join(lang);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("config.json");
+            let marker = dir.join("installer_language.txt");
+            let old_lang = if lang == "en" { "ja" } else { "en" };
+            let saved = json!({"UI_LANGUAGE": old_lang, "MIC_WORD_FILTER": ["単語"]});
+            std::fs::write(&path, saved.to_string()).unwrap();
+            std::fs::write(&marker, lang).unwrap();
+            let app = Config::new(env(&dir));
+            app.load();
+            assert_eq!(app.get_str("UI_LANGUAGE"), lang);
+            assert!(!marker.exists());
+            let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved["UI_LANGUAGE"], lang);
+            assert_eq!(saved["MIC_WORD_FILTER"], json!(["単語"]));
+            drop(app);
+            let restarted = Config::new(env(&dir));
+            restarted.load();
+            assert_eq!(restarted.get_str("UI_LANGUAGE"), lang);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn installer_language_is_retried_if_config_cannot_be_saved() {
+        let dir = std::env::temp_dir().join(format!("vrct-installer-language-retry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("installer_language.txt");
+        std::fs::write(&marker, "ja").unwrap();
+        // Block the temporary configuration file, then release it on the next launch.
+        std::fs::create_dir(dir.join("config.json.tmp")).unwrap();
+        Config::new(env(&dir)).load();
+        assert!(marker.exists());
+        std::fs::remove_dir(dir.join("config.json.tmp")).unwrap();
+        let app = Config::new(env(&dir));
+        app.load();
+        assert_eq!(app.get_str("UI_LANGUAGE"), "ja");
+        assert!(!marker.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

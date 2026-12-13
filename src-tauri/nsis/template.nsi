@@ -13,7 +13,6 @@ Unicode true
 !include "StrFunc.nsh"
 !include "Win\COM.nsh"
 !include "Win\Propkey.nsh"
-${StrCase}
 ${StrLoc}
 
 !define MANUFACTURER "{{manufacturer}}"
@@ -106,10 +105,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !define MUI_HEADERIMAGE_BITMAP  "${HEADERIMAGE}"
 !endif
 
-; Define registry key to store installer language
-!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
-!define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
-!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
+; RegisterInstallation saves the language only when this copy owns the registration.
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
@@ -128,51 +124,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !insertmacro MULTIUSER_PAGE_INSTALLMODE
 !endif
 
-; 4-1. Choose language page
-Var DropListLanguages
-Var SelectedLangage
-Var DialogChooseLanguage
-Var UILang ; set from /UILANG= in .onInit; declared here, before its first use
-Page custom PageChooseLanguage PageLeaveChooseLanguage
-Function PageChooseLanguage
-    !insertmacro MUI_HEADER_TEXT "Initial Settings" "Set the language of the VRCT UI (can be changed later)."
-    nsDialogs::Create 1018
-    Pop $DialogChooseLanguage
-
-    ${If} $DialogChooseLanguage == error
-        Abort
-    ${EndIf}
-
-    ${NSD_CreateLabel} 0 21u 30% 12u "UI Language"
-    ${NSD_CreateDropList} 33% 20u 33% 12u ""
-    Pop $DropListLanguages
-    ${NSD_CB_AddString} $DropListLanguages "English"
-    ${NSD_CB_AddString} $DropListLanguages "日本語"
-    ${NSD_CB_AddString} $DropListLanguages "한국어"
-    ${NSD_CB_AddString} $DropListLanguages "繁體中文"
-    ${NSD_CB_AddString} $DropListLanguages "简体中文"
-
-    ; Preselect based on /UILANG= (passed from the app when launched from
-    ; within VRCT). Falls back to English on first-time installs.
-    ${If} $UILang == "ja"
-        ${NSD_CB_SelectString} $DropListLanguages "日本語"
-        StrCpy $SelectedLangage "ja"
-    ${ElseIf} $UILang == "ko"
-        ${NSD_CB_SelectString} $DropListLanguages "한국어"
-        StrCpy $SelectedLangage "ko"
-    ${ElseIf} $UILang == "zh-Hant"
-        ${NSD_CB_SelectString} $DropListLanguages "繁體中文"
-        StrCpy $SelectedLangage "zh-Hant"
-    ${ElseIf} $UILang == "zh-Hans"
-        ${NSD_CB_SelectString} $DropListLanguages "简体中文"
-        StrCpy $SelectedLangage "zh-Hans"
-    ${Else}
-        ${NSD_CB_SelectString} $DropListLanguages "English"
-        StrCpy $SelectedLangage "en"
-    ${EndIf}
-    nsDialogs::Show
-FunctionEnd
-; PageLeaveChooseLanguage is defined after the languages (it uses ${LANG_*})
+Var PassiveMode
 
 ; 4-2. Choose CPU, NVIDIA or AMD edition
 Var RadioCpuEdition
@@ -180,9 +132,25 @@ Var RadioGpuEdition
 Var RadioAmdEdition
 Var DialogChooseEdition
 Var SelectedEdition
+Function InheritInstalledEdition
+  ${If} $SelectedEdition == "amd"
+  ${OrIf} $SelectedEdition == "gpu"
+  ${OrIf} $SelectedEdition == "cpu"
+    Return
+  ${EndIf}
+  ; Keep this in sync with installed_edition in vrct-backend/src/compute.rs.
+  ${If} ${FileExists} "$INSTDIR\_internal\ct2-rocm\ctranslate2.dll"
+    StrCpy $SelectedEdition "amd"
+  ${ElseIf} ${FileExists} "$INSTDIR\_internal\cublas64_12.dll"
+    StrCpy $SelectedEdition "gpu"
+  ${Else}
+    StrCpy $SelectedEdition "cpu"
+  ${EndIf}
+FunctionEnd
 Page custom PageChooseEdition PageLeaveChooseEdition
 Function PageChooseEdition
-    !insertmacro MUI_HEADER_TEXT "Initial Settings" "Choose the version of VRCT to install (can be changed later by reinstalling)."
+    Call SkipIfPassive
+    !insertmacro MUI_HEADER_TEXT "$(EditionTitle)" "$(EditionDescription)"
     nsDialogs::Create 1018
     Pop $DialogChooseEdition
 
@@ -190,11 +158,11 @@ Function PageChooseEdition
         Abort
     ${EndIf}
 
-    ${NSD_CreateRadioButton} 0 20u 100% 12u "CPU version (smaller download, works on any PC)"
+    ${NSD_CreateRadioButton} 0 20u 100% 12u "$(EditionCpu)"
     Pop $RadioCpuEdition
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "NVIDIA GPU version (larger download, faster recognition)"
+    ${NSD_CreateRadioButton} 0 40u 100% 12u "$(EditionNvidia)"
     Pop $RadioGpuEdition
-    ${NSD_CreateRadioButton} 0 60u 100% 24u "AMD GPU version (Radeon RX 7000 / 9000 series and Ryzen AI 300 series, needs a recent AMD driver)"
+    ${NSD_CreateRadioButton} 0 60u 100% 24u "$(EditionAmd)"
     Pop $RadioAmdEdition
 
     ${If} $SelectedEdition == "gpu"
@@ -227,29 +195,34 @@ FunctionEnd
 ; latest release of the channel this installer itself was published for,
 ; with no extra decisions to make.
 
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_COMPONENTS
 
-; 4-4. Custom page to ask user if he wants to reinstall/uninstall
-;    only if a previous installtion was detected
-Var ReinstallPageCheck
+; Maintenance can uninstall on Next. Choose the destination first, including
+; when the user goes Back and selects a different folder.
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE PinInstallDirectory
+!insertmacro MUI_PAGE_DIRECTORY
+
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+Var AppStartMenuFolder
+!insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
+
+; Offer maintenance only for a registration belonging to the selected folder.
+Var RegisteredDirectory
+Var MatchesInstallDirectory
+Var SelectedInstallPath
+Var InstallDirectoryHandle
+Var CreatedInstallDirectory
 ; Used by the bundler's language files (olderOrUnknownVersionInstalled, webview2*Error),
 ; so they must be declared before the language files are included
 Var ExistingVersionKind
 Var Webview2DownloadResult
 Var Webview2InstallExitCode
 Page custom PageReinstall PageLeaveReinstall
-Function PageReinstall
-  ; Uninstall previous WiX installation if exists.
-  ;
-  ; A WiX installer stores the isntallation info in registry
-  ; using a UUID and so we have to loop through all keys under
-  ; `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
-  ; and check if `DisplayName` and `Publisher` keys match ${PRODUCTNAME} and ${MANUFACTURER}
-  ;
-  ; This has a potentional issue that there maybe another installation that matches
-  ; our ${PRODUCTNAME} and ${MANUFACTURER} but wasn't installed by our WiX installer,
-  ; however, this should be fine since the user will have to confirm the uninstallation
-  ; and they can chose to abort it if doesn't make sense.
+Function FindMaintenanceRegistration
+  StrCpy $R7 ""
+  StrCpy $R6 ""
   StrCpy $0 0
   wix_loop:
     EnumRegKey $1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $0
@@ -257,27 +230,39 @@ Function PageReinstall
     IntOp $0 $0 + 1
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
     ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
-    StrCmp "$R0$R1" "${PRODUCTNAME}${MANUFACTURER}" 0 wix_loop
-    ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
-    ${StrCase} $R1 $R0 "L"
-    ${StrLoc} $R0 $R1 "msiexec" ">"
-    StrCmp $R0 0 0 wix_done
+    StrCmp $R0 "${PRODUCTNAME}" 0 wix_loop
+    StrCmp $R1 "${MANUFACTURER}" 0 wix_loop
+    ; Windows Installer identifies an installed product by the subkey GUID.
+    ; Bind the location check and the uninstall operation to that same product.
+    StrCpy $R6 $1
+    Call MatchMsiProduct
+    StrCmp $MatchesInstallDirectory "1" 0 wix_loop
     StrCpy $R7 "wix"
-    StrCpy $R6 "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1"
-    Goto compare_version
+    Return
   wix_done:
 
-  ; Check if there is an existing installation, if not, abort the reinstall page
-  ReadRegStr $R0 SHCTX "${UNINSTKEY}" ""
-  ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-  ${IfThen} "$R0$R1" == "" ${|} Abort ${|}
+  Call MatchNsisRegistration
+  ${IfThen} $MatchesInstallDirectory == "1" ${|} StrCpy $R7 "nsis" ${|}
+FunctionEnd
 
-  ; Compare this installar version with the existing installation
-  ; and modify the messages presented to the user accordingly
-  compare_version:
+Function MatchMsiProduct
+  Push $0
+  Push $1
+  StrCpy $MatchesInstallDirectory 0
+  ; MsiGetProductInfo accepts a product code and rejects malformed keys.
+  System::Call 'msi::MsiGetProductInfoW(w R6, w "InstallLocation", w .r0, *i ${NSIS_MAX_STRLEN}) i.r1'
+  ${If} $1 == 0
+    StrCpy $RegisteredDirectory $0
+    Call MatchMaintenanceDirectory
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function CompareMaintenanceVersion
   StrCpy $ExistingVersionKind "$(older)"
   ${If} $R7 == "wix"
-    ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
+    ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R6" "DisplayVersion"
   ${Else}
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${EndIf}
@@ -285,6 +270,12 @@ Function PageReinstall
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $R0
   Pop $R0
+FunctionEnd
+
+Function PageReinstall
+  Call FindMaintenanceRegistration
+  ${IfThen} $R7 == "" ${|} Abort ${|}
+  Call CompareMaintenanceVersion
   ; Reinstalling the same version
   ${If} $R0 == 0
     StrCpy $R1 "$(alreadyInstalledLong)"
@@ -325,7 +316,6 @@ Function PageReinstall
 
   ${NSD_CreateRadioButton} 30u 50u -30u 8u $R2
   Pop $R2
-  ${NSD_OnClick} $R2 PageReinstallUpdateSelection
 
   ${NSD_CreateRadioButton} 30u 70u -30u 8u $R3
   Pop $R3
@@ -333,27 +323,11 @@ Function PageReinstall
   !if "${ALLOWDOWNGRADES}" == "false"
     ${IfThen} $R0 == -1 ${|} EnableWindow $R3 0 ${|}
   !endif
-  ${NSD_OnClick} $R3 PageReinstallUpdateSelection
-
-  ; Check the first radio button if this the first time
-  ; we enter this page or if the second button wasn't
-  ; selected the last time we were on this page
-  ${If} $ReinstallPageCheck != 2
-    SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
-  ${Else}
-    SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
-  ${EndIf}
+  ; Back can change the installation and what the second choice means.
+  SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
 
   ${NSD_SetFocus} $R2
   nsDialogs::Show
-FunctionEnd
-Function PageReinstallUpdateSelection
-  ${NSD_GetState} $R2 $R1
-  ${If} $R1 == ${BST_CHECKED}
-    StrCpy $ReinstallPageCheck 1
-  ${Else}
-    StrCpy $ReinstallPageCheck 2
-  ${EndIf}
 FunctionEnd
 Function PageLeaveReinstall
   ${NSD_GetState} $R2 $R1
@@ -368,28 +342,45 @@ Function PageLeaveReinstall
   StrCmp $R1 "1" reinst_done ; Same version? skip uninstalling
 
   reinst_uninstall:
-    HideWindow
-    ClearErrors
-
+    ; Re-read the registration just before maintenance. Always operate on
+    ; the directory chosen by the user, even when it has a filesystem alias.
     ${If} $R7 == "wix"
-      ReadRegStr $R1 HKLM "$R6" "UninstallString"
-      ExecWait '$R1' $0
+      Call MatchMsiProduct
     ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-      ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ; The old uninstaller removes _internal but preserves weights during an upgrade.
-      ${If} $4 != ""
-      ${AndIf} ${FileExists} "$4\_internal\sudachi\system.dic"
-      ${AndIfNot} ${FileExists} "$4\weights\sudachi\legacy.dic"
-        CreateDirectory "$4\weights\sudachi"
-        System::Call 'kernel32::CopyFileW(w "$4\_internal\sudachi\system.dic", w "$4\weights\sudachi\legacy.part", i 0) i .r0'
-        ${If} $0 <> 0
-          Rename "$4\weights\sudachi\legacy.part" "$4\weights\sudachi\legacy.dic"
-        ${EndIf}
-        Delete "$4\weights\sudachi\legacy.part"
-        ClearErrors
+      Call MatchNsisRegistration
+    ${EndIf}
+    ${IfThen} $MatchesInstallDirectory != "1" ${|} Abort "$(unableToUninstall)" ${|}
+    Call CheckInstallProcesses
+    StrCpy $4 "$INSTDIR"
+    ClearErrors
+    ${If} $R7 == "wix"
+      ; Closing the app can take several seconds. MSI resolves the product
+      ; again at execution, so verify its current location after that wait.
+      Call MatchMsiProduct
+      ${IfThen} $MatchesInstallDirectory != 1 ${|} Abort "$(unableToUninstall)" ${|}
+      HideWindow
+      ClearErrors
+      ExecWait '"$SYSDIR\msiexec.exe" /x "$R6"' $0
+    ${Else}
+      ; Run this setup's path-scoped uninstaller. Old uninstallers use an
+      ; image-name kill even when launched with the correct _?= directory.
+      ${IfNot} ${FileExists} "$4\uninstall.exe"
+        Abort "$(unableToUninstall)"
       ${EndIf}
-      ExecWait '$R1 /P _?=$4' $0
+      InitPluginsDir
+      WriteUninstaller "$PLUGINSDIR\vrct-maintenance.exe"
+      IfErrors 0 +2
+        Abort "$(unableToUninstall)"
+      ; Preserve the legacy dictionary before the uninstaller removes _internal.
+      Push "_internal"
+      Call PreserveDictionary
+      ; An upgrade must keep user data. An explicit uninstall can offer
+      ; the usual confirmation and the option to remove it.
+      StrCpy $1 "/P"
+      ${IfThen} $R5 == "2" ${|} StrCpy $1 "" ${|}
+      HideWindow
+      ClearErrors
+      ExecWait '"$PLUGINSDIR\vrct-maintenance.exe" $1 /UILANG=$(AppLocale) _?=$4' $0
     ${EndIf}
 
     BringToFront
@@ -397,7 +388,7 @@ Function PageLeaveReinstall
     ${IfThen} ${Errors} ${|} StrCpy $0 2 ${|} ; ExecWait failed, set fake exit code
 
     ${If} $0 <> 0
-    ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${OrIf} ${FileExists} "$4\${MAINBINARYNAME}.exe"
       ${If} $0 = 1 ; User aborted uninstaller?
         StrCmp $R5 "2" 0 +2 ; Is the existing install the same version?
           Quit ; ...yes, already installed, we are done
@@ -405,23 +396,216 @@ Function PageLeaveReinstall
       ${EndIf}
       MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
       Abort
-    ${Else}
-      StrCpy $0 $R1 1
-      ${IfThen} $0 == '"' ${|} StrCpy $R1 $R1 -1 1 ${|} ; Strip quotes from UninstallString
-      Delete $R1
-      RMDir $INSTDIR
+    ${ElseIf} $R5 == "2"
+      ; The parent kept the directory open while the child uninstalled it.
+      Call ReleaseInstallDirectory
+      RMDir "$4"
+      SetErrorLevel 0
+      Quit ; The user selected Uninstall, not Reinstall.
     ${EndIf}
   reinst_done:
 FunctionEnd
 
-; 5. Choose install directoy page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_DIRECTORY
+Function PreserveDictionary
+  Pop $2
+  StrCpy $0 "$INSTDIR\$2\sudachi\system.dic"
+  ${If} ${FileExists} "$0"
+  ${AndIfNot} ${FileExists} "$INSTDIR\weights\sudachi\legacy.dic"
+    ClearErrors
+    CreateDirectory "$INSTDIR\weights\sudachi"
+    IfErrors dictionary_failed
+    ; A backup on the same volume can be moved without a second full copy.
+    ; Keep the active dictionary in place until maintenance has succeeded.
+    ${If} $2 == "_internal.old"
+      Rename "$0" "$INSTDIR\weights\sudachi\legacy.dic"
+      IfErrors 0 dictionary_done
+      ClearErrors
+    ${EndIf}
+    GetTempFileName $1 "$INSTDIR\weights\sudachi"
+    IfErrors dictionary_failed
+    System::Call 'kernel32::CopyFileW(w r0, w r1, i 0) i.r0'
+    StrCmp $0 0 dictionary_temp_failed
+    Rename "$1" "$INSTDIR\weights\sudachi\legacy.dic"
+    IfErrors dictionary_temp_failed
+  ${EndIf}
+  dictionary_done:
+  Return
+  dictionary_temp_failed:
+    Delete "$1"
+  dictionary_failed:
+    Abort "Could not preserve the existing Sudachi dictionary."
+FunctionEnd
 
-; 6. Start menu shortcut page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-Var AppStartMenuFolder
-!insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
+; Get the normalized path of an existing directory, including through a
+; junction or a short name. Preserve the caller's WiX enumeration registers.
+!macro MaintenanceDirectoryFunctions prefix
+Function ${prefix}FinalDirectoryPath
+  Exch $0
+  Push $1
+  Push $2
+  StrCpy $1 $0 1
+  StrCpy $2 $0 1 -1
+  ${If} $1 == '"'
+  ${AndIf} $2 == '"'
+    StrCpy $0 $0 -1 1
+  ${EndIf}
+  ; Relative registry values must never resolve against the setup's cwd.
+  StrCpy $1 $0 2
+  StrCpy $2 $0 2 1
+  ${If} $1 != "\\"
+  ${AndIf} $2 != ":\"
+    StrCpy $0 ""
+  ${EndIf}
+  ; An MSI directory property commonly includes a trailing separator.
+  StrCpy $1 $0 1 -1
+  StrLen $2 $0
+  ${If} $1 == "\"
+  ${AndIf} $2 > 3
+    StrCpy $0 $0 -1
+  ${EndIf}
+  System::Call 'kernel32::CreateFileW(w r0, i 0, i 7, p 0, i 3, i 0x02000000, p 0) p.r1'
+  StrCpy $0 ""
+  ${If} $1 P<> -1
+    System::Call 'kernel32::GetFinalPathNameByHandleW(p r1, w .r0, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+    ${If} $2 == 0
+    ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+      StrCpy $0 ""
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+Function ${prefix}MatchMaintenanceDirectory
+  Push $0
+  Push $1
+  Push $RegisteredDirectory
+  Call ${prefix}FinalDirectoryPath
+  Pop $0
+  StrCpy $MatchesInstallDirectory "0"
+  ${If} $0 != ""
+    Push $INSTDIR
+    Call ${prefix}FinalDirectoryPath
+    Pop $1
+    ; NSIS StrCmpS uses linguistic comparison (e.g. NFC and NFD compare equal).
+    System::Call 'kernel32::CompareStringOrdinal(w r0, i -1, w r1, i -1, i 0) i.r1'
+    StrCmp $1 2 0 +2 ; CSTR_EQUAL
+      StrCpy $MatchesInstallDirectory "1"
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function ${prefix}MatchNsisRegistration
+  Push $0
+  Push $1
+  ReadRegStr $RegisteredDirectory SHCTX "${MANUPRODUCTKEY}" ""
+  Call ${prefix}MatchMaintenanceDirectory
+  ${If} $MatchesInstallDirectory == 1
+    ; Older installers omit InstallLocation, but always register uninstall.exe.
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $1 $0 1 -1
+      ${IfThen} $1 == '"' ${|} StrCpy $0 $0 -1 1 ${|}
+    ${EndIf}
+    ${GetFileName} "$0" $1
+    System::Call 'kernel32::CompareStringOrdinal(w r1, i -1, w "uninstall.exe", i -1, i 1) i.r1'
+    StrCpy $MatchesInstallDirectory 0
+    ${If} $1 == 2
+      ${GetParent} "$0" $RegisteredDirectory
+      Call ${prefix}MatchMaintenanceDirectory
+    ${EndIf}
+    ${If} $MatchesInstallDirectory == 1
+      ReadRegStr $RegisteredDirectory SHCTX "${UNINSTKEY}" "InstallLocation"
+      ${IfThen} $RegisteredDirectory != "" ${|} Call ${prefix}MatchMaintenanceDirectory ${|}
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function ${prefix}ReleaseInstallDirectory
+  ${If} $InstallDirectoryHandle != ""
+    System::Call 'kernel32::CloseHandle(p $InstallDirectoryHandle)'
+    StrCpy $InstallDirectoryHandle ""
+  ${EndIf}
+  ${If} $CreatedInstallDirectory != ""
+    RMDir "$CreatedInstallDirectory" ; only an empty, newly selected folder
+    StrCpy $CreatedInstallDirectory ""
+  ${EndIf}
+FunctionEnd
+
+Function ${prefix}PinInstallDirectory
+  Call ${prefix}ReleaseInstallDirectory
+  StrCpy $SelectedInstallPath $INSTDIR
+  StrCpy $3 0
+  !if "${prefix}" == ""
+    ${IfNot} ${FileExists} "$INSTDIR\."
+      ${GetParent} "$INSTDIR" $0
+      CreateDirectory "$0"
+      System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR", p 0) i.r3'
+    ${EndIf}
+  !endif
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r1'
+  ${IfThen} $1 == -1 ${|} Abort "Could not inspect the selected VRCT directory." ${|}
+  IntOp $1 $1 & 0x10
+  ${IfThen} $1 == 0 ${|} Abort "The selected VRCT path is not a directory." ${|}
+  ; Open the directory once, following junctions. Denying delete sharing
+  ; keeps its physical name bound to this directory throughout maintenance.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR", i 0, i 3, p 0, i 3, i 0x02000000, p 0) p.r0'
+  ${IfThen} $0 P= -1 ${|} Abort "Could not open the selected VRCT directory." ${|}
+  StrCpy $InstallDirectoryHandle $0
+  System::Call 'kernel32::GetFinalPathNameByHandleW(p r0, w .r1, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+    Abort "Could not resolve the selected VRCT directory."
+  ${EndIf}
+  ; NSIS, PowerShell and the shell links expect normal DOS or UNC paths.
+  StrCpy $0 $1 8
+  ${If} $0 == "\\?\UNC\"
+    StrCpy $0 $1 "" 8
+    StrCpy $INSTDIR "\\$0"
+  ${Else}
+    StrCpy $INSTDIR $1 "" 4
+  ${EndIf}
+  ${IfThen} $3 != 0 ${|} StrCpy $CreatedInstallDirectory $INSTDIR ${|}
+FunctionEnd
+
+Function ${prefix}CheckSelectedDirectory
+  Push $0
+  Push $1
+  Push $2
+  System::Call 'kernel32::GetFinalPathNameByHandleW(p $InstallDirectoryHandle, w .r0, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+    Goto selected_directory_changed
+  ${EndIf}
+  Push $SelectedInstallPath
+  Call ${prefix}FinalDirectoryPath
+  Pop $1
+  System::Call 'kernel32::CompareStringOrdinal(w r0, i -1, w r1, i -1, i 0) i.r2'
+  StrCmp $2 2 0 selected_directory_changed
+  Push $INSTDIR
+  Call ${prefix}FinalDirectoryPath
+  Pop $1
+  System::Call 'kernel32::CompareStringOrdinal(w r0, i -1, w r1, i -1, i 0) i.r2'
+  StrCmp $2 2 0 selected_directory_changed
+  Pop $2
+  Pop $1
+  Pop $0
+  Return
+  selected_directory_changed:
+  Pop $2
+  Pop $1
+  Pop $0
+  Abort "The selected VRCT directory has changed."
+FunctionEnd
+!macroend
+!insertmacro MaintenanceDirectoryFunctions ""
+!insertmacro MaintenanceDirectoryFunctions "un."
 
 ; 7. Installation page
 !insertmacro MUI_PAGE_INSTFILES
@@ -444,6 +628,7 @@ Var AppStartMenuFolder
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
+  Call CheckSelectedDirectory
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 
@@ -468,6 +653,7 @@ FunctionEnd
 Function un.ConfirmLeave
     SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
 FunctionEnd
+!define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM
 
 ; 2. Uninstalling Page
@@ -482,31 +668,7 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
-; Leave callback of the language page (4-1). Defined here because ${LANG_*}
-; only exist after MUI_LANGUAGE, which must come after the pages.
-Function PageLeaveChooseLanguage
-    ; When the user picks a language here, apply it to the rest of the
-    ; installer chrome too (Back/Next/Cancel etc.) by switching $LANGUAGE.
-    ; Pages already rendered before this one stay in their prior language;
-    ; subsequent MUI pages pick up the new $LANGUAGE at render time.
-    ${NSD_GetText} $DropListLanguages $0
-    ${If} "English" == $0
-        StrCpy $SelectedLangage "en"
-        StrCpy $LANGUAGE ${LANG_ENGLISH}
-    ${ElseIf} "日本語" == $0
-        StrCpy $SelectedLangage "ja"
-        StrCpy $LANGUAGE ${LANG_JAPANESE}
-    ${ElseIf} "한국어" == $0
-        StrCpy $SelectedLangage "ko"
-        StrCpy $LANGUAGE ${LANG_KOREAN}
-    ${ElseIf} "繁體中文" == $0
-        StrCpy $SelectedLangage "zh-Hant"
-        StrCpy $LANGUAGE ${LANG_TRADCHINESE}
-    ${ElseIf} "简体中文" == $0
-        StrCpy $SelectedLangage "zh-Hans"
-        StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
-    ${EndIf}
-FunctionEnd
+!include "..\..\..\..\nsis\ui-language.nsh"
 
 !macro SetContext
   !if "${INSTALLMODE}" == "currentUser"
@@ -526,7 +688,6 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-Var PassiveMode
 Var TargetVersion
 Var SelectedChannel
 Function .onInit
@@ -569,30 +730,8 @@ Function .onInit
   IfErrors +2 0
     StrCpy $SelectedChannel $0
 
-  ; Preselect the UI language when launched from within the app (e.g.
-  ; "/UILANG=ja" from the in-app updater). Both the installer chrome
-  ; (via MUI_LANGDLL_REGISTRY_VALUENAME) and the initial value of the
-  ; custom PageChooseLanguage default to it. The page is still shown so
-  ; the user can change their mind before installing.
-  ${GetOptions} $CMDLINE "/UILANG=" $UILang
-  ClearErrors
-  ${If} $UILang == "en"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1033"
-  ${ElseIf} $UILang == "ja"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1041"
-  ${ElseIf} $UILang == "ko"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1042"
-  ${ElseIf} $UILang == "zh-Hant"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "1028"
-  ${ElseIf} $UILang == "zh-Hans"
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" "2052"
-  ${EndIf}
-
-  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
-  !endif
-
   !insertmacro SetContext
+  Call SelectInstallerLanguage
 
   ${If} $INSTDIR == ""
     ; Set default install location
@@ -619,13 +758,22 @@ Function .onInit
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
   !endif
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode == 1
+    Call PinInstallDirectory
+  ${EndIf}
 FunctionEnd
 
 
 Section EarlyChecks
-  ; Abort silent installer if downgrades is disabled
+  ; Unattended installs do not offer the maintenance page's uninstall choice.
   !if "${ALLOWDOWNGRADES}" == "false"
-  IfSilent 0 silent_downgrades_done
+  ${IfNot} ${Silent}
+    StrCmp $PassiveMode 1 0 silent_downgrades_done
+  ${EndIf}
+    Call FindMaintenanceRegistration
+    StrCmp $R7 "" silent_downgrades_done
+    Call CompareMaintenanceVersion
     ; If downgrading
     ${If} $R0 == -1
       System::Call 'kernel32::AttachConsole(i -1)i.r0'
@@ -731,44 +879,42 @@ Section WebView2
   webview2_done:
 SectionEnd
 
-!macro CheckIfAppIsRunning
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
-  !else
-    nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-      IfSilent kill 0
-      ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK kill IDCANCEL cancel ${|}
-      kill:
-        !if "${INSTALLMODE}" == "currentUser"
-          nsis_tauri_utils::KillProcessCurrentUser "${MAINBINARYNAME}.exe"
-        !else
-          nsis_tauri_utils::KillProcess "${MAINBINARYNAME}.exe"
-        !endif
-        Pop $R0
-        Sleep 500
-        ${If} $R0 = 0
-          Goto app_check_done
-        ${Else}
-          IfSilent silent ui
-          silent:
-            System::Call 'kernel32::AttachConsole(i -1)i.r0'
-            ${If} $0 != 0
-              System::Call 'kernel32::GetStdHandle(i -11)i.r0'
-              System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
-              FileWrite $0 "$(appRunning)$\n"
-            ${EndIf}
-            Abort
-          ui:
-            Abort "$(failedToKillApp)"
-        ${EndIf}
-      cancel:
-        Abort "$(appRunning)"
+!macro RunTargetProcess mode options
+  ; A 32-bit PowerShell cannot read MainModule of a 64-bit VRCT.
+  StrCpy $R0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $R0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
-  app_check_done:
+  StrCpy $R1 ""
+  ${IfThen} $DeleteAppDataCheckboxState == 1 ${|} StrCpy $R1 "-RemoveAppData" ${|}
+  nsExec::ExecToLog '"$R0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\vrct-target-process.ps1" -Mode ${mode} -ExecutablePath "$INSTDIR\${MAINBINARYNAME}.exe" -SidecarPath "$INSTDIR\VRCT-sidecar.exe" ${options} $R1'
+  Pop $R0
 !macroend
+
+!macro CheckIfAppIsRunning options prefix
+  Call ${prefix}CheckSelectedDirectory
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\vrct-target-process.ps1" "..\..\..\..\nsis\target-process.ps1"
+  !insertmacro RunTargetProcess Check "${options}"
+  ${If} $R0 == 2
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode != 1
+      MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK +2
+      Abort "$(appRunning)"
+    ${EndIf}
+    Call ${prefix}CheckSelectedDirectory
+    !insertmacro RunTargetProcess Close "${options}"
+  ${EndIf}
+  ${If} $R0 != 0
+    DetailPrint "$(failedToKillApp)"
+    Abort "$(failedToKillApp)"
+  ${EndIf}
+  Call ${prefix}CheckSelectedDirectory
+!macroend
+
+Function CheckInstallProcesses
+  !insertmacro CheckIfAppIsRunning "-PreserveDictionary" ""
+FunctionEnd
 
 ; In: $R0 = the Windows "ProxyServer" setting. Out: $R0 = the proxy for HTTPS,
 ; or "" when there is none. The setting is either "host:port" for every
@@ -808,10 +954,12 @@ Section Install
   ${If} ${FileExists} "$INSTDIR\uninstall.exe"
   ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\config.json"
+  ${OrIf} ${FileExists} "$INSTDIR\_internal\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\_internal.old\*.*"
     StrCpy $existing_install "1"
   ${EndIf}
 
-  !insertmacro CheckIfAppIsRunning
+  Call CheckInstallProcesses
 
   !addplugindir "..\..\..\..\nsis\plugins\x86-unicode"
   ; 指定のURLからファイルをダウンロード
@@ -840,6 +988,7 @@ Section Install
   Var /GLOBAL cmder_version
   Var /GLOBAL file_name
   Var /GLOBAL dl_retries
+  Var /GLOBAL runtime_prepared
   Var /GLOBAL dl_transfer_id
   Var /GLOBAL dl_tick
   Var /GLOBAL dl_percent
@@ -861,6 +1010,7 @@ Section Install
   Var /GLOBAL package_hash_available
   Var /GLOBAL expected_package_hash
   Var /GLOBAL actual_package_hash
+  Call InheritInstalledEdition
   ${If} $SelectedEdition == "gpu"
     StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_GPU}"
     StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_GPU}
@@ -876,10 +1026,10 @@ Section Install
   ${EndIf}
 
   ; --- Pre-flight: refuse to start if either target volume is too small ---
-  ; $TEMP holds the download, $INSTDIR holds the extracted app. When they are
+  ; Each setup's $PLUGINSDIR holds its own download. When it and $INSTDIR are
   ; on the same volume the archive and the extracted tree must fit together.
   ; DriveSpace returns "" on failure -> treat as "unknown" and don't block.
-  ${GetRoot} "$TEMP" $R0
+  ${GetRoot} "$PLUGINSDIR" $R0
   ${GetRoot} "$INSTDIR" $R1
   ${DriveSpace} "$R0\" "/D=F /S=M" $R2
   ${DriveSpace} "$R1\" "/D=F /S=M" $R3
@@ -966,7 +1116,7 @@ Section Install
   ; before the large archive so a package can be rejected before extraction.
   ; A missing sidecar is treated as a legacy release for backward-compatible
   ; rollback support; other sidecar download failures are fatal.
-  StrCpy $package_hash_path "$TEMP\$file_name.sha256"
+  StrCpy $package_hash_path "$PLUGINSDIR\$file_name.sha256"
   Delete "$package_hash_path"
   StrCpy $package_hash_available "0"
   DetailPrint "Downloading package checksum..."
@@ -1063,7 +1213,7 @@ Section Install
   ; single stream (1x archive) which the pre-flight check above already sized.
   StrCpy $dl_parallel "0"
   ${If} $dl_total != "0"
-    ${GetRoot} "$TEMP" $R0
+    ${GetRoot} "$PLUGINSDIR" $R0
     ${DriveSpace} "$R0\" "/D=F /S=M" $R1
     System::Int64Op $dl_total / 524288      ; = 2 * archive size in MiB
     Pop $R2
@@ -1080,26 +1230,19 @@ Section Install
   ; multi-GB files), which only surfaces when the unpack fails. So on ANY
   ; failure (download error, or an unpack that yields no ${MAINBINARYNAME}.exe)
   ; we wipe the archive and pull a completely fresh copy.
-  ; The app's own files in _internal are replaced as a whole, so files of the
-  ; installed version (a different backend's, for one) do not stay mixed with
-  ; the new ones. Kept aside until the new package unpacks, put back if it does not.
-  RmDir /r "$INSTDIR\_internal.old"
-  ${If} ${FileExists} "$INSTDIR\_internal\*.*"
-    Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
-  ${EndIf}
-
+  StrCpy $runtime_prepared 0
   StrCpy $dl_retries 0
   install_attempt:
-    Delete "$TEMP\$file_name"
-    Delete "$TEMP\$file_name.p0"
-    Delete "$TEMP\$file_name.p1"
-    Delete "$TEMP\$file_name.p2"
-    Delete "$TEMP\$file_name.p3"
+    Delete "$PLUGINSDIR\$file_name"
+    Delete "$PLUGINSDIR\$file_name.p0"
+    Delete "$PLUGINSDIR\$file_name.p1"
+    Delete "$PLUGINSDIR\$file_name.p2"
+    Delete "$PLUGINSDIR\$file_name.p3"
 
     ${If} $dl_parallel != "1"
       ; -------- Single connection (size unknown, tight disk, or retry) --------
       DetailPrint "Downloading $file_name..."
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name" /INSIST /RESUME /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name" /INSIST /RESUME /BACKGROUND /END
       Pop $dl_transfer_id
       StrCpy $dl_tick 0
       StrCpy $R4 0
@@ -1148,21 +1291,21 @@ Section Install
       Pop $R0
       System::Int64Op $R0 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p0" /HEADER "Range: bytes=0-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p0" /HEADER "Range: bytes=0-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id0
       System::Int64Op $R0 * 2
       Pop $R2
       System::Int64Op $R2 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p1" /HEADER "Range: bytes=$R0-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p1" /HEADER "Range: bytes=$R0-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id1
       System::Int64Op $R0 * 3
       Pop $R3
       System::Int64Op $R3 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p2" /HEADER "Range: bytes=$R2-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p2" /HEADER "Range: bytes=$R2-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id2
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p3" /HEADER "Range: bytes=$R3-" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p3" /HEADER "Range: bytes=$R3-" /INSIST /BACKGROUND /END
       Pop $dl_id3
 
       StrCpy $dl_tick 0
@@ -1235,16 +1378,16 @@ Section Install
         Goto par_failed
       ${EndIf}
       DetailPrint "Combining parts..."
-      nsExec::ExecToLog 'cmd /c copy /b "$TEMP\$file_name.p0"+"$TEMP\$file_name.p1"+"$TEMP\$file_name.p2"+"$TEMP\$file_name.p3" "$TEMP\$file_name"'
+      nsExec::ExecToLog 'cmd /c copy /b "$PLUGINSDIR\$file_name.p0"+"$PLUGINSDIR\$file_name.p1"+"$PLUGINSDIR\$file_name.p2"+"$PLUGINSDIR\$file_name.p3" "$PLUGINSDIR\$file_name"'
       Pop $0
       ${If} $0 != 0
         DetailPrint "Could not combine downloaded parts (exit $0)"
         Goto par_failed
       ${EndIf}
-      Delete "$TEMP\$file_name.p0"
-      Delete "$TEMP\$file_name.p1"
-      Delete "$TEMP\$file_name.p2"
-      Delete "$TEMP\$file_name.p3"
+      Delete "$PLUGINSDIR\$file_name.p0"
+      Delete "$PLUGINSDIR\$file_name.p1"
+      Delete "$PLUGINSDIR\$file_name.p2"
+      Delete "$PLUGINSDIR\$file_name.p3"
       Goto par_ok
     par_failed:
       ; A parallel part failed (often disk-write pressure from 4 concurrent
@@ -1256,11 +1399,11 @@ Section Install
     ${EndIf}
 
     ${If} $package_hash_available == "1"
-      NScurl::sha256 -file "$TEMP\$file_name"
+      NScurl::sha256 -file "$PLUGINSDIR\$file_name"
       Pop $actual_package_hash
       ${If} $actual_package_hash != $expected_package_hash
         DetailPrint "Package SHA-256 mismatch"
-        Delete "$TEMP\$file_name"
+        Delete "$PLUGINSDIR\$file_name"
         Delete "$package_hash_path"
         MessageBox MB_OK|MB_ICONSTOP "The downloaded package failed SHA-256 verification. Installation was aborted." /SD IDOK
         Abort
@@ -1269,6 +1412,26 @@ Section Install
     ${EndIf}
     Delete "$package_hash_path"
 
+    ; The app can restart during a download. Recheck before each unpack and
+    ; keep the original runtime until the package is ready to extract.
+    Call CheckInstallProcesses
+    ${If} $runtime_prepared == 0
+      ${If} ${FileExists} "$INSTDIR\_internal\*.*"
+        ${IfNot} ${FileExists} "$INSTDIR\_internal\sudachi\system.dic"
+          Push "_internal.old"
+          Call PreserveDictionary
+        ${EndIf}
+        RmDir /r "$INSTDIR\_internal.old"
+        ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
+          Abort "Could not remove the previous runtime backup."
+        ${EndIf}
+        ClearErrors
+        Rename "$INSTDIR\_internal" "$INSTDIR\_internal.old"
+        IfErrors 0 +2
+          Abort "Could not move the installed runtime."
+      ${EndIf}
+      StrCpy $runtime_prepared 1
+    ${EndIf}
     DetailPrint "Extracting $file_name ..."
     ; NSIS unzip plugins (nsisunz, and Nsis7z regardless of its embedded 7-Zip
     ; version) use 32-bit file I/O in their glue code and silently fail on
@@ -1280,7 +1443,7 @@ Section Install
     ; "Extracting ..." until done.
     SetOutPath $INSTDIR
     ${DisableX64FSRedirection}
-    nsExec::ExecToLog '"$SYSDIR\tar.exe" -xvf "$TEMP\$file_name" -C "$INSTDIR"'
+    nsExec::ExecToLog '"$SYSDIR\tar.exe" -xvf "$PLUGINSDIR\$file_name" -C "$INSTDIR"'
     Pop $0
     ${EnableX64FSRedirection}
     ${If} $0 == 0
@@ -1297,18 +1460,36 @@ Section Install
     ${EndIf}
     ; Keep the last (bad) archive instead of deleting it, so the failure can
     ; be diagnosed from %TEMP%.
-    Delete "$TEMP\$file_name.bad"
-    Rename "$TEMP\$file_name" "$TEMP\$file_name.bad"
-    DetailPrint "Giving up after 3 attempts; kept archive at $TEMP\$file_name.bad"
-    ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
-      RmDir /r "$INSTDIR\_internal"
-      Rename "$INSTDIR\_internal.old" "$INSTDIR\_internal"
+    Var /GLOBAL archive_diagnostic
+    StrCpy $archive_diagnostic ""
+    ${If} ${FileExists} "$PLUGINSDIR\$file_name"
+      ClearErrors
+      GetTempFileName $0 "$TEMP"
+      ${IfNot} ${Errors}
+        System::Call 'kernel32::MoveFileExW(w "$PLUGINSDIR\$file_name", w r0, i 1) i.r1'
+        ${If} $1 != 0
+          StrCpy $archive_diagnostic "$\r$\n$\r$\nThe last download was kept for troubleshooting at:$\r$\n$0"
+          DetailPrint "Giving up after 3 attempts; kept archive at $0"
+        ${Else}
+          Delete "$0"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $runtime_prepared == 1
+      Call CheckInstallProcesses
+      ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
+        RmDir /r "$INSTDIR\_internal"
+        Rename "$INSTDIR\_internal.old" "$INSTDIR\_internal"
+      ${EndIf}
     ${EndIf}
     Call CleanupFailedInstall
-    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack $file_name after 3 attempts.$\r$\n$\r$\nYour connection may be unstable or the disk may be full. The last download was kept for troubleshooting at:$\r$\n$TEMP\$file_name.bad$\r$\n$\r$\nPlease try again later." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack $file_name after 3 attempts.$\r$\n$\r$\nYour connection may be unstable or the disk may be full.$archive_diagnostic$\r$\n$\r$\nPlease try again later." /SD IDOK
     Abort
 
   install_ready:
+  ; Extraction can take minutes. Check both trees again before replacing
+  ; the bundled DLLs or removing the old runtime.
+  Call CheckInstallProcesses
   ; Tauri provides the redistributable x64 CRT as top-level bundle resources.
   ; The downloaded archive supplies the app-specific files under _internal.
   SetOutPath "$INSTDIR"
@@ -1325,21 +1506,62 @@ Section Install
     {{/unless}}
   {{/each}}
   ; The archive is no longer needed once it is unpacked; reclaim the space.
-  Delete "$TEMP\$file_name"
+  Delete "$PLUGINSDIR\$file_name"
   ; Preserve the candidate until the sidecar verifies its pinned hash and opens it.
   ${IfNot} ${FileExists} "$INSTDIR\_internal\sudachi\system.dic"
-  ${AndIf} ${FileExists} "$INSTDIR\_internal.old\sudachi\system.dic"
-  ${AndIfNot} ${FileExists} "$INSTDIR\weights\sudachi\legacy.dic"
-    CreateDirectory "$INSTDIR\weights\sudachi"
-    Rename "$INSTDIR\_internal.old\sudachi\system.dic" "$INSTDIR\weights\sudachi\legacy.dic"
+    Push "_internal.old"
+    Call PreserveDictionary
   ${EndIf}
   RmDir /r "$INSTDIR\_internal.old"
 
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Save $INSTDIR in registry for future installations
+  Call WriteInstallerLanguage
+  Call RegisterInstallation
+
+  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+    Call CreateStartMenuShortcut
+  !insertmacro MUI_STARTMENU_WRITE_END
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode == 1
+    Call CreateDesktopShortcut
+  ${EndIf}
+  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
+SectionEnd
+
+Function RegisterInstallation
+  ; Serialize the ownership test and the writes, including the first two
+  ; setups racing to claim the single Add/Remove Programs entry.
+  ReadEnvStr $0 USERDOMAIN
+  ReadEnvStr $1 USERNAME
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\${BUNDLEID}.NSIS.registration.$0.$1") p.r3'
+  ${IfThen} $3 P= 0 ${|} Return ${|}
+  System::Call 'kernel32::WaitForSingleObject(p r3, i -1) i.r0'
+  ${If} $0 == 0
+  ${OrIf} $0 == 128 ; abandoned by an interrupted setup
+    Push $3
+    Call WriteOwnedRegistration
+    Pop $3
+    System::Call 'kernel32::ReleaseMutex(p r3)'
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r3)'
+FunctionEnd
+
+Function WriteOwnedRegistration
+  ; Older uninstallers can leave the manufacturer default behind after
+  ; removing the Add/Remove Programs entry. It alone has no registered owner.
+  ClearErrors
+  EnumRegValue $0 SHCTX "${UNINSTKEY}" 0
+  ${IfNot} ${Errors}
+    Call MatchNsisRegistration
+    ${IfThen} $MatchesInstallDirectory != 1 ${|} Return ${|}
+  ${EndIf}
+
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+  ${If} $WriteUiLanguage == 1
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
+  ${EndIf}
 
   !if "${INSTALLMODE}" == "both"
     ; Save install mode to be selected by default for the next installation such as updating
@@ -1361,38 +1583,21 @@ Section Install
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" "${ESTIMATEDSIZE}"
 
-  ; Create start menu shortcut (GUI)
-  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
-    Call CreateStartMenuShortcut
-  !insertmacro MUI_STARTMENU_WRITE_END
-
-  ; Create shortcuts for silent and passive installers, which
-  ; can be disabled by passing `/NS` flag
-  ; GUI installer has buttons for users to control creating them
-  IfSilent check_ns_flag 0
-  ${IfThen} $PassiveMode == 1 ${|} Goto check_ns_flag ${|}
-  Goto shortcuts_done
-  check_ns_flag:
-    ${GetOptions} $CMDLINE "/NS" $R0
-    IfErrors 0 shortcuts_done
-      Call CreateDesktopShortcut
-      Call CreateStartMenuShortcut
-  shortcuts_done:
-
-  ; Auto close this page for passive mode
-  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
-SectionEnd
+FunctionEnd
 
 Function CleanupFailedInstall
-  ; Keep the .bad archive for diagnostics, but remove temporary fragments and
+  ; Keep the saved archive for diagnostics, but remove temporary fragments and
   ; the checksum sidecar regardless of whether this was a new install or an
   ; update.
-  Delete "$TEMP\$file_name"
-  Delete "$TEMP\$file_name.p0"
-  Delete "$TEMP\$file_name.p1"
-  Delete "$TEMP\$file_name.p2"
-  Delete "$TEMP\$file_name.p3"
+  Delete "$PLUGINSDIR\$file_name"
+  Delete "$PLUGINSDIR\$file_name.p0"
+  Delete "$PLUGINSDIR\$file_name.p1"
+  Delete "$PLUGINSDIR\$file_name.p2"
+  Delete "$PLUGINSDIR\$file_name.p3"
   Delete "$package_hash_path"
+
+  ; Download-only failures have not modified the destination.
+  ${IfThen} $runtime_prepared != 1 ${|} Return ${|}
 
   ; Updating in place can leave a mixture of old and new files after a failed
   ; extraction.  Without a staging directory or rollback manifest, preserving
@@ -1428,31 +1633,43 @@ Function .onInstSuccess
     ${GetOptions} $CMDLINE "/R" $R0
     IfErrors run_done 0
       ${GetOptions} $CMDLINE "/ARGS" $R0
+      Call CheckSelectedDirectory
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
   run_done:
+FunctionEnd
 
-  ; インストーラで選んだ UI 言語を config.json に直接書き込まない。
-  ; config.json はバックエンド側が UTF-8 (BOM無し、ensure_ascii=False) で書くため
-  ; 日本語等の非ASCII文字を含み得るが、NSIS の nsJSON プラグインでこれを
-  ; 読み込むと実機で確実にパース失敗することを診断ログで確認した
-  ; (2026-08-21)。そのため NSIS 側では JSON を一切パースせず、選択言語
-  ; コード (常に ASCII: en/ja/ko/zh-Hant/zh-Hans) だけを書いた単純なテキスト
-  ; マーカーファイルを置く。実際の config.json への反映は起動時にバックエンド側
-  ; (config.rs) が行う — 既に動作実績のある json 読み書き
-  ; パスをそのまま使えるため、エンコーディング起因の失敗が起こらない。
-  FileOpen $0 "$INSTDIR\installer_language.txt" w
-  FileWrite $0 "$SelectedLangage"
-  FileClose $0
+Function .onGUIEnd
+  Call ReleaseInstallDirectory
+FunctionEnd
+Function .onInstFailed
+  Call ReleaseInstallDirectory
 FunctionEnd
 
 Function un.onInit
   !insertmacro SetContext
+  ${GetOptions} $CMDLINE "/P" $PassiveMode
+  IfErrors +2 0
+    StrCpy $PassiveMode 1
 
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_UNINIT
   !endif
+  Call un.PinInstallDirectory
 
-  !insertmacro MUI_UNGETLANGUAGE
+  ; Maintenance starts before setup saves its new language in the registry.
+  !insertmacro ReadUiLanguageOption
+  ${If} $0 == ""
+    ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    ${If} $0 != ""
+      StrCpy $LANGUAGE $0
+    ${ElseIf} $PassiveMode != 1
+      !insertmacro MUI_UNGETLANGUAGE
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function un.SkipIfPassive
+  ${IfThen} $PassiveMode == 1 ${|} Abort ${|}
 FunctionEnd
 
 !macro DeleteAppUserModelId
@@ -1484,8 +1701,58 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+!macro ShortcutTargetFunction prefix
+Function ${prefix}MatchShortcutTarget
+  Exch $0
+  StrCpy $MatchesInstallDirectory 0
+  ; The desktop and Start Menu links can belong to different installations
+  ; (for example, when a later setup creates just the Start Menu link).
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r1 ""
+  ${If} $1 P<> 0
+    ${IUnknown::QueryInterface} $1 '("${IID_IPersistFile}",.r2)'
+    ${If} $2 P<> 0
+      ${IPersistFile::Load} $2 '(r0,${STGM_READ}).r3'
+      ${If} $3 == 0
+        ${IShellLink::GetPath} $1 '(.r4,${NSIS_MAX_STRLEN},0,0).r3'
+      ${EndIf}
+      ${IUnknown::Release} $2 ""
+      ${If} $3 == 0
+        ${GetFileName} "$4" $3
+        System::Call 'kernel32::CompareStringOrdinal(w r3, i -1, w "${MAINBINARYNAME}.exe", i -1, i 0) i.r3'
+        ${If} $3 == 2
+          ${GetParent} "$4" $RegisteredDirectory
+          Call ${prefix}MatchMaintenanceDirectory
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${IUnknown::Release} $1 ""
+  ${EndIf}
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro ShortcutTargetFunction ""
+!insertmacro ShortcutTargetFunction "un."
+
+Function un.RemoveOwnedShortcut
+  Pop $4
+  Push $4
+  Push $4
+  Call un.MatchShortcutTarget
+  Pop $4
+  ${If} $MatchesInstallDirectory == 1
+    !insertmacro UnpinShortcut "$4"
+    Delete "$4"
+  ${EndIf}
+FunctionEnd
+
 Section Uninstall
-  !insertmacro CheckIfAppIsRunning
+  !insertmacro CheckIfAppIsRunning "" "un."
+
+  !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
+  Push "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
+  Call un.RemoveOwnedShortcut
+  Push "$DESKTOP\${MAINBINARYNAME}.lnk"
+  Call un.RemoveOwnedShortcut
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -1536,47 +1803,50 @@ Section Uninstall
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"
   {{/each}}
+  ; Another installation can own the shared shell and uninstall registration.
+  ; Compare while the selected directory still exists.
+  Call un.MatchNsisRegistration
+  ${If} $MatchesInstallDirectory == 1
+    !insertmacro DeleteAppUserModelId
+    RMDir "$SMPROGRAMS\$AppStartMenuFolder"
+    DeleteRegKey SHCTX "${UNINSTKEY}"
+    DeleteRegValue SHCTX "${MANUPRODUCTKEY}" ""
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    ${If} $DeleteAppDataCheckboxState == 1
+      SetShellVarContext current
+      RmDir /r "$APPDATA\${BUNDLEID}"
+      RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    ${EndIf}
+  ${EndIf}
+  Call un.ReleaseInstallDirectory
   RMDir "$INSTDIR"
 
-  !insertmacro DeleteAppUserModelId
-  !insertmacro UnpinShortcut "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
-  !insertmacro UnpinShortcut "$DESKTOP\${MAINBINARYNAME}.lnk"
-
-  ; Remove start menu shortcut
-  !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
-  Delete "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
-  RMDir "$SMPROGRAMS\$AppStartMenuFolder"
-
-  ; Remove desktop shortcuts
-  Delete "$DESKTOP\${MAINBINARYNAME}.lnk"
-
-  ; Remove registry information for add/remove programs
-  !if "${INSTALLMODE}" == "both"
-    DeleteRegKey SHCTX "${UNINSTKEY}"
-  !else if "${INSTALLMODE}" == "perMachine"
-    DeleteRegKey HKLM "${UNINSTKEY}"
-  !else
-    DeleteRegKey HKCU "${UNINSTKEY}"
-  !endif
-
-  DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
-
-  ; Delete app data
-  ${If} $DeleteAppDataCheckboxState == 1
-    SetShellVarContext current
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
-  ${EndIf}
-
-  ${GetOptions} $CMDLINE "/P" $R0
-  IfErrors +2 0
-    SetAutoClose true
+  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
 SectionEnd
 
 Function RestorePreviousInstallLocation
+  ; The in-app updater saves setup beside the running app and supplies both
+  ; flags. Use that copy as the default when no explicit /D= was supplied.
+  ${GetOptions} $CMDLINE "/EDITION=" $4
+  ${IfNot} ${Errors}
+    ${GetOptions} $CMDLINE "/CHANNEL=" $4
+    ${IfNot} ${Errors}
+      ${If} ${FileExists} "$EXEDIR\${MAINBINARYNAME}.exe"
+      ${OrIf} ${FileExists} "$EXEDIR\VRCT-sidecar.exe"
+        StrCpy $INSTDIR "$EXEDIR"
+        Return
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-  StrCmp $4 "" +2 0
+  ${If} $4 != ""
+    ; A stale default value alone cannot redirect an unattended install.
+    Push $INSTDIR
     StrCpy $INSTDIR $4
+    Call MatchNsisRegistration
+    Pop $4
+    ${IfThen} $MatchesInstallDirectory != 1 ${|} StrCpy $INSTDIR $4 ${|}
+  ${EndIf}
 FunctionEnd
 
 Function SkipIfPassive
@@ -1609,13 +1879,36 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Var DestinationShortcut
+Function CreateOwnedShortcut
+  ${GetOptions} $CMDLINE "/NS" $0
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
+  Call CheckSelectedDirectory
+  StrCpy $R0 1
+  ${If} ${FileExists} "$DestinationShortcut"
+    Push $DestinationShortcut
+    Call MatchShortcutTarget
+    ${IfThen} $MatchesInstallDirectory != 1 ${|} Return ${|}
+    StrCpy $R0 0
+  ${EndIf}
+  ${GetParent} "$DestinationShortcut" $0
+  CreateDirectory "$0"
+  InitPluginsDir
+  ClearErrors
+  CreateShortcut "$PLUGINSDIR\vrct-shortcut.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${IfThen} ${Errors} ${|} Return ${|}
+  !insertmacro SetLnkAppUserModelId "$PLUGINSDIR\vrct-shortcut.lnk"
+  ; When the path was free, do not overwrite a link a parallel setup just published.
+  System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\vrct-shortcut.lnk", w "$DestinationShortcut", i R0) i.r0'
+FunctionEnd
 Function CreateDesktopShortcut
-  CreateShortcut "$DESKTOP\${MAINBINARYNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro SetLnkAppUserModelId "$DESKTOP\${MAINBINARYNAME}.lnk"
+  StrCpy $DestinationShortcut "$DESKTOP\${MAINBINARYNAME}.lnk"
+  Call CreateOwnedShortcut
 FunctionEnd
 
 Function CreateStartMenuShortcut
-  CreateDirectory "$SMPROGRAMS\$AppStartMenuFolder"
-  CreateShortcut "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
+  StrCpy $DestinationShortcut "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
+  Call CreateOwnedShortcut
 FunctionEnd
