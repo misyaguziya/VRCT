@@ -401,9 +401,6 @@ config_page:
             traits:
                 ja_fast: "日本語専用・高速"
                 multilingual: "{{count}}言語"
-                cohere_q8: "{{count}}言語・Q8_0・VRAM約2.9 GB"
-                cohere_q4k: "{{count}}言語・Q4_K・VRAM約1.8 GB"
-                cohere_nano: "Nano・{{count}}言語・Q8_0・VRAM約1.0 GB"
             state:
                 stopped: "停止中"
                 starting: "起動中…（初回は数十秒かかります）"

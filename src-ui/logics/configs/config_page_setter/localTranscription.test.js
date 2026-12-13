@@ -14,16 +14,22 @@ test("model info uses the known name and falls back to the id", () => {
     assert.equal(speechModelInfo("new-model", 5).trait, "multilingual");
 });
 
-test("Cohere models have distinct names, traits, and download sizes", () => {
+test("Cohere models use short names, traits, and download sizes", () => {
     assert.deepEqual([
         speechModelInfo("cohere-transcribe-2.0", 14),
         speechModelInfo("cohere-transcribe-2.0-q4k", 14),
         speechModelInfo("cohere-transcribe-2.0-nano", 14),
     ].map(({ name, trait }) => [name, trait]), [
-        ["Cohere Transcribe 2.0 Q8_0", "cohere_q8"],
-        ["Cohere Transcribe 2.0 Q4_K", "cohere_q4k"],
-        ["Cohere Transcribe 2.0 Nano Q8_0", "cohere_nano"],
+        ["Cohere 2.0 Q8_0", "multilingual"],
+        ["Cohere 2.0 Q4_K", "multilingual"],
+        ["Cohere 2.0 Nano", "multilingual"],
     ]);
+    // the ids and what selecting them writes stay exactly as speech.cpp expects
+    assert.deepEqual([
+        sideModelSelection("cohere-transcribe-2.0").speechModel,
+        sideModelSelection("cohere-transcribe-2.0-q4k").speechModel,
+        sideModelSelection("cohere-transcribe-2.0-nano").speechModel,
+    ], ["cohere-transcribe-2.0", "cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0-nano"]);
     const capacities = Object.fromEntries(speech_weight_type_status.map(({ id, capacity }) => [id, capacity]));
     assert.deepEqual([
         capacities["cohere-transcribe-2.0"],
