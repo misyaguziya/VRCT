@@ -1,8 +1,8 @@
 //! The local server process (src/local_server.rs) against a fake server (this test program, started
-//! again) standing in for speech.cpp. One more test, `#[ignore]`d, runs the real
+//! again) standing in for speech.cpp. The ignored tests run the real
 //! speech.exe: VRCT_SPEECH_EXE (speech.exe), VRCT_SPEECH_MODEL (a GGUF) and optionally
 //! VRCT_SPEECH_WAV (a 16 kHz mono 16-bit speech WAV; default native/testdata/whisper/audio/ja00.wav):
-//!   cargo test --release -p vrct-backend --test local_server -- --ignored --nocapture
+//!   cargo test --release -p vrct-backend --test local_server speech_cpp_transcribes_a_wav -- --ignored --nocapture
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -199,6 +199,28 @@ fn speech_cpp_transcribes_a_wav() {
     let (text, _, _) = api(&name).transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe");
     println!("speech.cpp: {text}");
     assert!(!text.trim().is_empty());
+}
+
+#[test]
+#[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_KANARIA_MODEL"]
+fn kanaria_accepts_ten_ms_of_silence() {
+    let exe = std::env::var_os("VRCT_SPEECH_EXE").expect("set VRCT_SPEECH_EXE");
+    let model = std::env::var_os("VRCT_SPEECH_KANARIA_MODEL").expect("set VRCT_SPEECH_KANARIA_MODEL");
+    let server = start_speech_server(Path::new(&exe), Path::new(&model), "cpu", &log("kanaria")).unwrap();
+    let kanaria = vrct_backend::weights::speech_model("kanaria-v1.0").unwrap();
+    let api = vrct_backend::asr::WhisperApi {
+        http: vrct_backend::net::Http::new().unwrap(),
+        api_key: String::new(),
+        base_url: server.base_url(),
+        model: kanaria.speech_name.clone().unwrap(),
+        engine_name: "speech.cpp:kanaria-v1.0".into(),
+        minimal_request: true,
+        takes_language: kanaria.takes_language,
+    };
+    let wav = vrct_audio::audioop::wav(&[0; 160 * 2], 16000, 2);
+    let languages = vrct_backend::asr::Languages::new(json!({}));
+    let (text, _, _) = api.transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe silence");
+    assert_eq!(text, "");
 }
 
 /// The real speech.exe with Qwen3-ASR 1.7B: an English WAV comes out as text with the language hint the

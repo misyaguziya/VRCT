@@ -2,10 +2,10 @@
   "_comment": "P5 の評価で使う外部の物。版と SHA-256 (TSV は git の blob SHA-1) を固定する。fetch.py が読む。",
   "files": [
     {
-      "dest": "bin/speech-0.15.0-windows-x64-vulkan.zip",
-      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.15.0/speech-0.15.0-windows-x64-vulkan.zip",
-      "sha256": "4322a98d96471169854b02666b4fe6443a7af09fca818fbb4a37425cd47947ed",
-      "extract": "bin/speech-0.15.0"
+      "dest": "bin/speech-0.18.0-windows-x64-vulkan.zip",
+      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.18.0/speech-0.18.0-windows-x64-vulkan.zip",
+      "sha256": "b77068a7a03bad90e9d3f1727f064f3bdd1a379d28ad59f43ac4669f256f6d6c",
+      "extract": "bin/speech-0.18.0"
     },
     {
       "dest": "bin/llama-b12584-bin-win-vulkan-x64.zip",
