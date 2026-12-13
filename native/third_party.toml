@@ -7,15 +7,15 @@
 # files はアーカイブ内のパス。末尾の * は前方一致 (DLL の名前に版やハッシュが入るもの)。
 
 [ctranslate2]
-version = "4.9.0"
-wheel = "ctranslate2-4.9.0-cp311-cp311-win_amd64.whl"
-sha256 = "a81306ee947ff9e8fdffd016c9131801c56472a89c50161a00dc802bd55d47b9"
+version = "4.9.3"
+wheel = "ctranslate2-4.9.3-cp311-cp311-win_amd64.whl"
+sha256 = "cec393cff08f33a8cd2b382921f818e8caa2a7e9b8ba7a3d1a56e7dd75ec95da"
 files = ["ctranslate2/ctranslate2.dll", "ctranslate2/libiomp5md.dll", "ctranslate2/cudnn64_9.dll"]
 # 受け口 (vrct-ct2 の shim) をコンパイルするための同じ版のヘッダー
-headers_url = "https://github.com/OpenNMT/CTranslate2/archive/refs/tags/v4.9.0.tar.gz"
-headers_sha256 = "f00d80d10d6ca46b310fa68fa23d36fb34b9cfc6758b6ae5242b3ba89e67a6f7"
-headers_dir = "CTranslate2-4.9.0/include/"
-license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.0/LICENSE"
+headers_url = "https://github.com/OpenNMT/CTranslate2/archive/refs/tags/v4.9.3.tar.gz"
+headers_sha256 = "617a47c0879cad3ead9f937644c2bf968faf7b1cd9b26868cfeb0abb5c39153a"
+headers_dir = "CTranslate2-4.9.3/include/"
+license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.3/LICENSE"
 license_sha256 = "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb"
 
 [ctranslate2-rocm]
