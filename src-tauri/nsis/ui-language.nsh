@@ -45,7 +45,11 @@
 
 Var WriteUiLanguage
 Function SelectInstallerLanguage
-  ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+  ReadINIStr $0 "$INSTDIR\vrct-maintenance.ini" "Maintenance" "Language"
+  ${If} $0 == ""
+    Call MatchNsisRegistration
+    ${IfThen} $MatchesInstallDirectory == 1 ${|} ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language" ${|}
+  ${EndIf}
   ${If} $0 != ""
     StrCpy $LANGUAGE $0
   ${EndIf}
