@@ -58,10 +58,12 @@ if ($dev) {
     Assert-LocalEntry $targets[0]
     if ($SidecarPath) { Assert-LocalEntry $SidecarPath }
     $root = [IO.Path]::GetDirectoryName($targets[0])
-    foreach ($tree in '_internal', '_internal.old') {
+    foreach ($tree in '_internal', '_internal.old', '.vrct-update') {
         Assert-LocalEntry (Join-Path $root $tree) -Tree
     }
     Assert-LocalEntry (Join-Path $root 'uninstall.exe')
+    Assert-LocalEntry (Join-Path $root 'vrct-maintenance.ini')
+    foreach ($dll in [IO.Directory]::EnumerateFiles($root, '*.dll')) { Assert-LocalEntry $dll }
     if ($RemoveAppData) {
         foreach ($tree in 'logs', 'weights', 'ime') {
             Assert-LocalEntry (Join-Path $root $tree) -Tree
@@ -199,6 +201,10 @@ if (!$dev) {
     # Legacy servers may outlive the sidecar. Test the files the installer
     # will replace or remove, even when neither root executable exists.
     $runtimeFiles = @(
+        if ([IO.File]::Exists($targets[0])) { $targets[0] }
+        $uninstaller = Join-Path $root 'uninstall.exe'
+        if ([IO.File]::Exists($uninstaller)) { $uninstaller }
+        [IO.Directory]::EnumerateFiles($root, '*.dll')
         if ($SidecarPath -and (Test-Path -LiteralPath $SidecarPath -PathType Leaf)) { $SidecarPath }
         foreach ($tree in '_internal', '_internal.old') {
             foreach ($engine in 'speech', 'llama') {
@@ -217,7 +223,9 @@ if (!$dev) {
     foreach ($target in $runtimeFiles) {
         while ($true) {
             try {
-                $file = [IO.File]::Open($target, 'Open', 'Write', 'Read')
+                # A shared writer can still forbid deletion or rename.
+                $rights = [Security.AccessControl.FileSystemRights]'WriteData, Delete'
+                $file = [IO.FileStream]::new($target, 'Open', $rights, 'Read', 4096, 'None')
                 $file.Dispose()
                 break
             } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {

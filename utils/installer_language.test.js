@@ -31,6 +31,7 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
         ...["English", "Japanese", "Korean", "TradChinese", "SimpChinese"].map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"'),
         '!define MANUPRODUCTKEY "Software\\VRCTLanguageTest-' + process.pid + '"',
         '!define DISPLAYLANGUAGESELECTOR "true"', "Var PassiveMode", '!include "language.nsh"',
+        "Var MatchesInstallDirectory", "Function MatchNsisRegistration", "StrCpy $MatchesInstallDirectory 0", "FunctionEnd",
         "Function .onInit", "  StrCpy $INSTDIR $EXEDIR", "  Call SelectInstallerLanguage", "FunctionEnd",
         "Section", "  Call WriteInstallerLanguage", "SectionEnd",
         "Function .onInstSuccess",
