@@ -78,8 +78,6 @@ Function WriteInstallerLanguage
     IfErrors language_temp_failed
     System::Call 'kernel32::MoveFileExW(w r1, w "$INSTDIR\installer_language.txt", i 9) i.r0'
     StrCmp $0 0 language_temp_failed
-    ; Silent installations do not visit MUI's page that saves the language.
-    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
   ${EndIf}
   Return
   language_temp_failed:

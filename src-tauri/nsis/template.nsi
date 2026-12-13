@@ -105,10 +105,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !define MUI_HEADERIMAGE_BITMAP  "${HEADERIMAGE}"
 !endif
 
-; Define registry key to store installer language
-!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
-!define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
-!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
+; RegisterInstallation saves the language only when this copy owns the registration.
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
@@ -135,6 +132,21 @@ Var RadioGpuEdition
 Var RadioAmdEdition
 Var DialogChooseEdition
 Var SelectedEdition
+Function InheritInstalledEdition
+  ${If} $SelectedEdition == "amd"
+  ${OrIf} $SelectedEdition == "gpu"
+  ${OrIf} $SelectedEdition == "cpu"
+    Return
+  ${EndIf}
+  ; Keep this in sync with installed_edition in vrct-backend/src/compute.rs.
+  ${If} ${FileExists} "$INSTDIR\_internal\ct2-rocm\ctranslate2.dll"
+    StrCpy $SelectedEdition "amd"
+  ${ElseIf} ${FileExists} "$INSTDIR\_internal\cublas64_12.dll"
+    StrCpy $SelectedEdition "gpu"
+  ${Else}
+    StrCpy $SelectedEdition "cpu"
+  ${EndIf}
+FunctionEnd
 Page custom PageChooseEdition PageLeaveChooseEdition
 Function PageChooseEdition
     Call SkipIfPassive
@@ -189,6 +201,7 @@ FunctionEnd
 ; Maintenance can uninstall on Next. Choose the destination first, including
 ; when the user goes Back and selects a different folder.
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE PinInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
@@ -198,6 +211,9 @@ Var AppStartMenuFolder
 ; Offer maintenance only for a registration belonging to the selected folder.
 Var RegisteredDirectory
 Var MatchesInstallDirectory
+Var SelectedInstallPath
+Var InstallDirectoryHandle
+Var CreatedInstallDirectory
 ; Used by the bundler's language files (olderOrUnknownVersionInstalled, webview2*Error),
 ; so they must be declared before the language files are included
 Var ExistingVersionKind
@@ -381,6 +397,9 @@ Function PageLeaveReinstall
       MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
       Abort
     ${ElseIf} $R5 == "2"
+      ; The parent kept the directory open while the child uninstalled it.
+      Call ReleaseInstallDirectory
+      RMDir "$4"
       SetErrorLevel 0
       Quit ; The user selected Uninstall, not Reinstall.
     ${EndIf}
@@ -507,6 +526,83 @@ Function ${prefix}MatchNsisRegistration
   Pop $1
   Pop $0
 FunctionEnd
+
+Function ${prefix}ReleaseInstallDirectory
+  ${If} $InstallDirectoryHandle != ""
+    System::Call 'kernel32::CloseHandle(p $InstallDirectoryHandle)'
+    StrCpy $InstallDirectoryHandle ""
+  ${EndIf}
+  ${If} $CreatedInstallDirectory != ""
+    RMDir "$CreatedInstallDirectory" ; only an empty, newly selected folder
+    StrCpy $CreatedInstallDirectory ""
+  ${EndIf}
+FunctionEnd
+
+Function ${prefix}PinInstallDirectory
+  Call ${prefix}ReleaseInstallDirectory
+  StrCpy $SelectedInstallPath $INSTDIR
+  StrCpy $3 0
+  !if "${prefix}" == ""
+    ${IfNot} ${FileExists} "$INSTDIR\."
+      ${GetParent} "$INSTDIR" $0
+      CreateDirectory "$0"
+      System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR", p 0) i.r3'
+    ${EndIf}
+  !endif
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r1'
+  ${IfThen} $1 == -1 ${|} Abort "Could not inspect the selected VRCT directory." ${|}
+  IntOp $1 $1 & 0x10
+  ${IfThen} $1 == 0 ${|} Abort "The selected VRCT path is not a directory." ${|}
+  ; Open the directory once, following junctions. Denying delete sharing
+  ; keeps its physical name bound to this directory throughout maintenance.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR", i 0, i 3, p 0, i 3, i 0x02000000, p 0) p.r0'
+  ${IfThen} $0 P= -1 ${|} Abort "Could not open the selected VRCT directory." ${|}
+  StrCpy $InstallDirectoryHandle $0
+  System::Call 'kernel32::GetFinalPathNameByHandleW(p r0, w .r1, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+    Abort "Could not resolve the selected VRCT directory."
+  ${EndIf}
+  ; NSIS, PowerShell and the shell links expect normal DOS or UNC paths.
+  StrCpy $0 $1 8
+  ${If} $0 == "\\?\UNC\"
+    StrCpy $0 $1 "" 8
+    StrCpy $INSTDIR "\\$0"
+  ${Else}
+    StrCpy $INSTDIR $1 "" 4
+  ${EndIf}
+  ${IfThen} $3 != 0 ${|} StrCpy $CreatedInstallDirectory $INSTDIR ${|}
+FunctionEnd
+
+Function ${prefix}CheckSelectedDirectory
+  Push $0
+  Push $1
+  Push $2
+  System::Call 'kernel32::GetFinalPathNameByHandleW(p $InstallDirectoryHandle, w .r0, i ${NSIS_MAX_STRLEN}, i 0) i.r2'
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+    Goto selected_directory_changed
+  ${EndIf}
+  Push $SelectedInstallPath
+  Call ${prefix}FinalDirectoryPath
+  Pop $1
+  System::Call 'kernel32::CompareStringOrdinal(w r0, i -1, w r1, i -1, i 0) i.r2'
+  StrCmp $2 2 0 selected_directory_changed
+  Push $INSTDIR
+  Call ${prefix}FinalDirectoryPath
+  Pop $1
+  System::Call 'kernel32::CompareStringOrdinal(w r0, i -1, w r1, i -1, i 0) i.r2'
+  StrCmp $2 2 0 selected_directory_changed
+  Pop $2
+  Pop $1
+  Pop $0
+  Return
+  selected_directory_changed:
+  Pop $2
+  Pop $1
+  Pop $0
+  Abort "The selected VRCT directory has changed."
+FunctionEnd
 !macroend
 !insertmacro MaintenanceDirectoryFunctions ""
 !insertmacro MaintenanceDirectoryFunctions "un."
@@ -532,6 +628,7 @@ FunctionEnd
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
+  Call CheckSelectedDirectory
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 
@@ -661,6 +758,10 @@ Function .onInit
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
   !endif
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode == 1
+    Call PinInstallDirectory
+  ${EndIf}
 FunctionEnd
 
 
@@ -790,7 +891,8 @@ SectionEnd
   Pop $R0
 !macroend
 
-!macro CheckIfAppIsRunning options
+!macro CheckIfAppIsRunning options prefix
+  Call ${prefix}CheckSelectedDirectory
   InitPluginsDir
   File "/oname=$PLUGINSDIR\vrct-target-process.ps1" "..\..\..\..\nsis\target-process.ps1"
   !insertmacro RunTargetProcess Check "${options}"
@@ -800,16 +902,18 @@ SectionEnd
       MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK +2
       Abort "$(appRunning)"
     ${EndIf}
+    Call ${prefix}CheckSelectedDirectory
     !insertmacro RunTargetProcess Close "${options}"
   ${EndIf}
   ${If} $R0 != 0
     DetailPrint "$(failedToKillApp)"
     Abort "$(failedToKillApp)"
   ${EndIf}
+  Call ${prefix}CheckSelectedDirectory
 !macroend
 
 Function CheckInstallProcesses
-  !insertmacro CheckIfAppIsRunning "-PreserveDictionary"
+  !insertmacro CheckIfAppIsRunning "-PreserveDictionary" ""
 FunctionEnd
 
 ; In: $R0 = the Windows "ProxyServer" setting. Out: $R0 = the proxy for HTTPS,
@@ -906,6 +1010,7 @@ Section Install
   Var /GLOBAL package_hash_available
   Var /GLOBAL expected_package_hash
   Var /GLOBAL actual_package_hash
+  Call InheritInstalledEdition
   ${If} $SelectedEdition == "gpu"
     StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_GPU}"
     StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_GPU}
@@ -921,10 +1026,10 @@ Section Install
   ${EndIf}
 
   ; --- Pre-flight: refuse to start if either target volume is too small ---
-  ; $TEMP holds the download, $INSTDIR holds the extracted app. When they are
+  ; Each setup's $PLUGINSDIR holds its own download. When it and $INSTDIR are
   ; on the same volume the archive and the extracted tree must fit together.
   ; DriveSpace returns "" on failure -> treat as "unknown" and don't block.
-  ${GetRoot} "$TEMP" $R0
+  ${GetRoot} "$PLUGINSDIR" $R0
   ${GetRoot} "$INSTDIR" $R1
   ${DriveSpace} "$R0\" "/D=F /S=M" $R2
   ${DriveSpace} "$R1\" "/D=F /S=M" $R3
@@ -1011,7 +1116,7 @@ Section Install
   ; before the large archive so a package can be rejected before extraction.
   ; A missing sidecar is treated as a legacy release for backward-compatible
   ; rollback support; other sidecar download failures are fatal.
-  StrCpy $package_hash_path "$TEMP\$file_name.sha256"
+  StrCpy $package_hash_path "$PLUGINSDIR\$file_name.sha256"
   Delete "$package_hash_path"
   StrCpy $package_hash_available "0"
   DetailPrint "Downloading package checksum..."
@@ -1108,7 +1213,7 @@ Section Install
   ; single stream (1x archive) which the pre-flight check above already sized.
   StrCpy $dl_parallel "0"
   ${If} $dl_total != "0"
-    ${GetRoot} "$TEMP" $R0
+    ${GetRoot} "$PLUGINSDIR" $R0
     ${DriveSpace} "$R0\" "/D=F /S=M" $R1
     System::Int64Op $dl_total / 524288      ; = 2 * archive size in MiB
     Pop $R2
@@ -1128,16 +1233,16 @@ Section Install
   StrCpy $runtime_prepared 0
   StrCpy $dl_retries 0
   install_attempt:
-    Delete "$TEMP\$file_name"
-    Delete "$TEMP\$file_name.p0"
-    Delete "$TEMP\$file_name.p1"
-    Delete "$TEMP\$file_name.p2"
-    Delete "$TEMP\$file_name.p3"
+    Delete "$PLUGINSDIR\$file_name"
+    Delete "$PLUGINSDIR\$file_name.p0"
+    Delete "$PLUGINSDIR\$file_name.p1"
+    Delete "$PLUGINSDIR\$file_name.p2"
+    Delete "$PLUGINSDIR\$file_name.p3"
 
     ${If} $dl_parallel != "1"
       ; -------- Single connection (size unknown, tight disk, or retry) --------
       DetailPrint "Downloading $file_name..."
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name" /INSIST /RESUME /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name" /INSIST /RESUME /BACKGROUND /END
       Pop $dl_transfer_id
       StrCpy $dl_tick 0
       StrCpy $R4 0
@@ -1186,21 +1291,21 @@ Section Install
       Pop $R0
       System::Int64Op $R0 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p0" /HEADER "Range: bytes=0-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p0" /HEADER "Range: bytes=0-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id0
       System::Int64Op $R0 * 2
       Pop $R2
       System::Int64Op $R2 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p1" /HEADER "Range: bytes=$R0-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p1" /HEADER "Range: bytes=$R0-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id1
       System::Int64Op $R0 * 3
       Pop $R3
       System::Int64Op $R3 - 1
       Pop $R1
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p2" /HEADER "Range: bytes=$R2-$R1" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p2" /HEADER "Range: bytes=$R2-$R1" /INSIST /BACKGROUND /END
       Pop $dl_id2
-      NScurl::http GET "$cmder_dl" "$TEMP\$file_name.p3" /HEADER "Range: bytes=$R3-" /INSIST /BACKGROUND /END
+      NScurl::http GET "$cmder_dl" "$PLUGINSDIR\$file_name.p3" /HEADER "Range: bytes=$R3-" /INSIST /BACKGROUND /END
       Pop $dl_id3
 
       StrCpy $dl_tick 0
@@ -1273,16 +1378,16 @@ Section Install
         Goto par_failed
       ${EndIf}
       DetailPrint "Combining parts..."
-      nsExec::ExecToLog 'cmd /c copy /b "$TEMP\$file_name.p0"+"$TEMP\$file_name.p1"+"$TEMP\$file_name.p2"+"$TEMP\$file_name.p3" "$TEMP\$file_name"'
+      nsExec::ExecToLog 'cmd /c copy /b "$PLUGINSDIR\$file_name.p0"+"$PLUGINSDIR\$file_name.p1"+"$PLUGINSDIR\$file_name.p2"+"$PLUGINSDIR\$file_name.p3" "$PLUGINSDIR\$file_name"'
       Pop $0
       ${If} $0 != 0
         DetailPrint "Could not combine downloaded parts (exit $0)"
         Goto par_failed
       ${EndIf}
-      Delete "$TEMP\$file_name.p0"
-      Delete "$TEMP\$file_name.p1"
-      Delete "$TEMP\$file_name.p2"
-      Delete "$TEMP\$file_name.p3"
+      Delete "$PLUGINSDIR\$file_name.p0"
+      Delete "$PLUGINSDIR\$file_name.p1"
+      Delete "$PLUGINSDIR\$file_name.p2"
+      Delete "$PLUGINSDIR\$file_name.p3"
       Goto par_ok
     par_failed:
       ; A parallel part failed (often disk-write pressure from 4 concurrent
@@ -1294,11 +1399,11 @@ Section Install
     ${EndIf}
 
     ${If} $package_hash_available == "1"
-      NScurl::sha256 -file "$TEMP\$file_name"
+      NScurl::sha256 -file "$PLUGINSDIR\$file_name"
       Pop $actual_package_hash
       ${If} $actual_package_hash != $expected_package_hash
         DetailPrint "Package SHA-256 mismatch"
-        Delete "$TEMP\$file_name"
+        Delete "$PLUGINSDIR\$file_name"
         Delete "$package_hash_path"
         MessageBox MB_OK|MB_ICONSTOP "The downloaded package failed SHA-256 verification. Installation was aborted." /SD IDOK
         Abort
@@ -1338,7 +1443,7 @@ Section Install
     ; "Extracting ..." until done.
     SetOutPath $INSTDIR
     ${DisableX64FSRedirection}
-    nsExec::ExecToLog '"$SYSDIR\tar.exe" -xvf "$TEMP\$file_name" -C "$INSTDIR"'
+    nsExec::ExecToLog '"$SYSDIR\tar.exe" -xvf "$PLUGINSDIR\$file_name" -C "$INSTDIR"'
     Pop $0
     ${EnableX64FSRedirection}
     ${If} $0 == 0
@@ -1355,9 +1460,21 @@ Section Install
     ${EndIf}
     ; Keep the last (bad) archive instead of deleting it, so the failure can
     ; be diagnosed from %TEMP%.
-    Delete "$TEMP\$file_name.bad"
-    Rename "$TEMP\$file_name" "$TEMP\$file_name.bad"
-    DetailPrint "Giving up after 3 attempts; kept archive at $TEMP\$file_name.bad"
+    Var /GLOBAL archive_diagnostic
+    StrCpy $archive_diagnostic ""
+    ${If} ${FileExists} "$PLUGINSDIR\$file_name"
+      ClearErrors
+      GetTempFileName $0 "$TEMP"
+      ${IfNot} ${Errors}
+        System::Call 'kernel32::MoveFileExW(w "$PLUGINSDIR\$file_name", w r0, i 1) i.r1'
+        ${If} $1 != 0
+          StrCpy $archive_diagnostic "$\r$\n$\r$\nThe last download was kept for troubleshooting at:$\r$\n$0"
+          DetailPrint "Giving up after 3 attempts; kept archive at $0"
+        ${Else}
+          Delete "$0"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
     ${If} $runtime_prepared == 1
       Call CheckInstallProcesses
       ${If} ${FileExists} "$INSTDIR\_internal.old\*.*"
@@ -1366,7 +1483,7 @@ Section Install
       ${EndIf}
     ${EndIf}
     Call CleanupFailedInstall
-    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack $file_name after 3 attempts.$\r$\n$\r$\nYour connection may be unstable or the disk may be full. The last download was kept for troubleshooting at:$\r$\n$TEMP\$file_name.bad$\r$\n$\r$\nPlease try again later." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Could not download and unpack $file_name after 3 attempts.$\r$\n$\r$\nYour connection may be unstable or the disk may be full.$archive_diagnostic$\r$\n$\r$\nPlease try again later." /SD IDOK
     Abort
 
   install_ready:
@@ -1389,7 +1506,7 @@ Section Install
     {{/unless}}
   {{/each}}
   ; The archive is no longer needed once it is unpacked; reclaim the space.
-  Delete "$TEMP\$file_name"
+  Delete "$PLUGINSDIR\$file_name"
   ; Preserve the candidate until the sidecar verifies its pinned hash and opens it.
   ${IfNot} ${FileExists} "$INSTDIR\_internal\sudachi\system.dic"
     Push "_internal.old"
@@ -1400,8 +1517,51 @@ Section Install
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Save $INSTDIR in registry for future installations
+  Call WriteInstallerLanguage
+  Call RegisterInstallation
+
+  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+    Call CreateStartMenuShortcut
+  !insertmacro MUI_STARTMENU_WRITE_END
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode == 1
+    Call CreateDesktopShortcut
+  ${EndIf}
+  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
+SectionEnd
+
+Function RegisterInstallation
+  ; Serialize the ownership test and the writes, including the first two
+  ; setups racing to claim the single Add/Remove Programs entry.
+  ReadEnvStr $0 USERDOMAIN
+  ReadEnvStr $1 USERNAME
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\${BUNDLEID}.NSIS.registration.$0.$1") p.r3'
+  ${IfThen} $3 P= 0 ${|} Return ${|}
+  System::Call 'kernel32::WaitForSingleObject(p r3, i -1) i.r0'
+  ${If} $0 == 0
+  ${OrIf} $0 == 128 ; abandoned by an interrupted setup
+    Push $3
+    Call WriteOwnedRegistration
+    Pop $3
+    System::Call 'kernel32::ReleaseMutex(p r3)'
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r3)'
+FunctionEnd
+
+Function WriteOwnedRegistration
+  ; Older uninstallers can leave the manufacturer default behind after
+  ; removing the Add/Remove Programs entry. It alone has no registered owner.
+  ClearErrors
+  EnumRegValue $0 SHCTX "${UNINSTKEY}" 0
+  ${IfNot} ${Errors}
+    Call MatchNsisRegistration
+    ${IfThen} $MatchesInstallDirectory != 1 ${|} Return ${|}
+  ${EndIf}
+
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+  ${If} $WriteUiLanguage == 1
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
+  ${EndIf}
 
   !if "${INSTALLMODE}" == "both"
     ; Save install mode to be selected by default for the next installation such as updating
@@ -1423,40 +1583,17 @@ Section Install
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" "${ESTIMATEDSIZE}"
 
-  ; Create start menu shortcut (GUI)
-  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
-    Call CreateStartMenuShortcut
-  !insertmacro MUI_STARTMENU_WRITE_END
-
-  ; Create shortcuts for silent and passive installers, which
-  ; can be disabled by passing `/NS` flag
-  ; GUI installer has buttons for users to control creating them
-  IfSilent check_ns_flag 0
-  ${IfThen} $PassiveMode == 1 ${|} Goto check_ns_flag ${|}
-  Goto shortcuts_done
-  check_ns_flag:
-    ${GetOptions} $CMDLINE "/NS" $R0
-    IfErrors 0 shortcuts_done
-      Call CreateDesktopShortcut
-      Call CreateStartMenuShortcut
-  shortcuts_done:
-
-  ; Both the Finish page and silent /R can launch VRCT after this section.
-  Call WriteInstallerLanguage
-
-  ; Auto close this page for passive mode
-  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
-SectionEnd
+FunctionEnd
 
 Function CleanupFailedInstall
-  ; Keep the .bad archive for diagnostics, but remove temporary fragments and
+  ; Keep the saved archive for diagnostics, but remove temporary fragments and
   ; the checksum sidecar regardless of whether this was a new install or an
   ; update.
-  Delete "$TEMP\$file_name"
-  Delete "$TEMP\$file_name.p0"
-  Delete "$TEMP\$file_name.p1"
-  Delete "$TEMP\$file_name.p2"
-  Delete "$TEMP\$file_name.p3"
+  Delete "$PLUGINSDIR\$file_name"
+  Delete "$PLUGINSDIR\$file_name.p0"
+  Delete "$PLUGINSDIR\$file_name.p1"
+  Delete "$PLUGINSDIR\$file_name.p2"
+  Delete "$PLUGINSDIR\$file_name.p3"
   Delete "$package_hash_path"
 
   ; Download-only failures have not modified the destination.
@@ -1496,8 +1633,16 @@ Function .onInstSuccess
     ${GetOptions} $CMDLINE "/R" $R0
     IfErrors run_done 0
       ${GetOptions} $CMDLINE "/ARGS" $R0
+      Call CheckSelectedDirectory
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
   run_done:
+FunctionEnd
+
+Function .onGUIEnd
+  Call ReleaseInstallDirectory
+FunctionEnd
+Function .onInstFailed
+  Call ReleaseInstallDirectory
 FunctionEnd
 
 Function un.onInit
@@ -1509,14 +1654,15 @@ Function un.onInit
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_UNINIT
   !endif
+  Call un.PinInstallDirectory
 
   ; Maintenance starts before setup saves its new language in the registry.
   !insertmacro ReadUiLanguageOption
   ${If} $0 == ""
-    ${If} $PassiveMode == 1
-      ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
-      ${IfThen} $0 != "" ${|} StrCpy $LANGUAGE $0 ${|}
-    ${Else}
+    ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    ${If} $0 != ""
+      StrCpy $LANGUAGE $0
+    ${ElseIf} $PassiveMode != 1
       !insertmacro MUI_UNGETLANGUAGE
     ${EndIf}
   ${EndIf}
@@ -1555,8 +1701,10 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-Function un.RemoveOwnedShortcut
+!macro ShortcutTargetFunction prefix
+Function ${prefix}MatchShortcutTarget
   Exch $0
+  StrCpy $MatchesInstallDirectory 0
   ; The desktop and Start Menu links can belong to different installations
   ; (for example, when a later setup creates just the Start Menu link).
   !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r1 ""
@@ -1573,14 +1721,7 @@ Function un.RemoveOwnedShortcut
         System::Call 'kernel32::CompareStringOrdinal(w r3, i -1, w "${MAINBINARYNAME}.exe", i -1, i 0) i.r3'
         ${If} $3 == 2
           ${GetParent} "$4" $RegisteredDirectory
-          Call un.MatchMaintenanceDirectory
-          ${If} $MatchesInstallDirectory == 1
-            StrCpy $4 $0
-            Push $1
-            !insertmacro UnpinShortcut "$4"
-            Pop $1
-            Delete "$4"
-          ${EndIf}
+          Call ${prefix}MatchMaintenanceDirectory
         ${EndIf}
       ${EndIf}
     ${EndIf}
@@ -1588,9 +1729,24 @@ Function un.RemoveOwnedShortcut
   ${EndIf}
   Pop $0
 FunctionEnd
+!macroend
+!insertmacro ShortcutTargetFunction ""
+!insertmacro ShortcutTargetFunction "un."
+
+Function un.RemoveOwnedShortcut
+  Pop $4
+  Push $4
+  Push $4
+  Call un.MatchShortcutTarget
+  Pop $4
+  ${If} $MatchesInstallDirectory == 1
+    !insertmacro UnpinShortcut "$4"
+    Delete "$4"
+  ${EndIf}
+FunctionEnd
 
 Section Uninstall
-  !insertmacro CheckIfAppIsRunning ""
+  !insertmacro CheckIfAppIsRunning "" "un."
 
   !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
   Push "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
@@ -1662,6 +1818,7 @@ Section Uninstall
       RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
     ${EndIf}
   ${EndIf}
+  Call un.ReleaseInstallDirectory
   RMDir "$INSTDIR"
 
   ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
@@ -1722,13 +1879,36 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Var DestinationShortcut
+Function CreateOwnedShortcut
+  ${GetOptions} $CMDLINE "/NS" $0
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
+  Call CheckSelectedDirectory
+  StrCpy $R0 1
+  ${If} ${FileExists} "$DestinationShortcut"
+    Push $DestinationShortcut
+    Call MatchShortcutTarget
+    ${IfThen} $MatchesInstallDirectory != 1 ${|} Return ${|}
+    StrCpy $R0 0
+  ${EndIf}
+  ${GetParent} "$DestinationShortcut" $0
+  CreateDirectory "$0"
+  InitPluginsDir
+  ClearErrors
+  CreateShortcut "$PLUGINSDIR\vrct-shortcut.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${IfThen} ${Errors} ${|} Return ${|}
+  !insertmacro SetLnkAppUserModelId "$PLUGINSDIR\vrct-shortcut.lnk"
+  ; When the path was free, do not overwrite a link a parallel setup just published.
+  System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\vrct-shortcut.lnk", w "$DestinationShortcut", i R0) i.r0'
+FunctionEnd
 Function CreateDesktopShortcut
-  CreateShortcut "$DESKTOP\${MAINBINARYNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro SetLnkAppUserModelId "$DESKTOP\${MAINBINARYNAME}.lnk"
+  StrCpy $DestinationShortcut "$DESKTOP\${MAINBINARYNAME}.lnk"
+  Call CreateOwnedShortcut
 FunctionEnd
 
 Function CreateStartMenuShortcut
-  CreateDirectory "$SMPROGRAMS\$AppStartMenuFolder"
-  CreateShortcut "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
+  StrCpy $DestinationShortcut "$SMPROGRAMS\$AppStartMenuFolder\${MAINBINARYNAME}.lnk"
+  Call CreateOwnedShortcut
 FunctionEnd

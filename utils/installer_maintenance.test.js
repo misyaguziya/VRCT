@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -28,16 +28,20 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const template = await readFile(path.join(nsis, "template.nsi"), "utf8");
     assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
     assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
-    assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning/);
+    assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning "" "un\."/);
     assert.match(template, /Call un\.MatchNsisRegistration\s+\$\{If\} \$MatchesInstallDirectory == 1[\s\S]*?DeleteRegKey SHCTX "\$\{UNINSTKEY\}"/);
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
     const registryFunctions = template.match(/^!macro MaintenanceDirectoryFunctions[\s\S]*?^!insertmacro MaintenanceDirectoryFunctions "un\."/m)[0];
-    const functions = [registryFunctions, ...["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "MatchMsiProduct",
-        "PreserveDictionary", "PageLeaveReinstall", "un.RemoveOwnedShortcut", "un.onInit"].map(name =>
+    const shortcutFunctions = template.match(/^!macro ShortcutTargetFunction[\s\S]*?^!insertmacro ShortcutTargetFunction "un\."/m)[0];
+    const functions = [registryFunctions, shortcutFunctions, ...["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "MatchMsiProduct",
+        "PreserveDictionary", "PageLeaveReinstall", "InheritInstalledEdition", "RegisterInstallation", "WriteOwnedRegistration",
+        "CreateOwnedShortcut", "un.RemoveOwnedShortcut", "un.onInit"].map(name =>
         template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0])].map(source => {
         // Substitute only the registry storage. Each key gets its own INI section.
         return source.replace(/ReadRegStr (\$\w+) (?:SHCTX|HKLM|HKCU) /g, 'ReadINIStr $1 "${REGFILE}" ')
+            .replace(/WriteReg(?:Str|DWORD) (?:SHCTX|HKCU) /g, 'WriteINIStr "${REGFILE}" ')
+            .replace('EnumRegValue $0 SHCTX "${UNINSTKEY}" 0', 'ReadINIStr $0 "${REGFILE}" "${UNINSTKEY}" "UninstallString"')
             .replace(/^  System::Call 'msi::MsiGetProductInfoW\(.*$/m,
                 '  ReadINIStr $0 "${REGFILE}" "msi" "$R6"\n  StrCpy $1 0')
             .replace(/EnumRegKey (\$\w+) HKLM ("[^"]+") (\$\w+)/g, 'ReadINIStr $1 "${REGFILE}" $2 $3')
@@ -46,7 +50,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const hive = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
     const reg = path.join(dir, "registry.ini");
     async function register(msiPath, nsisPath = a, commandDir = nsisPath) {
-        const ini = ["[manufacturer]", "default=" + nsisPath, "[uninstall]", 'UninstallString="' + commandDir + '\\uninstall.exe"',
+        const ini = ["[manufacturer's registry]", "default=" + nsisPath, "[uninstall]", 'UninstallString="' + commandDir + '\\uninstall.exe"',
             "[msi]", "second=" + msiPath,
             "[" + hive + "]", "0=first", "1=second", "[" + hive + "\\first]", "DisplayName=Fixture",
             "Publisher=Test", "UninstallString=other", "[" + hive + "\\second]", "DisplayName=Fixture",
@@ -58,23 +62,35 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         "!include MUI2.nsh", "!include FileFunc.nsh", "!include StrFunc.nsh", "!include Win\\COM.nsh", "${StrLoc}",
         "!insertmacro MUI_PAGE_INSTFILES",
         ...["English", "Japanese", "Korean", "TradChinese", "SimpChinese"].map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"'),
-        '!define REGFILE "' + reg + '"', '!define MANUPRODUCTKEY "manufacturer"', '!define UNINSTKEY "uninstall"',
+        '!define REGFILE "' + reg + '"', "!define MANUPRODUCTKEY \"manufacturer's registry\"", '!define UNINSTKEY "uninstall"',
         '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
         'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
         "Var PassiveMode", "Var DeleteAppDataCheckboxState", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
+        "Var SelectedInstallPath", "Var InstallDirectoryHandle", "Var CreatedInstallDirectory", "Var SelectedEdition", "Var DestinationShortcut",
+        '!define BUNDLEID "VRCT.fixture.' + process.pid + '"', '!define ESTIMATEDSIZE "1"', '!define VERSION "1.0.0"',
+        "!macro SetLnkAppUserModelId shortcut", "!macroend",
         "!macro SetContext", "!macroend", "!macro UnpinShortcut link", "!macroend", '!define DISPLAYLANGUAGESELECTOR "true"',
         '!include "' + path.join(nsis, "ui-language.nsh") + '"',
         ...["appRunningOkKill", "appRunning", "failedToKillApp"].map(key => 'LangString ' + key + ' 1033 "' + key + '"'),
         guard, ...functions,
         "Function .onInit", "Call SelectInstallerLanguage", '${If} $INSTDIR == ""', 'StrCpy $INSTDIR "$EXEDIR\\default"',
         "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
-        "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call FindMaintenanceRegistration",
+        "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call PinInstallDirectory", "Call FindMaintenanceRegistration",
+        '${GetOptions} $CMDLINE "/EDITION=" $SelectedEdition', "Call InheritInstalledEdition",
+        'FileOpen $0 "$EXEDIR\\edition.txt" w', 'FileWrite $0 "$SelectedEdition"', "FileClose $0",
+        '${GetOptions} $CMDLINE "/REGISTER" $0', "${IfNot} ${Errors}", "Call RegisterInstallation", "${EndIf}",
+        '${GetOptions} $CMDLINE "/SHORTCUT" $0', "${IfNot} ${Errors}", 'StrCpy $DestinationShortcut "$EXEDIR\\shared.lnk"',
+        "Call CreateOwnedShortcut", "${EndIf}",
+        '${GetOptions} $CMDLINE "/SWAP" $0', "${IfNot} ${Errors}",
+        'System::Call \'kernel32::RemoveDirectoryW(w "$SelectedInstallPath") i.r0\'', 'StrCmp $0 0 0 +2', 'Abort', 'ClearErrors',
+        'Rename "$EXEDIR\\..\\next-junction" "$SelectedInstallPath"', "IfErrors 0 +2", "Abort",
+        "Call CheckInstallProcesses", 'Delete "$INSTDIR\\payload.txt"', "${EndIf}",
         '${GetOptions} $CMDLINE "/LINKS" $0', "${IfNot} ${Errors}",
         'CreateShortcut "$INSTDIR\\owned.lnk" "$INSTDIR\\app.exe"',
         'CreateShortcut "$INSTDIR\\other.lnk" "$EXEDIR\\app.exe"', "${EndIf}",
         // Simulate a user choosing another directory, then navigating forward again.
         '${GetOptions} $CMDLINE "/PICK" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
-        "Call FindMaintenanceRegistration", "${EndIf}",
+        "Call PinInstallDirectory", "Call FindMaintenanceRegistration", "${EndIf}",
         // Force a stale page selection through the real leave callback.
         '${GetOptions} $CMDLINE "/STALE" $0', "${IfNot} ${Errors}", "StrCpy $INSTDIR $EXEDIR",
         "StrCpy $R5 2", "StrCpy $R2 0", "Call PageLeaveReinstall", "${EndIf}",
@@ -84,7 +100,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         'Delete "$INSTDIR\\payload.txt"', "${EndIf}",
         'FileOpen $0 "$EXEDIR\\selection.txt" w', 'FileWriteUTF16LE $0 "$INSTDIR|$R7"', "FileClose $0", "SectionEnd",
         "Section Uninstall", "Call un.MatchNsisRegistration", 'FileOpen $0 "$INSTDIR\\owns-registration.txt" w',
-        'FileWrite $0 "$MatchesInstallDirectory"', "FileClose $0", '!insertmacro CheckIfAppIsRunning ""',
+        'FileWrite $0 "$MatchesInstallDirectory"', "FileClose $0", '!insertmacro CheckIfAppIsRunning "" "un."',
         'Push "$INSTDIR\\owned.lnk"', "Call un.RemoveOwnedShortcut", 'Push "$INSTDIR\\other.lnk"', "Call un.RemoveOwnedShortcut",
         'Delete "$INSTDIR\\app.exe"',
         'Delete "$INSTDIR\\payload.txt"', 'FileOpen $0 "$INSTDIR\\uninstall-language.txt" w',
@@ -132,6 +148,60 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         await register("", decomposed, composed);
         await check(["/D=" + decomposed], decomposed, "");
         await check([], path.join(b, "default"), "");
+    });
+    await t.test("an update can create or refresh its own registration and preserves the other copy's entry", async () => {
+        await writeFile(reg, "\ufeff[manufacturer's registry]\r\ndefault=" + b, "utf16le");
+        assert.equal(run(["/REGISTER", "/D=" + a]), 0);
+        const registered = await readFile(reg, "utf16le");
+        assert.ok(registered.includes("default=" + a));
+        assert.ok(registered.includes(a + "\\uninstall.exe"));
+        assert.equal(run(["/REGISTER", "/D=" + b]), 0);
+        assert.equal(await readFile(reg, "utf16le"), registered);
+        await register("");
+        assert.equal(run(["/REGISTER", "/D=" + a]), 0);
+        assert.ok((await readFile(reg, "utf16le")).includes("DisplayVersion=1.0.0"));
+    });
+    await t.test("shortcut creation respects /NS and the existing link target", async () => {
+        const link = path.join(b, "shared.lnk");
+        assert.equal(run(["/SHORTCUT", "/NS", "/D=" + a]), 0);
+        assert.equal(existsSync(link), false);
+        assert.equal(run(["/SHORTCUT", "/D=" + a]), 0);
+        const previous = await readFile(link);
+        assert.equal(run(["/SHORTCUT", "/D=" + b]), 0);
+        assert.deepEqual(await readFile(link), previous);
+    });
+    await t.test("a switched destination junction aborts before maintenance can touch either copy", async () => {
+        const alias = path.join(dir, "selected junction");
+        await symlink(a, alias, "junction");
+        await symlink(b, path.join(dir, "next-junction"), "junction");
+        for (const folder of [a, b]) await writeFile(path.join(folder, "payload.txt"), "preserve");
+        await check(["/D=" + alias], a, "nsis");
+        assert.notEqual(run(["/SWAP", "/D=" + alias]), 0);
+        assert.equal(await realpath(alias), await realpath(b));
+        for (const folder of [a, b]) assert.equal(await readFile(path.join(folder, "payload.txt"), "utf8"), "preserve");
+    });
+    await t.test("unattended edition selection uses the chosen runtime unless an edition was supplied", async () => {
+        const target = path.join(dir, "edition");
+        const runtime = path.join(target, "_internal");
+        await mkdir(path.join(runtime, "ct2-rocm"), { recursive: true });
+        async function edition(flags, expected) {
+            assert.equal(run([...flags, "/D=" + target]), 0);
+            assert.equal(await readFile(path.join(b, "edition.txt"), "utf8"), expected);
+        }
+        await edition([], "cpu");
+        await writeFile(path.join(runtime, "cublas64_12.dll"), "cuda");
+        await edition(["/P"], "gpu");
+        await writeFile(path.join(runtime, "ct2-rocm", "ctranslate2.dll"), "amd");
+        await edition([], "amd");
+        await edition(["/P", "/EDITION=cpu"], "cpu");
+    });
+    await t.test("verification and extraction use the same setup-private download directory", () => {
+        assert.doesNotMatch(template, /\$TEMP\\\$file_name/);
+        for (const name of ["", ".p0", ".p1", ".p2", ".p3", ".sha256"]) {
+            assert.ok(template.includes('"$PLUGINSDIR\\$file_name' + name + '"'));
+        }
+        assert.match(template, /NScurl::sha256 -file "\$PLUGINSDIR\\\$file_name"/);
+        assert.match(template, /tar\.exe" -xvf "\$PLUGINSDIR\\\$file_name"/);
     });
     async function withServer(relative, check) {
         const exe = path.join(b, relative);
