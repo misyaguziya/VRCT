@@ -1,12 +1,21 @@
 # The release ZIP contains the desktop, sidecar and _internal. Build that
 # tree, the CRTs and the uninstaller on the destination volume before swapping.
 param(
-    [Parameter(Mandatory)][ValidateSet('Prepare', 'Commit', 'Recover')][string] $Action,
+    [Parameter(Mandatory)][ValidateSet('Prepare', 'Commit', 'Recover', 'FinishUninstall')][string] $Action,
     [Parameter(Mandatory)][string] $Root,
     [Parameter(Mandatory)][string] $MainBinary,
     [switch] $RemovePrevious
 )
 $ErrorActionPreference = 'Stop'
+if ($Action -eq 'FinishUninstall') {
+    # A parent installation must still recognize this root when its settings,
+    # models or other user files survive uninstall. Fail closed on read errors.
+    foreach ($entry in [IO.DirectoryInfo]::new($Root).EnumerateFileSystemInfos()) {
+        if ($entry.Name -cnotin 'vrct-maintenance.ini', 'uninstall.exe') { return }
+    }
+    [IO.File]::Delete((Join-Path $Root 'vrct-maintenance.ini'))
+    return
+}
 $work = Join-Path $Root '.vrct-update'
 $stage = Join-Path $work 'new'
 $backup = Join-Path $work 'old'

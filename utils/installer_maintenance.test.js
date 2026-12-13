@@ -29,7 +29,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const template = await readFile(path.join(nsis, "template.nsi"), "utf8");
     assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
     assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
-    assert.match(template, /Section Uninstall\s+Call un\.LockRegistration\s+!insertmacro CheckIfAppIsRunning "" "un\."/);
+    assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning "" "un\."\s+Call un\.LockRegistration\s+!insertmacro RecheckStopped "" "un\."/);
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
     const registryFunctions = template.match(/^!macro MaintenanceDirectoryFunctions[\s\S]*?^!insertmacro MaintenanceDirectoryFunctions "un\."/m)[0];

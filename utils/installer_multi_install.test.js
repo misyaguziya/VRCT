@@ -100,6 +100,17 @@ test("two independent placements can update, repair and uninstall through NSIS",
     }
     source = source.replace("Function un.onInit\n", ['Function un.onInit', '  ${GetOptions} $CMDLINE "/DELETELOCAL" $0',
         '  ${IfNot} ${Errors}', '    StrCpy $DeleteAppDataCheckboxState 1', '  ${EndIf}', ''].join("\n"));
+    source = source.replace("Section Uninstall\n", ["Section Uninstall", '  ${GetOptions} $CMDLINE "/PROMPTTEST" $0',
+        '  ${IfNot} ${Errors}', '    StrCpy $PassiveMode 0', '  ${EndIf}', ""].join("\n"));
+    // Allow a real Cancel response to exit the fixture and clean its plugins
+    // without asking a user to dismiss the subsequent failure page.
+    source = source.replace('IDOK +2\n      Abort "$(appRunning)"', ["IDOK fixture_close_allowed",
+        '      ${GetOptions} $CMDLINE "/PROMPTTEST" $0', '      ${IfNot} ${Errors}', '        SetErrorLevel 0',
+        '        Quit', '      ${EndIf}', '      Abort "$(appRunning)"', '      fixture_close_allowed:'].join("\n"));
+    source = source.replace("  Call un.LockRegistration", ['  ${GetOptions} $CMDLINE "/RESTARTTEST" $0',
+        '  ${IfNot} ${Errors}', '    FileOpen $0 "$EXEDIR\\before-lock" w', "    FileClose $0",
+        '    ${DoUntil} ${FileExists} "$EXEDIR\\take-lock"', "      Sleep 50", '    ${Loop}', '  ${EndIf}',
+        "  Call un.LockRegistration"].join("\n"));
     // /P skips the unrelated welcome/edition pages. Exercise the actual
     // StartMenu plugin, radio buttons and leave callback on a private desktop.
     source = source.replace("Function InitStartMenuFolder\n", [
@@ -159,6 +170,18 @@ test("two independent placements can update, repair and uninstall through NSIS",
             if (result.status === "rejected") throw result.reason;
         }
     }
+    function wizard(exe, target, flags = []) {
+        return execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+            path.join(import.meta.dirname, "fixtures", "nsis-wizard.ps1"), exe, target, ...flags], options);
+    }
+    async function waitForFile(file, process) {
+        const deadline = Date.now() + 30000;
+        while (!existsSync(file)) {
+            assert.ok(Date.now() < deadline, "Timed out waiting for " + file);
+            await Promise.race([new Promise(resolve => setTimeout(resolve, 50)),
+                process.then(() => { throw new Error("Fixture ended before creating " + file); })]);
+        }
+    }
     const registration = () => reg(["query", arp, "/v", "InstallLocation"]).stdout;
     await pack("v1");
     await install(a, ["/TESTMENU=custom", "/UILANG=ja"]);
@@ -171,6 +194,18 @@ test("two independent placements can update, repair and uninstall through NSIS",
             const target = path.join(root, "never-created", "child");
             await assert.rejects(install(target), { code: 2 });
             assert.equal(existsSync(path.dirname(target)), false);
+        }
+        // The parent's own staged binaries look like a portable copy.
+        const work = path.join(a, ".vrct-update");
+        const staged = path.join(work, "new");
+        await mkdir(staged, { recursive: true });
+        try {
+            await writeFile(path.join(work, "VRCT-package-transaction-v1"), "");
+            await copyFile(dummy, path.join(staged, main));
+            await assert.rejects(install(staged), { code: 2 });
+            assert.deepEqual(await readdir(staged), [main]);
+        } finally {
+            await rm(work, { recursive: true });
         }
         const child = path.join(a, "_internal", "existing portable");
         await mkdir(child);
@@ -199,6 +234,45 @@ test("two independent placements can update, repair and uninstall through NSIS",
             await rm(dataChild, { recursive: true });
         }
     });
+    await t.test("a nested copy can update and repair, and parent repair preserves its uninstalled settings and models", async () => {
+        const child = path.join(a, "_internal", "existing child");
+        const config = path.join(child, "config.json");
+        const model = path.join(child, "weights", "model");
+        await mkdir(path.dirname(model), { recursive: true });
+        await copyFile(dummy, path.join(child, main));
+        await writeFile(config, "child settings");
+        await writeFile(model, "child model");
+        await pack("child update");
+        await install(child, ["/NS"]);
+        assert.equal(await version(child), "child update");
+        await rm(path.join(child, "_internal", "version"));
+        const childAlias = path.join(dir, "child junction");
+        await symlink(child, childAlias, "junction");
+        try {
+            await install(childAlias, ["/P", "/NS"]);
+        } finally {
+            await rm(childAlias);
+        }
+        assert.equal(await version(child), "child update");
+        assert.equal(await version(a), "v1");
+        assert.ok(registration().includes(a));
+        assert.deepEqual(await readFile(menuLink), links[0]);
+        // Legacy standalone uninstallers can be present without a local INI.
+        await rm(path.join(child, "vrct-maintenance.ini"));
+        await uninstall(child);
+        assert.equal(existsSync(path.join(child, main)), false);
+        assert.equal(existsSync(path.join(child, "uninstall.exe")), false);
+        await pack("v1");
+        await assert.rejects(install(a), { code: 2 });
+        await assert.rejects(uninstall(a), { code: 2 });
+        assert.equal(await readFile(config, "utf8"), "child settings");
+        assert.equal(await readFile(model, "utf8"), "child model");
+        await install(child, ["/NS"]);
+        await uninstall(child, ["/DELETELOCAL"]);
+        assert.equal(existsSync(child), false);
+        await install(a);
+        assert.equal(await version(a), "v1");
+    });
     const inApp = path.join(b, "setup.exe");
     await copyFile(setup, inApp);
     await copyFile(dummy, path.join(b, main));
@@ -216,13 +290,23 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.ok(registration().includes(a));
         assert.deepEqual(await readFile(desktopLink), links[1]);
         assert.deepEqual(await readFile(menuLink), links[0]);
-        await t.test("Delete AppData removes local settings and preserves both shared profiles", async () => {
+        await t.test("B completes Delete AppData and preserves shared profiles while A displays its close confirmation", async () => {
             for (const profile of [roaming, local]) {
                 await mkdir(path.join(profile, id));
                 await writeFile(path.join(profile, id, "profile"), "shared");
             }
             await writeFile(path.join(b, "config.json"), "local");
-            await uninstall(b, ["/DELETELOCAL"]);
+            const uninstaller = path.join(dir, "prompt-uninstaller.exe");
+            await copyFile(path.join(a, "uninstall.exe"), uninstaller);
+            const prompt = wizard(uninstaller, a, ["-HoldUninstallPrompt"]);
+            try {
+                await waitForFile(path.join(dir, "prompt-open"), prompt);
+                await Promise.race([uninstall(b, ["/DELETELOCAL"]),
+                    prompt.then(() => { throw new Error("A's confirmation closed before B finished"); })]);
+            } finally {
+                await writeFile(path.join(dir, "release-prompt"), "");
+                await prompt;
+            }
             assert.equal(existsSync(path.join(b, "config.json")), false);
             for (const profile of [roaming, local]) assert.equal(await readFile(path.join(profile, id, "profile"), "utf8"), "shared");
         });
@@ -234,6 +318,25 @@ test("two independent placements can update, repair and uninstall through NSIS",
         active.kill();
         await exited;
     }
+    await t.test("a process started after the first check blocks uninstall under the mutex", async () => {
+        const removal = uninstall(a, ["/RESTARTTEST"]).then(() => 0, error => error.code);
+        let app, exit;
+        try {
+            await waitForFile(path.join(dir, "before-lock"), removal);
+            app = spawn(path.join(a, main), ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+            exit = once(app, "exit");
+            await once(app, "spawn");
+            await writeFile(path.join(dir, "take-lock"), "");
+            assert.equal(await removal, 2);
+            assert.equal(app.exitCode, null);
+            assert.equal(await version(a), "v1");
+            assert.ok(registration().includes(a));
+        } finally {
+            await writeFile(path.join(dir, "take-lock"), "");
+            if (app) { app.kill(); await exit; }
+            await removal;
+        }
+    });
     // A late failure in recursive removal must keep the uninstaller and ARP
     // entry usable, even if the desktop executable has already been removed.
     const lockedFile = path.join(a, "_internal", "version");
@@ -258,24 +361,15 @@ test("two independent placements can update, repair and uninstall through NSIS",
         const hold = path.join(dir, "hold-download");
         const shownMenu = path.join(dir, "shown-menu.txt");
         const oldUpdater = path.join(a, "update.exe");
-        function wizard() {
-            return execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                path.join(import.meta.dirname, "fixtures", "nsis-wizard.ps1"), setup, a], options);
-        }
         assert.equal(reg(["add", arp, "/v", "DisplayVersion", "/d", "0.9.0", "/f"]).status, 0);
         await writeFile(oldUpdater, "old updater");
         await writeFile(hold, "");
-        const update = wizard().then(() => 0, error => {
+        const update = wizard(setup, a).then(() => 0, error => {
             if (typeof error.code !== "number" || error.stderr) throw error;
             return error.code;
         });
         try {
-            const deadline = Date.now() + 30000;
-            while (!existsSync(choice)) {
-                assert.ok(Date.now() < deadline, "Wizard did not reach the download");
-                await Promise.race([new Promise(resolve => setTimeout(resolve, 50)),
-                    update.then(code => { throw new Error("Wizard ended before download: " + code); })]);
-            }
+            await waitForFile(choice, update);
             assert.equal(await readFile(choice, "utf8"), "1|1");
             await install(b);
             assert.ok(registration().includes(a));
@@ -292,13 +386,13 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.equal(await readFile(oldUpdater, "utf8"), "old updater");
         assert.ok(existsSync(path.join(a, "uninstall.exe")));
         await pack("v1");
-        await wizard();
+        await wizard(setup, a);
         assert.equal(existsSync(oldUpdater), false);
         assert.ok(registration().includes(a));
         assert.deepEqual(await readFile(menuLink), links[0]);
         assert.deepEqual(await readFile(desktopLink), links[1]);
         // Same-version repair: leave the real Start Menu control untouched.
-        await wizard();
+        await wizard(setup, a);
         assert.equal(await readFile(choice, "utf8"), "2|0");
         assert.equal(await readFile(shownMenu, "utf16le"), "custom");
         assert.deepEqual(await readFile(menuLink), links[0]);

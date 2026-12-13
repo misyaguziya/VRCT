@@ -561,6 +561,22 @@ Function CheckInstallAncestors
   Pop $0
   StrCmp $0 "" ancestor_error
   StrCpy $0 "$0$3"
+  ; An existing child can be repaired in place. The parent's transaction
+  ; also contains executable copies, but its new/old slots are never roots.
+  ${GetFileName} "$0" $1
+  ${GetParent} "$0" $2
+  ${If} $1 == "new"
+  ${OrIf} $1 == "old"
+    ${If} ${FileExists} "$2\VRCT-package-transaction-v1"
+      Abort "Choose a folder outside the package transaction at $2."
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$0\vrct-maintenance.ini"
+  ${OrIf} ${FileExists} "$0\${MAINBINARYNAME}.exe"
+  ${OrIf} ${FileExists} "$0\VRCT-sidecar.exe"
+  ${OrIf} ${FileExists} "$0\.vrct-update\VRCT-package-transaction-v1"
+    Return
+  ${EndIf}
   ${Do}
     ${GetFileName} "$0" $1
     ${GetParent} "$0" $2
@@ -960,6 +976,19 @@ SectionEnd
   ${EndIf}
   ${If} $R0 != 0
     DetailPrint "$(failedToKillApp)"
+    Abort "$(failedToKillApp)"
+  ${EndIf}
+  Call ${prefix}CheckSelectedDirectory
+!macroend
+
+; The interactive check has already unpacked the helper and obtained any
+; consent to close the app. If it restarted while waiting, abort the write.
+!macro RecheckStopped options prefix
+  Call ${prefix}CheckSelectedDirectory
+  !insertmacro RunTargetProcess Check "${options}"
+  ${If} $R0 != 0
+    Call ${prefix}UnlockRegistration
+    ${IfThen} $R0 == 2 ${|} Abort "$(appRunning)" ${|}
     Abort "$(failedToKillApp)"
   ${EndIf}
   Call ${prefix}CheckSelectedDirectory
@@ -1469,9 +1498,10 @@ Section Install
 
     ; Claim staging under the same lock that guards publication and removal.
     ; Its marker identifies this root until the live package takes over.
+    Call CheckInstallProcesses
     Call LockRegistration
     Call CheckInstallAncestors
-    Call CheckInstallProcesses
+    !insertmacro RecheckStopped "-PreserveDictionary" ""
     !insertmacro PackageTransaction Prepare
     Call UnlockRegistration
     DetailPrint "Extracting $file_name ..."
@@ -1552,6 +1582,7 @@ Section Install
   Call LockRegistration
   Call MatchNsisRegistration
   ${IfThen} $RegistrationState == "error" ${|} Abort "Could not verify the VRCT registration." ${|}
+  !insertmacro RecheckStopped "-PreserveDictionary" ""
   !insertmacro PackageTransaction Commit
   ClearErrors
   RMDir /r "$INSTDIR\_internal.old"
@@ -1785,14 +1816,20 @@ FunctionEnd
 !macroend
 
 Section Uninstall
-  Call un.LockRegistration
   !insertmacro CheckIfAppIsRunning "" "un."
+  Call un.LockRegistration
+  !insertmacro RecheckStopped "" "un."
   ${If} ${FileExists} "$INSTDIR\.vrct-update\."
     !insertmacro PackageTransaction Recover
   ${EndIf}
   Call un.MatchNsisRegistration
   ${IfThen} $RegistrationState == "error" ${|} Abort "Could not verify the VRCT registration." ${|}
 
+  ; Older portable copies may lack the local ownership record. Publish it
+  ; before removing either executable, including on an interrupted uninstall.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\vrct-maintenance.ini", i 0, i 7, p 0, i 4, i 0x80, p 0) p.r0'
+  ${IfThen} $0 P= -1 ${|} Abort "Could not preserve the local installation record." ${|}
+  System::Call 'kernel32::CloseHandle(p r0)'
   ; Keep the registration and uninstaller available if any removal fails.
   !insertmacro RemoveInstalled Delete "${MAINBINARYNAME}.exe"
   {{#each resources}}
@@ -1828,7 +1865,7 @@ Section Uninstall
   ${IfThen} $MatchesInstallDirectory == 1 ${|} RMDir "$SMPROGRAMS\$AppStartMenuFolder" ${|}
   Push "$DESKTOP\${MAINBINARYNAME}.lnk"
   Call un.RemoveOwnedShortcut
-  !insertmacro RemoveInstalled Delete "vrct-maintenance.ini"
+  !insertmacro PackageTransaction FinishUninstall
   !insertmacro RemoveInstalled Delete "uninstall.exe"
   ${If} $RegistrationState == "owned"
     DeleteRegKey SHCTX "${UNINSTKEY}"
