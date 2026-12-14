@@ -561,6 +561,21 @@
       "files": [
         {"path": "plamo-3-translate-0.8b-Q4_K_M.gguf", "size": 573126848, "sha256": "70891ec70dc7ab4205745a38307867c2881b99239f20327927633abfe4bc9ec6"}
       ]
+    },
+    {
+      "id": "plamo-3-translate-2b",
+      "family": "llama",
+      "languages": "plamo-3-translate-0.8b",
+      "prompt_style": "plamo",
+      "license": "PLaMo Community License",
+      "commercial_use": "conditional",
+      "author": "Preferred Networks, Inc.",
+      "license_url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/blob/784723518cc5a92bdca184a79b4b9934c9543b2d/LICENSE/en",
+      "repo": "pfnet/plamo-3-translate-2b-GGUF",
+      "revision": "784723518cc5a92bdca184a79b4b9934c9543b2d",
+      "files": [
+        {"path": "plamo-3-translate-2b-Q4_K_M.gguf", "size": 1807203040, "sha256": "1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13"}
+      ]
     }
   ]
 }

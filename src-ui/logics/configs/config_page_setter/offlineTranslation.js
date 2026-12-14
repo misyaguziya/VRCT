@@ -5,6 +5,7 @@ export const PLAMO_LICENSE_URL = "https://plamo.preferredai.jp/info/plamo-commun
 
 const offlineModelNames = {
     "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
+    "plamo-3-translate-2b": "PLaMo 3 Translate 2B",
     "hy-mt3-1.8b": "Hy-MT3 1.8B",
     "m2m100_418M-ct2-int8": "M2M100 418M",
     "m2m100_1.2B-ct2-int8": "M2M100 1.2B",
@@ -12,8 +13,8 @@ const offlineModelNames = {
     "nllb-200-distilled-1.3B-ct2-int8": "NLLB-200 distilled 1.3B",
     "nllb-200-3.3B-ct2-int8": "NLLB-200 3.3B",
 };
-// PLaMo first: the proposal's recommendation (accuracy and speed on GPU).
-const llamaOrder = ["plamo-3-translate-0.8b", "hy-mt3-1.8b"];
+// Keep the recommended 0.8B first, followed by the other PLaMo size.
+const llamaOrder = ["plamo-3-translate-0.8b", "plamo-3-translate-2b", "hy-mt3-1.8b"];
 
 export const offlineModelName = id => Object.hasOwn(offlineModelNames, id) ? offlineModelNames[id] : id;
 

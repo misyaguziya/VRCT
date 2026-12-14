@@ -5332,11 +5332,13 @@
     },
     "/get/data/selectable_llama_models": [
       "hy-mt3-1.8b",
-      "plamo-3-translate-0.8b"
+      "plamo-3-translate-0.8b",
+      "plamo-3-translate-2b"
     ],
     "/get/data/selectable_llama_weight_type_dict": {
       "hy-mt3-1.8b": false,
-      "plamo-3-translate-0.8b": false
+      "plamo-3-translate-0.8b": false,
+      "plamo-3-translate-2b": false
     },
     "/get/data/selected_llama_model": "",
     "/get/data/llama_server_state": {
@@ -5931,6 +5933,17 @@
         "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
         "notice_url": null,
         "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
+      },
+      {
+        "id": "plamo-3-translate-2b",
+        "family": "llama",
+        "size": 1807203040,
+        "license": "PLaMo Community License",
+        "commercial_use": "conditional",
+        "author": "Preferred Networks, Inc.",
+        "license_url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/blob/784723518cc5a92bdca184a79b4b9934c9543b2d/LICENSE/en",
+        "notice_url": null,
+        "repo": "pfnet/plamo-3-translate-2b-GGUF"
       }
     ],
     "/get/data/model_list": [
@@ -13526,6 +13539,17 @@
           "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
           "notice_url": null,
           "repo": "pfnet/plamo-3-translate-0.8b-GGUF"
+        },
+        {
+          "id": "plamo-3-translate-2b",
+          "family": "llama",
+          "size": 1807203040,
+          "license": "PLaMo Community License",
+          "commercial_use": "conditional",
+          "author": "Preferred Networks, Inc.",
+          "license_url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/blob/784723518cc5a92bdca184a79b4b9934c9543b2d/LICENSE/en",
+          "notice_url": null,
+          "repo": "pfnet/plamo-3-translate-2b-GGUF"
         }
       ],
       "pushes": [],
@@ -13739,7 +13763,8 @@
       "status": 200,
       "result": {
         "hy-mt3-1.8b": false,
-        "plamo-3-translate-0.8b": false
+        "plamo-3-translate-0.8b": false,
+        "plamo-3-translate-2b": false
       },
       "pushes": [],
       "push_results": [],
@@ -13751,7 +13776,8 @@
       "status": 200,
       "result": [
         "hy-mt3-1.8b",
-        "plamo-3-translate-0.8b"
+        "plamo-3-translate-0.8b",
+        "plamo-3-translate-2b"
       ],
       "pushes": [],
       "push_results": [],

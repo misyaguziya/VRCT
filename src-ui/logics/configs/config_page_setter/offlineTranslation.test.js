@@ -1,23 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    isPlamoModel, offlineModelChoices, offlineModelDetail, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
+    isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
 } from "./offlineTranslation.js";
 import { splitModelRows } from "./modelInventory.js";
 import { llama_weight_type_status } from "../../ui_configs.js";
 
 const HY = "hy-mt3-1.8b";
 const PLAMO = "plamo-3-translate-0.8b";
+const PLAMO_2B = "plamo-3-translate-2b";
 const NLLB = "nllb-200-distilled-600M-ct2-int8";
 const M2M = "m2m100_418M-ct2-int8";
 
-const llama = (patch = {}) => [{ id: HY, is_downloaded: false, progress: null }, { id: PLAMO, is_downloaded: false, progress: null, ...patch }];
+const llama = (patch = {}) => [
+    { id: HY, is_downloaded: false, progress: null },
+    { id: PLAMO, is_downloaded: false, progress: null, ...patch },
+    { id: PLAMO_2B, is_downloaded: false, progress: null },
+];
 const ct2 = [{ id: M2M, is_downloaded: false }, { id: NLLB, is_downloaded: true }];
 
 test("the menu lists PLaMo, then Hy-MT3, then only the installed or selected CTranslate2 models", () => {
     const choices = offlineModelChoices(llama({ is_downloaded: true }), ct2, NLLB);
     assert.deepEqual(choices.map(c => [c.id, c.kind, c.group, c.status]), [
         [PLAMO, "llama", "quality", "installed"],
+        [PLAMO_2B, "llama", "quality", "missing"],
         [HY, "llama", "quality", "missing"],
         [NLLB, "ct2", "light", "installed"],
     ]);
@@ -25,7 +31,7 @@ test("the menu lists PLaMo, then Hy-MT3, then only the installed or selected CTr
 });
 
 test("the default status list matches the catalog's llama.cpp models", () => {
-    assert.deepEqual(llama_weight_type_status.map(w => w.id).sort(), [HY, PLAMO]);
+    assert.deepEqual(llama_weight_type_status.map(w => w.id).sort(), [HY, PLAMO, PLAMO_2B]);
     assert.deepEqual(splitModelRows([{ id: HY, family: "llama" }, { id: NLLB, family: "nllb" }]).llama.map(r => r.id), [HY]);
 });
 
@@ -44,6 +50,7 @@ test("choosing a model sends only the settings that change", () => {
     // back to CTranslate2: clearing the llama.cpp model is enough when the CT2 model is already the selected one
     assert.deepEqual(offlineSelectActions(NLLB, choices, plamoSelected), [{ type: "clear_pending" }, { type: "set_llama", id: "" }]);
     assert.deepEqual(offlineSelectActions(HY, choices, ct2Selected), [{ type: "download_llama", id: HY }, { type: "pending_llama", id: HY }]);
+    assert.deepEqual(offlineSelectActions(PLAMO_2B, choices, plamoSelected), [{ type: "download_llama", id: PLAMO_2B }, { type: "pending_llama", id: PLAMO_2B }]);
     const downloading = offlineModelChoices(llama({ is_pending: true }), ct2, NLLB);
     assert.deepEqual(offlineSelectActions(PLAMO, downloading, ct2Selected), [{ type: "pending_llama", id: PLAMO }]);
     assert.deepEqual(offlineSelectActions("unknown", choices, ct2Selected), []);
@@ -73,6 +80,8 @@ test("the status line follows the download, then the llama.cpp server", () => {
 
 test("only PLaMo models need the PLaMo attribution", () => {
     assert.equal(isPlamoModel(PLAMO), true);
+    assert.equal(offlineModelName(PLAMO_2B), "PLaMo 3 Translate 2B");
+    assert.equal(isPlamoModel(PLAMO_2B), true);
     assert.equal(isPlamoModel(HY), false);
     assert.equal(isPlamoModel(""), false);
     assert.equal(isPlamoModel(undefined), false);

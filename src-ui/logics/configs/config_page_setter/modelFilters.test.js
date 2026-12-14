@@ -30,7 +30,7 @@ test("each purpose recommends two catalog models and identifies their audiences"
         ["plamo-3-translate-0.8b", "recommendation_audience.japanese_english"],
         ["nllb-200-distilled-600M-ct2-int8", "recommendation_audience.multilingual"],
     ]);
-    for (const [purpose, total] of [["recognition", 19], ["translation", 7]]) {
+    for (const [purpose, total] of [["recognition", 19], ["translation", 8]]) {
         assert.equal(filter(purpose, "all").rows.length, total);
         assert.equal(filter(purpose, "recommended").total, total);
     }
@@ -43,6 +43,7 @@ test("the other filters keep the default, lightweight and quality tags", () => {
     assert.equal(rowTag("recognition", "light", "cohere-transcribe-2.0-nano"), "model_priority.light");
     assert.equal(rowTag("translation", "all", "nllb-200-distilled-600M-ct2-int8"), "default_model");
     assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "model_priority.quality");
+    assert.equal(rowTag("translation", "quality", "plamo-3-translate-2b"), "model_priority.quality");
 });
 
 test("the recommendation descriptions are available in all five UI languages", () => {
@@ -98,6 +99,7 @@ test("language summaries reflect the source table for each family and only name 
     assert.equal(summary("qwen3-asr-1.7b"), "日本語・英語 ほか26言語");
     assert.match(summary("parakeet-tdt-0.6b-v3"), /^英語・/);
     assert.equal(summary("plamo-3-translate-0.8b"), "日本語・英語 ほか51言語");
+    assert.equal(summary("plamo-3-translate-2b"), "日本語・英語 ほか51言語");
     assert.equal(summary("nllb-200-distilled-600M-ct2-int8"), "日本語・英語 ほか200言語");
 });
 

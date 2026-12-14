@@ -236,7 +236,8 @@
    "mutable_tracking": false,
    "default": [
     "hy-mt3-1.8b",
-    "plamo-3-translate-0.8b"
+    "plamo-3-translate-0.8b",
+    "plamo-3-translate-2b"
    ]
   },
   {
@@ -525,7 +526,8 @@
    "mutable_tracking": true,
    "default": {
     "hy-mt3-1.8b": false,
-    "plamo-3-translate-0.8b": false
+    "plamo-3-translate-0.8b": false,
+    "plamo-3-translate-2b": false
    }
   },
   {

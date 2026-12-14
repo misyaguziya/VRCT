@@ -114,7 +114,7 @@ The distribution includes the runtime notices for LLVM OpenMP, cpp-httplib,
 BoringSSL and jsonhpp under `_internal/licenses/llama-cpp/`.
 
 The translation models are optional downloads. Tencent Hy-MT3-1.8B is licensed
-under Apache-2.0. Preferred Networks PLaMo 3 Translate 0.8B is licensed under
+under Apache-2.0. Preferred Networks PLaMo 3 Translate 0.8B and 2B are licensed under
 the [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en).
 Both model licenses are included with the runtime notices.
 

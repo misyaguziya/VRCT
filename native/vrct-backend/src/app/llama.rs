@@ -296,6 +296,7 @@ mod tests {
 
     const HY: &str = "hy-mt3-1.8b";
     const PLAMO: &str = "plamo-3-translate-0.8b";
+    const PLAMO_2B: &str = "plamo-3-translate-2b";
     const CHILD: &str = "app::llama::tests::child";
 
     #[test]
@@ -327,11 +328,11 @@ mod tests {
     #[test]
     fn settings_and_language_tables() {
         let app = test_app(9);
-        assert_eq!(getters::get_selectable_llama_models(&app, None).unwrap().result, json!([HY, PLAMO]));
+        assert_eq!(getters::get_selectable_llama_models(&app, None).unwrap().result, json!([HY, PLAMO, PLAMO_2B]));
         assert_eq!(getters::get_selected_llama_model(&app, None).unwrap().result, "");
         assert_eq!(set_selected_llama_model(&app, Some(json!(HY))).unwrap().status, 200);
         assert_eq!(set_selected_llama_model(&app, Some(json!("base"))).unwrap().status, 400);
-        assert_eq!(getters::get_selectable_llama_weight_type_dict(&app, None).unwrap().result, json!({HY:false, PLAMO:false}));
+        assert_eq!(getters::get_selectable_llama_weight_type_dict(&app, None).unwrap().result, json!({HY:false, PLAMO:false, PLAMO_2B:false}));
         assert_eq!(translate(&app), Translation::Failed("model_missing".into()));
         assert_eq!(state(&app), json!({"state":"unavailable","reason":"model_missing"}));
         let printed = crate::ipc::take_printed();
@@ -348,7 +349,9 @@ mod tests {
         assert_eq!(code(HY, "Japanese", "Chinese Traditional"), "繁体中文");
         assert_eq!(code(PLAMO, "Japanese", "Chinese Simplified"), "zh-hans");
         assert_eq!(code(PLAMO, "English", "Chinese Traditional"), "zh-hant");
-        assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO))).unwrap().status, 200);
+        assert_eq!(code(PLAMO_2B, "Japanese", "English"), "en");
+        assert_eq!(code(PLAMO_2B, "English", "Japanese"), "ja");
+        assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
         assert!(!app.model.is_language_supported_by_engine(&app.config, "CTranslate2", "Tibetan"));
         assert_eq!(code(&app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"), "Japanese", "English"), "eng_Latn");
         assert_eq!(app.llama.translate(&app, "English", "Tibetan", "hello"), Translation::Unsupported);
