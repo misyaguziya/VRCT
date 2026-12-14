@@ -458,7 +458,12 @@ config_page:
         results_recognition: "Speech recognition models ({{count}} of {{total}})"
         results_translation: "Translation models ({{count}} of {{total}})"
         default_model: "Default"
-        hint_recommended: "This model is selected by default."
+        hint_recommended: "Choose a model that suits your PC or the languages you use."
+        recommendation_audience:
+            cpu: "For CPU-only PCs"
+            gpu: "For PCs with spare GPU capacity"
+            japanese_english: "For translation between Japanese and English"
+            multilingual: "For translation across many languages"
         hint_light: "Downloads up to 500 MB, smallest first."
         hint_quality: "Try these models for higher accuracy. A GPU is recommended."
         empty_results: "No models match these filters."

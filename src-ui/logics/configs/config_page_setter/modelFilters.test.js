@@ -20,12 +20,40 @@ const filter = (purpose, priority) => filterModels(weights, catalog, purpose, pr
 const ids = result => result.rows.map(row => row.weight.id);
 const defaults = Object.fromEntries(schema.properties.map(({ name, default: value }) => [name, value]));
 
-test("each purpose recommends its schema default and counts models before filtering", () => {
-    assert.deepEqual(ids(filter("recognition", "recommended")), [defaults.WHISPER_WEIGHT_TYPE]);
-    assert.deepEqual(ids(filter("translation", "recommended")), [defaults.SELECTED_LLAMA_MODEL || defaults.CTRANSLATE2_WEIGHT_TYPE]);
+test("each purpose recommends two catalog models and identifies their audiences", () => {
+    const tags = purpose => filter(purpose, "recommended").rows.map(row => [row.weight.id, row.tag]);
+    assert.deepEqual(tags("recognition"), [
+        ["small", "recommendation_audience.cpu"],
+        ["cohere-transcribe-2.0-nano", "recommendation_audience.gpu"],
+    ]);
+    assert.deepEqual(tags("translation"), [
+        ["plamo-3-translate-0.8b", "recommendation_audience.japanese_english"],
+        ["nllb-200-distilled-600M-ct2-int8", "recommendation_audience.multilingual"],
+    ]);
     for (const [purpose, total] of [["recognition", 19], ["translation", 7]]) {
         assert.equal(filter(purpose, "all").rows.length, total);
         assert.equal(filter(purpose, "recommended").total, total);
+    }
+});
+
+test("the other filters keep the default, lightweight and quality tags", () => {
+    const rowTag = (purpose, priority, id) => filter(purpose, priority).rows.find(row => row.weight.id === id).tag;
+    assert.equal(rowTag("recognition", "all", "base"), "default_model");
+    assert.equal(rowTag("recognition", "light", "small"), "model_priority.light");
+    assert.equal(rowTag("recognition", "light", "cohere-transcribe-2.0-nano"), "model_priority.light");
+    assert.equal(rowTag("translation", "all", "nllb-200-distilled-600M-ct2-int8"), "default_model");
+    assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "model_priority.quality");
+});
+
+test("the recommendation descriptions are available in all five UI languages", () => {
+    const rows = ["recognition", "translation"].flatMap(purpose => filter(purpose, "recommended").rows);
+    for (const locale of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
+        const strings = readYaml(`../../../../locales/${locale}.yml`).config_page.models;
+        assert.ok(strings.hint_recommended.trim(), locale);
+        for (const { tag } of rows) {
+            const [group, audience] = tag.split(".");
+            assert.ok(strings[group][audience].trim(), `${locale}: ${tag}`);
+        }
     }
 });
 

@@ -94,15 +94,13 @@ const ModelFilter = ({ id, options, value, onChange }) => {
 
 const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, toggle, startDownload, cancel, remove }) => {
     const { t, i18n } = useI18n();
-    const { weight, model, kind, traits } = row;
+    const { weight, model, kind, tag } = row;
     const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
     const state = getModelStatus(weight, status, selected.data);
     const name = kind === "whisper" ? localModelName(`whisper:${weight.id}`)
         : kind === "speech" ? localModelName(weight.id) : offlineModelName(weight.id);
     const languages = getModelLanguages(row, translationLanguages);
     const summary = formatLanguages(languages);
-    const tag = traits.recommended ? "default_model" : traits.quality ? "model_priority.quality"
-        : traits.light ? "model_priority.light" : null;
 
     return (
         <li className={styles.row}>
