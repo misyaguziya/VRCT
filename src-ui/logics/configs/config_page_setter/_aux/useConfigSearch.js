@@ -88,9 +88,9 @@ export const useConfigSearch = () => {
         for (const tab of VALID_TABS) {
             const curTab = curRes[tab] || {};
             const enTab = enRes[tab] || {};
-            // Index the Models sections and footer, which are the navigable settings.
+            // The model filters and footer are always visible, including for empty results.
             const allKeys = tab === "models"
-                ? ["whisper_models", "speech_models", "ctranslate2_models", "total_size", "hf_endpoint"]
+                ? ["model_purpose", "model_priority", "total_size", "hf_endpoint"]
                 : new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
 
             for (const key of allKeys) {
@@ -116,6 +116,11 @@ export const useConfigSearch = () => {
                 }
                 if (!isEn && enVal) {
                     searchStrings.push(...collectStrings(enVal));
+                }
+                if (tab === "models" && key === "model_purpose") {
+                    for (const family of ["whisper_models", "speech_models", "ctranslate2_models", "offline_translation_models"]) {
+                        searchStrings.push(...collectStrings(curTab[family]), ...collectStrings(enTab[family]));
+                    }
                 }
 
                 const searchTarget = searchStrings

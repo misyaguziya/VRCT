@@ -445,6 +445,29 @@ config_page:
 
     models:
         lead: "在这里下载或删除在本机运行的翻译和语音识别模型。在“翻译”或“语音识别”选项卡中选择要使用的模型。"
+        model_purpose:
+            label: "用途"
+            recognition: "语音识别"
+            translation: "翻译"
+        model_priority:
+            label: "优先条件"
+            all: "全部"
+            recommended: "推荐"
+            light: "轻量"
+            quality: "尝试高精度模型"
+        results_recognition: "语音识别模型（{{count}} 个，共 {{total}} 个）"
+        results_translation: "翻译模型（{{count}} 个，共 {{total}} 个）"
+        default_model: "默认模型"
+        hint_recommended: "此模型为默认选择。"
+        hint_light: "按下载大小从小到大显示不超过 500 MB 的模型。"
+        hint_quality: "适合希望尝试更高翻译精度的用户。建议使用 GPU。"
+        empty_results: "没有符合这些条件的模型。"
+        languages:
+            label: "支持的语言"
+            separator: "、"
+            only: "仅{{names}}"
+            more: "{{names}}，另有 {{count}} 种语言"
+            directions: "输入：{{input}} ／ 输出：{{output}}"
         whisper_models: "本地 AI 语音识别模型（Whisper）"
         speech_models: "本地 AI 语音识别模型（特定语言和多语言）"
         ctranslate2_models: "翻译模型（CTranslate2）"
@@ -464,7 +487,7 @@ config_page:
         select_model: "选择模型"
         non_commercial: "非商用"
         license:
-            for_model: "{{model}} 的许可证"
+            for_model: "{{model}} 支持的语言和许可证"
             commercial_use: "商业使用"
             usage:
                 non_commercial: "仅限非商业使用"

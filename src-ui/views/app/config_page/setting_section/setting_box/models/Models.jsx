@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
-import { formatModelLanguages, formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
+import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
+import { filterModels } from "@logics_configs/config_page_setter/modelFilters";
+import { createModelLanguageFormatter, getModelLanguages } from "@logics_configs/config_page_setter/modelLanguages";
 import { localModelName, localModelSides } from "@logics_configs/config_page_setter/localTranscription";
 import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
-import { EntryWithSaveButton, LabelComponent, SectionLabelComponent } from "../_components";
+import translationLanguages from "@root/native/data/translation_settings/languages/languages.yml";
+import { EntryWithSaveButton, LabelComponent, RadioButton, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
 import { TemplatesContainerWrapper } from "../_templates/Templates";
 import styles from "./Models.module.scss";
 
-// Each side selects its own local AI transcription model. The row's in_use flag marks active models,
-// and the routes identify the sides using them.
 const noSelection = { data: undefined, state: "ok" };
+const prefix = "config_page.models";
 
 export const Models = () => {
     const { t, i18n } = useI18n();
@@ -19,105 +21,121 @@ export const Models = () => {
     const whisper = useTranscription();
     const translation = useTranslation();
     useRefreshModelListOnOpen();
+    const [purpose, setPurpose] = useState("recognition");
+    const [priority, setPriority] = useState("all");
     const [expandedId, setExpandedId] = useState(null);
-    const toggleLicense = id => setExpandedId(current => current === id ? null : id);
-    const rowProps = { catalog, list, cancel, remove, expandedId, toggleLicense };
-    const assigned = Object.fromEntries(Object.entries(localModelSides(whisper.currentTranscriptionRoutes.data))
-        .map(([id, sides]) => [id, sides.map(side => t(`config_page.transcription.select_transcription_engine.sides.${side}`))]));
+    const formatLanguages = useMemo(() => createModelLanguageFormatter(i18n.language, t), [i18n.language, t]);
+    const assigned = localModelSides(whisper.currentTranscriptionRoutes.data);
+    const weights = {
+        whisper: whisper.currentWhisperWeightTypeStatus.data,
+        speech: whisper.currentSpeechWeightTypeStatus.data,
+        llama: translation.currentLlamaWeightTypeStatus.data,
+        ct2: translation.currentCTranslate2WeightTypeStatus.data,
+    };
+    const { rows, total } = filterModels(weights, catalog, purpose, priority);
+    const translationSelection = translation.currentSelectedLlamaModel.data
+        ? translation.currentSelectedLlamaModel : translation.currentSelectedCTranslate2WeightType;
+    const selected = purpose === "recognition" ? noSelection : translationSelection;
+
+    const startDownload = (kind, id) => {
+        const [pending, download] = {
+            whisper: [whisper.pendingWhisperWeightTypeStatus, whisper.downloadWhisperWeightTypeStatus],
+            speech: [whisper.pendingSpeechWeightTypeStatus, whisper.downloadSpeechWeightTypeStatus],
+            llama: [translation.pendingLlamaWeightTypeStatus, translation.downloadLlamaWeightTypeStatus],
+            ct2: [translation.pendingCTranslate2WeightTypeStatus, translation.downloadCTranslate2WeightTypeStatus],
+        }[kind];
+        pending(id);
+        download(id);
+    };
 
     return (
         <div className={styles.container}>
-            <p className={styles.lead}>{t("config_page.models.lead")}</p>
-            <ModelSection {...rowProps} settingId="whisper_models"
-                weights={whisper.currentWhisperWeightTypeStatus.data} selected={noSelection} assigned={assigned}
-                downloadStartFunction={id => {
-                    whisper.pendingWhisperWeightTypeStatus(id);
-                    whisper.downloadWhisperWeightTypeStatus(id);
-                }} />
-            <ModelSection {...rowProps} settingId="speech_models"
-                weights={whisper.currentSpeechWeightTypeStatus.data} selected={noSelection} assigned={assigned}
-                modelName={localModelName}
-                downloadStartFunction={id => {
-                    whisper.pendingSpeechWeightTypeStatus(id);
-                    whisper.downloadSpeechWeightTypeStatus(id);
-                }} />
-            {/* llama.cpp and CTranslate2 in one list; the one in use is the llama.cpp model when one is selected */}
-            <ModelSection {...rowProps} settingId="offline_translation_models"
-                weights={[...translation.currentLlamaWeightTypeStatus.data, ...translation.currentCTranslate2WeightTypeStatus.data]}
-                selected={translation.currentSelectedLlamaModel.data ? translation.currentSelectedLlamaModel : translation.currentSelectedCTranslate2WeightType}
-                downloadStartFunction={id => {
-                    if (translation.currentLlamaWeightTypeStatus.data.some(weight => weight.id === id)) {
-                        translation.pendingLlamaWeightTypeStatus(id);
-                        translation.downloadLlamaWeightTypeStatus(id);
-                        return;
-                    }
-                    translation.pendingCTranslate2WeightTypeStatus(id);
-                    translation.downloadCTranslate2WeightTypeStatus(id);
-                }} />
+            <p className={styles.lead}>{t(`${prefix}.lead`)}</p>
+            <div className={styles.filters}>
+                <ModelFilter id="model_purpose" options={["recognition", "translation"]} value={purpose} onChange={setPurpose} />
+                <ModelFilter id="model_priority" options={["all", "recommended", "light", "quality"]} value={priority} onChange={setPriority} />
+            </div>
+            <section>
+                <div role="status">
+                    <SectionLabelComponent label={t(`${prefix}.results_${purpose}`, { count: rows.length, total })} />
+                </div>
+                {rows.length === 0
+                    ? <p className={styles.hint}>{t(`${prefix}.empty_results`)}</p>
+                    : priority !== "all" && <p className={styles.hint}>{t(`${prefix}.hint_${priority}`)}</p>}
+                <ul className={styles.model_list}>
+                    {rows.map(row => (
+                        <ModelRow key={row.weight.id} row={row} status={list.find(item => item.id === row.weight.id)}
+                            assigned={purpose === "recognition" && assigned[row.weight.id]} selected={selected}
+                            formatLanguages={formatLanguages} expanded={expandedId === row.weight.id}
+                            toggle={() => setExpandedId(expandedId === row.weight.id ? null : row.weight.id)}
+                            startDownload={startDownload} cancel={cancel} remove={remove} />
+                    ))}
+                </ul>
+            </section>
             <p className={styles.total} data-setting-id="total_size">
-                {t("config_page.models.total_size", { size: formatModelSize(getInstalledModelBytes(list), i18n.language) })}
+                {t(`${prefix}.total_size`, { size: formatModelSize(getInstalledModelBytes(list), i18n.language) })}
             </p>
             <ModelSource source={source} saveSource={saveSource} />
         </div>
     );
 };
 
-// A row's name: the speech.cpp models use the local model menus' short names (localTranscription's map);
-// the other lists keep the names their selectors show, falling back to the id.
-const ModelSection = ({ settingId, weights, selected, assigned, modelName = offlineModelName, catalog, list, downloadStartFunction, cancel, remove, expandedId, toggleLicense }) => {
-    const { t, i18n } = useI18n();
-    const label = t(`config_page.models.${settingId}`);
+const ModelFilter = ({ id, options, value, onChange }) => {
+    const { t } = useI18n();
+    const label = t(`${prefix}.${id}.label`);
     return (
-        <section data-setting-id={settingId} aria-label={label}>
-            <SectionLabelComponent label={label} />
-            <ul className={styles.model_list}>
-                {weights.map(weight => {
-                    const model = catalog.find(item => item.id === weight.id);
-                    const status = list.find(item => item.id === weight.id);
-                    const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
-                    const state = getModelStatus(weight, status, selected.data);
-                    const name = modelName(weight.id);
-                    const expanded = expandedId === weight.id;
-                    return (
-                        <li key={weight.id} className={styles.row}>
-                            <div className={styles.model_name}>
-                                {model?.license_url ? (
-                                    <button type="button" className={styles.model_toggle} aria-expanded={expanded}
-                                        aria-label={t("config_page.models.license.for_model", { model: name })}
-                                        onClick={() => toggleLicense(weight.id)}>
-                                        {name}
-                                    </button>
-                                ) : name}
-                                {isPlamoModel(weight.id) && <span className={styles.license}>Built with PLaMo</span>}
-                                {model?.license === "CC-BY-NC-4.0" && (
-                                    <span className={styles.license}>{t("config_page.models.non_commercial")}</span>
-                                )}
-                                {model?.languages?.length > 0 && (
-                                    <span className={styles.languages}>{formatModelLanguages(model.languages, t)}</span>
-                                )}
-                                {assigned?.[weight.id] && (
-                                    <span className={styles.languages}>{t("config_page.models.assigned_to", { sides: assigned[weight.id].join(", ") })}</span>
-                                )}
-                            </div>
-                            <span className={styles.size}>{size}</span>
-                            <span className={state === "in_use" ? styles.in_use : styles.status}>
-                                {t(`config_page.models.${state}`)}
-                            </span>
-                            <_DownloadButton option={weight} status={status} selected={selected}
-                                downloadStartFunction={downloadStartFunction} cancel={cancel} remove={remove} />
-                            {expanded && model && <ModelLicense model={model} />}
-                            {weight.error && (
-                                <p className={styles.error} role="alert">{t(`config_page.models.${weight.error}`, { size })}</p>
-                            )}
-                        </li>
-                    );
-                })}
-            </ul>
-        </section>
+        <div className={styles.filter} data-setting-id={id}>
+            <span>{label}</span>
+            <RadioButton name={id} label={label} checked_variable={{ data: value, state: "ok" }}
+                options={options.map(key => ({ id: key, label: t(`${prefix}.${id}.${key}`) }))} selectFunction={onChange} />
+        </div>
     );
 };
 
-const ModelLicense = ({ model }) => {
+const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, toggle, startDownload, cancel, remove }) => {
+    const { t, i18n } = useI18n();
+    const { weight, model, kind, traits } = row;
+    const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
+    const state = getModelStatus(weight, status, selected.data);
+    const name = kind === "whisper" ? localModelName(`whisper:${weight.id}`)
+        : kind === "speech" ? localModelName(weight.id) : offlineModelName(weight.id);
+    const languages = getModelLanguages(row, translationLanguages);
+    const summary = formatLanguages(languages);
+    const tag = traits.recommended ? "default_model" : traits.quality ? "model_priority.quality"
+        : traits.light ? "model_priority.light" : null;
+
+    return (
+        <li className={styles.row}>
+            <div className={styles.model_name}>
+                {model?.license_url ? (
+                    <button type="button" className={styles.model_toggle} aria-expanded={expanded}
+                        aria-label={t(`${prefix}.license.for_model`, { model: name })} onClick={toggle}>
+                        {name}
+                    </button>
+                ) : name}
+                {isPlamoModel(weight.id) && <span className={styles.license}>Built with PLaMo</span>}
+                {model?.license === "CC-BY-NC-4.0" && (
+                    <span className={styles.license}>{t(`${prefix}.non_commercial`)}</span>
+                )}
+                {summary && <span className={styles.languages}>{summary}</span>}
+                {tag && <span className={styles.languages}>{t(`${prefix}.${tag}`)}</span>}
+                {assigned && (
+                    <span className={styles.languages}>{t(`${prefix}.assigned_to`, {
+                        sides: assigned.map(side => t(`config_page.transcription.select_transcription_engine.sides.${side}`)).join(", "),
+                    })}</span>
+                )}
+            </div>
+            <span className={styles.size}>{size}</span>
+            <span className={state === "in_use" ? styles.in_use : styles.status}>{t(`${prefix}.${state}`)}</span>
+            <_DownloadButton option={weight} status={status} selected={selected}
+                downloadStartFunction={id => startDownload(kind, id)} cancel={cancel} remove={remove} />
+            {expanded && model && <ModelLicense model={model} languages={formatLanguages(languages, true)} />}
+            {weight.error && <p className={styles.error} role="alert">{t(`${prefix}.${weight.error}`, { size })}</p>}
+        </li>
+    );
+};
+
+const ModelLicense = ({ model, languages }) => {
     const { t } = useI18n();
     const details = model.license_details;
     const hasSources = details?.sources?.length > 0;
@@ -127,6 +145,10 @@ const ModelLicense = ({ model }) => {
     }, []);
     return (
         <dl className={styles.license_details} ref={panel}>
+            {languages && <>
+                <dt>{t(`${prefix}.languages.label`)}</dt>
+                <dd>{languages}</dd>
+            </>}
             <dt>{t("config_page.models.license.commercial_use")}</dt>
             <dd>{t(`config_page.models.license.usage.${model.commercial_use}`)}</dd>
             <dt>{t("config_page.models.license.name")}</dt>

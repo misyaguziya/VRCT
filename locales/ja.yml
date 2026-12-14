@@ -445,6 +445,29 @@ config_page:
 
     models:
         lead: "この PC で動作する翻訳・音声認識モデルは、ここでダウンロード・削除できます。使用するモデルは「翻訳」「音声認識」タブで選びます。"
+        model_purpose:
+            label: "用途"
+            recognition: "音声認識"
+            translation: "翻訳"
+        model_priority:
+            label: "重視すること"
+            all: "すべて"
+            recommended: "おすすめ"
+            light: "軽量"
+            quality: "高精度を試す"
+        results_recognition: "音声認識モデル（{{count}}件／{{total}}件）"
+        results_translation: "翻訳モデル（{{count}}件／{{total}}件）"
+        default_model: "初期設定"
+        hint_recommended: "初期設定で選ばれているモデルです。"
+        hint_light: "ダウンロード容量が500 MB以下の候補を、小さい順に表示します。"
+        hint_quality: "精度を重視して試す候補です。GPUの利用を推奨します。"
+        empty_results: "この条件に該当するモデルはありません。"
+        languages:
+            label: "対応言語"
+            separator: "・"
+            only: "{{names}}のみ"
+            more: "{{names}} ほか{{count}}言語"
+            directions: "入力：{{input}} ／ 出力：{{output}}"
         whisper_models: "ローカル AI 音声認識モデル（Whisper）"
         speech_models: "ローカル AI 音声認識モデル（言語別・多言語）"
         ctranslate2_models: "翻訳モデル（CTranslate2）"
@@ -464,7 +487,7 @@ config_page:
         select_model: "モデルを選択"
         non_commercial: "非商用"
         license:
-            for_model: "{{model}} のライセンス"
+            for_model: "{{model}} の対応言語とライセンス"
             commercial_use: "商用利用"
             usage:
                 non_commercial: "非商用のみ"

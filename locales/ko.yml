@@ -445,6 +445,29 @@ config_page:
 
     models:
         lead: "이 PC에서 실행할 번역 및 음성 인식 모델을 여기서 다운로드하거나 삭제할 수 있습니다. 사용할 모델은 번역 탭이나 음성 인식 탭에서 선택하세요."
+        model_purpose:
+            label: "용도"
+            recognition: "음성 인식"
+            translation: "번역"
+        model_priority:
+            label: "우선 조건"
+            all: "전체"
+            recommended: "추천"
+            light: "경량"
+            quality: "고정밀 모델 시도"
+        results_recognition: "음성 인식 모델 (전체 {{total}}개 중 {{count}}개)"
+        results_translation: "번역 모델 (전체 {{total}}개 중 {{count}}개)"
+        default_model: "기본 모델"
+        hint_recommended: "기본으로 선택된 모델입니다."
+        hint_light: "다운로드 용량이 500 MB 이하인 모델을 용량이 작은 순으로 표시합니다."
+        hint_quality: "번역 정확도를 중시할 때 시도할 모델입니다. GPU 사용을 권장합니다."
+        empty_results: "이 조건에 맞는 모델이 없습니다."
+        languages:
+            label: "지원 언어"
+            separator: "·"
+            only: "{{names}}만 지원"
+            more: "{{names}} 외 {{count}}개 언어"
+            directions: "입력: {{input}} / 출력: {{output}}"
         whisper_models: "로컬 AI 음성 인식 모델 (Whisper)"
         speech_models: "로컬 AI 음성 인식 모델 (언어별 및 다국어)"
         ctranslate2_models: "번역 모델(CTranslate2)"
@@ -464,7 +487,7 @@ config_page:
         select_model: "모델 선택"
         non_commercial: "비상업용"
         license:
-            for_model: "{{model}} 라이선스"
+            for_model: "{{model}}의 지원 언어 및 라이선스"
             commercial_use: "상업적 이용"
             usage:
                 non_commercial: "비상업적 이용만 가능"

@@ -445,6 +445,29 @@ config_page:
 
     models:
         lead: "Download or delete translation and transcription models that run on this PC. Choose the model to use in the Translation or Transcription tab."
+        model_purpose:
+            label: "Purpose"
+            recognition: "Speech recognition"
+            translation: "Translation"
+        model_priority:
+            label: "Priority"
+            all: "All"
+            recommended: "Recommended"
+            light: "Lightweight"
+            quality: "Try higher accuracy"
+        results_recognition: "Speech recognition models ({{count}} of {{total}})"
+        results_translation: "Translation models ({{count}} of {{total}})"
+        default_model: "Default"
+        hint_recommended: "This model is selected by default."
+        hint_light: "Downloads up to 500 MB, smallest first."
+        hint_quality: "Try these models for higher translation accuracy. A GPU is recommended."
+        empty_results: "No models match these filters."
+        languages:
+            label: "Supported languages"
+            separator: ", "
+            only: "{{names}} only"
+            more: "{{names}} and {{count}} more"
+            directions: "Input: {{input}} / Output: {{output}}"
         whisper_models: "Local AI transcription models (Whisper)"
         speech_models: "Local AI transcription models (language-specific and multilingual)"
         ctranslate2_models: "Translation (CTranslate2) models"
@@ -464,7 +487,7 @@ config_page:
         select_model: "Select a model"
         non_commercial: "Non-commercial"
         license:
-            for_model: "License for {{model}}"
+            for_model: "Supported languages and license for {{model}}"
             commercial_use: "Commercial use"
             usage:
                 non_commercial: "Non-commercial only"
