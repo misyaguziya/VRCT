@@ -609,6 +609,9 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    if let Some(hotkeys) = data.get_mut("HOTKEYS").and_then(Value::as_object_mut) {
+        hotkeys.entry("toggle_ocr_capture").or_insert(Value::Null);
+    }
     migrate_language_names(data);
     // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
     if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
@@ -924,6 +927,16 @@ mod tests {
             transcription_lang: json!({"Japanese": {"Japan": {"Google": "ja-JP"}}, "English": {"United States": {"Google": "en-US"}}}),
             new_token: || "token".into(),
         }
+    }
+
+    #[test]
+    fn existing_hotkeys_gain_an_unassigned_chat_shortcut() {
+        let mut data = json!({"HOTKEYS": {"toggle_translation": ["Ctrl", "T"]}});
+        migrate(data.as_object_mut().unwrap());
+        assert_eq!(data["HOTKEYS"], json!({"toggle_translation": ["Ctrl", "T"], "toggle_ocr_capture": null}));
+        data["HOTKEYS"]["toggle_ocr_capture"] = json!(["Ctrl", "O"]);
+        migrate(data.as_object_mut().unwrap());
+        assert_eq!(data["HOTKEYS"]["toggle_ocr_capture"], json!(["Ctrl", "O"]));
     }
 
     #[test]

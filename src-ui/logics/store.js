@@ -253,6 +253,7 @@ export const { atomInstance: Atom_Hotkeys, useHook: useStore_Hotkeys } = createA
     toggle_translation: null,
     toggle_transcription_send: null,
     toggle_transcription_receive: null,
+    toggle_ocr_capture: null,
 }, "Hotkeys");
 
 // Supporters

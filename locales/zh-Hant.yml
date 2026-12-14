@@ -679,6 +679,8 @@ config_page:
             reinstall_button:
 
     hotkeys:
+        toggle_ocr_capture: "開啟或關閉聊天辨識"
+        click_to_assign: "點擊設定快捷鍵"
         input_placeholder: "請輸入按鍵組合"
         disabled_notice: "※開啟設定頁面時，為防止誤操作，快捷鍵功能會暫時停用。"
         error_in_use: "「{{action_name}}」的快捷鍵（{{hotkey}}）已在其他位置使用，無法註冊。"

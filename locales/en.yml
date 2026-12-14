@@ -683,6 +683,8 @@ config_page:
             reinstall_button: "Reinstall with This Setup"
 
     hotkeys:
+        toggle_ocr_capture: "Toggle chat transcription"
+        click_to_assign: "Click to assign keys"
         input_placeholder: "Press a key combination"
         disabled_notice: "* Hotkeys are temporarily disabled while the settings page is open to prevent unintended actions."
         error_in_use: "The hotkey ({{hotkey}}) for \"{{action_name}}\" cannot be registered because it is already in use elsewhere."
