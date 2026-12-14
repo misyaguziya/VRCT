@@ -50,6 +50,7 @@ main_page:
     transcription_receive: "Speaker2Log"
     ocr: "Chat Transcribe"
     foreground: "Set To Stay On Top"
+    vr_overlay: "VR overlay"
 
     language_settings: "Language Settings"
     your_language: "Your Language"
@@ -915,7 +916,7 @@ vr_panel:
         available: "Available engines"
         unavailable: "Unavailable engines"
         unavailable_hint: "Unavailable for these languages or current settings. Check the required setup on your PC."
-        same_reason: "Only CTranslate2 is available when your language matches a recipient language. This also applies to different countries."
+        same_reason: "Only {{ctranslate2}} is available when your language matches a recipient language. This also applies to different countries."
         full: "3 / 3 selected · Choose a row to change"
         busy_hint: "Please stay on this screen while changes are applied."
         success: "Changes applied"

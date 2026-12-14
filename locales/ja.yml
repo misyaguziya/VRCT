@@ -50,6 +50,7 @@ main_page:
     transcription_receive: "聞き取り"
     ocr: "チャット読み取り"
     foreground: "最前面固定"
+    vr_overlay: "VRオーバーレイ"
 
     language_settings: "言語設定"
     your_language: "あなたの言語"
@@ -915,7 +916,7 @@ vr_panel:
         available: "利用できるエンジン"
         unavailable: "利用できないエンジン"
         unavailable_hint: "この言語や現在の設定では利用できません。必要な設定をPC側で確認できます。"
-        same_reason: "あなたと相手に同じ言語があるため、CTranslate2のみ利用できます。国が違う場合も同じです。"
+        same_reason: "あなたと相手に同じ言語があるため、「{{ctranslate2}}」のみ利用できます。国が違う場合も同じです。"
         full: "3 / 3 選択中 · 言語の変更は各行から"
         busy_hint: "反映中はこの画面でお待ちください。"
         success: "変更を反映しました"

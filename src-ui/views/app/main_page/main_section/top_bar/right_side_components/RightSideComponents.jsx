@@ -16,6 +16,7 @@ import {
 } from "@logics_configs";
 import { useMainFunction } from "@logics_main";
 import { OpenQuickSettingButton } from "./_buttons/OpenQuickSettingButton";
+import { isVrOverlayEnabled } from "./overlayStatus";
 
 import { generateLocalizedDocumentUrl } from "@ui_configs";
 
@@ -55,23 +56,18 @@ const OpenForegroundQuickSetting = () => {
 };
 
 const OpenOverlayQuickSetting = () => {
-    // const { t } = useI18n();
+    const { t } = useI18n();
     const { updateOpenedQuickSetting } = useStore_OpenedQuickSetting();
-    const {
-        currentIsEnabledOverlaySmallLog,
-        currentIsEnabledOverlayLargeLog,
-    } = useVr();
+    const vr = useVr();
 
     const onClickFunction = () => {
         updateOpenedQuickSetting("overlay");
     };
 
-    const is_enable = currentIsEnabledOverlaySmallLog.data === true || currentIsEnabledOverlayLargeLog.data === true;
-
     return (
         <OpenQuickSettingButton
-            label="Overlay(VR)"
-            variable={is_enable}
+            label={t("main_page.vr_overlay")}
+            variable={isVrOverlayEnabled(vr)}
             onClickFunction={onClickFunction}
         />
     );

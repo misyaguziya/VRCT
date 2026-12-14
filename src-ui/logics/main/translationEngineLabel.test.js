@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import yaml from "js-yaml";
 import { translator_status, ctranslate2_weight_type_status, llama_weight_type_status } from "../ui_configs.js";
-import { selectedTranslationModel, translationEngineName } from "./translationEngineLabel.js";
+import { selectedTranslationModel, translationEngineName, vrEngineLabel } from "./translationEngineLabel.js";
 
 const serviceEngines = {
     Plamo_API: "Plamo", Gemini_API: "Gemini", OpenAI_API: "OpenAI", Groq_API: "Groq",
@@ -24,6 +24,21 @@ test("all engine names match the settings in every UI language", () => {
             assert.ok(names[id], `${locale}: ${id}`);
             assert.equal(translationEngineName(id, t), names[id]);
         }
+    }
+});
+
+test("VR names the active offline model and localizes the same-language warning", () => {
+    const engine = translator_status.find(item => item.id === "CTranslate2");
+    const ct2 = "nllb-200-distilled-600M-ct2-int8";
+    for (const locale of ["ja", "en", "ko", "zh-Hans", "zh-Hant"]) {
+        const strings = yaml.load(readFileSync(new URL(`../../../locales/${locale}.yml`, import.meta.url), "utf8"));
+        const t = key => key.split(".").reduce((value, part) => value[part], strings);
+        const name = translationEngineName(engine.id, t);
+        for (const [llama, expected] of [["", "NLLB-200 distilled 600M"], ["hy-mt3-1.8b", "Hy-MT3 1.8B"]]) {
+            const model = selectedTranslationModel(engine.id, key => key === "SelectedLlamaModel" ? llama : ct2);
+            assert.equal(vrEngineLabel(engine, model, t), `${name} · ${expected}`);
+        }
+        assert.match(strings.vr_panel.language.same_reason, /\{\{ctranslate2\}\}/);
     }
 });
 

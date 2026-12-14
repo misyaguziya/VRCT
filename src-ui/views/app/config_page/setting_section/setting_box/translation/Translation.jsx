@@ -153,7 +153,7 @@ const OfflineModel_Box = () => {
         return bytes ? formatModelSize(bytes, i18n.language) : (llamaWeights.find(w => w.id === id)?.capacity ?? "");
     };
     const label = ({ id, kind, group, status }) => {
-        const name = kind === "llama" ? offlineModelName(id) : id;
+        const name = offlineModelName(id);
         const base = `${name} ・ ${t(`${prefix}.groups.${group}`)}`;
         if (status === "installed" || kind === "ct2") return base;
         return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: size(id) });

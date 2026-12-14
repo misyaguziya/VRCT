@@ -1,11 +1,10 @@
-import { useMemo } from "react";
-import { atom, useAtomValue } from "jotai";
 import { useI18n } from "@useI18n";
 import styles from "./TranslatorSelectorOpenButton.module.scss";
 import { TranslatorSelector } from "./translator_selector/TranslatorSelector";
-import { dynamicStoreRegistry, useStore_IsOpenedTranslatorSelector } from "@store";
+import { useStore_IsOpenedTranslatorSelector } from "@store";
 import { useLanguageSettings } from "@logics_main";
-import { selectedTranslationModel, translationEngineName } from "@logics_main/translationEngineLabel";
+import { translationEngineName } from "@logics_main/translationEngineLabel";
+import { useSelectedTranslationModel } from "@logics_main/useSelectedTranslationModel";
 import WarningSvg from "@images/warning.svg?react";
 
 export const TranslatorSelectorOpenButton = () => {
@@ -19,10 +18,7 @@ export const TranslatorSelectorOpenButton = () => {
     } = useLanguageSettings();
     const preset = currentSelectedPresetTabNumber.data;
     const selectedId = currentSelectedTranslationEngines.data[preset];
-    const modelAtom = useMemo(() => atom(get => selectedTranslationModel(
-        selectedId, name => get(dynamicStoreRegistry[`Atom_${name}`]).data
-    )), [selectedId]);
-    const model = useAtomValue(modelAtom);
+    const model = useSelectedTranslationModel(selectedId);
     const isLocal = selectedId === "CTranslate2";
     const loading = currentTranslationEngines.state === "pending";
     const engine = currentTranslationEngines.data.find(item => item.id === selectedId);
@@ -40,7 +36,7 @@ export const TranslatorSelectorOpenButton = () => {
             <button type="button" className={styles.translator_selector_button}
                 data-has-model={localModel ? true : undefined}
                 aria-expanded={open} onClick={() => updateIsOpenedTranslatorSelector(!open)}
-                title={localModel && `${localModel.backend} · ${localModel.id}`}>
+                title={localModel?.backend}>
                 <span className={styles.label}>
                     <span>{t("main_page.translator")}:</span>
                     <span>{name}</span>

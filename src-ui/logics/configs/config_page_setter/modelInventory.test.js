@@ -5,6 +5,18 @@ import { createInstance } from "i18next";
 import yaml from "js-yaml";
 import { formatModelLanguages, getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
 
+test("model license labels are translated in every locale", () => {
+    for (const locale of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
+        const file = new URL(`../../../../locales/${locale}.yml`, import.meta.url);
+        const { license } = yaml.load(readFileSync(file, "utf8")).config_page.models;
+        assert.match(license.for_model, /\{\{model\}\}/, locale);
+        for (const text of [license.commercial_use, license.usage.allowed, license.usage.conditional,
+            license.usage.non_commercial, license.name, license.author, license.full_text, license.notice]) {
+            assert.ok(typeof text === "string" && text.trim(), locale);
+        }
+    }
+});
+
 test("speech model license details resolve in every locale", () => {
     const catalog = JSON.parse(readFileSync(new URL("../../../../native/data/model_catalog.json", import.meta.url), "utf8"));
     const models = catalog.models.filter(model => model.family === "speech" && model.license_details);
@@ -24,7 +36,10 @@ test("speech model license details resolve in every locale", () => {
 
 test("model rows list five language names and show the localized count at six", async () => {
     const languages = ["Japanese", "English", "French", "German", "Spanish", "Italian"];
-    for (const [locale, expected] of [["ja", "多言語（6言語）"], ["en", "Multilingual (6 languages)"]]) {
+    for (const [locale, expected] of [
+        ["ja", "多言語（6言語）"], ["en", "Multilingual (6 languages)"], ["ko", "다국어(6개 언어)"],
+        ["zh-Hans", "多语言（6 种语言）"], ["zh-Hant", "多語言（6 種語言）"],
+    ]) {
         const file = new URL(`../../../../locales/${locale}.yml`, import.meta.url);
         const translation = yaml.load(readFileSync(file, "utf8"));
         const t = await createInstance().init({ lng: locale, resources: { [locale]: { translation } } });

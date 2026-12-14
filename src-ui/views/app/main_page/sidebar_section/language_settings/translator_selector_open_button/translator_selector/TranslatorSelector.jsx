@@ -21,8 +21,9 @@ export const TranslatorSelector = ({ selected_id, translation_engines, is_select
             <div className={styles.detail}>
                 <span>{t("main_page.translator")}</span>
                 <strong>{translationEngineName(selected_id, t)}</strong>
-                {model && <code>{model.id}</code>}
-                {model?.backend && <span>{model.backend}</span>}
+                {model && (model.backend
+                    ? <span className={styles.model} title={model.backend}>{model.name}</span>
+                    : <code>{model.name}</code>)}
                 {model?.backend === "llama.cpp" && isPlamoModel(model.id) && <small>Built with PLaMo</small>}
             </div>
             {is_selected_same_language &&
