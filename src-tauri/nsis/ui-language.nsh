@@ -48,7 +48,9 @@ Function SelectInstallerLanguage
   ReadINIStr $0 "$INSTDIR\vrct-maintenance.ini" "Maintenance" "Language"
   ${If} $0 == ""
     Call MatchNsisRegistration
-    ${IfThen} $MatchesInstallDirectory == 1 ${|} ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language" ${|}
+    ${If} $MatchesInstallDirectory == 1
+      ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    ${EndIf}
   ${EndIf}
   ${If} $0 != ""
     StrCpy $LANGUAGE $0

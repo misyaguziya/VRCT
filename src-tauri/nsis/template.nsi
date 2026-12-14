@@ -1717,7 +1717,9 @@ Function un.onInit
     ReadINIStr $0 "$INSTDIR\vrct-maintenance.ini" "Maintenance" "Language"
     ${If} $0 == ""
       Call un.MatchNsisRegistration
-      ${IfThen} $MatchesInstallDirectory == 1 ${|} ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language" ${|}
+      ${If} $MatchesInstallDirectory == 1
+        ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+      ${EndIf}
     ${EndIf}
     ${IfThen} $0 != "" ${|} StrCpy $LANGUAGE $0 ${|}
   ${EndIf}
