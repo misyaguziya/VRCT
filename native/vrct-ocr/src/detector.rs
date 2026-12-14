@@ -25,7 +25,7 @@ pub struct BubbleDetector {
 
 impl BubbleDetector {
     pub fn new(model_path: &Path) -> R<Self> {
-        let session = crate::cpu_session(model_path)?;
+        let session = crate::cpu_session(model_path, crate::onnx_threads())?;
         let input_name = session.inputs()[0].name().to_string();
         Ok(Self { session, input_name })
     }

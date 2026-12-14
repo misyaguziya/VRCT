@@ -54,7 +54,7 @@ fn model_files(spec: ModelSpec) -> (String, &'static str, String) {
 /// rec for Arabic.
 pub fn reader(models_dir: &Path, spec: ModelSpec) -> R<RapidOcr> {
     let (det, cls, rec) = model_files(spec);
-    let open = |name: &str| crate::cpu_session(&models_dir.join(name));
+    let open = |name: &str| crate::cpu_session(&models_dir.join(name), crate::ocr_threads());
     let params = Params { rtl: spec.lang_rec == Some("arabic"), ..Params::default() };
     RapidOcr::new(open(&det)?, open(cls)?, open(&rec)?, params)
 }
