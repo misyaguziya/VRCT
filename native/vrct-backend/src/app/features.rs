@@ -537,6 +537,12 @@ fn explorer(path: &std::path::Path) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
+pub fn open_filepath_licenses(app: &App, _: Data) -> Result<Reply> {
+    let dir = app.model.resources.dir.join("licenses");
+    anyhow::ensure!(dir.is_dir(), "Missing license directory");
+    explorer(&dir)
+}
+
 pub fn open_filepath_logs(app: &App, _: Data) -> Result<Reply> {
     explorer(&app.config.env().path_local.join("logs"))
 }

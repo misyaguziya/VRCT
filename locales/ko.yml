@@ -734,6 +734,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "외곽선 색상(#RRGGBB)"
 
+    open_source_licenses: "오픈 소스 라이선스"
     notifications:
         save_success: "설정을 저장했습니다."
         opened_folder: "폴더를 열었습니다."
