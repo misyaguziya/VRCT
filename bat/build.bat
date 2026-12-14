@@ -11,6 +11,7 @@ if exist src-tauri\bin\_internal\.vrct-dev-placeholder (
         exit /b 1
     )
 )
+REM stage-sidecar bundles the Sudachi definitions and notices; the display options fetch the dictionary.
 pushd native
 cargo xtask fetch-native
 if errorlevel 1 goto failed

@@ -348,44 +348,20 @@ pub fn set_disable_clipboard(app: &App, _: Data) -> Result<Reply> {
     current(app, "ENABLE_CLIPBOARD")
 }
 
-/// startTransliteration: the dictionary loads once (until both conversions are off)
-pub fn start_transliteration(app: &App) -> Result<()> {
-    let mut t = app.model.transliterator.lock().unwrap();
-    if t.is_none() {
-        let dir = app.model.resources.sudachi();
-        *t = Some(crate::translit::Transliterator::new(&dir, &dir.join("system.dic"))?);
-    }
-    Ok(())
-}
-
-fn transliteration(app: &App, name: &str, other: &str, on: bool) -> Result<Reply> {
-    if app.config.get(name) == json!(!on) {
-        if app.config.get(other) == json!(false) {
-            if on {
-                start_transliteration(app)?;
-            } else {
-                *app.model.transliterator.lock().unwrap() = None;
-            }
-        }
-        app.config.set(name, json!(on))?;
-    }
-    current(app, name)
-}
-
 pub fn set_enable_convert_message_to_romaji(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_ROMAJI", "CONVERT_MESSAGE_TO_HIRAGANA", true)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_ROMAJI", true)
 }
 
 pub fn set_disable_convert_message_to_romaji(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_ROMAJI", "CONVERT_MESSAGE_TO_HIRAGANA", false)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_ROMAJI", false)
 }
 
 pub fn set_enable_convert_message_to_hiragana(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_HIRAGANA", "CONVERT_MESSAGE_TO_ROMAJI", true)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_HIRAGANA", true)
 }
 
 pub fn set_disable_convert_message_to_hiragana(app: &App, _: Data) -> Result<Reply> {
-    transliteration(app, "CONVERT_MESSAGE_TO_HIRAGANA", "CONVERT_MESSAGE_TO_ROMAJI", false)
+    super::dictionary::toggle(app, "CONVERT_MESSAGE_TO_HIRAGANA", false)
 }
 
 /// addKeywords: MIC_WORD_FILTER's words into the filter
@@ -838,9 +814,14 @@ pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
 /// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(weights::catalog().iter().map(|m| {
-        let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license, "repo": m.weights.repo});
+        let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license,
+            "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url,
+            "notice_url": m.notice_url, "repo": m.weights.repo});
         if m.family == weights::Family::Speech {
             model["languages"] = json!(m.speech_languages);
+        }
+        if let Some(details) = &m.license_details {
+            model["license_details"] = json!(details);
         }
         model
     }).collect::<Vec<_>>()))
@@ -1141,13 +1122,34 @@ mod tests {
     }
 
     #[test]
+    fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
+        let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
+        let rows = catalog.as_array().unwrap();
+        assert_eq!(rows.len(), 26);
+        let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
+        for row in rows {
+            let id = &row["id"];
+            for key in ["license", "author"] {
+                assert!(row[key].as_str().is_some_and(|value| !value.trim().is_empty()), "{id}: {key}");
+            }
+            assert!(matches!(row["commercial_use"].as_str(), Some("non_commercial" | "conditional" | "allowed")), "{id}: commercial use");
+            let url = row["license_url"].as_str().expect("license URL");
+            assert!(pinned_file.is_match(url) || matches!(url, "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en"
+                | "https://creativecommons.org/licenses/by/4.0/legalcode.en"), "{id}: {url}");
+            if let Some(notice_url) = row["notice_url"].as_str() {
+                assert!(pinned_file.is_match(notice_url), "{id}: {notice_url}");
+            }
+        }
+    }
+
+    #[test]
     fn the_catalog_answers_the_sizes_and_licenses() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let nllb = catalog.as_array().unwrap().iter().find(|m| m["id"] == "nllb-200-distilled-600M-ct2-int8").unwrap();
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 21);
+        assert_eq!(catalog.as_array().unwrap().len(), 26);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only

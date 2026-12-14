@@ -6,6 +6,7 @@ mod audio;
 mod basic;
 mod engines;
 mod features;
+mod dictionary;
 pub mod init;
 mod keyboard;
 mod llama;
@@ -34,6 +35,7 @@ pub mod handlers {
     pub use super::basic::*;
     pub use super::engines::*;
     pub use super::features::*;
+    pub use super::dictionary::{get_sudachi_dictionary, get_convert_message_to_romaji, get_convert_message_to_hiragana};
     pub use super::init::shutdown;
     pub use super::keyboard::*;
     pub use super::llama::{get_llama_server_state, set_selected_llama_model};
@@ -59,10 +61,12 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config, model: Model) -> Arc<App> {
-        Arc::new_cyclic(|me| {
+        let app = Arc::new_cyclic(|me| {
             let _ = model.overlay_app.set(me.clone());
             App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), llama: llama::LlamaCpp::default(), me: me.clone() }
-        })
+        });
+        dictionary::initialize(&app);
+        app
     }
 
     /// For the threads and callbacks that outlive a request
@@ -144,6 +148,17 @@ fn test_app_with_resources(osc_port: u16, http: crate::net::Http, resources: Res
     config.set("OSC_PORT", json!(osc_port)).unwrap();
     let model = Model::new(http, resources, transcription_lang, &config).unwrap();
     App::new(config, model)
+}
+
+#[cfg(test)]
+pub(crate) fn ct2_test_selection() -> (&'static crate::weights::CatalogModel, std::path::PathBuf, Value) {
+    let root = std::path::PathBuf::from(std::env::var_os("VRCT_MODEL_ROOT").expect("set VRCT_MODEL_ROOT"));
+    let id = std::env::var("VRCT_MODEL_ID").expect("set VRCT_MODEL_ID");
+    let name = std::env::var("VRCT_CT2_DEVICE").expect("set VRCT_CT2_DEVICE to cpu or cuda");
+    let resources = std::env::var_os("VRCT_CT2_STAGE").map(std::path::PathBuf::from).unwrap_or_default();
+    let devices = crate::compute::device_list(crate::compute::installed_edition(&resources) == "amd", &resources);
+    let device = devices.iter().find(|d| d["device"] == name).unwrap_or_else(|| panic!("{name} unavailable: {devices:?}"));
+    (crate::weights::model(&id).expect("catalog model"), root, device.clone())
 }
 
 /// A local HTTP server for the tests, answering each request's path with `respond`; its root

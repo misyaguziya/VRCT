@@ -1,8 +1,8 @@
 //! The local server process (src/local_server.rs) against a fake server (this test program, started
-//! again) standing in for speech.cpp. One more test, `#[ignore]`d, runs the real
+//! again) standing in for speech.cpp. The ignored tests run the real
 //! speech.exe: VRCT_SPEECH_EXE (speech.exe), VRCT_SPEECH_MODEL (a GGUF) and optionally
 //! VRCT_SPEECH_WAV (a 16 kHz mono 16-bit speech WAV; default native/testdata/whisper/audio/ja00.wav):
-//!   cargo test --release -p vrct-backend --test local_server -- --ignored --nocapture
+//!   cargo test --release -p vrct-backend --test local_server speech_cpp_transcribes_a_wav -- --ignored --nocapture
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -47,6 +47,57 @@ fn child_never() {
     let Some(args) = child_args("child_never") else { return };
     std::fs::write(&args[1], std::process::id().to_string()).unwrap();
     std::thread::sleep(Duration::from_secs(600));
+}
+
+#[test]
+fn child_owns_starting_server() {
+    let Some(args) = child_args("child_owns_starting_server") else { return };
+    let args = fake_args("child_spawns_descendant", &[&args[0], "声 \"A\"\\", "", "{port}"]);
+    let _ = LocalServer::start(&fake_server(), &args, "/health", Duration::from_secs(30), &log("owner"));
+}
+
+#[test]
+fn child_spawns_descendant() {
+    let Some(args) = child_args("child_spawns_descendant") else { return };
+    assert_eq!(&args[1..3], ["声 \"A\"\\", ""]);
+    assert!(args[3].parse::<u16>().unwrap() > 0);
+    let mut child = std::process::Command::new(fake_server()).args(fake_args("child_waits", &[])).spawn().unwrap();
+    let pending = Path::new(&args[0]).with_extension("tmp");
+    std::fs::write(&pending, format!("{} {}", std::process::id(), child.id())).unwrap();
+    std::fs::rename(pending, &args[0]).unwrap();
+    child.wait().unwrap();
+}
+
+#[test]
+fn child_waits() {
+    if child_args("child_waits").is_some() { std::thread::sleep(Duration::from_secs(30)); }
+}
+
+#[test]
+fn losing_the_owner_during_startup_ends_the_server_and_its_descendant() {
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+    let marker = log("starting server processes");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&marker);
+    let mut owner = std::process::Command::new(fake_server())
+        .args(fake_args("child_owns_starting_server", &[marker.to_str().unwrap()]))
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pids = loop {
+        let text = std::fs::read_to_string(&marker).unwrap_or_default();
+        let ids: Vec<u32> = text.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        if ids.len() == 2 || Instant::now() >= deadline { break ids; }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    assert_eq!(pids.len(), 2, "the server must have started its own child before the owner is killed");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while pids.iter().any(|&pid| alive(pid)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(pids.iter().all(|&pid| !alive(pid)), "server tree survived the owner: {pids:?}");
 }
 
 fn log(name: &str) -> PathBuf {
@@ -148,6 +199,28 @@ fn speech_cpp_transcribes_a_wav() {
     let (text, _, _) = api(&name).transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe");
     println!("speech.cpp: {text}");
     assert!(!text.trim().is_empty());
+}
+
+#[test]
+#[ignore = "needs VRCT_SPEECH_EXE and VRCT_SPEECH_KANARIA_MODEL"]
+fn kanaria_accepts_ten_ms_of_silence() {
+    let exe = std::env::var_os("VRCT_SPEECH_EXE").expect("set VRCT_SPEECH_EXE");
+    let model = std::env::var_os("VRCT_SPEECH_KANARIA_MODEL").expect("set VRCT_SPEECH_KANARIA_MODEL");
+    let server = start_speech_server(Path::new(&exe), Path::new(&model), "cpu", &log("kanaria")).unwrap();
+    let kanaria = vrct_backend::weights::speech_model("kanaria-v1.0").unwrap();
+    let api = vrct_backend::asr::WhisperApi {
+        http: vrct_backend::net::Http::new().unwrap(),
+        api_key: String::new(),
+        base_url: server.base_url(),
+        model: kanaria.speech_name.clone().unwrap(),
+        engine_name: "speech.cpp:kanaria-v1.0".into(),
+        minimal_request: true,
+        takes_language: kanaria.takes_language,
+    };
+    let wav = vrct_audio::audioop::wav(&[0; 160 * 2], 16000, 2);
+    let languages = vrct_backend::asr::Languages::new(json!({}));
+    let (text, _, _) = api.transcribe(&languages, &wav, "Japanese", "Japan", -1.0, 0.6, false).expect("transcribe silence");
+    assert_eq!(text, "");
 }
 
 /// The real speech.exe with Qwen3-ASR 1.7B: an English WAV comes out as text with the language hint the

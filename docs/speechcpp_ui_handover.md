@@ -1,7 +1,6 @@
 # speech.cpp（言語ごとの音声認識）の UI の引き継ぎ資料
 
-2026-12-09 時点の `rust-full-backend` では、設定画面から言語ごとに speech.cpp の認識モデルを選べる。
-**speech.cpp v0.15.0 のカタログに Haas-ja v1.0、Qwen3-ASR 1.7B、Cohere Transcribe 2.0 の Q8_0・Q4_K、Nano Q8_0 がある。** 既定の割り当ては空（`{}`）で、割り当てのない言語は「音声認識」で選んだエンジンが処理する。
+VRCT は speech.cpp v0.18.0 を同梱し、以下の7モデルをカタログに収録している。本資料の言語ごとの割り当て手順と API 例は、2026-12-09 時点の `rust-full-backend` の仕様に基づく。
 
 モデル管理の共通仕様は[モデルカタログの引き継ぎ資料](model_catalog_ui_handover.md)、採用までの調査は[設計資料の P5 節](rust_next_design_2026-11-15.md)と[音声認識の比較結果](p5_engine_eval_vrchat_2026-12-01.md)を参照。
 
@@ -14,6 +13,10 @@
 | Cohere Transcribe 2.0 Q8_0 | `cohere-transcribe-2.0` | 日本語・英語を含む 14 言語 | 約 2.29 GB | 約 2.9 GB |
 | Cohere Transcribe 2.0 Q4_K | `cohere-transcribe-2.0-q4k` | 日本語・英語を含む 14 言語 | 約 1.22 GB | 約 1.8 GB |
 | Cohere Transcribe 2.0 Nano Q8_0 | `cohere-transcribe-2.0-nano` | 日本語・英語を含む 14 言語 | 約 493 MB | 約 1.0 GB |
+| Kanaria v1.0 | `kanaria-v1.0` | 日本語 | 約 282 MB | — |
+| KLab-ASR v1.0 | `klab-asr-v1.0` | 日本語 | 約 653 MB | — |
+
+Kanaria は発話の前後にそれぞれ 320 ms の無音を加える。10 ms の無音を送った場合も、文字列が空の正常応答が返る。
 
 VRAM は `docs/p5_engine_eval_cohere_2026-12-09.md` で測った、モデル起動直前との差分の目安。
 

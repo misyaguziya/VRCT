@@ -3,14 +3,19 @@
 
 export const PLAMO_LICENSE_URL = "https://plamo.preferredai.jp/info/plamo-community-license-en";
 
-const llamaModelNames = {
+const offlineModelNames = {
     "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
     "hy-mt3-1.8b": "Hy-MT3 1.8B",
+    "m2m100_418M-ct2-int8": "M2M100 418M",
+    "m2m100_1.2B-ct2-int8": "M2M100 1.2B",
+    "nllb-200-distilled-600M-ct2-int8": "NLLB-200 distilled 600M",
+    "nllb-200-distilled-1.3B-ct2-int8": "NLLB-200 distilled 1.3B",
+    "nllb-200-3.3B-ct2-int8": "NLLB-200 3.3B",
 };
 // PLaMo first: the proposal's recommendation (accuracy and speed on GPU).
 const llamaOrder = ["plamo-3-translate-0.8b", "hy-mt3-1.8b"];
 
-export const offlineModelName = id => llamaModelNames[id] ?? id;
+export const offlineModelName = id => Object.hasOwn(offlineModelNames, id) ? offlineModelNames[id] : id;
 
 // The PLaMo Community License asks for "Built with PLaMo" wherever a PLaMo model is used.
 export const isPlamoModel = id => typeof id === "string" && id.startsWith("plamo-");

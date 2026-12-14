@@ -486,10 +486,6 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     // speech.cpp models: only checked, never downloaded here
     update_weight_dict(app, "SELECTABLE_SPEECH_WEIGHT_TYPE_DICT", "", false, &|t| speech_weight_ok(app, t));
 
-    ipc::log("Set Transliteration");
-    if app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI") || app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") {
-        features::start_transliteration(app)?;
-    }
     progress(app, 3)?;
 
     ipc::log("Set Word Filter");

@@ -548,6 +548,7 @@ pub(crate) mod fake {
         MODELS.get_or_init(|| {
             let entry = |id: &str, language: &str| format!(r#"{{"id": "{id}", "family": "speech", "languages": ["{language}"], "speech_name": "Name-{id}",
                 "license": "MIT", "repo": "a/b", "revision": "0123456789abcdef0123456789abcdef01234567",
+                "commercial_use": "allowed", "author": "Test", "license_url": "https://example.com/v1/LICENSE",
                 "files": [{{"path": "{id}.gguf", "size": 16, "sha256": "{}"}}]}}"#, "0".repeat(64));
             weights::parse_catalog(&format!(r#"{{"version": 1, "models": [{}, {}]}}"#, entry("fake-ja", "Japanese"), entry("fake-en", "English"))).unwrap()
         })
@@ -576,6 +577,16 @@ pub(crate) mod fake {
         /// Haas-ja
         pub fn install(app: &App) -> Self {
             Self::install_of(app, weights::model("haas-ja-v1.0").unwrap())
+        }
+
+        pub fn install_real(app: &App, m: &CatalogModel, source: &std::path::Path) -> Self {
+            let dir = m.dir(&app.config.env().path_local);
+            std::fs::create_dir_all(&dir).unwrap();
+            let installed = Self(dir);
+            let file = installed.0.join(&m.weights.files[0].path);
+            // Hard links share the read-only GGUF. A fixture on another volume needs a copy.
+            std::fs::hard_link(source, &file).or_else(|_| std::fs::copy(source, &file).map(|_| ())).unwrap();
+            installed
         }
 
         pub fn install_of(app: &App, m: &CatalogModel) -> Self {
@@ -950,9 +961,13 @@ mod tests {
     #[test]
     fn a_side_hears_the_first_language_its_model_knows_or_falls_back() {
         let app = super::super::test_app(9);
+        // the defaults: you Japanese, the target English
+        local(&app, Kind::Mic, "parakeet-tdt-0.6b-v3");
+        local(&app, Kind::Speaker, "parakeet-tdt-0.6b-v3");
+        assert_eq!(plan(&app, Kind::Mic), Plan::Fallback { model: "parakeet-tdt-0.6b-v3", language: "Japanese".into(), engine: None });
+        assert_eq!(plan(&app, Kind::Speaker), Plan::Speech { model: "parakeet-tdt-0.6b-v3", language: "English".into(), country: "United States".into() });
         local(&app, Kind::Mic, HAAS);
         local(&app, Kind::Speaker, QWEN);
-        // the defaults: you Japanese, the target English
         assert_eq!(plan(&app, Kind::Mic), Plan::Speech { model: HAAS, language: "Japanese".into(), country: "Japan".into() });
         assert_eq!(plan(&app, Kind::Speaker), Plan::Speech { model: QWEN, language: "English".into(), country: "United States".into() });
         // several targets: the first the model knows

@@ -7,15 +7,15 @@
 # files はアーカイブ内のパス。末尾の * は前方一致 (DLL の名前に版やハッシュが入るもの)。
 
 [ctranslate2]
-version = "4.9.0"
-wheel = "ctranslate2-4.9.0-cp311-cp311-win_amd64.whl"
-sha256 = "a81306ee947ff9e8fdffd016c9131801c56472a89c50161a00dc802bd55d47b9"
+version = "4.9.3"
+wheel = "ctranslate2-4.9.3-cp311-cp311-win_amd64.whl"
+sha256 = "cec393cff08f33a8cd2b382921f818e8caa2a7e9b8ba7a3d1a56e7dd75ec95da"
 files = ["ctranslate2/ctranslate2.dll", "ctranslate2/libiomp5md.dll", "ctranslate2/cudnn64_9.dll"]
 # 受け口 (vrct-ct2 の shim) をコンパイルするための同じ版のヘッダー
-headers_url = "https://github.com/OpenNMT/CTranslate2/archive/refs/tags/v4.9.0.tar.gz"
-headers_sha256 = "f00d80d10d6ca46b310fa68fa23d36fb34b9cfc6758b6ae5242b3ba89e67a6f7"
-headers_dir = "CTranslate2-4.9.0/include/"
-license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.0/LICENSE"
+headers_url = "https://github.com/OpenNMT/CTranslate2/archive/refs/tags/v4.9.3.tar.gz"
+headers_sha256 = "617a47c0879cad3ead9f937644c2bf968faf7b1cd9b26868cfeb0abb5c39153a"
+headers_dir = "CTranslate2-4.9.3/include/"
+license_url = "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.9.3/LICENSE"
 license_sha256 = "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb"
 
 [ctranslate2-rocm]
@@ -133,15 +133,6 @@ url = "https://github.com/misyaguziya/librime/releases/download/vrct-7bc3fb0/rim
 sha256 = "22f6f05724e58934fd411c5bfc54cb945e2d492a4608bd9f5cbe2d05242f2969"
 files = ["share/opencc/*"]
 
-[sudachidict-full]
-# SudachiPy の辞書 (今の Python 版の sudachidict_full 20250825 と同じ system.dic。PyPI のものは
-# インストール時にこの zip を取ってくるだけなので、元の zip から取る)。Apache-2.0 (LICENSE-2.0.txt, LEGAL)
-version = "20250825"
-url = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip"
-sha256 = "7ce16d45e9ff0ccb70a3c8ba70346240ef246e6ad499cfab033fc2c1da4d19b4"
-files = ["sudachi-dictionary-20250825/system_full.dic"]
-licenses = ["sudachi-dictionary-20250825/LEGAL", "sudachi-dictionary-20250825/LICENSE-2.0.txt"]
-
 [faster-whisper]
 # Silero VAD v5 (faster-whisper が同梱しているもの)
 version = "1.1.1"
@@ -154,11 +145,11 @@ licenses = ["faster_whisper-1.1.1.dist-info/LICENSE"]
 # speech.cpp (ローカルの音声認識エンジン、MIT)。Windows の Vulkan 版のうち speech.exe と speech.dll だけを _internal/speech/ に置き、
 # VRCT が子プロセスとして起動する。speech.exe は ggml (speech.cpp のフォーク、MIT)・cpp-httplib (MIT)・miniaudio
 # (パブリックドメインか MIT-0 の選択) を組み込んでいるので、その表記も licenses/ に置く (ggml はサブモジュールの 2e032120 の LICENSE)
-version = "0.15.0"
-url = "https://github.com/nyosegawa/speech.cpp/releases/download/v0.15.0/speech-0.15.0-windows-x64-vulkan.zip"
-sha256 = "4322a98d96471169854b02666b4fe6443a7af09fca818fbb4a37425cd47947ed"
+version = "0.18.0"
+url = "https://github.com/nyosegawa/speech.cpp/releases/download/v0.18.0/speech-0.18.0-windows-x64-vulkan.zip"
+sha256 = "b77068a7a03bad90e9d3f1727f064f3bdd1a379d28ad59f43ac4669f256f6d6c"
 files = ["speech.exe", "speech.dll"]
-license_url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.15.0/LICENSE"
+license_url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.18.0/LICENSE"
 license_sha256 = "688f8aca0abe167966d277ed00bd594a5a51b028a4fbc1516ff9de7ef05c521a"
 
 [[speech-cpp.notices]]
@@ -168,12 +159,12 @@ sha256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
 
 [[speech-cpp.notices]]
 name = "cpp-httplib-LICENSE"
-url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.15.0/vendor/cpp-httplib/LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.18.0/vendor/cpp-httplib/LICENSE"
 sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
 
 [[speech-cpp.notices]]
 name = "miniaudio-LICENSE"
-url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.15.0/vendor/miniaudio/LICENSE"
+url = "https://raw.githubusercontent.com/nyosegawa/speech.cpp/v0.18.0/vendor/miniaudio/LICENSE"
 sha256 = "bde09ed161fef45da2194cba70601aab33ca6fdfe6eed2e3d95efd15b48561f9"
 
 # Runtime imports of llama-server.exe, plus the dynamically loaded Vulkan and CPU backends.

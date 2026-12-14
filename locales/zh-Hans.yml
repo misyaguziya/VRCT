@@ -401,9 +401,7 @@ config_page:
             traits:
                 ja_fast: "仅限日语・高速"
                 multilingual: "{{count}} 种语言"
-                cohere_q8: "{{count}} 种语言 · Q8_0 · 显存约 2.9GB"
-                cohere_q4k: "{{count}} 种语言 · Q4_K · 显存约 1.8GB"
-                cohere_nano: "Nano · {{count}} 种语言 · Q8_0 · 显存约 1.0GB"
+                european: "{{count}} 种欧洲语言"
             state:
                 stopped: "已停止"
                 starting: "启动中…（首次需要数十秒）"
@@ -451,6 +449,29 @@ config_page:
         total_size: "本机已安装模型的总大小：{{size}}"
         select_model: "选择模型"
         non_commercial: "非商用"
+        license:
+            changes: "更改内容"
+            redistribution: "再分发时的声明"
+            sources: "来源"
+            change_text:
+                gguf_quantized: "sakasegawa 将原模型转换为 GGUF 并对权重进行了量化。"
+                gguf_f16: "sakasegawa 将原模型转换为 F16 格式的 GGUF。"
+                dialogue: "DeNA 针对对话场景微调了 NVIDIA 的原模型。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                kanaria: "Parakeet Inc. 微调了 ReazonSpeech k2 v2，并在编码器中使用了 SB Intuitions 的 ModernBERT-Ja-70M（MIT）。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                klab: "原模型使用 SB Intuitions 的 NEST（MIT）初始化编码器。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+            redistribution_text:
+                apache: "附上 Apache 许可证全文，注明哪些文件经过修改，并保留适用的权利声明及上游 NOTICE 中的署名。"
+                cc_by: "注明作者、来源、许可证及更改内容，并保留随附的署名及免责声明。"
+                kanaria: "附上 Apache 许可证全文和 NOTICE 中的署名（包括 ReazonSpeech），同时附上 ModernBERT 的 MIT 许可证全文及版权声明，并标明修改过的文件。"
+                klab: "出于非商业目的分享时，请注明作者、来源、许可证及更改内容。原作者随后更新的模型卡还注明了研究用途。"
+            source_labels:
+                original: "原模型"
+                base_nvidia: "NVIDIA 基础模型"
+                fine_tuned: "微调模型"
+                gguf: "GGUF 发布页"
+                mit: "MIT 许可证全文"
+                upstream_card: "原作者更新后的说明"
+                nest: "NEST 编码器"
         resume: "继续下载"
         cancel: "取消"
         delete: "删除"
@@ -578,6 +599,19 @@ config_page:
         received_message_format:
             label: "消息格式（Speaker2Chatbox）"
             desc: "目前用于通过 Speaker2Chatbox 发送时的显示。"
+        sudachi_dictionary:
+            label: 罗马音和平假名显示用词典
+            romaji: 罗马音显示
+            hiragana: 平假名显示
+            both: 罗马音和平假名显示
+            failed: 词典验证失败。请重新下载。
+            offline: 当前处于离线状态，无法下载词典。请在恢复连接后重试。
+            network: 无法下载词典。请稍后重试。
+            disk_space: 空间不足，无法保存词典。请释放空间后重试。
+            write: 无法保存词典。请检查保存位置后重试。
+            missing: |-
+                启动时未找到词典，已关闭{{target}}。
+                勾选想用的显示选项即可重新下载词典。
         common_convert_message_hiragana_romaji:
             desc_1: "仅在选择日语作为翻译语言时支持。"
             desc_2: "由于日语的特殊性，精度有限。"

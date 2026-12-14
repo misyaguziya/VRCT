@@ -343,8 +343,8 @@ mod tests {
         assert_eq!(code(HY, "Chinese Traditional", "Japanese"), "日语");
         assert_eq!(code(HY, "Chinese Simplified", "English"), "英语");
         assert_eq!(code(HY, "Yue Chinese", "English"), "英语");
-        assert_eq!(code(HY, "Chinese Simplified", "Eastern Panjabi"), "旁遮普语");
-        assert_eq!(code(PLAMO, "Eastern Panjabi", "Persian/Farsi"), "fa");
+        assert_eq!(code(HY, "Chinese Simplified", "Punjabi"), "旁遮普语");
+        assert_eq!(code(PLAMO, "Punjabi", "Persian"), "fa");
         assert_eq!(code(HY, "Japanese", "Chinese Traditional"), "繁体中文");
         assert_eq!(code(PLAMO, "Japanese", "Chinese Simplified"), "zh-hans");
         assert_eq!(code(PLAMO, "English", "Chinese Traditional"), "zh-hant");
@@ -587,8 +587,8 @@ mod tests {
             println!("LLAMA_E2E CT2 has no selectable GPU; llama uses Vulkan auto for the CPU list entry");
         }
         let offline = || super::super::pipeline::translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
-        for id in [HY, PLAMO] {
-            let model = weights::model(id).unwrap();
+        for model in weights::catalog().iter().filter(|m| m.family == weights::Family::Llama) {
+            let id = model.id.as_str();
             let dir = model.dir(&app.config.env().path_local);
             let gguf = &model.weights.files[0].path;
             std::fs::create_dir_all(&dir).unwrap();
@@ -611,11 +611,15 @@ mod tests {
                     let start = Instant::now();
                     let Translation::Text(output) = offline() else { panic!("{id}/{name} run {run}: translation failed") };
                     let elapsed = start.elapsed();
-                    assert!(!output.is_empty());
+                    assert!(output.chars().any(|c| c.is_ascii_alphabetic()) && !output.contains("<|plamo:"), "{id}: {output}");
                     println!("LLAMA_E2E {id} {name} run={run} request={elapsed:.2?} {output}");
                 }
                 // deselecting ends the server: its RAM and VRAM go back to the system
-                let pids = || std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"])
+                let pid = match &app.llama.inner.lock().unwrap().phase {
+                    Phase::Running(server, _) => server.pid(),
+                    _ => panic!("{id}: server stopped during translation"),
+                };
+                let pids = || std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
                     .output().map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains("llama-server")).map(String::from).collect::<Vec<_>>())
                     .unwrap_or_default();
                 let vram = || std::process::Command::new("nvidia-smi").args(["--query-gpu=memory.used", "--format=csv,noheader"])

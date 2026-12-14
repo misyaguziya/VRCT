@@ -1,0 +1,12 @@
+{
+  "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb": {"name": "Haas-ja-v1.0", "languages": ["ja"]},
+  "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0": {"name": "Qwen3-ASR-1.7B", "languages": ["ar", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fil", "fr", "hi", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl", "pl", "pt", "ro", "ru", "sv", "th", "tr", "vi", "yue", "zh"]},
+  "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a": {"name": "cohere-transcribe-2.0", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
+  "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2": {"name": "cohere-transcribe-2.0", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
+  "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672": {"name": "cohere-transcribe-2.0-nano", "languages": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]},
+  "733435c6e149bd9085386d4510ae6d8d2f69c59b1c98bbc677d198e387050e01": {"name": "Kanaria-v1.0", "languages": ["ja"]},
+  "cfc5b05aa860d9bf3d19b97d784c1c3b240d958149068969bf54b9f4463688e1": {"name": "KLab-ASR-v1.0", "languages": ["ja"]},
+  "416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0": {"name": "Qwen3-ASR-0.6B", "languages": ["ar", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fil", "fr", "hi", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl", "pl", "pt", "ro", "ru", "sv", "th", "tr", "vi", "yue", "zh"]},
+  "7b74de31ac48427934104f0d074613f8d759d7d108777c114476346789d94426": {"name": "parakeet-tdt-0.6b-v3", "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]},
+  "d0239343a9148010e54e55e24b703395a356a06d50980494b3f2d15ac26d3ab3": {"name": "parakeet-tdt_ctc-0.6b-ja-dialogue", "languages": ["ja"]}
+}

@@ -401,9 +401,7 @@ config_page:
             traits:
                 ja_fast: "일본어 전용・고속"
                 multilingual: "{{count}}개 언어"
-                cohere_q8: "{{count}}개 언어 · Q8_0 · VRAM 약 2.9GB"
-                cohere_q4k: "{{count}}개 언어 · Q4_K · VRAM 약 1.8GB"
-                cohere_nano: "Nano · {{count}}개 언어 · Q8_0 · VRAM 약 1.0GB"
+                european: "유럽 언어 {{count}}개"
             state:
                 stopped: "중지됨"
                 starting: "시작 중... (처음에는 수십 초 걸립니다)"
@@ -451,6 +449,29 @@ config_page:
         total_size: "이 PC에 설치된 모델의 총용량: {{size}}"
         select_model: "모델 선택"
         non_commercial: "비상업용"
+        license:
+            changes: "변경 내용"
+            redistribution: "재배포 시 표시 사항"
+            sources: "출처"
+            change_text:
+                gguf_quantized: "sakasegawa가 원본 모델을 GGUF로 변환하고 가중치를 양자화했습니다."
+                gguf_f16: "sakasegawa가 원본 모델을 F16 GGUF로 변환했습니다."
+                dialogue: "DeNA가 NVIDIA 모델을 대화용으로 추가 학습했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+                kanaria: "Parakeet Inc.가 ReazonSpeech k2 v2를 추가 학습하고 인코더 일부에 SB Intuitions의 ModernBERT-Ja-70M(MIT)을 사용했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+                klab: "원본 모델은 SB Intuitions의 NEST(MIT)로 인코더를 초기화했습니다. sakasegawa가 GGUF로 변환하고 가중치를 양자화했습니다."
+            redistribution_text:
+                apache: "Apache 라이선스 전문을 첨부하고 변경한 파일에 변경 사실을 표시하세요. 해당 권리 고지와 원본 NOTICE의 저작자 표시를 유지하세요."
+                cc_by: "저작자와 출처, 라이선스, 변경 내용을 표시하고 제공된 저작자 표시 및 면책 고지를 유지하세요."
+                kanaria: "Apache 라이선스 전문과 ReazonSpeech를 포함한 NOTICE의 저작자 표시를 첨부하세요. ModernBERT의 MIT 라이선스 전문과 저작권 고지를 포함하고 변경한 파일을 표시하세요."
+                klab: "비상업적으로 공유할 때는 저작자, 출처, 라이선스 및 변경 내용을 표시하세요. 이후 갱신된 원저작자의 모델 카드에는 연구 목적도 명시되어 있습니다."
+            source_labels:
+                original: "원본 모델"
+                base_nvidia: "NVIDIA 기반 모델"
+                fine_tuned: "추가 학습 모델"
+                gguf: "GGUF 배포처"
+                mit: "MIT 라이선스 전문"
+                upstream_card: "갱신된 원저작자의 설명"
+                nest: "NEST 인코더"
         resume: "이어서 받기"
         cancel: "취소"
         delete: "삭제"
@@ -578,6 +599,19 @@ config_page:
         received_message_format:
             label: "메시지 형식 (Speaker2Chatbox)"
             desc: "현재로서는 Speaker2Chatbox로 전송할 때의 표시용으로 사용됩니다."
+        sudachi_dictionary:
+            label: 로마자·히라가나 표시용 사전
+            romaji: 로마자 표시
+            hiragana: 히라가나 표시
+            both: 로마자 표시와 히라가나 표시
+            failed: 사전 검증에 실패했습니다. 다시 다운로드하세요.
+            offline: 오프라인 상태라 사전을 다운로드할 수 없습니다. 연결이 복구되면 다시 시도하세요.
+            network: 사전을 다운로드하지 못했습니다. 잠시 후 다시 시도하세요.
+            disk_space: 사전을 저장할 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.
+            write: 사전을 저장하지 못했습니다. 저장 위치를 확인하고 다시 시도하세요.
+            missing: |-
+                시작할 때 사전을 찾을 수 없어 {{target}} 옵션을 껐습니다.
+                원하는 표시 옵션을 선택하면 사전을 다시 다운로드합니다.
         common_convert_message_hiragana_romaji:
             desc_1: "번역 언어로 일본어를 선택했을 때만 지원합니다."
             desc_2: "일본어 특성상 정확도에 한계가 있습니다."

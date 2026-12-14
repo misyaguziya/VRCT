@@ -111,6 +111,11 @@ export const speech_weight_type_status = [
     { id: "cohere-transcribe-2.0", capacity: "2.29GB"},
     { id: "cohere-transcribe-2.0-q4k", capacity: "1.22GB"},
     { id: "cohere-transcribe-2.0-nano", capacity: "493MB"},
+    { id: "kanaria-v1.0", capacity: "282MB"},
+    { id: "klab-asr-v1.0", capacity: "653MB"},
+    { id: "qwen3-asr-0.6b", capacity: "842MB"},
+    { id: "parakeet-tdt-0.6b-v3", capacity: "1.26GB"},
+    { id: "parakeet-tdt_ctc-0.6b-ja-dialogue", capacity: "661MB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
 

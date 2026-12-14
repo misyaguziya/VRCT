@@ -8,26 +8,51 @@ import { speech_weight_type_status } from "../../ui_configs.js";
 test("model info uses the known name and falls back to the id", () => {
     assert.deepEqual(speechModelInfo("qwen3-asr-1.7b", 28), { name: "Qwen3-ASR 1.7B", trait: "multilingual", count: 28 });
     assert.equal(speechModelInfo("haas-ja-v1.0", 1).trait, "ja_fast");
+    assert.equal(localModelName("kanaria-v1.0"), "Kanaria v1.0");
+    assert.equal(localModelName("klab-asr-v1.0"), "KLab-ASR v1.0");
     assert.deepEqual(speechModelInfo("new-model", 1), { name: "new-model", trait: null, count: 1 });
     assert.equal(speechModelInfo("new-model", 5).trait, "multilingual");
 });
 
-test("Cohere models have distinct names, traits, and download sizes", () => {
+test("Cohere models use short names, traits, and download sizes", () => {
     assert.deepEqual([
         speechModelInfo("cohere-transcribe-2.0", 14),
         speechModelInfo("cohere-transcribe-2.0-q4k", 14),
         speechModelInfo("cohere-transcribe-2.0-nano", 14),
     ].map(({ name, trait }) => [name, trait]), [
-        ["Cohere Transcribe 2.0 Q8_0", "cohere_q8"],
-        ["Cohere Transcribe 2.0 Q4_K", "cohere_q4k"],
-        ["Cohere Transcribe 2.0 Nano Q8_0", "cohere_nano"],
+        ["Cohere 2.0 Q8_0", "multilingual"],
+        ["Cohere 2.0 Q4_K", "multilingual"],
+        ["Cohere 2.0 Nano", "multilingual"],
     ]);
+    // the ids and what selecting them writes stay exactly as speech.cpp expects
+    assert.deepEqual([
+        sideModelSelection("cohere-transcribe-2.0").speechModel,
+        sideModelSelection("cohere-transcribe-2.0-q4k").speechModel,
+        sideModelSelection("cohere-transcribe-2.0-nano").speechModel,
+    ], ["cohere-transcribe-2.0", "cohere-transcribe-2.0-q4k", "cohere-transcribe-2.0-nano"]);
     const capacities = Object.fromEntries(speech_weight_type_status.map(({ id, capacity }) => [id, capacity]));
     assert.deepEqual([
         capacities["cohere-transcribe-2.0"],
         capacities["cohere-transcribe-2.0-q4k"],
         capacities["cohere-transcribe-2.0-nano"],
     ], ["2.29GB", "1.22GB", "493MB"]);
+});
+
+test("every speech.cpp model in the download list and menus has a short name", () => {
+    // the models tab shows these names too (Models.jsx passes localModelName for speech.cpp models);
+    // Qwen is not in the default list, it comes with the model list (installed ones only)
+    assert.deepEqual([...speech_weight_type_status.map(({ id }) => localModelName(id)), localModelName("qwen3-asr-1.7b")], [
+        "Haas-ja v1.0",
+        "Cohere 2.0 Q8_0",
+        "Cohere 2.0 Q4_K",
+        "Cohere 2.0 Nano",
+        "Kanaria v1.0",
+        "KLab-ASR v1.0",
+        "Qwen3-ASR 0.6B",
+        "Parakeet v3",
+        "Parakeet ja dialogue",
+        "Qwen3-ASR 1.7B",
+    ]);
 });
 
 test("a side's menu value and what choosing one writes", () => {

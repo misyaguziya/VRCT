@@ -158,6 +158,21 @@ pub(crate) struct Actions<I> {
     ready: Cell<[bool; 2]>,
 }
 
+fn register_manifest(mut register: impl FnMut() -> Result<(), vrct_openvr::Error>) -> Result<(), vrct_openvr::Error> {
+    // SteamVR can finish loading the bindings after the client's IPC request timed out.
+    // Retry the same path before polling events or updating actions, while registration is valid.
+    const VR_INPUT_ERROR_IPC: i32 = 7;
+    let mut result = register();
+    for _ in 0..2 {
+        if !matches!(&result, Err(error) if error.code == VR_INPUT_ERROR_IPC) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(750));
+        result = register();
+    }
+    result
+}
+
 impl<'s> Actions<Input<'s>> {
     /// The manifest and the default bindings written to `dir`, and given to SteamVR
     pub fn new(input: Input<'s>, dir: &Path) -> anyhow::Result<Self> {
@@ -166,7 +181,8 @@ impl<'s> Actions<Input<'s>> {
         for c in &CONTROLLERS {
             std::fs::write(dir.join(format!("bindings_{}.json", c.kind)), serde_json::to_string_pretty(&bindings(c))?)?;
         }
-        input.set_action_manifest_path(&dir.join("actions.json"))?;
+        let manifest_path = dir.join("actions.json");
+        register_manifest(|| input.set_action_manifest_path(&manifest_path))?;
         let set = |name: &str| -> anyhow::Result<Set> {
             let action = |a: &str| input.action_handle(&format!("{name}/in/{a}"));
             Ok(Set { handle: input.action_set_handle(name)?, trigger: action("trigger")?, trigger_click: action("trigger_click")?,
@@ -274,6 +290,29 @@ mod tests {
 
     fn input_error() -> Error {
         Error { code: 1, message: "simulated input failure".into() }
+    }
+
+    #[test]
+    fn manifest_registration_recovers_after_a_late_steamvr_reply() {
+        let timeout = Error { code: 7, message: "SetActionManifestPath".into() };
+        let mut replies = [Err(timeout), Ok(())].into_iter();
+        assert_eq!(register_manifest(|| replies.next().unwrap()), Ok(()));
+        assert_eq!(replies.len(), 0);
+    }
+
+    #[test]
+    fn manifest_registration_stops_on_a_permanent_error_or_repeated_timeouts() {
+        for (code, expected_calls) in [(4, 1), (7, 3)] {
+            let error = Error { code, message: "SetActionManifestPath".into() };
+            let mut calls = 0;
+            let result = register_manifest(|| {
+                calls += 1;
+                assert!(calls <= expected_calls);
+                Err(error.clone())
+            });
+            assert_eq!(result, Err(error));
+            assert_eq!(calls, expected_calls);
+        }
     }
 
     impl ActionInput for FakeInput {

@@ -9,7 +9,7 @@
    "serialize": false,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "4.0.0-beta.2"
+   "default": "4.0.0-beta.3"
   },
   {
    "name": "PATH_LOCAL",
@@ -217,7 +217,12 @@
     "qwen3-asr-1.7b",
     "cohere-transcribe-2.0",
     "cohere-transcribe-2.0-q4k",
-    "cohere-transcribe-2.0-nano"
+    "cohere-transcribe-2.0-nano",
+    "kanaria-v1.0",
+    "klab-asr-v1.0",
+    "qwen3-asr-0.6b",
+    "parakeet-tdt-0.6b-v3",
+    "parakeet-tdt_ctc-0.6b-ja-dialogue"
    ]
   },
   {
@@ -499,7 +504,12 @@
     "qwen3-asr-1.7b": false,
     "cohere-transcribe-2.0": false,
     "cohere-transcribe-2.0-q4k": false,
-    "cohere-transcribe-2.0-nano": false
+    "cohere-transcribe-2.0-nano": false,
+    "kanaria-v1.0": false,
+    "klab-asr-v1.0": false,
+    "qwen3-asr-0.6b": false,
+    "parakeet-tdt-0.6b-v3": false,
+    "parakeet-tdt_ctc-0.6b-ja-dialogue": false
    }
   },
   {

@@ -49,6 +49,7 @@ fn model() -> CatalogModel {
     };
     let catalog = json!({"version": 1, "models": [{
         "id": "test-nllb", "family": "nllb", "languages": "x", "license": "MIT", "repo": "org/weights", "revision": WEIGHTS_REV,
+        "commercial_use": "allowed", "author": "Test", "license_url": "https://example.com/v1/LICENSE",
         "files": [entry(&format!("/org/weights/resolve/{WEIGHTS_REV}/config.json")), entry(&format!("/org/weights/resolve/{WEIGHTS_REV}/model.bin"))],
         "tokenizer": {"repo": "org/tok", "revision": TOKENIZER_REV, "files": [entry(&format!("/org/tok/resolve/{TOKENIZER_REV}/tokenizer.json"))]},
     }]});

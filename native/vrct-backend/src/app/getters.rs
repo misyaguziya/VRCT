@@ -36,8 +36,6 @@ getters! {
     get_deepgram_model => "SELECTED_DEEPGRAM_MODEL",
     get_selectable_release_channels => "SELECTABLE_RELEASE_CHANNEL_LIST",
     get_selected_release_channel => "SELECTED_RELEASE_CHANNEL",
-    get_convert_message_to_romaji => "CONVERT_MESSAGE_TO_ROMAJI",
-    get_convert_message_to_hiragana => "CONVERT_MESSAGE_TO_HIRAGANA",
     get_main_window_sidebar_compact_mode => "MAIN_WINDOW_SIDEBAR_COMPACT_MODE",
     get_transparency => "TRANSPARENCY",
     get_ui_scaling => "UI_SCALING",

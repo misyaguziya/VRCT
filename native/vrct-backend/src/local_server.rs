@@ -1,20 +1,14 @@
 //! A local HTTP server VRCT starts and owns as a child process (speech.cpp and llama.cpp): a free port on 127.0.0.1, started without a window, put in a Windows job object
 //! so that it dies with VRCT whatever way VRCT ends, and waited for until its health URL answers 200.
+mod job;
+
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-};
+use job::ServerProcess;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Between two asks of the health URL
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// One ask of the health URL
@@ -24,31 +18,8 @@ const SPEECH_READY_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const LLAMA_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct LocalServer {
-    child: Child,
-    /// the job object's handle (an integer: a raw handle would make this not `Send`)
-    job: usize,
+    child: ServerProcess,
     port: u16,
-}
-
-/// A job object that kills its processes when its last handle closes, with `child` in it
-fn kill_on_close_job(child: &Child) -> Result<usize> {
-    unsafe {
-        let job: HANDLE = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() {
-            return Err(std::io::Error::last_os_error()).context("CreateJobObjectW");
-        }
-        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let done = SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const info).cast(),
-                                           std::mem::size_of_val(&info) as u32) != 0
-            && AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) != 0;
-        if !done {
-            let e = std::io::Error::last_os_error();
-            CloseHandle(job);
-            return Err(e).context("job object");
-        }
-        Ok(job as usize)
-    }
 }
 
 /// The status of `GET http://127.0.0.1:<port><path>` over a plain connection (the system proxy is
@@ -83,18 +54,10 @@ impl LocalServer {
             std::fs::create_dir_all(parent)?;
         }
         let log_file = std::fs::OpenOptions::new().create(true).append(true).open(log).with_context(|| log.display().to_string())?;
-        let child = Command::new(exe)
-            .args(args.iter().map(|a| a.replace("{port}", &port.to_string())))
-            .current_dir(exe.parent().unwrap_or(Path::new(".")))
-            .stdin(Stdio::null())
-            .stdout(log_file.try_clone()?)
-            .stderr(log_file)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
+        let port_arg = port.to_string();
+        let child = ServerProcess::spawn(exe, args.iter().map(|a| a.replace("{port}", &port_arg)), log_file)
             .with_context(|| format!("start {}", exe.display()))?;
-        // from here on a failure drops `server`, which kills the child
-        let mut server = LocalServer { child, job: 0, port };
-        server.job = kill_on_close_job(&server.child)?;
+        let server = LocalServer { child, port };
         let deadline = Instant::now() + ready_timeout;
         loop {
             anyhow::ensure!(wanted(), "server start cancelled");
@@ -127,20 +90,10 @@ impl LocalServer {
 
     /// The process id (to see that it is gone)
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.child.pid
     }
 
     pub fn stop(self) {}
-}
-
-impl Drop for LocalServer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        if self.job != 0 {
-            unsafe { CloseHandle(self.job as HANDLE) };
-        }
-    }
 }
 
 /// speech.cpp's `serve` of the GGUF `model` on a free port, ready to answer /v1/audio/transcriptions.

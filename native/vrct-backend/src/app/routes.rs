@@ -11,6 +11,9 @@ fn r(during_init: bool, handler: Handler<App>) -> Route<App> {
 /// Runtime routes include Rust-only endpoints in addition to the Python reference below.
 pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     let mut all = routes();
+    all.push(("/get/data/sudachi_dictionary", r(true, h::get_sudachi_dictionary)));
+    all.push(("/run/retry_sudachi_dictionary", r(false, super::dictionary::retry)));
+    all.push(("/run/cancel_sudachi_dictionary", r(false, super::dictionary::cancel)));
     all.push(("/run/update_amd_software", r(true, h::update_amd_software)));
     all.push(("/get/data/speaker_source", r(true, h::get_speaker_source)));
     all.push(("/set/data/speaker_source", r(true, h::set_speaker_source)));

@@ -78,6 +78,23 @@ pub struct CatalogRepo {
     pub files: Vec<CatalogFile>,
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct LicenseDetails {
+    // Keys in config_page.models.license for the localized text and link labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    redistribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<LicenseSource>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct LicenseSource {
+    label: String,
+    url: String,
+}
+
 #[derive(Debug)]
 pub struct CatalogModel {
     /// the weight type: the settings' value, the folder's name and the push's weight_type
@@ -93,6 +110,11 @@ pub struct CatalogModel {
     /// speech.cpp: the model takes a `language` (the Whisper column's code of the one candidate language); Haas-ja refuses it
     pub takes_language: bool,
     pub license: String,
+    pub commercial_use: String,
+    pub author: String,
+    pub license_url: String,
+    pub notice_url: Option<String>,
+    pub license_details: Option<LicenseDetails>,
     pub weights: CatalogRepo,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
@@ -219,8 +241,15 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             (_, Value::Null) => None,
             _ => bail!("{id}: unexpected prompt style"),
         };
+        let required = |key: &str| m[key].as_str().filter(|s| !s.trim().is_empty()).map(String::from)
+            .ok_or_else(|| anyhow::anyhow!("{id}: missing {key}"));
         models.push(CatalogModel {
-            license: m["license"].as_str().unwrap_or("").to_string(),
+            license: required("license")?,
+            commercial_use: required("commercial_use")?,
+            author: required("author")?,
+            license_url: required("license_url")?,
+            notice_url: m["notice_url"].as_str().map(String::from),
+            license_details: serde_json::from_value(m["license_details"].clone())?,
             weights,
             prompt_style,
             id,
@@ -414,7 +443,7 @@ pub enum Outcome {
 }
 
 /// left free on the drive beside the files
-const DISK_MARGIN: u64 = 64 << 20;
+pub(crate) const DISK_MARGIN: u64 = 64 << 20;
 
 /// `path` + ".part": the file while it comes
 fn part_of(path: &Path) -> PathBuf {
@@ -459,16 +488,21 @@ fn get_part(http: &Http, url: &str, part: &Path, size: u64, cancel: &AtomicBool,
         file.set_len(from)?;
         file.seek(SeekFrom::Start(from))?;
         let mut got = from;
-        http.download_from(url, from, &mut |chunk, _| {
+        let result = http.download_interruptible(url, from, Some(cancel), &mut |chunk, _| {
             if cancel.load(Ordering::SeqCst) {
                 stopped.set(true);
                 return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled"));
+            }
+            if chunk.len() as u64 > size.saturating_sub(got) {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "download exceeds pinned size"));
             }
             file.write_all(chunk)?;
             got += chunk.len() as u64;
             on_bytes(got);
             Ok(())
-        })
+        });
+        if matches!(result, Err(DownloadError::Cancelled)) { stopped.set(true); }
+        result
     };
     let from = if have > size { 0 } else { have };
     match get(from) {
@@ -489,6 +523,63 @@ fn finish(part: &Path, path: &Path, sha256: &str) -> std::io::Result<bool> {
     }
     std::fs::rename(part, path)?;
     Ok(true)
+}
+
+/// Receive a pinned file into its .part, resume/retry, and publish only after SHA-256 verification.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn download_verified(http: &Http, url: &str, path: &Path, size: u64, sha256: &str,
+                                cancel: &AtomicBool, on_bytes: &dyn Fn(u64), verifying: &dyn Fn(),
+                                log: &dyn Fn(&str, &str)) -> Outcome {
+    let part = part_of(path);
+    let mut reason = None;
+    for attempt in 1..=ATTEMPTS {
+        if cancel.load(Ordering::SeqCst) {
+            return Outcome::Cancelled;
+        }
+        let stopped = std::cell::Cell::new(false);
+        let result = get_part(http, url, &part, size, cancel, &stopped, on_bytes);
+        // stopped for the cancel: not an attempt that failed, even when the cancel was taken back
+        // meanwhile (the caller sees the flag and goes on from the part)
+        if stopped.get() || cancel.load(Ordering::SeqCst) {
+            return Outcome::Cancelled;
+        }
+        reason = match result {
+            Ok(resumed) => match { verifying(); finish(&part, path, sha256) } {
+                Ok(true) => None,
+                // the bytes from an earlier attempt may be the wrong ones: once more from the start
+                Ok(false) if resumed => Some("sha256"),
+                // all of it came now and is not the catalog's file: getting it again gives the same
+                Ok(false) => {
+                    log("weight file is not the catalog's (sha256)", url);
+                    return Outcome::Failed("sha256");
+                }
+                Err(e) => {
+                    log(&format!("cannot keep the downloaded file: {e}"), url);
+                    Some("write")
+                }
+            },
+            Err(DownloadError::Status(status @ 400..=499)) if status != 429 => {
+                log(&format!("weight file download failed ({status})"), url);
+                return Outcome::Failed("network");
+            }
+            Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData) => {
+                let _ = std::fs::remove_file(&part);
+                return Outcome::Failed("sha256");
+            }
+            Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some() => Some("write"),
+            Err(DownloadError::Other(e)) if e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_connect() || e.is_timeout()) => Some("offline"),
+            Err(_) => Some("network"),
+        };
+        let Some(why) = reason else { break };
+        if attempt < ATTEMPTS {
+            log(&format!("weight file download failed ({why}), retrying ({attempt}/{})", ATTEMPTS - 1), url);
+            std::thread::sleep(BACKOFF * attempt);
+        }
+    }
+    if let Some(reason) = reason {
+        return Outcome::Failed(reason);
+    }
+    Outcome::Done
 }
 
 /// downloadWhisperWeight / downloadCTranslate2Weight for a model of the catalog, unless it already
@@ -536,48 +627,12 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
     }
     let total = m.size().max(1) as f64;
     for (url, path, f) in todo {
-        let part = part_of(path);
-        let mut reason = None;
-        for attempt in 1..=ATTEMPTS {
-            if cancel.load(Ordering::SeqCst) {
-                return Outcome::Cancelled;
-            }
-            let stopped = std::cell::Cell::new(false);
-            let result = get_part(http, url, &part, f.size, cancel, &stopped, &|got| progress(((done + got) as f64 / total).min(1.0)));
-            // stopped for the cancel: not an attempt that failed, even when the cancel was taken back
-            // meanwhile (the caller sees the flag and goes on from the part)
-            if stopped.get() || cancel.load(Ordering::SeqCst) {
-                return Outcome::Cancelled;
-            }
-            reason = match result {
-                Ok(resumed) => match finish(&part, path, &f.sha256) {
-                    Ok(true) => None,
-                    // the bytes from an earlier attempt may be the wrong ones: once more from the start
-                    Ok(false) if resumed => Some("sha256"),
-                    // all of it came now and is not the catalog's file: getting it again gives the same
-                    Ok(false) => {
-                        log("weight file is not the catalog's (sha256)", url);
-                        return Outcome::Failed("sha256");
-                    }
-                    Err(e) => {
-                        log(&format!("cannot keep the downloaded file: {e}"), url);
-                        Some("network")
-                    }
-                },
-                Err(DownloadError::Status(status @ 400..=499)) if status != 429 => {
-                    log(&format!("weight file download failed ({status})"), url);
-                    return Outcome::Failed("network");
-                }
-                Err(_) => Some("network"),
-            };
-            let Some(why) = reason else { break };
-            if attempt < ATTEMPTS {
-                log(&format!("weight file download failed ({why}), retrying ({attempt}/{})", ATTEMPTS - 1), url);
-                std::thread::sleep(BACKOFF * attempt);
-            }
-        }
-        if let Some(reason) = reason {
-            return Outcome::Failed(reason);
+        let outcome = download_verified(http, url, path, f.size, &f.sha256, cancel,
+            &|got| progress(((done + got) as f64 / total).min(1.0)), &|| {}, log);
+        match outcome {
+            Outcome::Done => {}
+            Outcome::Failed("write" | "offline") => return Outcome::Failed("network"),
+            other => return other,
         }
         done += f.size;
     }
@@ -667,6 +722,24 @@ mod tests {
         }
     }
 
+    /// speech info FILE --json reads general.name and the supported languages from the pinned GGUF.
+    #[test]
+    fn every_speech_request_matches_its_gguf_metadata() {
+        let info: Value = serde_json::from_str(include_str!("../../testdata/weights/speech_info.json")).unwrap();
+        let table: Value = serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap();
+        for model in catalog().iter().filter(|m| m.family == Family::Speech) {
+            let file = &model.weights.files[0];
+            let meta = info.get(&file.sha256).unwrap_or_else(|| panic!("{}: record speech info for {}", model.id, file.path));
+            assert_eq!(model.speech_name.as_deref(), meta["name"].as_str(), "{}", model.id);
+            let codes = meta["languages"].as_array().unwrap();
+            for language in &model.speech_languages {
+                for (country, engines) in table[language].as_object().unwrap() {
+                    assert!(codes.contains(&engines["Whisper"]), "{}: {language}/{country}", model.id);
+                }
+            }
+        }
+    }
+
     /// A speech.cpp model is there when its files are whole: the catalog's size, and "GGUF" first
     #[test]
     fn a_speech_model_loads_only_when_its_files_are_whole() {
@@ -702,7 +775,8 @@ mod tests {
         let rev = "0123456789abcdef0123456789abcdef01234567";
         let catalog = |model: &str| format!(r#"{{"version": 1, "models": [{model}]}}"#);
         let whisper = |id: &str, rev: &str, file: &str| catalog(&format!(
-            r#"{{"id": "{id}", "family": "whisper", "license": "MIT", "repo": "a/b", "revision": "{rev}", "files": [{file}]}}"#));
+            r#"{{"id": "{id}", "family": "whisper", "license": "MIT", "commercial_use": "allowed", "author": "Test",
+                 "license_url": "https://example.com/v1/LICENSE", "repo": "a/b", "revision": "{rev}", "files": [{file}]}}"#));
         assert_eq!(parse_catalog(&whisper("tiny", rev, file)).unwrap()[0].size(), 1);
         for bad_id in ["", ".x", "a/b", "a b", "..", r"a\\b"] {
             assert!(parse_catalog(&whisper(bad_id, rev, file)).is_err(), "{bad_id}");

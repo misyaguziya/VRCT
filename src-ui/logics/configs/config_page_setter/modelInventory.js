@@ -5,6 +5,10 @@ export const formatModelSize = (bytes, locale) => {
         maximumFractionDigits: gb ? 2 : 1 }).format(bytes / (gb ? 1024 ** 3 : 1024 ** 2));
 };
 
+export const formatModelLanguages = (languages, t) => languages.length <= 5
+    ? languages.join(", ")
+    : t("config_page.models.multilingual", { count: languages.length });
+
 export const reconcileWeights = (weights, rows) => {
     const previous = new Map(weights.map(weight => [weight.id, weight]));
     return rows.map(row => {

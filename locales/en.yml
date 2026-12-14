@@ -401,9 +401,7 @@ config_page:
             traits:
                 ja_fast: "Japanese only, fast"
                 multilingual: "{{count}} languages"
-                cohere_q8: "{{count}} languages · Q8_0 · ~2.9 GB VRAM"
-                cohere_q4k: "{{count}} languages · Q4_K · ~1.8 GB VRAM"
-                cohere_nano: "Nano · {{count}} languages · Q8_0 · ~1.0 GB VRAM"
+                european: "European languages ({{count}})"
             state:
                 stopped: "Stopped"
                 starting: "Starting... (the first start takes tens of seconds)"
@@ -445,12 +443,46 @@ config_page:
         downloading: "Downloading"
         downloading_model: "Downloading {{model}} {{progress}}"
         assigned_to: "In use: {{sides}}"
+        multilingual: "Multilingual ({{count}} languages)"
         download_other: "Download other models →"
         no_models: "No models yet."
         download_in_models: "Download in the Models tab"
         total_size: "Total size of models on this PC: {{size}}"
         select_model: "Select a model"
         non_commercial: "Non-commercial"
+        license:
+            for_model: "License for {{model}}"
+            commercial_use: "Commercial use"
+            usage:
+                non_commercial: "Non-commercial only"
+                conditional: "Allowed with conditions"
+                allowed: "Allowed"
+            name: "License"
+            author: "Original author"
+            full_text: "Read full license"
+            notice: "Additional notices"
+            changes: "Changes"
+            redistribution: "Redistribution notices"
+            sources: "Sources"
+            change_text:
+                gguf_quantized: "sakasegawa converted the original model to GGUF and quantized the weights."
+                gguf_f16: "sakasegawa converted the original model to GGUF in F16."
+                dialogue: "DeNA fine-tuned NVIDIA’s model for dialogue. sakasegawa converted it to GGUF and quantized the weights."
+                kanaria: "Parakeet Inc. fine-tuned ReazonSpeech k2 v2 and used SB Intuitions’ ModernBERT-Ja-70M (MIT) in the encoder. sakasegawa converted the model to GGUF and quantized the weights."
+                klab: "The upstream encoder was initialized from SB Intuitions’ NEST (MIT). sakasegawa converted the model to GGUF and quantized the weights."
+            redistribution_text:
+                apache: "Include the Apache license, mark modified files, and retain applicable rights notices and attributions from any upstream NOTICE."
+                cc_by: "Credit the creators, link to the source and license, describe changes, and retain any supplied attribution and disclaimer notices."
+                kanaria: "Include the Apache license and the attributions in NOTICE, including the ReazonSpeech credit. Include the ModernBERT MIT license and copyright notice, and mark modified files."
+                klab: "When sharing for non-commercial use, credit the creators and source, identify the license, and indicate changes. The upstream author’s later model card also specifies research use."
+            source_labels:
+                original: "Original model"
+                base_nvidia: "NVIDIA base model"
+                fine_tuned: "Fine-tuned model"
+                gguf: "GGUF model card"
+                mit: "MIT license"
+                upstream_card: "Updated upstream model card"
+                nest: "NEST encoder"
         resume: "Resume"
         cancel: "Cancel"
         delete: "Delete"
@@ -578,6 +610,23 @@ config_page:
         received_message_format:
             label: "Message Format (Speaker2Chatbox)"
             desc: "Currently, it is used in Speaker2Chatbox."
+        sudachi_dictionary:
+            label: Dictionary for romaji and hiragana
+            romaji: Romaji display
+            hiragana: Hiragana display
+            both: Romaji and hiragana display
+            failed: |-
+                Dictionary verification failed.
+                Please download it again.
+            offline: |-
+                The dictionary could not be downloaded while offline.
+                Retry when the connection is back.
+            network: The download failed. Please try again later.
+            disk_space: There is not enough space for the dictionary. Free up space and retry.
+            write: Could not save the dictionary. Check the destination and retry.
+            missing: |-
+                The dictionary was missing at startup, so {{target}} is off.
+                Select the display option you want to download the dictionary again.
         common_convert_message_hiragana_romaji:
             desc_1: "Supported only when Japanese is selected as the translation language."
             desc_2: "Due to the complexity of Japanese, it has limitations on accuracy."

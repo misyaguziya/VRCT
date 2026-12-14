@@ -55,6 +55,10 @@
             "THIRD_PARTY_LICENSES.txt": "_internal/licenses/rust-crates-app.txt"
         },
         "windows": {
+            "bundleVCRuntime": true,
+            "webviewInstallMode": {
+                "type": "embedBootstrapper"
+            },
             "nsis": {
                 "template": "nsis/template.nsi",
                 "installMode": "currentUser",

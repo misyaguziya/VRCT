@@ -1,6 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
+import { readFileSync } from "node:fs";
+import { createInstance } from "i18next";
+import yaml from "js-yaml";
+import { formatModelLanguages, getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
+
+test("speech model license details resolve in every locale", () => {
+    const catalog = JSON.parse(readFileSync(new URL("../../../../native/data/model_catalog.json", import.meta.url), "utf8"));
+    const models = catalog.models.filter(model => model.family === "speech" && model.license_details);
+    for (const locale of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
+        const file = new URL(`../../../../locales/${locale}.yml`, import.meta.url);
+        const { license } = yaml.load(readFileSync(file, "utf8")).config_page.models;
+        for (const model of models) {
+            const details = model.license_details;
+            const texts = [license.changes, license.redistribution, license.sources];
+            if (details.changes) texts.push(license.change_text[details.changes]);
+            if (details.redistribution) texts.push(license.redistribution_text[details.redistribution]);
+            for (const source of details.sources ?? []) texts.push(license.source_labels[source.label]);
+            assert.ok(texts.every(text => typeof text === "string" && text.trim()), `${model.id} / ${locale}`);
+        }
+    }
+});
+
+test("model rows list five language names and show the localized count at six", async () => {
+    const languages = ["Japanese", "English", "French", "German", "Spanish", "Italian"];
+    for (const [locale, expected] of [["ja", "多言語（6言語）"], ["en", "Multilingual (6 languages)"]]) {
+        const file = new URL(`../../../../locales/${locale}.yml`, import.meta.url);
+        const translation = yaml.load(readFileSync(file, "utf8"));
+        const t = await createInstance().init({ lng: locale, resources: { [locale]: { translation } } });
+        assert.equal(formatModelLanguages(languages.slice(0, 5), t), "Japanese, English, French, German, Spanish");
+        assert.equal(formatModelLanguages(languages, t), expected);
+    }
+});
 
 test("inventory retains live progress until the worker is idle and preserves pending deletes", () => {
     const weight = { id: "base", progress: 76, awaiting_idle: true, is_deleting: true };
