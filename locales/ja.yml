@@ -458,7 +458,12 @@ config_page:
         results_recognition: "音声認識モデル（{{count}}件／{{total}}件）"
         results_translation: "翻訳モデル（{{count}}件／{{total}}件）"
         default_model: "初期設定"
-        hint_recommended: "初期設定で選ばれているモデルです。"
+        hint_recommended: "PC の構成や使う言語に合わせて選べます。"
+        recommendation_audience:
+            cpu: "CPU のみの PC 向け"
+            gpu: "GPU に余裕がある PC 向け"
+            japanese_english: "日本語・英語中心向け"
+            multilingual: "多言語向け"
         hint_light: "ダウンロード容量が500 MB以下の候補を、小さい順に表示します。"
         hint_quality: "精度を重視して試す候補です。GPUの利用を推奨します。"
         empty_results: "この条件に該当するモデルはありません。"

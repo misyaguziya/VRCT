@@ -458,7 +458,12 @@ config_page:
         results_recognition: "语音识别模型（{{count}} 个，共 {{total}} 个）"
         results_translation: "翻译模型（{{count}} 个，共 {{total}} 个）"
         default_model: "默认模型"
-        hint_recommended: "此模型为默认选择。"
+        hint_recommended: "请根据电脑配置或常用语言选择模型。"
+        recommendation_audience:
+            cpu: "适合仅使用 CPU 的电脑"
+            gpu: "适合 GPU 性能有余量的电脑"
+            japanese_english: "适合以日英互译为主的用户"
+            multilingual: "适合多语言翻译"
         hint_light: "按下载大小从小到大显示不超过 500 MB 的模型。"
         hint_quality: "适合希望尝试更高精度的用户。建议使用 GPU。"
         empty_results: "没有符合这些条件的模型。"
