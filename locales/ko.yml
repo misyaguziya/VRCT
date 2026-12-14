@@ -460,7 +460,7 @@ config_page:
         default_model: "기본 모델"
         hint_recommended: "기본으로 선택된 모델입니다."
         hint_light: "다운로드 용량이 500 MB 이하인 모델을 용량이 작은 순으로 표시합니다."
-        hint_quality: "번역 정확도를 중시할 때 시도할 모델입니다. GPU 사용을 권장합니다."
+        hint_quality: "정확도를 중시할 때 시도할 모델입니다. GPU 사용을 권장합니다."
         empty_results: "이 조건에 맞는 모델이 없습니다."
         languages:
             label: "지원 언어"

@@ -460,7 +460,7 @@ config_page:
         default_model: "預設模型"
         hint_recommended: "此模型為預設選項。"
         hint_light: "依下載大小由小到大顯示不超過 500 MB 的模型。"
-        hint_quality: "適合希望嘗試更高翻譯精度的使用者。建議使用 GPU。"
+        hint_quality: "適合希望嘗試更高精度的使用者。建議使用 GPU。"
         empty_results: "沒有符合這些條件的模型。"
         languages:
             label: "支援的語言"

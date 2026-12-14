@@ -460,7 +460,7 @@ config_page:
         default_model: "Default"
         hint_recommended: "This model is selected by default."
         hint_light: "Downloads up to 500 MB, smallest first."
-        hint_quality: "Try these models for higher translation accuracy. A GPU is recommended."
+        hint_quality: "Try these models for higher accuracy. A GPU is recommended."
         empty_results: "No models match these filters."
         languages:
             label: "Supported languages"

@@ -38,10 +38,21 @@ test("lightweight downloads are sorted by bytes across families and include the 
     assert.equal(filterModels(local, sample, "recognition", "all").total, 4);
 });
 
-test("the quality filter uses the offline translation menu's group and has no recognition candidates", () => {
+test("recognition quality shows the five catalog selections across both engines", () => {
+    const result = filter("recognition", "quality");
+    assert.deepEqual(new Set(ids(result)), new Set(["large-v3", "haas-ja-v1.0", "qwen3-asr-1.7b", "cohere-transcribe-2.0", "klab-asr-v1.0"]));
+    assert.equal(result.total, 19);
+});
+
+test("recognition quality follows catalog flags even when some entries are missing", () => {
+    const local = { whisper: [{ id: "large-v3" }], speech: [{ id: "new-model" }] };
+    assert.deepEqual(ids(filterModels(local, [], "recognition", "quality")), []);
+    assert.deepEqual(ids(filterModels(local, [{ id: "new-model", high_accuracy: true }], "recognition", "quality")), ["new-model"]);
+});
+
+test("translation quality uses the offline translation menu's group", () => {
     const menu = offlineModelChoices(weights.llama, weights.ct2, defaults.CTRANSLATE2_WEIGHT_TYPE);
     assert.deepEqual(new Set(ids(filter("translation", "quality"))), new Set(menu.filter(item => item.group === "quality").map(item => item.id)));
-    assert.equal(filter("recognition", "quality").rows.length, 0);
 });
 
 const formatter = async locale => {

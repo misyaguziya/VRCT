@@ -15,7 +15,7 @@ export const filterModels = (weights, catalog, purpose, priority) => {
             recommended: weight.id === recommended[purpose],
             // The size column displays MB in units of 1024² bytes.
             light: Number.isFinite(model?.size) && model.size > 0 && model.size <= 500 * 1024 ** 2,
-            quality: offlineModelGroups[kind] === "quality",
+            quality: purpose === "recognition" ? model?.high_accuracy === true : offlineModelGroups[kind] === "quality",
         };
         return { weight, model, kind, traits };
     }));
