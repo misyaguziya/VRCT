@@ -25,6 +25,7 @@ import { useSpeakerSource } from "@logics_configs/config_page_setter/useSpeakerS
 import { speakerOptions } from "@logics_configs/config_page_setter/speakerSource";
 import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
 import { localModelChoices, localModelName, sideModelId, sideModelSelection } from "@logics_configs/config_page_setter/localTranscription";
+import { offlineModelPicker } from "./offlineModelPicker";
 import styles from "./VrSettingsWindow.module.scss";
 
 // 左のカテゴリはデスクトップの設定画面と同じ順序・名前・アイコン。VRでは文字入力が要る項目
@@ -86,11 +87,13 @@ export const VrSettingsWindow = ({ onClose }) => {
 
     // メインが設定画面を開いてメイン機能を止めるまでは操作させない (音量の確認がマイクを奪い合わないように)
     const is_ready = currentIsOpenedConfigPage.data === true;
-    const openPicker = (title, options, selected_id, onPick, speakerKind) => {
+    const openPicker = (title, options, selected_id, onPick) => {
         savedScroll.current = listRef.current?.scrollTop ?? 0;
-        setPicker({ title, options, selected_id, onPick, speakerKind });
+        // Device lists and installed models can change while the picker is open.
+        setPicker(Array.isArray(options) ? { title, options, selected_id, onPick } : { title, ...options });
     };
 
+    const PickerComponent = picker?.Component ?? Picker;
     const category_label = (id) => (id === "vr" ? "VR" : t(`config_page.side_menu_labels.${id}`));
 
     return (
@@ -118,11 +121,8 @@ export const VrSettingsWindow = ({ onClose }) => {
                         <Category id={category} t={t} openPicker={openPicker} />
                     </div>
                     {picker && <div ref={pickerRef} className={styles.list} data-vr-settings-list="picker" onKeyDown={(event) => { if (event.key === "Escape") setPicker(null); }}>
-                        {picker.speakerKind
-                            ? <SpeakerPicker picker={picker} title={`${category_label(category)} › ${picker.title}`}
-                                t={t} onBack={() => setPicker(null)} />
-                            : <Picker {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
-                                onPick={(id) => { picker.onPick(id); setPicker(null); }} onBack={() => setPicker(null)} />}
+                        <PickerComponent {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
+                            t={t} onPick={id => { picker.onPick?.(id); setPicker(null); }} onBack={() => setPicker(null)} />
                     </div>}
                 </fieldset>
             </div>
@@ -185,7 +185,8 @@ const DeviceSettings = ({ t, openPicker }) => {
                     is_disabled={!source.isApp && source.auto} disabled_reason={t("vr_panel.settings.auto_device")}
                     onOpen={() => {
                         source.refresh();
-                        openPicker(source.targetLabel, [], source.id, source.select, source.kind);
+                        openPicker(source.targetLabel, { Component: SpeakerPicker, speakerKind: source.kind,
+                            selected_id: source.id, onPick: source.select });
                     }} />
                 {source.hint && <p role="status" className={styles.source_hint}>
                     {source.missing && <WarningSvg aria-hidden="true" />}{source.hint}
@@ -205,18 +206,18 @@ const DeviceSettings = ({ t, openPicker }) => {
 };
 
 // The Picker stays mounted while the freshly requested list arrives from the desktop mirror.
-const SpeakerPicker = ({ picker, title, t, onBack }) => {
+const SpeakerPicker = ({ speakerKind, selected_id, title, t, onPick, onBack }) => {
     const { currentSpeakerDeviceList: list, currentSpeakerSource: memory, currentEnableAutoSpeakerSelect: auto } = useDevice();
-    const options = list.state === "ok" ? toOptions(speakerOptions(list.data, picker.speakerKind)) : [];
-    const blocked = memory.state !== "ok" || (picker.speakerKind === "device" && auto.data);
+    const options = list.state === "ok" ? toOptions(speakerOptions(list.data, speakerKind)) : [];
+    const blocked = memory.state !== "ok" || (speakerKind === "device" && auto.data);
     return <>
-        <Picker title={title} options={blocked ? [] : options} selected_id={picker.selected_id}
+        <Picker title={title} options={blocked ? [] : options} selected_id={selected_id}
             back_label={t("common.go_back_button_label")} onBack={onBack}
-            onPick={id => { picker.onPick(id); onBack(); }} />
+            onPick={onPick} />
         {(!options.length || blocked) && <p role="status" className={styles.source_hint}>
             {list.state !== "ok" || memory.state !== "ok" ? t("vr_panel.settings.changing")
                 : blocked ? t("vr_panel.settings.auto_device")
-                : t(`config_page.device.speaker_device.${picker.speakerKind === "app" ? "empty" : "noDevice"}`)}
+                : t(`config_page.device.speaker_device.${speakerKind === "app" ? "empty" : "noDevice"}`)}
         </p>}
     </>;
 };
@@ -361,19 +362,22 @@ const TranscriptionSettings = ({ t, openPicker }) => {
     );
 };
 
+const OfflineTranslationPicker = ({ title, back_label, onBack }) => {
+    const model = offlineModelPicker(useTranslation());
+    return <Picker title={title} back_label={back_label} onBack={onBack}
+        options={model.pending ? [] : model.options} selected_id={model.selected_id}
+        onPick={id => { model.select(id); onBack(); }} />;
+};
+
 const TranslationSettings = ({ t, openPicker }) => {
     const tl = useTranslation();
-    // CTranslate2 はダウンロード済みのモデルだけ選べる (ダウンロードはデスクトップで行う)
-    const weights = (tl.currentCTranslate2WeightTypeStatus.data ?? [])
-        .filter(w => w.is_downloaded)
-        .map(w => ({ id: w.id, label: `${w.id} (${w.capacity})` }));
-    const ct2_label = t("config_page.translation.ctranslate2_weight_type.label");
-    const selected_weight = tl.currentSelectedCTranslate2WeightType;
+    const model = offlineModelPicker(tl);
+    const label = t("config_page.translation.offline_model.label");
     return (
         <>
-            <SelectRow label={ct2_label} value={selected_weight.data} is_pending={selected_weight.state === "pending"}
-                is_disabled={weights.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
-                onOpen={() => openPicker(ct2_label, weights, selected_weight.data, tl.setSelectedCTranslate2WeightType)} />
+            <SelectRow label={label} value={model.value} is_pending={model.pending}
+                is_disabled={model.options.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
+                onOpen={() => openPicker(label, { Component: OfflineTranslationPicker })} />
             <ComputeSettings t={t} openPicker={openPicker}
                 device_list={tl.currentSelectableTranslationComputeDeviceList}
                 device={tl.currentSelectedTranslationComputeDevice} setDevice={tl.setSelectedTranslationComputeDevice}
