@@ -5,8 +5,7 @@
     max-height: 26rem;
     padding: 1rem;
     overflow-y: auto;
-    background-color: var(--dark_1000_color_dd);
-    backdrop-filter: blur(0.1rem);
+    background-color: var(--dark_1000_color);
 }
 
 .detail {
@@ -16,7 +15,7 @@
     font-size: 1.2rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
-    code {
+    .model, code {
         user-select: text;
     }
 }

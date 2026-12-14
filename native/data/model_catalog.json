@@ -100,6 +100,7 @@
     {
       "id": "large-v3",
       "family": "whisper",
+      "high_accuracy": true,
       "license": "MIT",
       "commercial_use": "allowed",
       "author": "OpenAI",
@@ -290,6 +291,7 @@
     {
       "id": "haas-ja-v1.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Japanese"],
       "speech_name": "Haas-ja-v1.0",
       "license": "Apache-2.0",
@@ -313,6 +315,7 @@
     {
       "id": "qwen3-asr-1.7b",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
       "speech_name": "Qwen3-ASR-1.7B",
       "takes_language": true,
@@ -337,6 +340,7 @@
     {
       "id": "cohere-transcribe-2.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
       "speech_name": "cohere-transcribe-2.0",
       "takes_language": true,
@@ -434,6 +438,7 @@
     {
       "id": "klab-asr-v1.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Japanese"],
       "speech_name": "KLab-ASR-v1.0",
       "license": "CC-BY-NC-4.0",

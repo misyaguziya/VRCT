@@ -100,6 +100,8 @@ pub struct CatalogModel {
     /// the weight type: the settings' value, the folder's name and the push's weight_type
     pub id: String,
     pub family: Family,
+    /// Recognition models offered by the Models tab's "Try higher accuracy" filter.
+    pub high_accuracy: bool,
     /// CTranslate2: the key of languages.yml["CTranslate2"]
     pub languages: Option<String>,
     pub prompt_style: Option<PromptStyle>,
@@ -205,6 +207,11 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
+        let high_accuracy = match &m["high_accuracy"] {
+            Value::Null => false,
+            Value::Bool(b) if matches!(family, Family::Whisper | Family::Speech) => *b,
+            _ => bail!("{id}: high_accuracy is a boolean for recognition models"),
+        };
         let takes_language = match &m["takes_language"] {
             Value::Null => false,
             Value::Bool(b) if family == Family::Speech => *b,
@@ -254,6 +261,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             prompt_style,
             id,
             family,
+            high_accuracy,
             languages,
             speech_languages,
             speech_name,

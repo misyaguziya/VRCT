@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { useState, useEffect } from "react";
 import styles from "./SplashComponent.module.scss";
 import { StartUpProgressContainer } from "./start_up_progress_container/StartUpProgressContainer";
@@ -23,9 +24,8 @@ export const SplashComponent = () => {
 const SHOW_MEGAPHONE_TIME = 500;
 
 const AnnouncementsContainer = () => {
-    const labels = ["Check the Latest Status", "最新の状況を確認"];
+    const { t, i18n } = useI18n();
     const [is_shown, setIsShown] = useState(0);
-    const [currentLabelIndex, setCurrentLabelIndex] = useState(0);
     const [is_labels_active, setIsLabelsActive] = useState(false);
 
     useEffect(() => {
@@ -37,19 +37,11 @@ const AnnouncementsContainer = () => {
             setIsLabelsActive(true);
         }, SHOW_MEGAPHONE_TIME + 15000);
 
-        let labelInterval;
-        if (is_labels_active) {
-            labelInterval = setInterval(() => {
-                setCurrentLabelIndex((prevIndex) => (prevIndex + 1) % labels.length);
-            }, 4000);
-        }
-
         return () => {
             clearTimeout(showTimeout);
             clearTimeout(labelsTimeout);
-            if (labelInterval) clearInterval(labelInterval);
         };
-    }, [is_labels_active, labels.length]);
+    }, []);
 
 
     return (
@@ -58,14 +50,14 @@ const AnnouncementsContainer = () => {
                 [styles.is_shown]: is_shown,
                 [styles.is_labels_active]: is_labels_active,
             })}
-            href={generateLocalizedDocumentUrl().vrct_document_faq_url}
+            href={generateLocalizedDocumentUrl(i18n.language).vrct_document_faq_url}
             target="_blank"
             rel="noreferrer"
         >
             <button className={styles.announcements_button}>
                 <MegaphoneSvg className={styles.announcements_link_svg} />
                 <p className={styles.announcements_label}>
-                    {labels[currentLabelIndex]}
+                    {t("common.check_status")}
                 </p>
             </button>
         </a>

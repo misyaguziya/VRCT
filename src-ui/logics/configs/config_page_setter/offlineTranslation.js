@@ -23,14 +23,16 @@ export const isPlamoModel = id => typeof id === "string" && id.startsWith("plamo
 const weightStatus = weight => weight?.is_downloaded ? "installed"
     : (weight?.is_pending || weight?.progress != null) ? "downloading" : "missing";
 
+export const offlineModelGroups = { llama: "quality", ct2: "light" };
+
 // Choices for the offline model menu: every llama.cpp model ("quality" group, offered for download when missing),
 // then the installed CTranslate2 models ("light" group; others are downloaded from the Models tab as before).
 // The selected CTranslate2 model stays listed even if it is not installed, so the menu can show it.
 export const offlineModelChoices = (llamaWeights, ct2Weights, selectedCt2) => {
     const llama = [...llamaWeights].sort((a, b) => rank(a.id) - rank(b.id))
-        .map(weight => ({ id: weight.id, kind: "llama", group: "quality", status: weightStatus(weight) }));
+        .map(weight => ({ id: weight.id, kind: "llama", group: offlineModelGroups.llama, status: weightStatus(weight) }));
     const ct2 = ct2Weights.filter(weight => weight.is_downloaded || weight.id === selectedCt2)
-        .map(weight => ({ id: weight.id, kind: "ct2", group: "light", status: weightStatus(weight) }));
+        .map(weight => ({ id: weight.id, kind: "ct2", group: offlineModelGroups.ct2, status: weightStatus(weight) }));
     return [...llama, ...ct2];
 };
 const rank = id => {

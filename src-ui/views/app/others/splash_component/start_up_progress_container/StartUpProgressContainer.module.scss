@@ -83,13 +83,12 @@
     height: 100%;
 }
 
-.vrct_starting_up_img {
+.starting_label {
     position: absolute;
     top: 68%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 100px;
-    // transform: translate(-50%, 50%);
+    font-size: 16px;
 }
 .vrct_explanation_img {
     position: absolute;

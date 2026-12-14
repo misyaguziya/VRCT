@@ -30,6 +30,12 @@ fn checks_match_python() {
         let result = config.set(name, case["value"].clone());
         let ok = match (&result, case.get("stored")) {
             (Err(_), None) => true,
+            (Ok(()), Some(stored)) if name == "HOTKEYS" => {
+                // Python's fixtures predate the optional shortcut for chat transcription.
+                let mut expected = stored.clone();
+                expected["toggle_ocr_capture"] = Value::Null;
+                config.get(name) == expected
+            }
             (Ok(()), Some(stored)) => config.get(name) == *stored,
             _ => false,
         };

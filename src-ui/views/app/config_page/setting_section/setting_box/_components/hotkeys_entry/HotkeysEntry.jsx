@@ -119,7 +119,7 @@ export const HotkeysEntry = (props) => {
                 onBlur={handleBlur}
                 onKeyDown={handleKeyDown}
                 onKeyUp={handleKeyUp}
-                placeholder={isAcceptingInput ? t("config_page.hotkeys.input_placeholder") : ""}
+                placeholder={isAcceptingInput ? t("config_page.hotkeys.input_placeholder") : t("config_page.hotkeys.click_to_assign")}
                 ui_variable={displayValue}
                 width="20rem"
                 is_activated={isAcceptingInput}

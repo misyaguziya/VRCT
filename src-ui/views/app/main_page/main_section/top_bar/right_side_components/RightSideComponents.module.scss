@@ -49,3 +49,8 @@
 .software_update_label {
     font-size: 1.2rem;
 }
+
+@media (max-width: 640px) {
+    .container { gap: 0.2rem; }
+    .software_update_label { display: none; }
+}

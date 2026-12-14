@@ -6,6 +6,8 @@ import LanguageSvg from '@images/mui_language.svg?react';
 import XMarkSvg from '@images/x_mark.svg?react';
 import WarningSvg from '@images/warning.svg?react';
 import { useLanguageSettings } from '@logics_main';
+import { translationEngineName, vrEngineLabel } from '@logics_main/translationEngineLabel';
+import { useSelectedTranslationModel } from '@logics_main/useSelectedTranslationModel';
 import { useI18n } from '@useI18n';
 import { useIsOpenedConfigPage } from '@logics_common';
 import { LANGUAGE_RESPONSE_WAIT_MS } from '../../logics/main/languageMutations';
@@ -15,7 +17,6 @@ const keys = ['1', '2', '3'];
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const same = (a, b) => a?.language === b?.language && a?.country === b?.country;
 const unique = entries => entries.filter((entry, index) => entries.findIndex(other => same(entry, other)) === index);
-const engineLabel = engine => engine?.label?.replace('\n', ' ') ?? '';
 
 // Shares the confirmed settings components; language changes wait for their final backend response.
 export function VrLanguageWindow({ onClose }) {
@@ -23,6 +24,8 @@ export function VrLanguageWindow({ onClose }) {
     const { currentIsOpenedConfigPage } = useIsOpenedConfigPage();
     const c = (key, variables) => t(key === 'busy' ? 'vr_panel.settings.changing' : `vr_panel.language.${key}`, variables);
     const settings = useLanguageSettings();
+    const offlineModel = useSelectedTranslationModel('CTranslate2');
+    const engineLabel = engine => vrEngineLabel(engine, offlineModel, t);
     const { currentSelectedPresetTabNumber: tab, currentSelectedYourLanguages: your, currentSelectedTargetLanguages: target,
         currentSelectedTranslationEngines: selectedEngines, currentTranslationEngines: engines, currentSelectableLanguageList: selectable, currentLanguageMutation: mutation } = settings;
     const preset = tab.data;
@@ -244,7 +247,7 @@ export function VrLanguageWindow({ onClose }) {
                     {targets.length >= 3 ? <p className={styles.limit}>{c('full')}</p> : <button className={clsx(settingsStyles.button, styles.add)} ref={mainRef('add')} aria-disabled={busy ? true : undefined}
                         onClick={() => open({ kind: 'target-add', stage: 'saved' }, 'add')}><span aria-hidden="true">＋</span>{c('add')}</button>}
                 </section>
-                <button className={clsx(settingsStyles.row, settingsStyles.clickable, settingsStyles.select)} ref={mainRef('engine')} aria-disabled={busy ? true : undefined} onClick={() => open({ kind: 'engine' }, 'engine')}>
+                <button className={clsx(settingsStyles.row, settingsStyles.clickable, settingsStyles.select, selectedEngine?.id === 'CTranslate2' && settingsStyles.select_long)} ref={mainRef('engine')} aria-disabled={busy ? true : undefined} onClick={() => open({ kind: 'engine' }, 'engine')}>
                     <span className={settingsStyles.label}>{t('main_page.translator')}{(sameLanguage || !selectedEngine?.is_available) && <span className={styles.engine_note}><WarningSvg aria-hidden="true" />{sameLanguage ? c('same_short') : c('unavailable')}</span>}</span>
                     <span className={settingsStyles.select_value}>{engineLabel(selectedEngine)}</span><span className={settingsStyles.chevron} aria-hidden="true">›</span>
                 </button>
@@ -257,15 +260,15 @@ export function VrLanguageWindow({ onClose }) {
                 {status && <p className={`${styles.feedback} ${error || syncError ? styles.error : ''}`}>{status}{busy && !syncError && <span> {c('busy_hint')}</span>}</p>}
                 <div className={styles.picker_scroll}>
                     {view.kind === 'engine' ? <>
-                        {sameLanguage && <p className={styles.warning}><WarningSvg aria-hidden="true" />{c('same_reason')}</p>}
+                        {sameLanguage && <p className={styles.warning}><WarningSvg aria-hidden="true" />{c('same_reason', { ctranslate2: translationEngineName('CTranslate2', t) })}</p>}
                         <h3 className={settingsStyles.section_label}>{c('available')}</h3>
-                        <div className={styles.choice_grid}>{engines.data.filter(engine => engine.is_available).map(engine => <EngineChoice key={engine.id} engine={engine} current={selectedEngine?.id} busy={busy} t={t} c={c}
+                        <div className={styles.choice_grid}>{engines.data.filter(engine => engine.is_available).map(engine => <EngineChoice key={engine.id} engine={engine} label={engineLabel(engine)} current={selectedEngine?.id} busy={busy} t={t} c={c}
                             onPick={() => save(() => settings.setSelectedTranslationEngines(engine.id), { returnToMain: true })} />)}</div>
                         <details className={styles.unavailable} open={unavailableOpen} onToggle={event => setUnavailableOpen(event.currentTarget.open)}>
                             <summary data-vr-hoverable="" className={clsx(settingsStyles.row, settingsStyles.disclosure_toggle)} tabIndex={locked || syncError ? -1 : undefined} aria-disabled={locked || busy ? true : undefined}
                                 onClick={event => { if (locked || busy) event.preventDefault(); }}><span className={settingsStyles.label}>{c('unavailable')}</span><span className={styles.count}>{engines.data.filter(engine => !engine.is_available).length}</span><span className={settingsStyles.chevron} aria-hidden="true">{unavailableOpen ? '⌄' : '›'}</span></summary>
                             <p className={styles.helper}>{c('unavailable_hint')}</p>
-                            <div className={styles.choice_grid}>{engines.data.filter(engine => !engine.is_available).map(engine => <EngineChoice key={engine.id} engine={engine} current={selectedEngine?.id} busy={busy} t={t} c={c} />)}</div>
+                            <div className={styles.choice_grid}>{engines.data.filter(engine => !engine.is_available).map(engine => <EngineChoice key={engine.id} engine={engine} label={engineLabel(engine)} current={selectedEngine?.id} busy={busy} t={t} c={c} />)}</div>
                         </details>
                     </> : view.stage === 'letters' ? <>
                         <h3 className={settingsStyles.section_label}>{c('letters_title')}</h3><div className={styles.letters}>{letters.map(letter => <button className={settingsStyles.button} key={letter} disabled={!selectable.data.some(entry => entry.language[0].toUpperCase() === letter)} aria-disabled={busy ? true : undefined}
@@ -289,11 +292,11 @@ export function VrLanguageWindow({ onClose }) {
 function LanguageText({ entry, className }) {
     return <span className={clsx(settingsStyles.label, className)}><span>{entry?.language}</span><span className={settingsStyles.sub}>{entry?.country}</span></span>;
 }
-function EngineChoice({ engine, current, busy, t, c, onPick }) {
+function EngineChoice({ engine, label, current, busy, t, c, onPick }) {
     const selected = engine.id === current;
     return <button className={clsx(settingsStyles.row, settingsStyles.clickable, settingsStyles.option, styles.choice, selected && settingsStyles.is_selected)} disabled={!engine.is_available || (selected && !busy)} aria-pressed={selected} aria-disabled={busy && engine.is_available ? true : undefined}
-        aria-label={`${engineLabel(engine)}${selected ? ` · ${c('selected')}` : ''}`} onClick={() => !busy && onPick?.()}>
-        <span className={settingsStyles.label}><span>{engineLabel(engine)}</span><span className={settingsStyles.sub}>{engine.is_default ? t('common.default_label') : selected ? c('selected') : '\u00a0'}</span></span>
+        aria-label={`${label}${selected ? ` · ${c('selected')}` : ''}`} onClick={() => !busy && onPick?.()}>
+        <span className={settingsStyles.label}><span>{label}</span><span className={settingsStyles.sub}>{engine.is_default ? t('common.default_label') : selected ? c('selected') : '\u00a0'}</span></span>
         {selected && <span className={styles.check} aria-hidden="true">✓</span>}
     </button>;
 }
