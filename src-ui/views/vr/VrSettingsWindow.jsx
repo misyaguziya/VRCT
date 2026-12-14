@@ -321,9 +321,9 @@ const TranscriptionSettings = ({ t, openPicker }) => {
             <>
                 <SectionLabel label={t(`config_page.transcription.section_label_${lower}`)} />
                 <StepperRow label={t(`config_page.transcription.${lower}_record_timeout.label`)}
-                    variable={record} setValue={tr[`set${prefix}RecordTimeout`]} min={0} max={Math.min(30, Number(phrase.data))} step={1} />
+                    format={value => t("common.seconds", { value })} variable={record} setValue={tr[`set${prefix}RecordTimeout`]} min={0} max={Math.min(30, Number(phrase.data))} step={1} />
                 <StepperRow label={t(`config_page.transcription.${lower}_phrase_timeout.label`)}
-                    variable={phrase} setValue={tr[`set${prefix}PhraseTimeout`]} min={Number(record.data)} max={30} step={1} />
+                    format={value => t("common.seconds", { value })} variable={phrase} setValue={tr[`set${prefix}PhraseTimeout`]} min={Number(record.data)} max={30} step={1} />
                 <StepperRow label={t(`config_page.transcription.${lower}_max_phrase.label`)}
                     variable={tr[`current${prefix}MaxWords`]} setValue={tr[`set${prefix}MaxWords`]} min={0} max={max_words} step={1} />
             </>

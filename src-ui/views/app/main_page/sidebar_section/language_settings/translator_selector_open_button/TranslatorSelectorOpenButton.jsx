@@ -22,7 +22,7 @@ export const TranslatorSelectorOpenButton = () => {
     const isLocal = selectedId === "CTranslate2";
     const loading = currentTranslationEngines.state === "pending";
     const engine = currentTranslationEngines.data.find(item => item.id === selectedId);
-    const name = loading ? "Loading..." : isLocal ? translationEngineName(selectedId, t) : engine?.label;
+    const name = loading ? t("common.loading") : isLocal ? translationEngineName(selectedId, t) : engine?.label;
     const localModel = !loading && isLocal ? model : null;
     const yourLanguage = currentSelectedYourLanguages.data[preset]?.[1];
     const targets = Object.values(currentSelectedTargetLanguages.data[preset] ?? {});

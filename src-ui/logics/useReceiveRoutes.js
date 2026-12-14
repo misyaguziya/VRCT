@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { useEffect } from "react";
 import { speechConnectionEndpoints } from "./configs/config_page_setter/transcriptionApis";
 import * as common from "@logics_common";
@@ -159,6 +160,7 @@ export const STATIC_ROUTE_META_LIST = [
 ];
 
 export const useReceiveRoutes = () => {
+    const { i18n } = useI18n();
     const { showNotification_Error } = common.useNotificationStatus();
     const { errorHandling_Backend } = _useBackendErrorHandling();
     const { updateIsBackendReady } = common.useIsBackendReady();
@@ -265,7 +267,7 @@ export const useReceiveRoutes = () => {
 
             case 500:
                 showNotification_Error(
-                    `An error occurred. Please restart VRCT or contact the developers. ${JSON.stringify(parsed_data.result)}`, { hide_duration: null });
+                    `${i18n.t("common_error.restart")} ${JSON.stringify(parsed_data.result)}`, { hide_duration: null });
                 break;
 
             default:

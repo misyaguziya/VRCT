@@ -143,6 +143,7 @@ export const Slider = (props) => {
                 styles.container,
                 props.className,
                 {
+                    [styles.with_value]: props.showCurrentValue,
                     [styles.no_padding]: props.no_padding || props.is_break_point,
                 }
             )}
@@ -219,12 +220,13 @@ export const Slider = (props) => {
                     }}
                 >
                     <div className={clsx(styles.valueLabel, styles[`location-${location}`], {
-                        [styles.valueLabelOpen]: showValueLabel
+                        [styles.valueLabelOpen]: showValueLabel && !props.showCurrentValue
                     })}>
                         <span className={styles.valueLabelLabel}>{valueLabelStr}</span>
                     </div>
                 </div>
             </div>
+            {props.showCurrentValue && <span className={styles.current_value}>{valueLabelStr}</span>}
         </div>
     );
 };

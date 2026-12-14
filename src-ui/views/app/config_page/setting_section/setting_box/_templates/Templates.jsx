@@ -116,7 +116,7 @@ const CommonContainer = ({
 
 
 export const SliderContainer = (props) => (
-    <CommonContainer Component={Slider} {...props} />
+    <CommonContainer Component={Slider} showCurrentValue {...props} />
 );
 
 export const CheckboxContainer = (props) => (

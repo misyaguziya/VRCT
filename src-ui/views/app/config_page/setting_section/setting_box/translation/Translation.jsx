@@ -104,7 +104,7 @@ const TranslationServices_Container = () => {
             <RadioButton cards name="translation_services" label={label}
                 checked_variable={{ data: selected, state: "ok" }} selectFunction={setSelected}
                 options={services.map(service => ({
-                    id: service.id, label: name(service.id), tag: service.tag && tr(`tags.${service.tag}`),
+                    id: service.id, label: t("config_page.translation.translation_services.open_settings", { service: name(service.id) }), tag: service.tag && tr(`tags.${service.tag}`),
                     desc: tr(`status.${ready(service) ? (service.key ? "ready" : "connected") : (service.key ? "needs_key" : "needs_connection")}`),
                 }))} />
             <div className={styles.connection}>
@@ -253,10 +253,7 @@ const DeepLAuthKey_Box = () => {
         <>
             <AuthKeyContainer
                 label={t("config_page.translation.deepl_auth_key.label")}
-                desc={t(
-                    "config_page.translation.deepl_auth_key.desc",
-                    {translator: t("main_page.translator")}
-                )}
+                desc={t("config_page.translation.deepl_auth_key.desc")}
                 webpage_url={deepl_auth_key_url}
                 variable={variable}
                 state={currentDeepLAuthKey.state}
