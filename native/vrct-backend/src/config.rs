@@ -413,7 +413,9 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             Some(Value::Object(map.iter().map(|(k, x)| (k.clone(), if is_int(x) { x.clone() } else { cur[k].clone() })).collect()))
         }
         "HOTKEYS" => {
-            let (map, cur) = (v.as_object()?, current.as_object()?);
+            let (mut map, cur) = (v.as_object()?.clone(), current.as_object()?);
+            // Older configs and clients only know the original four actions.
+            map.entry("toggle_ocr_capture").or_insert_with(|| current["toggle_ocr_capture"].clone());
             if map.len() != cur.len() || !map.keys().all(|k| cur.contains_key(k)) {
                 return None;
             }
@@ -609,9 +611,6 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
-    if let Some(hotkeys) = data.get_mut("HOTKEYS").and_then(Value::as_object_mut) {
-        hotkeys.entry("toggle_ocr_capture").or_insert(Value::Null);
-    }
     migrate_language_names(data);
     // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
     if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
@@ -931,12 +930,21 @@ mod tests {
 
     #[test]
     fn existing_hotkeys_gain_an_unassigned_chat_shortcut() {
-        let mut data = json!({"HOTKEYS": {"toggle_translation": ["Ctrl", "T"]}});
-        migrate(data.as_object_mut().unwrap());
-        assert_eq!(data["HOTKEYS"], json!({"toggle_translation": ["Ctrl", "T"], "toggle_ocr_capture": null}));
-        data["HOTKEYS"]["toggle_ocr_capture"] = json!(["Ctrl", "O"]);
-        migrate(data.as_object_mut().unwrap());
-        assert_eq!(data["HOTKEYS"]["toggle_ocr_capture"], json!(["Ctrl", "O"]));
+        let dir = std::env::temp_dir().join(format!("vrct-hotkeys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = json!({"toggle_translation": ["Ctrl", "T"], "toggle_vrct_visibility": null,
+            "toggle_transcription_send": null, "toggle_transcription_receive": null});
+        std::fs::write(dir.join("config.json"), json!({"HOTKEYS": old}).to_string()).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        let mut expected = old.clone();
+        expected["toggle_ocr_capture"] = Value::Null;
+        assert_eq!(config.get("HOTKEYS"), expected);
+        expected["toggle_ocr_capture"] = json!(["Ctrl", "O"]);
+        config.set("HOTKEYS", expected.clone()).unwrap();
+        config.set("HOTKEYS", old).unwrap();
+        assert_eq!(config.get("HOTKEYS"), expected);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
