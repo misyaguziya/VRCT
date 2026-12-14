@@ -45,6 +45,7 @@ test("VR names the active offline model and localizes the same-language warning"
 test("local models retain their distinguishing size and their full ID, with llama.cpp taking priority", () => {
     const names = {
         "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
+        "plamo-3-translate-2b": "PLaMo 3 Translate 2B",
         "hy-mt3-1.8b": "Hy-MT3 1.8B",
         "m2m100_418M-ct2-int8": "M2M100 418M",
         "m2m100_1.2B-ct2-int8": "M2M100 1.2B",

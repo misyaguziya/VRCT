@@ -936,7 +936,7 @@ LlamaCpp:
       Welsh: 威尔士语
       Yiddish: 意第绪语
       Yue Chinese: 粤语
-  plamo-3-translate-0.8b:
+  plamo-3-translate-0.8b: &plamo_translation_table
     source: &plamo_languages
       Arabic: "ar"
       Armenian: "hy"
@@ -992,3 +992,4 @@ LlamaCpp:
       Uzbek: "uz"
       Vietnamese: "vi"
     target: *plamo_languages
+  plamo-3-translate-2b: *plamo_translation_table

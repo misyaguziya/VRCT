@@ -1134,7 +1134,7 @@ mod tests {
     fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 26);
+        assert_eq!(rows.len(), 27);
         let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
         for row in rows {
             let id = &row["id"];
@@ -1158,7 +1158,7 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 26);
+        assert_eq!(catalog.as_array().unwrap().len(), 27);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
