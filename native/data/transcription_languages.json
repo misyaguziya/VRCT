@@ -54,16 +54,16 @@
    "Custom_Whisper": "ar",
    "Deepgram": "ar"
   },
-  "Israel": {
-   "Google": "ar-IL",
+  "Iraq": {
+   "Google": "ar-IQ",
    "Whisper": "ar",
    "Groq_Whisper": "ar",
    "OpenAI_Whisper": "ar",
    "Custom_Whisper": "ar",
    "Deepgram": "ar"
   },
-  "Iraq": {
-   "Google": "ar-IQ",
+  "Israel": {
+   "Google": "ar-IL",
    "Whisper": "ar",
    "Groq_Whisper": "ar",
    "OpenAI_Whisper": "ar",
@@ -118,6 +118,14 @@
    "Custom_Whisper": "ar",
    "Deepgram": "ar"
   },
+  "Palestine": {
+   "Google": "ar-PS",
+   "Whisper": "ar",
+   "Groq_Whisper": "ar",
+   "OpenAI_Whisper": "ar",
+   "Custom_Whisper": "ar",
+   "Deepgram": "ar"
+  },
   "Qatar": {
    "Google": "ar-QA",
    "Whisper": "ar",
@@ -128,14 +136,6 @@
   },
   "Saudi Arabia": {
    "Google": "ar-SA",
-   "Whisper": "ar",
-   "Groq_Whisper": "ar",
-   "OpenAI_Whisper": "ar",
-   "Custom_Whisper": "ar",
-   "Deepgram": "ar"
-  },
-  "Palestine": {
-   "Google": "ar-PS",
    "Whisper": "ar",
    "Groq_Whisper": "ar",
    "OpenAI_Whisper": "ar",
@@ -1114,7 +1114,7 @@
    "Custom_Whisper": "ta",
    "Deepgram": "ta"
   },
-  "malaysia": {
+  "Malaysia": {
    "Google": "ta-MY",
    "Whisper": "ta",
    "Groq_Whisper": "ta",

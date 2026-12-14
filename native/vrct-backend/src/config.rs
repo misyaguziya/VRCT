@@ -536,6 +536,9 @@ fn migrate_language_names(data: &mut Map<String, Value>) {
         for (tab, entries) in tabs {
             let Some(slots) = entries.as_object_mut() else { continue };
             for (slot, entry) in slots {
+                if entry["language"] == "Tamil" && entry["country"] == "malaysia" {
+                    entry["country"] = json!("Malaysia");
+                }
                 let Some(name) = entry.get_mut("language") else { continue };
                 if let Some(&(old, new)) = LANGUAGE_ALIASES.iter().find(|&&(old, _)| name.as_str() == Some(old)) {
                     logs::PROCESS.write(&format!("Migrated {key}[{tab}][{slot}]: {old} -> {new}"));
@@ -1104,7 +1107,7 @@ mod tests {
                 ("Persian/Farsi", "Persian", "Iran"), ("Kiswahili", "Swahili", "Kenya"),
                 ("Haitian creole", "Haitian Creole", "Haiti"), ("Nynorsk", "Norwegian Nynorsk", "Norway"),
                 ("Eastern Panjabi", "Punjabi", "India"), ("Nyanja", "Chichewa", "Malawi"),
-                ("Sesotho", "Southern Sotho", "Lesotho"),
+                ("Sesotho", "Southern Sotho", "Lesotho"), ("Tamil", "Tamil", "Malaysia"),
             ];
             let mut expected = json!({});
             for (i, tab) in ["1", "2", "3"].iter().enumerate() {
@@ -1113,6 +1116,9 @@ mod tests {
                     let (old, new, country) = cases[(i * 4 + j) % cases.len()];
                     let entry = json!({"language":old, "country":country, "enable":j != 3});
                     data[*key][*tab][*slot] = entry.clone();
+                    if country == "Malaysia" {
+                        data[*key][*tab][*slot]["country"] = json!("malaysia");
+                    }
                     expected[*key][*tab][*slot] = entry;
                     expected[*key][*tab][*slot]["language"] = json!(new);
                 }
