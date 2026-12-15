@@ -1,6 +1,6 @@
 # speech.cpp（言語ごとの音声認識）の UI の引き継ぎ資料
 
-VRCT は speech.cpp v0.18.0 を同梱し、以下の7モデルをカタログに収録している。本資料の言語ごとの割り当て手順と API 例は、2026-12-09 時点の `rust-full-backend` の仕様に基づく。
+VRCT は speech.cpp v0.18.1 を同梱し、以下の7モデルをカタログに収録している。本資料の言語ごとの割り当て手順と API 例は、2026-12-09 時点の `rust-full-backend` の仕様に基づく。
 
 モデル管理の共通仕様は[モデルカタログの引き継ぎ資料](model_catalog_ui_handover.md)、採用までの調査は[設計資料の P5 節](rust_next_design_2026-11-15.md)と[音声認識の比較結果](p5_engine_eval_vrchat_2026-12-01.md)を参照。
 
@@ -29,7 +29,7 @@ Cohere の対応言語は Arabic、German、Greek、English、Spanish、French�
 
 ## 2. モデルの取得と配置
 
-- speech.cpp 本体（`speech.exe` と `speech.dll`）は `_internal/speech/` に同梱する。モデルは各 1 ファイルの GGUF で、ユーザーが取得を指示したときに `/run/download_speech_weight` でダウンロードする。起動時は取得状況を確認する。
+- speech.cpp 本体（`speech.exe`・`speech.dll` と、`speech.exe` が隣から読み込む ggml の DLL 一式）は `_internal/speech/` に同梱する。モデルは各 1 ファイルの GGUF で、ユーザーが取得を指示したときに `/run/download_speech_weight` でダウンロードする。起動時は取得状況を確認する。
 - 「入っている」の確かめ方が違う: ファイルがカタログの大きさどおりにあり、先頭が `GGUF` であること
   （途中で切れたものは入っているとみなさない）。SHA-256 は取得のときだけ照合する。
 - 言語表・トークナイザーは無い。代わりにカタログの `languages` が、そのモデルが認識できる言語（VRCT の言語名）。

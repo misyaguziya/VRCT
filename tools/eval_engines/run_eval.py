@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 NATIVE = REPO / "native"
 EVAL_LOCAL = NATIVE / "target/release/examples/eval_local.exe"
-SPEECH = "bin/speech-0.18.0/speech.exe"
+SPEECH = "bin/speech-0.18.1/speech.exe"
 LANGS = ["ja", "en", "ko", "zh"]
 # 誤認識を見るための、何も話していない音声 (空が正解)
 QUIET = ["silence", "noise", "tone", "hum", "click", "breath"]
