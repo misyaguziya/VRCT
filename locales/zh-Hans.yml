@@ -165,7 +165,6 @@ config_page:
         section_label_speaker: "扬声器"
         check_volume: "音量检查"
         label_auto_select: "自动选择"
-        label_host: "主机/驱动程序"
         label_device: "设备"
         mic_host_device:
             label: "麦克风 (设备)"

@@ -28,16 +28,6 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Device",
-        Base_Name: "MicHostList",
-        default_value: [],
-        ui_template_id: "list",
-        logics_template_id: "get_set",
-        add_endpoint_run_array: ["from_backend"],
-        base_endpoint_name: "selectable_mic_host_list",
-        response_transform: "arrayToObject",
-    },
-    {
-        Category: "Device",
         Base_Name: "MicDeviceList",
         default_value: [],
         ui_template_id: "list",
@@ -45,15 +35,6 @@ export const SETTINGS_ARRAY = [
         add_endpoint_run_array: ["from_backend"],
         base_endpoint_name: "selectable_mic_device_list",
         response_transform: "arrayToObject",
-    },
-    {
-        Category: "Device",
-        Base_Name: "SelectedMicHost",
-        default_value: "",
-        ui_template_id: "select",
-        logics_template_id: "get_set",
-        add_endpoint_run_array: ["from_backend"],
-        base_endpoint_name: "selected_mic_host",
     },
     {
         Category: "Device",

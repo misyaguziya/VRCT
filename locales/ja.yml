@@ -165,7 +165,6 @@ config_page:
         section_label_speaker: "スピーカー"
         check_volume: "音量チェック"
         label_auto_select: "自動選択"
-        label_host: "ホスト/ドライバー"
         label_device: "デバイス"
         mic_host_device:
             label: "マイク （デバイス）"

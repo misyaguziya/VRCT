@@ -162,10 +162,9 @@ const DeviceSettings = ({ t, openPicker }) => {
     };
     return (
         <>
-            <SectionLabel label={t("config_page.device.mic_host_device.label")} />
+            <SectionLabel label={t("config_page.device.section_label_mic")} />
             <ToggleRow label={t("config_page.device.label_auto_select")}
                 variable={d.currentEnableAutoMicSelect} onToggle={d.toggleEnableAutoMicSelect} />
-            {deviceRow(t("config_page.device.label_host"), d.currentMicHostList, d.currentSelectedMicHost, d.setSelectedMicHost, d.currentEnableAutoMicSelect)}
             {deviceRow(t("config_page.device.label_device"), d.currentMicDeviceList, d.currentSelectedMicDevice, d.setSelectedMicDevice, d.currentEnableAutoMicSelect)}
             <ThresholdRow
                 label={t("vr_panel.mic_threshold")} automatic_label={t("vr_panel.automatic")} CheckIcon={MicSvg}
