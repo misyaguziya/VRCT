@@ -36,7 +36,7 @@ impl Resources {
         self.dir.join("llama").join("llama-server.exe")
     }
 
-    /// The bundled speech.cpp server (speech.exe beside its speech.dll)
+    /// The bundled speech.cpp server (speech.exe beside its DLLs, speech.dll and the ggml ones)
     pub fn speech_exe(&self) -> PathBuf {
         self.dir.join("speech").join("speech.exe")
     }

@@ -374,12 +374,13 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     for dir in dll_dirs {
         copy_dlls(&third_party.join(dir), &internal)?;
     }
-    // speech.cpp (an optional local speech-recognition engine): speech.exe beside its speech.dll
+    // speech.cpp (an optional local speech-recognition engine): speech.exe beside its DLLs
+    // (speech.dll and, since v0.18.1, the ggml backends the exe loads dynamically)
     let speech = internal.join("speech");
     fs::create_dir_all(&speech)?;
-    for name in ["speech.exe", "speech.dll"] {
-        fs::copy(third_party.join("speech-cpp").join(name), speech.join(name)).context("speech-cpp: run fetch-native")?;
-    }
+    fs::copy(third_party.join("speech-cpp").join("speech.exe"), speech.join("speech.exe"))
+        .context("speech-cpp: run fetch-native")?;
+    copy_dlls(&third_party.join("speech-cpp"), &speech)?;
     stage_llama(&third_party.join("llama-cpp"), &internal.join("llama"))?;
     if amd {
         let rocm = internal.join("ct2-rocm");
