@@ -17,6 +17,13 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/get/data/compute_mode", ns: common, hook_name: "useComputeMode", method_name: "updateComputeMode" },
     { endpoint: "/get/data/installed_edition", ns: common, hook_name: "useComputeMode", method_name: "updateInstalledEdition" },
 
+    // Legacy microphone-host endpoints remain in the backend protocol, but no longer
+    // have frontend state or controls. Accept their startup/device-change notifications.
+    { endpoint: "/get/data/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/get/data/selected_mic_host", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/selected_mic_host", ns: null, hook_name: null, method_name: null },
+
     { endpoint: "/run/update_software", ns: null, hook_name: null, method_name: null },
 
     // VR UI のポインタ位置 (ホバー表示用)。VR ウィンドウへ転送する
