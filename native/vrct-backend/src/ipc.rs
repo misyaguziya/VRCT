@@ -58,7 +58,7 @@ const UNLOGGED_ENDPOINTS: [&str; 2] = ["/run/vr_panel_pointer", "/get/data/keybo
 fn logged(endpoint: Option<&str>) -> bool {
     !endpoint.is_some_and(|e| UNLOGGED_ENDPOINTS.contains(&e))
 }
-const SENSITIVE_MARKERS: [&str; 5] = ["auth_key", "api_key", "password", "token", "secret"];
+const SENSITIVE_MARKERS: [&str; 6] = ["auth_key", "api_key", "password", "token", "secret", "translation_prompt_settings"];
 const MASKED: &str = "***MASKED***";
 
 // ------------------------------------------------------------------------------------- output

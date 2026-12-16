@@ -146,7 +146,7 @@ fn llm_engines_match_python() {
                 s @ ("translate_history" | "translate_no_history") => {
                     c.set_context_history(if s == "translate_history" { history(&data) } else { vec![] });
                     let input = if matches!(name, "LMStudio" | "Ollama") { "こんにちは" } else { text };
-                    json!(c.translate(input, "Japanese", "English").unwrap())
+                    json!(c.translate(input, "Japanese", "English", "").unwrap())
                 }
                 other => panic!("unknown step {other}"),
             };
@@ -178,6 +178,7 @@ fn llm_engines_match_python() {
 #[test]
 fn plamo_translate_uses_model_language_codes_and_a_user_message() {
     let models = ["plamo-3.0-translate", "plamo-3.0-translate-trial"];
+    let instructions = "Preserve {VRChat} world names.";
     let mut fixture = data();
     fixture["openai_models"] = json!([{"id": models[0]}, {"id": models[1]}, {"id": "plamo-3.1-prime"}]);
     fixture["reply"] = json!("  您好  ");
@@ -190,9 +191,9 @@ fn plamo_translate_uses_model_language_codes_and_a_user_message() {
 
     for model in models {
         assert!(translator.set_model(Engine::Plamo, model).unwrap());
-        assert_eq!(translator.translate("Plamo_API", "", "Japanese", "Portuguese", "", "こんにちは", &[]), Translation::Unsupported);
+        assert_eq!(translator.translate("Plamo_API", "", "Japanese", "Portuguese", "", "こんにちは", &[], instructions), Translation::Unsupported);
         let history = vec![HistoryItem { source: "chat".into(), text: "Earlier message".into(), timestamp: None }];
-        assert_eq!(translator.translate("Plamo_API", "", "Japanese", "Chinese Traditional", "Taiwan", "こんにちは", &history),
+        assert_eq!(translator.translate("Plamo_API", "", "Japanese", "Chinese Traditional", "Taiwan", "こんにちは", &history, instructions),
                    Translation::Text("您好".into()));
         let requests = mock.take();
         assert_eq!(requests.len(), 1);
@@ -207,6 +208,15 @@ fn plamo_translate_uses_model_language_codes_and_a_user_message() {
     }
     assert!(translator.set_model(Engine::Plamo, "plamo-3.1-prime").unwrap());
     assert_eq!(translator.language_code("Plamo_API", "", "", "Japanese", "Portuguese"), Some(("Japanese".into(), "Portuguese".into())));
+    assert_eq!(translator.translate("Plamo_API", "", "Japanese", "English", "", "こんにちは", &[], instructions),
+               Translation::Text("您好".into()));
+    let requests = mock.take();
+    let messages = &requests[0]["body"]["json"]["messages"];
+    let prompt = messages[0]["content"].as_str().unwrap();
+    assert!(prompt.contains("Translate the following text from Japanese to English."));
+    assert!(prompt.contains(instructions));
+    assert_eq!(messages[0]["role"], "system");
+    assert_eq!(messages[1], json!({"role": "user", "content": "こんにちは"}));
 }
 
 /// export_llm.py's setModel argument per engine

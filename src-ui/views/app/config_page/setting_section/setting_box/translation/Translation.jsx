@@ -16,6 +16,7 @@ import {
     offlineSelectedId, resolvePendingLlama,
 } from "@logics_configs/config_page_setter/offlineTranslation";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
+import { TranslationPromptPanel } from "./TranslationPromptPanel";
 
 import styles from "./Translation.module.scss";
 
@@ -71,16 +72,16 @@ const AITranslation_Container = () => {
 // One card per service; only the selected service's connection settings are shown, like the transcription API engines.
 const services = [
     { id: "DeepL", tag: "api", key: "DeepL", Panel: () => <DeepLAuthKey_Box /> },
-    { id: "Plamo", tag: "api", key: "Plamo", Panel: () => <><PlamoAuthKey_Box /><PlamoModelContainer /></> },
-    { id: "Gemini", tag: "api", key: "Gemini", Panel: () => <><GeminiAuthKey_Box /><GeminiModelContainer /></> },
-    { id: "OpenAI", tag: "api", key: "OpenAI", Panel: () => <><OpenAIAuthKey_Box /><OpenAIModelContainer /></> },
-    { id: "Groq", tag: "api", key: "Groq", Panel: () => <><GroqAuthKey_Box /><GroqModelContainer /></> },
-    { id: "OpenRouter", tag: "api", key: "OpenRouter", Panel: () => <><OpenRouterAuthKey_Box /><OpenRouterModelContainer /></> },
-    { id: "LMStudio", tag: "local", connection: "LMStudio",
+    { id: "Plamo", tag: "api", key: "Plamo", promptEngine: "Plamo_API", Panel: () => <><PlamoAuthKey_Box /><PlamoModelContainer /></> },
+    { id: "Gemini", tag: "api", key: "Gemini", promptEngine: "Gemini_API", Panel: () => <><GeminiAuthKey_Box /><GeminiModelContainer /></> },
+    { id: "OpenAI", tag: "api", key: "OpenAI", promptEngine: "OpenAI_API", Panel: () => <><OpenAIAuthKey_Box /><OpenAIModelContainer /></> },
+    { id: "Groq", tag: "api", key: "Groq", promptEngine: "Groq_API", Panel: () => <><GroqAuthKey_Box /><GroqModelContainer /></> },
+    { id: "OpenRouter", tag: "api", key: "OpenRouter", promptEngine: "OpenRouter_API", Panel: () => <><OpenRouterAuthKey_Box /><OpenRouterModelContainer /></> },
+    { id: "LMStudio", tag: "local", connection: "LMStudio", promptEngine: "LMStudio",
         Panel: () => <><LMStudioConnectionCheck_Box /><LMStudioURL_Box /><LMStudioModelContainer /></> },
-    { id: "Ollama", tag: "local", connection: "Ollama", Panel: () => <><OllamaConnectionCheck_Box /><OllamaModelContainer /></> },
+    { id: "Ollama", tag: "local", connection: "Ollama", promptEngine: "Ollama", Panel: () => <><OllamaConnectionCheck_Box /><OllamaModelContainer /></> },
     // No tag: the endpoint may be this PC or a remote server.
-    { id: "OpenAICompatible", key: "OpenAICompatible",
+    { id: "OpenAICompatible", key: "OpenAICompatible", promptEngine: "OpenAI_Compatible",
         Panel: () => <><OpenAICompatibleURL_Box /><OpenAICompatibleAuthKey_Box /><OpenAICompatibleModelContainer /></> },
 ];
 
@@ -98,6 +99,9 @@ const TranslationServices_Container = () => {
     };
     const [selected, setSelected] = useState(() => (services.find(ready) ?? services[0]).id);
     const active = services.find(service => service.id === selected);
+    const isPlamoTranslate = active.id === "Plamo" &&
+        ["plamo-3.0-translate", "plamo-3.0-translate-trial"].includes(translation.currentSelectedPlamoModel.data);
+    const prompt = translation.currentTranslationPromptSettings.data?.[active.promptEngine];
     const tr = name => t(`config_page.translation.translation_services.${name}`);
     const label = tr("label");
     const name = id => tr(`services.${id}`);
@@ -115,6 +119,16 @@ const TranslationServices_Container = () => {
             <div className={styles.connection}>
                 <SectionLabelComponent label={t("config_page.translation.translation_services.connection", { service: name(active.id) })} />
                 <active.Panel />
+                {prompt && !isPlamoTranslate && (
+                    <TranslationPromptPanel
+                        key={active.id}
+                        engine={active.promptEngine}
+                        settings={prompt}
+                        isSaving={translation.currentTranslationPromptSettings.state === "pending"}
+                        save={translation.setTranslationPromptSettings}
+                        restoreAfterSendError={() => translation.updateTranslationPromptSettings(previous => previous.data, { set_state: "error" })}
+                    />
+                )}
             </div>
         </div>
     );

@@ -2061,6 +2061,14 @@
    "default": []
   },
   {
+   "name": "TRANSLATION_PROMPT_INSTRUCTIONS",
+   "kind": "validated",
+   "validator": "_translation_prompt_instructions_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": {}
+  },
+  {
    "name": "SELECTED_TRANSLATION_ENGINES",
    "kind": "validated",
    "validator": "_selected_translation_engines_validator",
@@ -2674,6 +2682,7 @@
   "SELECTED_DEEPGRAM_MODEL",
   "MIC_WORD_FILTER",
   "TRANSCRIPTION_HINT_WORDS",
+  "TRANSLATION_PROMPT_INSTRUCTIONS",
   "SELECTED_TRANSLATION_ENGINES",
   "SELECTED_YOUR_LANGUAGES",
   "SELECTED_TARGET_LANGUAGES",

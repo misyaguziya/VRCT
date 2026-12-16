@@ -248,6 +248,16 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 호환"
 
+        prompt:
+            label: "번역 프롬프트"
+            template: "시스템 프롬프트 템플릿"
+            copy: "복사"
+            copied: "복사됨"
+            instructions: "추가 번역 지시"
+            example: "예: 존댓말로 번역해 주세요."
+            instructions_hint: "입력란을 비우고 저장하면 추가 지시가 삭제됩니다."
+            save_error: "추가 번역 지시를 저장할 수 없습니다."
+
         offline_model:
             label: "로컬 AI 번역 모델"
             desc: "인터넷 없이 이 PC에서 번역합니다."

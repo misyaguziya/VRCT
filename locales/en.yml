@@ -248,6 +248,16 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI Compatible"
 
+        prompt:
+            label: "Translation prompt"
+            template: "System prompt template"
+            copy: "Copy"
+            copied: "Copied"
+            instructions: "Additional translation instructions"
+            example: "Example: Translate in a polite tone."
+            instructions_hint: "Save an empty field to clear the additional instructions."
+            save_error: "Could not save the additional translation instructions."
+
         offline_model:
             label: "Local AI translation model"
             desc: "Translates on this PC without the internet."

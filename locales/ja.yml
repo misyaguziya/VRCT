@@ -248,6 +248,16 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 互換"
 
+        prompt:
+            label: "翻訳プロンプト"
+            template: "システムプロンプトのテンプレート"
+            copy: "コピー"
+            copied: "コピー済み"
+            instructions: "追加の翻訳指示"
+            example: "例：敬語で訳してください。"
+            instructions_hint: "空欄で保存すると追加の指示が消えます。"
+            save_error: "追加の翻訳指示を保存できませんでした。"
+
         offline_model:
             label: "ローカル AI 翻訳モデル"
             desc: "インターネットを使わずに、この PC で翻訳します。"

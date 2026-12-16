@@ -8,11 +8,52 @@ use crate::errors;
 use crate::ipc::{self, Reply};
 use crate::logs;
 use crate::pyjson::py_str;
-use crate::translate::llm::{select_plamo_model, Engine};
+use crate::translate::llm::{append_prompt_instructions, select_plamo_model, Engine};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 type Data = Option<Value>;
+
+pub fn get_translation_prompt_settings(app: &App, _: Data) -> Result<Reply> {
+    let saved = app.config.get("TRANSLATION_PROMPT_INSTRUCTIONS");
+    let translator = app.model.translator.read().unwrap();
+    let mut settings = serde_json::Map::new();
+    for engine in Engine::ALL {
+        let mut prompt = match translator.llm_client(engine) {
+            Some(client) => client.prompt_template().to_owned(),
+            None => {
+                let document = engine.read_prompt(translator.settings_dir());
+                match document {
+                    Ok(document) => {
+                        let Some(template) = document["system_prompt"].as_str() else { continue };
+                        template.to_owned()
+                    }
+                    Err(error) => {
+                        logs::error("read translation prompt", &format!("{error:#}"));
+                        continue;
+                    }
+                }
+            }
+        };
+        let instructions = saved[engine.key()].as_str().unwrap_or_default();
+        append_prompt_instructions(&mut prompt, instructions);
+        settings.insert(engine.key().into(), json!({"prompt": prompt, "instructions": instructions}));
+    }
+    Ok(Reply::ok(settings))
+}
+
+pub fn set_translation_prompt_settings(app: &App, data: Data) -> Result<Reply> {
+    let data = data.unwrap_or_default();
+    let (Some(engine), Some(instructions)) = (data["engine"].as_str(), data["instructions"].as_str()) else {
+        return Ok(errors::error("GENERAL_EXCEPTION", Value::Null));
+    };
+    if !Engine::ALL.iter().any(|candidate| candidate.key() == engine) {
+        return Ok(errors::error("GENERAL_EXCEPTION", Value::Null));
+    }
+    app.config.put_item("TRANSLATION_PROMPT_INSTRUCTIONS", engine, json!(instructions.trim()));
+    app.config.request_save(false);
+    get_translation_prompt_settings(app, None)
+}
 
 /// An engine of the key + model list registry (translation_providers.py's TranslationEngineSpec)
 struct KeySpec {
@@ -479,4 +520,40 @@ pub fn set_open_ai_compatible_model(app: &App, data: Data) -> Result<Reply> {
         logs::error("set OpenAI compatible model", &format!("{e:#}"));
         exception(&e, app.config.get(&selected))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_instructions_are_saved_per_service_and_can_be_cleared() {
+        let app = super::super::test_app(9);
+        let property = "TRANSLATION_PROMPT_INSTRUCTIONS";
+        let defaults = get_translation_prompt_settings(&app, None).unwrap().result;
+        assert_eq!(defaults.as_object().unwrap().len(), Engine::ALL.len());
+        let default_prompt = defaults["OpenAI_API"]["prompt"].as_str().unwrap();
+        assert!(default_prompt.contains("{output_lang}"));
+
+        let instructions = "Preserve {VRChat} world names.";
+        let saved = set_translation_prompt_settings(&app, Some(json!({
+            "engine": "OpenAI_API", "instructions": format!("  {instructions}\n"),
+        }))).unwrap();
+        assert_eq!(saved.status, 200);
+        assert_eq!(saved.result["OpenAI_API"]["instructions"], instructions);
+        assert_eq!(saved.result["OpenAI_API"]["prompt"], format!("{}\n\n{instructions}", default_prompt.trim_end()));
+        assert_eq!(saved.result["Plamo_API"], defaults["Plamo_API"]);
+        assert_eq!(set_translation_prompt_settings(&app, Some(json!({
+            "engine": "DeepL_API", "instructions": instructions,
+        }))).unwrap().status, 400);
+
+        app.config.save_to_file().unwrap();
+        app.config.put(property, json!({}));
+        app.config.load();
+        assert_eq!(get_translation_prompt_settings(&app, None).unwrap().result, saved.result);
+        let cleared = set_translation_prompt_settings(&app, Some(json!({
+            "engine": "OpenAI_API", "instructions": " \n",
+        }))).unwrap();
+        assert_eq!(cleared.result, defaults);
+    }
 }

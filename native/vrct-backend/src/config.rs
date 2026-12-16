@@ -453,6 +453,7 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             }
             Some(json!(seen))
         }
+        "TRANSLATION_PROMPT_INSTRUCTIONS" => v.as_object()?.values().all(Value::is_string).then(|| v.clone()),
         "SELECTED_TRANSLATION_ENGINES" => {
             let map = v.as_object()?;
             // the list is dict_keys: `in` hashes the value, a list / dict raises

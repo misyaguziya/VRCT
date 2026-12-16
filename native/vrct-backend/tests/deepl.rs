@@ -56,7 +56,7 @@ fn deepl_matches_python() {
                 }
                 None => ("Japanese".into(), "English".into(), "Japan".into(), "テスト"),
             };
-            match t.translate("DeepL_API", "", &source, &target, &country, text, &[]) {
+            match t.translate("DeepL_API", "", &source, &target, &country, text, &[], "") {
                 Translation::Text(s) => json!(s),
                 Translation::Unsupported => Value::Null,
                 Translation::Failed(_) => json!(false),

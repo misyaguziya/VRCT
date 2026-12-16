@@ -6156,6 +6156,40 @@
     "/get/data/keyboard_shortcut": "off",
     "/get/data/installed_edition": "cpu",
     "/get/data/transcription_hint_words": [],
+    "/get/data/translation_prompt_settings": {
+      "Plamo_API": {
+        "prompt": "You are a translation assistant that uses the `plamo-translate` tool.\nTranslate the following text.Supported languages include:\n{supported_languages}\n\nTranslate the following text from {input_lang} to {output_lang}.\noutput only the translated text without any additional commentary.\n",
+        "instructions": ""
+      },
+      "Gemini_API": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "OpenAI_API": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "Groq_API": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "OpenRouter_API": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "LMStudio": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "Ollama": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      },
+      "OpenAI_Compatible": {
+        "prompt": "You are a helpful translation assistant.\nSupported languages:\n{supported_languages}\n\nTranslate the user provided text from {input_lang} to {output_lang}.\nReturn ONLY the translated text. Do not add quotes or extra commentary.\n",
+        "instructions": ""
+      }
+    },
     "/get/data/keyboard_trigger_depth": 0,
     "/get/data/speaker_source": {
       "app": "",

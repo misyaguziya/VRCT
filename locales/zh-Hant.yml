@@ -248,6 +248,16 @@ config_page:
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 相容"
 
+        prompt:
+            label: "翻譯提示詞"
+            template: "系統提示詞範本"
+            copy: "複製"
+            copied: "已複製"
+            instructions: "附加翻譯指令"
+            example: "例如：請使用禮貌的語氣翻譯。"
+            instructions_hint: "清空輸入欄並儲存即可移除附加指令。"
+            save_error: "無法儲存附加翻譯指令。"
+
         offline_model:
             label: "本機 AI 翻譯模型"
             desc: "無需連網，在此電腦上翻譯。"

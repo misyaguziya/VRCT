@@ -21,6 +21,8 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/get/data/installed_edition", r(true, h::get_installed_edition)));
     all.push(("/get/data/transcription_hint_words", r(true, h::get_transcription_hint_words)));
     all.push(("/set/data/transcription_hint_words", r(true, h::set_transcription_hint_words)));
+    all.push(("/get/data/translation_prompt_settings", r(true, h::get_translation_prompt_settings)));
+    all.push(("/set/data/translation_prompt_settings", r(true, h::set_translation_prompt_settings)));
     all.push(("/get/data/keyboard_trigger_depth", r(true, h::get_keyboard_trigger_depth)));
     all.push(("/set/data/keyboard_trigger_depth", r(true, h::set_keyboard_trigger_depth)));
     all.push(("/get/data/keyboard_trigger_level", r(true, h::get_keyboard_trigger_level)));

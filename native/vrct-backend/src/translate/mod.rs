@@ -180,10 +180,10 @@ impl Translator {
     }
 
     /// translate(translator_name, weight_type, source, target, target_country, message,
-    /// context_history)
+    /// context_history, instructions)
     #[allow(clippy::too_many_arguments)]
     pub fn translate(&self, translator: &str, weight_type: &str, source_language: &str, target_language: &str,
-                     target_country: &str, message: &str, context_history: &[HistoryItem]) -> Translation {
+                     target_country: &str, message: &str, context_history: &[HistoryItem], instructions: &str) -> Translation {
         if source_language == target_language {
             return Translation::Text(message.to_string());
         }
@@ -211,7 +211,7 @@ impl Translator {
                     if !context_history.is_empty() {
                         client.set_context_history(context_history.to_vec());
                     }
-                    client.translate(message, &source, &target)
+                    client.translate(message, &source, &target, instructions)
                 }
             },
         };

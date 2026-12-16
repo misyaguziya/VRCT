@@ -36,6 +36,7 @@ const PREREQUISITES = {
     ...Object.fromEntries(["transcription_hint_words", "local_transcription_model", "transcription_fallback_engine", "transcription_compute_device"]
         .map(key => [key, { parent_id: "select_transcription_engine", required_label: "config_page.transcription.select_transcription_engine.engines.Whisper" }])),
     // Translation services show one connection panel at a time; land on the cards when the panel is closed.
+    prompt: { parent_id: "translation_services", required_label: "config_page.translation.translation_services.label" },
     ...Object.fromEntries([
         ["deepl_auth_key", "DeepL"],
         ["plamo_auth_key", "PLaMo"], ["select_plamo_model", "PLaMo"],
