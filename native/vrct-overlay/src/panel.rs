@@ -413,6 +413,23 @@ impl Run<'_> {
         self.panel.last_capture = None;
     }
 
+    pub(crate) fn reveal_rendered_panel(&mut self, w: &mut Worker, content_size: Option<(u32, u32)>) {
+        if let Some((width, content_height)) = content_size {
+            if w.panel_form != "single_line" || width != w.layout.panel_size().0 {
+                return;
+            }
+            if self.resizing.is_none()
+                && let Some(pi) = w.region_index(Region::Panel)
+                && let Some((_, saved_height)) = w.sizes[pi].settings.panel_size
+            {
+                let (_, max_height) = layout::PANEL_SIZE_RANGE.1;
+                let height = content_height.max(saved_height).min(max_height);
+                self.request_layout(w, Layout::new(width, height));
+            }
+        }
+        self.reveal_panel();
+    }
+
     /// collectCapture: the capture asked for, when done (asking for the next at once), and when it was taken
     fn collect_capture(&mut self, w: &mut Worker, now: Instant) -> anyhow::Result<Option<(Capture, Instant)>> {
         let started_now = self.panel.job.is_none();
@@ -769,6 +786,17 @@ impl Run<'_> {
             let fallback = self.panel.layout_applied.map_or(layout::PANEL_DEFAULT_SIZE, |(_, l)| l.panel_size());
             (w.log)(format!("overlay: VR画面が新しい大きさにならないので元に戻します (wanted {:?}, back_to {fallback:?})", w.layout.atlas));
             let pi = w.region_index(Region::Panel);
+            // A content-driven height is temporary, including when the subtitle shrinks again.
+            if w.panel_form == "single_line" && self.resize_undo.is_none()
+                && let Some(i) = pi
+                && let Some((width, saved_height)) = w.sizes[i].settings.panel_size
+                && width == fallback.0 && width == w.layout.panel_size().0
+                && (saved_height != fallback.1 || saved_height != w.layout.panel_size().1)
+            {
+                self.request_layout(w, Layout::new(fallback.0, fallback.1));
+                self.panel.layout_requested_at = now + secs(3600.0);
+                return;
+            }
             if let (Some(undo), Some(pi)) = (self.resize_undo.take(), pi) {
                 // back to the place and width before the resize (else it jumps at the old size)
                 restore_place(&mut w.sizes[pi].settings, &undo);
@@ -794,7 +822,10 @@ impl Run<'_> {
         if let Some(pi) = w.region_index(Region::Panel) {
             w.sizes[pi].settings.panel_size = Some((width, height));
         }
-        let new = Layout::new(width, height);
+        self.request_layout(w, Layout::new(width, height));
+    }
+
+    fn request_layout(&mut self, w: &mut Worker, new: Layout) {
         if new == w.layout {
             return;
         }

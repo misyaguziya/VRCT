@@ -139,7 +139,7 @@ pub(crate) enum Command {
     LayoutRendered((u32, u32)),
     /// form, its settings, its lock, used for the first time (it takes the place the log window is at)
     PanelForm(String, Settings, bool, bool),
-    RevealPanel,
+    RevealPanel(Option<(u32, u32)>),
     Stop,
 }
 
@@ -365,8 +365,8 @@ impl Overlay {
     }
 
     /// The VR view drew the log window's new content: shown (and its display time starts) once captured
-    pub fn reveal_panel(&self) {
-        self.send(Command::RevealPanel);
+    pub fn reveal_panel(&self, single_line_content_size: Option<(u32, u32)>) {
+        self.send(Command::RevealPanel(single_line_content_size));
     }
 }
 
@@ -585,7 +585,7 @@ impl Worker {
             Command::FadeoutDuration(name, v) => self.with(&name, |s| s.fadeout_duration = v),
             Command::Locked(name, v) => self.with(&name, |s| s.locked = v),
             // without SteamVR an image has nowhere to go (updateImage does nothing then)
-            Command::Image(..) | Command::RevealPanel => {}
+            Command::Image(..) | Command::RevealPanel(_) => {}
             // without SteamVR there is no grab: the place given is the saved one
             Command::PanelForm(form, settings, locked, _) => {
                 let size = settings.panel_size;
@@ -1164,7 +1164,7 @@ impl<'s> Run<'s> {
     fn apply(&mut self, w: &mut Worker, command: Command) {
         let command = match command {
             Command::PanelForm(form, settings, locked, first_use) => return self.apply_panel_form(w, form, settings, locked, first_use),
-            Command::RevealPanel => return self.reveal_panel(),
+            Command::RevealPanel(content_size) => return self.reveal_rendered_panel(w, content_size),
             other => other,
         };
         let name = match &command {

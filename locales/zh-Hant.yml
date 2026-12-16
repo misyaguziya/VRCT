@@ -837,6 +837,8 @@ vr_panel:
         trigger_activation: "觸發位置"
         trigger_current: "目前按壓深度"
         trigger_unavailable: "無法讀取"
+        trigger_shallow: "淺"
+        trigger_deep: "深"
     recall_log: "召回"
     anchor_playspace: "空間"
     anchor_left_hand: "左手"

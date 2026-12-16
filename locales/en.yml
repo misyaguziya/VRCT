@@ -841,6 +841,8 @@ vr_panel:
         trigger_activation: "Activation point"
         trigger_current: "Current pull"
         trigger_unavailable: "Unavailable"
+        trigger_shallow: "Shallow"
+        trigger_deep: "Deep"
     recall_log: "Recall"
     anchor_playspace: "World"
     anchor_left_hand: "Left"
