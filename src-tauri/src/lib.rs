@@ -14,7 +14,7 @@ mod webview_runtime;
 // 隠れたウィンドウの描画停止を無効にする (VRパネルは画面外に置いて撮影するため)。
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
 
-// VRオーバーレイに映す画面。バックエンド (vrct-overlay) がタイトルで見つけて撮影・入力する。
+// VRオーバーレイに映す画面。バックエンドは本体の PID と VR パネル専用の Win32 クラスで探す。
 // VR UI が ON の間だけ作る (set_vr_panel_window)。OFF の間も動かしておくと、使わない人にも負荷がかかる
 fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Result<()> {
     // 開発用: VRCT_DESKTOP_VR_PANEL を付けて起動すると、VR 画面をデスクトップに出してマウスで触れる
@@ -22,7 +22,10 @@ fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Resu
     let desktop = cfg!(debug_assertions).then(|| std::env::var("VRCT_DESKTOP_VR_PANEL").ok()).flatten()
         .map(|zoom| zoom.parse::<f64>().ok().filter(|z| *z > 0.0).unwrap_or(0.6));
     let zoom = desktop.unwrap_or(1.0);
-    let window = WebviewWindowBuilder::new(manager, "vr_panel", WebviewUrl::App("vr.html".into()))
+    let builder = WebviewWindowBuilder::new(manager, "vr_panel", WebviewUrl::App("vr.html".into()));
+    #[cfg(windows)]
+    let builder = builder.window_classname("VRCT.VrPanel"); // vrct-overlay/src/window.rs と同じ値
+    let window = builder
         .title("VRCT VR Panel")
         // 既定の並び (src-ui/views/vr/vr_layout.json の atlas)。ログの大きさを変えるとバックエンドが合わせて変える
         .inner_size(1690.0 * zoom, 1448.0 * zoom)
