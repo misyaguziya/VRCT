@@ -798,6 +798,8 @@ vr_panel:
         trigger_activation: "反応位置"
         trigger_current: "今の押し込み"
         trigger_unavailable: "取得不可"
+        trigger_shallow: "浅い"
+        trigger_deep: "深い"
     recall_log: "呼び戻す"
     anchor_playspace: "空間"
     anchor_left_hand: "左手"

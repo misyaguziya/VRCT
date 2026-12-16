@@ -54,33 +54,58 @@ const Slider = ({ label, value, min, max, step, format, onChange }) => {
 // キーが反応するトリガーの深さ: 0 は SteamVR に任せる、自分で調整するときはこの値から始める。
 // 上限は 95% (最後まで引いても 1.0 に届かないトリガーで、この設定ごと押せなくならないように)
 const TRIGGER_DEPTH_START = 40;
+const TRIGGER_DEPTH_MIN = 5;
+const TRIGGER_DEPTH_MAX = 95;
 const TRIGGER_LEVEL_POLL_MS = 100;
 
 // 「自分で調整」の間だけ、トリガーの今の押し込みを読み続けて反応位置と並べて見せる
-const TriggerDepth = ({ depth, onChange }) => {
+const TriggerDepth = ({ depth, onSave }) => {
     const { t } = useI18n();
     const { asyncStdoutToPython } = useStdoutToPython();
     const { currentKeyboardTriggerLevel } = useKeyboardTriggerLevel();
+    const dragging = useRef(false);
+    const [draft, setDraft] = useState(null);
     useEffect(() => {
         const timer = setInterval(() => asyncStdoutToPython("/get/data/keyboard_trigger_level"), TRIGGER_LEVEL_POLL_MS);
         return () => clearInterval(timer);
     }, []);
     const level = currentKeyboardTriggerLevel.data;
-    const label = t("vr_panel.keyboard.trigger_activation");
-    return <>
-        <div className={styles.setting}>
-            <span className={styles.setting_label}>{label}</span>
-            <Slider label={label} value={depth} min={5} max={95} step={5} format={(v) => `${Math.round(v)}%`} onChange={onChange} />
+    const shown = draft ?? depth;
+    const cancel = () => {
+        dragging.current = false;
+        setDraft(null);
+    };
+    return <div className={styles.trigger_details}>
+        <div className={styles.trigger_readings}>
+            <span><i className={styles.trigger_thumb_key} aria-hidden="true" />{t("vr_panel.keyboard.trigger_activation")} <b>{shown}%</b></span>
+            <span><i className={styles.trigger_fill_key} aria-hidden="true" />{t("vr_panel.keyboard.trigger_current")} <b>{level == null ? t("vr_panel.keyboard.trigger_unavailable") : `${level}%`}</b></span>
         </div>
-        <div className={styles.setting}>
-            <span className={styles.setting_label}>{t("vr_panel.keyboard.trigger_current")}</span>
-            <div className={styles.slider} role="meter" aria-label={t("vr_panel.keyboard.trigger_current")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level ?? undefined}>
-                <span className={styles.slider_fill} style={{ width: `${level ?? 0}%` }} />
-                <span className={styles.slider_thumb} style={{ left: `${depth}%` }} />
+        <div className={styles.trigger_scale}>
+            <span aria-hidden="true">{t("vr_panel.keyboard.trigger_shallow")}</span>
+            <div className={styles.trigger_slider} style={{ "--minimum": TRIGGER_DEPTH_MIN / 100, "--remaining": (100 - TRIGGER_DEPTH_MAX) / 100 }}>
+                <div className={styles.trigger_track} aria-hidden="true">
+                    {level != null && <span className={styles.trigger_fill} style={{ width: `${level}%` }} />}
+                </div>
+                <input type="range" min={TRIGGER_DEPTH_MIN} max={TRIGGER_DEPTH_MAX} step={1} value={shown}
+                    aria-label={t("vr_panel.keyboard.trigger_activation")} aria-valuetext={`${shown}%`} data-vr-hoverable=""
+                    onPointerDown={(event) => { if (event.button === 0) dragging.current = true; }}
+                    onChange={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        if (dragging.current) setDraft(value);
+                        else if (value !== depth) onSave(value);
+                    }}
+                    onPointerUp={(event) => {
+                        if (!dragging.current) return;
+                        const value = event.currentTarget.valueAsNumber;
+                        cancel();
+                        // レーザー入力を中断すると、ネイティブ側から画面外に mouse up が届く。
+                        if (!(event.clientX < -1000 && event.clientY < -1000) && value !== depth) onSave(value);
+                    }}
+                    onPointerCancel={cancel} onLostPointerCapture={cancel} />
             </div>
-            <span className={styles.setting_value}>{level == null ? t("vr_panel.keyboard.trigger_unavailable") : `${level}%`}</span>
+            <span aria-hidden="true">{t("vr_panel.keyboard.trigger_deep")}</span>
         </div>
-    </>;
+    </div>;
 };
 
 // 歯車のパネル: キーボードだけの設定 (VR 設定ウィンドウには置かない)。歯車の下に右寄せ、縦1列。
@@ -92,7 +117,12 @@ export const KeyboardSettings = ({ press, onClose }) => {
         toggleIsEnabledKeyboardTypingIndicator, currentKeyboardShortcut, setKeyboardShortcut, currentKeyboardTriggerDepth, setKeyboardTriggerDepth } = useVr();
     const depth = Number(currentKeyboardTriggerDepth.data) || 0;
     const depth_label = t("vr_panel.keyboard.trigger_depth");
-    const custom_depth = t("vr_panel.keyboard.trigger_depth_custom");
+    const last_custom_depth = useRef(TRIGGER_DEPTH_START);
+    const pickDepthMode = (custom) => {
+        if (custom === (depth > 0)) return;
+        if (!custom) last_custom_depth.current = depth;
+        setKeyboardTriggerDepth(custom ? last_custom_depth.current : 0);
+    };
     // ショートカットの一覧はその行の下に広がる (パネルはスクロールするので、下に開く窓だと切れる)
     const [shortcuts_open, setShortcutsOpen] = useState(false);
     const shortcut = SHORTCUTS.includes(currentKeyboardShortcut.data) ? currentKeyboardShortcut.data : "off";
@@ -118,14 +148,19 @@ export const KeyboardSettings = ({ press, onClose }) => {
             </div>
             {toggle(t("vr_panel.keyboard.typing_indicator"), t("vr_panel.keyboard.typing_indicator_desc"),
                 currentIsEnabledKeyboardTypingIndicator, toggleIsEnabledKeyboardTypingIndicator)}
-            <button type="button" className={styles.setting} aria-pressed={depth > 0} aria-label={`${depth_label}: ${custom_depth}`}
-                onMouseDown={press(() => setKeyboardTriggerDepth(depth > 0 ? 0 : TRIGGER_DEPTH_START), "soft", "trigger_depth")}>
-                <span className={styles.setting_label}>{depth_label}
-                    <span className={styles.setting_sub}>{depth > 0 ? custom_depth : t("vr_panel.keyboard.trigger_depth_steamvr")}</span>
+            <div className={clsx(styles.setting, styles.setting_wrap)}>
+                <span className={styles.setting_label}>{depth_label}</span>
+                <span className={styles.trigger_modes} role="group" aria-label={depth_label}>
+                    {[["steamvr", false], ["custom", true]].map(([mode, custom]) => (
+                        <button key={mode} type="button" aria-pressed={custom === (depth > 0)}
+                            onMouseDown={press(() => pickDepthMode(custom), "soft", `trigger_depth:${mode}`)}
+                            onClick={(event) => { if (event.detail === 0) pickDepthMode(custom); }}>
+                            {t(`vr_panel.keyboard.trigger_depth_${mode}`)}
+                        </button>
+                    ))}
                 </span>
-                <span className={clsx(styles.switch, { [styles.is_on]: depth > 0 })} aria-hidden="true" />
-            </button>
-            {depth > 0 && <TriggerDepth depth={depth} onChange={setKeyboardTriggerDepth} />}
+            </div>
+            {depth > 0 && <TriggerDepth depth={depth} onSave={setKeyboardTriggerDepth} />}
             <div className={clsx(styles.fold, { [styles.is_open]: shortcuts_open })}>
                 <button type="button" className={styles.fold_head} aria-expanded={shortcuts_open} aria-haspopup="listbox"
                     onMouseDown={press(() => setShortcutsOpen(o => !o), "soft", "shortcut")}>
