@@ -12,6 +12,17 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+pub(crate) const PLAMO_TRANSLATE_LANGUAGES: &str = "Plamo_Translate";
+
+pub(crate) fn is_plamo_translate(model: &str) -> bool {
+    matches!(model, "plamo-3.0-translate" | "plamo-3.0-translate-trial")
+}
+
+pub(crate) fn select_plamo_model<'a>(models: &'a [String], selected: &str) -> Option<&'a str> {
+    // Keep the user's choice even when the available models have different prices.
+    models.iter().map(String::as_str).find(|model| *model == selected)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
     OpenAi,
@@ -340,6 +351,10 @@ impl LlmClient {
         Ok(false)
     }
 
+    pub(crate) fn uses_plamo_translate(&self) -> bool {
+        self.engine == Engine::Plamo && self.model.as_deref().is_some_and(is_plamo_translate)
+    }
+
     // ---- engine-specific ----------------------------------------------------------------------
 
     fn filter(&self, models: &[Value]) -> Vec<String> {
@@ -517,29 +532,39 @@ impl LlmClient {
 
     /// translate(text, input_lang, output_lang): the reply, stripped.
     pub fn translate(&self, text: &str, input_lang: &str, output_lang: &str) -> Result<String> {
-        let system = self.system_prompt(input_lang, output_lang)?;
-        let model = self.model.clone().ok_or_else(|| anyhow!("{}: no model", self.engine.key()))?;
+        let model = self.model.as_deref().ok_or_else(|| anyhow!("{}: no model", self.engine.key()))?;
         let content = match self.engine {
-            Engine::Ollama => self.ollama_chat(&model, &system, text)?,
-            Engine::Gemini => self.gemini_generate(&model, &system, text)?,
+            Engine::Ollama => self.ollama_chat(model, &self.system_prompt(input_lang, output_lang)?, text)?,
+            Engine::Gemini => self.gemini_generate(model, &self.system_prompt(input_lang, output_lang)?, text)?,
             _ => {
                 let key = match self.engine {
                     Engine::LmStudio => "lmstudio".to_string(),
                     _ => self.api_key.clone().context("no API key")?,
                 };
                 let headers = [("accept", "application/json".to_string()), ("authorization", format!("Bearer {key}"))];
-                // langchain-openai sends the system message as "developer" to o-series models (^o\d)
-                let o_series = model.len() >= 2 && model.starts_with('o') && model.as_bytes()[1].is_ascii_digit();
-                let role = if o_series { "developer" } else { "system" };
-                let mut body = json!({
-                    "messages": [{"content": system, "role": role}, {"content": text, "role": "user"}],
-                    "model": model,
-                    "stream": false,
-                });
-                // ChatOpenAI.validate_temperature: o1 models get temperature=1 (a float field)
-                if model.starts_with("o1") {
-                    body["temperature"] = json!(1.0);
-                }
+                let body = if self.uses_plamo_translate() {
+                    json!({
+                        "model": model,
+                        "messages": [{"role": "user", "content": text}],
+                        "chat_template_kwargs": {"source_lang": input_lang, "target_lang": output_lang},
+                        "stream": false,
+                    })
+                } else {
+                    let system = self.system_prompt(input_lang, output_lang)?;
+                    // langchain-openai sends the system message as "developer" to o-series models (^o\d)
+                    let o_series = model.len() >= 2 && model.starts_with('o') && model.as_bytes()[1].is_ascii_digit();
+                    let role = if o_series { "developer" } else { "system" };
+                    let mut body = json!({
+                        "messages": [{"content": system, "role": role}, {"content": text, "role": "user"}],
+                        "model": model,
+                        "stream": false,
+                    });
+                    // ChatOpenAI.validate_temperature: o1 models get temperature=1 (a float field)
+                    if model.starts_with("o1") {
+                        body["temperature"] = json!(1.0);
+                    }
+                    body
+                };
                 let url = openai::url(self.openai_base(), "chat/completions");
                 let response = openai::send(&self.http, Method::POST, &url, &headers, &|| Some(Body::Json(body.clone())),
                                             openai::DEFAULT_TIMEOUT)?;

@@ -8,7 +8,7 @@ use crate::keywords::Keywords;
 use crate::logs::LogFile;
 use crate::net::Http;
 use crate::telemetry::Telemetry;
-use crate::translate::llm::HistoryItem;
+use crate::translate::llm::{is_plamo_translate, HistoryItem, PLAMO_TRANSLATE_LANGUAGES};
 use crate::translate::Translator;
 use crate::translit::Transliterator;
 use anyhow::Result;
@@ -127,7 +127,7 @@ impl Model {
 
     // ---------------------------------------------------------------- translation languages
 
-    /// getTranslationLanguagesForEngine: the source languages (CTranslate2: of the weight type)
+    /// getTranslationLanguagesForEngine: the source languages of the engine and its selected model.
     pub fn translation_languages_for_engine(&self, config: &Config, engine: &str) -> Vec<String> {
         let table = if engine == "CTranslate2" {
             let mut model = config.get_str("SELECTED_LLAMA_MODEL");
@@ -136,6 +136,8 @@ impl Model {
             }
             let (section, key) = crate::weights::offline_language_table(&model);
             &self.translation_lang[section][key]
+        } else if engine == "Plamo_API" && is_plamo_translate(&config.get_str("SELECTED_PLAMO_MODEL")) {
+            &self.translation_lang[PLAMO_TRANSLATE_LANGUAGES]
         } else {
             &self.translation_lang[engine]
         };

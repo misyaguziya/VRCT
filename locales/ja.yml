@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "設定済み"
                 needs_key: "キー未設定"
+                needs_model: "モデル未選択"
                 needs_connection: "未接続"
                 connected: "接続済み"
             services:
@@ -281,9 +282,9 @@ config_page:
             desc: "メイン画面の翻訳エンジンを DeepL に変更してください。一部の言語には対応していません。"
 
         plamo_auth_key:
-            label: "Plamo APIキー"
+            label: "PLaMo APIキー"
         select_plamo_model:
-            label: "Plamo モデルを選択"
+            label: "PLaMo モデルを選択"
 
         gemini_auth_key:
             label: "Gemini APIキー"

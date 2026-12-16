@@ -91,6 +91,11 @@ const TranslationServices_Container = () => {
     const ready = service => service.key
         ? Boolean(translation[`current${service.key}AuthKey`].data)
         : Boolean(llm[`currentIs${service.connection}Connected`].data);
+    const serviceStatus = service => {
+        if (!ready(service)) return service.key ? "needs_key" : "needs_connection";
+        if (service.id === "Plamo" && !translation.currentSelectedPlamoModel.data) return "needs_model";
+        return service.key ? "ready" : "connected";
+    };
     const [selected, setSelected] = useState(() => (services.find(ready) ?? services[0]).id);
     const active = services.find(service => service.id === selected);
     const tr = name => t(`config_page.translation.translation_services.${name}`);
@@ -105,7 +110,7 @@ const TranslationServices_Container = () => {
                 checked_variable={{ data: selected, state: "ok" }} selectFunction={setSelected}
                 options={services.map(service => ({
                     id: service.id, label: t("config_page.translation.translation_services.open_settings", { service: name(service.id) }), tag: service.tag && tr(`tags.${service.tag}`),
-                    desc: tr(`status.${ready(service) ? (service.key ? "ready" : "connected") : (service.key ? "needs_key" : "needs_connection")}`),
+                    desc: tr(`status.${serviceStatus(service)}`),
                 }))} />
             <div className={styles.connection}>
                 <SectionLabelComponent label={t("config_page.translation.translation_services.connection", { service: name(active.id) })} />
@@ -279,7 +284,6 @@ const PlamoAuthKey_Box = () => {
         <>
             <AuthKeyContainer
                 label={t("config_page.translation.plamo_auth_key.label")}
-                // desc="Plamo Auth Desc"
                 webpage_url={plamo_auth_key_url}
                 variable={variable}
                 state={currentPlamoAuthKey.state}
@@ -302,21 +306,18 @@ const PlamoModelContainer = () => {
     } = useTranslation();
 
 
-    const selectFunction = (selected_data) => {
-        setSelectedPlamoModel(selected_data.selected_id);
-    };
-
-
-    let selected_label = (!currentPlamoAuthKey.data && !currentSelectedPlamoModel.data) ? t("config_page.common.correct_auth_key_required") : currentSelectedPlamoModel.data;
+    const label = t("config_page.translation.select_plamo_model.label");
+    const selected = currentSelectedPlamoModel.data;
 
 
     return (
         <DropdownMenuContainer
             dropdown_id="select_plamo_model"
-            label={t("config_page.translation.select_plamo_model.label")}
-            selected_id={selected_label}
+            label={label}
+            selected_id={selected}
+            placeholder={selected || (currentPlamoAuthKey.data ? label : t("config_page.common.correct_auth_key_required"))}
             list={currentSelectablePlamoModelList.data}
-            selectFunction={selectFunction}
+            selectFunction={({ selected_id }) => setSelectedPlamoModel(selected_id)}
             state={currentSelectedPlamoModel.state}
             is_disabled={!currentPlamoAuthKey.data}
         />

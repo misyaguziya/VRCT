@@ -7,7 +7,7 @@ use crate::asr;
 use crate::ipc;
 use crate::logs;
 use crate::platform;
-use crate::translate::llm::{Engine, LlmClient};
+use crate::translate::llm::{select_plamo_model, Engine, LlmClient};
 use crate::weights::Outcome;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
@@ -156,11 +156,16 @@ fn check_translation_engine(app: &App, engine: &str, ct2: bool, online: bool) ->
             f.models = Some(models);
             return Ok(());
         }
-        let selected = pick(app, x, &models)?;
-        client.set_model(&selected)?;
-        f.status = true;
+        let selected = if engine == Engine::Plamo {
+            select_plamo_model(&models, &app.config.get_str("SELECTED_PLAMO_MODEL")).map(str::to_owned)
+        } else {
+            Some(pick(app, x, &models)?)
+        };
+        if let Some(model) = &selected {
+            f.status = client.set_model(model)?;
+        }
         f.models = Some(models);
-        f.selected = Some(selected);
+        f.selected = selected;
         f.client = Some((engine, client));
         Ok(())
     };
@@ -319,7 +324,8 @@ fn init_translation_engines(app: &App, ct2: bool, online: bool) {
         let applying = Instant::now();
         ipc::log(format!("Start check {engine}"));
         if let Some((e, client)) = f.client.take() {
-            app.model.translator.write().unwrap().put_client(e, f.status.then_some(client));
+            let keep_client = f.status || e == Engine::Plamo;
+            app.model.translator.write().unwrap().put_client(e, keep_client.then_some(client));
         }
         app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(f.status));
         if f.key_invalid {
@@ -340,7 +346,7 @@ fn init_translation_engines(app: &App, ct2: bool, online: bool) {
             clear_models(app, x);
         }
         let x = x.or_else(|| REGISTRY.iter().find(|(e, _)| e.key() == engine).map(|(_, x)| *x));
-        if let (Some(x), true, true) = (x, f.models.is_some(), f.status) {
+        if let (Some(x), true, true) = (x, f.models.is_some(), f.status || engine == "Plamo_API") {
             apply_models(app, x, &f);
         }
         ipc::log(format!("{engine} check completed (check {elapsed:.2}s, apply {:.2}s)", applying.elapsed().as_secs_f64()));
@@ -626,6 +632,54 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plamo_keeps_a_valid_selection_and_allows_a_new_choice_after_the_trial_ends() {
+        use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+
+        let trial = "plamo-3.0-translate-trial";
+        let paid = "plamo-3.0-translate";
+        let expired = Arc::new(AtomicBool::new(false));
+        let trial_expired = expired.clone();
+        let root = super::super::test_server(move |path| {
+            if path != "/v1/models" {
+                return (404, vec![]);
+            }
+            let mut models = vec![json!({"id": paid})];
+            if !trial_expired.load(Ordering::Relaxed) {
+                models.push(json!({"id": trial}));
+            }
+            (200, serde_json::to_vec(&json!({"data": models})).unwrap())
+        });
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        let available = || app.config.get("SELECTABLE_TRANSLATION_ENGINE_STATUS")["Plamo_API"] == true;
+        let selected = || app.config.get("SELECTED_PLAMO_MODEL");
+        assert_eq!(super::super::translation_api::set_plamo_auth_key(&app, Some(json!("k".repeat(72)))).unwrap().status, 200);
+        assert!(!available());
+        assert_eq!(selected(), Value::Null);
+
+        assert_eq!(super::super::translation_api::set_plamo_model(&app, Some(json!(trial))).unwrap().status, 200);
+        assert!(available());
+        assert!(app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Bengali"));
+        assert!(!app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Portuguese"));
+        init_translation_engines(&app, false, false);
+        assert!(available());
+        assert_eq!(selected(), trial);
+
+        expired.store(true, Ordering::Relaxed);
+        for _ in 0..2 {
+            init_translation_engines(&app, false, false);
+            assert!(!available());
+            assert_eq!(selected(), Value::Null);
+            assert_eq!(app.config.get("SELECTABLE_PLAMO_MODEL_LIST"), json!([paid]));
+        }
+        assert_eq!(super::super::translation_api::set_plamo_model(&app, Some(json!(paid))).unwrap().status, 200);
+        assert!(available());
+        assert_eq!(selected(), paid);
+        assert_eq!(super::super::translation_api::del_plamo_auth_key(&app, None).unwrap().status, 200);
+        assert_eq!(super::super::translation_api::set_plamo_model(&app, Some(json!(paid))).unwrap().status, 400);
+        assert!(!available());
+    }
 
     #[test]
     fn startup_with_a_gguf_does_not_fetch_ct2() {

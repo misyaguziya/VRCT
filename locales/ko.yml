@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "설정됨"
                 needs_key: "키 필요"
+                needs_model: "모델 선택 필요"
                 needs_connection: "연결 안 됨"
                 connected: "연결됨"
             services:
@@ -281,9 +282,9 @@ config_page:
             desc: "메인 화면에서 번역 엔진을 DeepL로 변경하세요. 일부 언어는 지원되지 않습니다."
 
         plamo_auth_key:
-            label: "Plamo API 키"
+            label: "PLaMo API 키"
         select_plamo_model:
-            label: "Plamo 모델 선택"
+            label: "PLaMo 모델 선택"
 
         gemini_auth_key:
             label: "Gemini API 키"

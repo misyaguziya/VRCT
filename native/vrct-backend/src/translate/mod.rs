@@ -165,6 +165,9 @@ impl Translator {
                 let (section, key) = crate::weights::offline_language_table(weight_type);
                 &self.languages[section][key]
             }
+            "Plamo_API" if self.llm_client(Engine::Plamo).is_some_and(LlmClient::uses_plamo_translate) => {
+                &self.languages[llm::PLAMO_TRANSLATE_LANGUAGES]
+            }
             _ => &self.languages[translator],
         };
         let code = |side: &str, name: &str| table[side][name].as_str().map(String::from);

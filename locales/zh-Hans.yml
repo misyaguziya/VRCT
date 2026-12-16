@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "已设置"
                 needs_key: "需要密钥"
+                needs_model: "未选择模型"
                 needs_connection: "未连接"
                 connected: "已连接"
             services:
@@ -281,9 +282,9 @@ config_page:
             desc: "请在主界面将翻译引擎切换为 DeepL。部分语言不受支持。"
 
         plamo_auth_key:
-            label:
+            label: "PLaMo API 密钥"
         select_plamo_model:
-            label:
+            label: "选择 PLaMo 模型"
 
         gemini_auth_key:
             label:
