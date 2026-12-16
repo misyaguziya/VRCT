@@ -12,6 +12,18 @@
 .lead, .size, .status, .languages { color: var(--dark_400_color); }
 .total { text-align: end; }
 
+.filters { display: grid; gap: 0.4rem; }
+.filter {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.4rem;
+    [role="group"] { max-width: 100%; }
+    input:focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
+}
+.hint { margin-top: 0.6rem; font-size: 1.3rem; color: var(--dark_400_color); }
+
 .model_list {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto;
@@ -97,6 +109,7 @@
 .error { grid-column: 1 / -1; font-size: 1.2rem; }
 
 @container (max-width: 48rem) {
+    .filter { grid-template-columns: minmax(0, 1fr); }
     .model_list { grid-template-columns: auto minmax(0, 1fr) auto; }
     .model_name { grid-column: 1 / -1; }
 }

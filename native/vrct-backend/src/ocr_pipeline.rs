@@ -2,6 +2,7 @@
 //! VRChat frame → the bubbles (YOLOX) → their text (RapidOCR) → the lines joined → a text not seen
 //! lately goes to the callback. Below normal priority, so VR UI and VRChat come first.
 use crate::ocr_capture::OcrCapture;
+use crate::ocr_timing::{Bubble, OcrTiming, Tick};
 use crate::platform;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -229,9 +230,10 @@ impl OcrPipeline {
         let c = control.clone();
         let thread = std::thread::Builder::new().name("ocr_pipeline".into()).spawn(move || {
             platform::lower_current_thread();
+            let timing = OcrTiming::from_env(&*log);
             let mut worker = Worker { models, settings, reader, detector, on_text, log, dedup: Dedup::default(),
                                       counts: [0; 6], counts_since: None, last_tick: None, capture: None,
-                                      started: Instant::now() };
+                                      started: Instant::now(), timing, row: Tick::default() };
             worker.run(&c, &before, &mut lowered);
         }).map_err(|_| "OCR_DISABLED_UNKNOWN")?;
         Ok(Self { control, thread: Some(thread) })
@@ -280,6 +282,9 @@ struct Worker {
     capture: Option<OcrCapture>,
     /// the dedup cache's clock starts here
     started: Instant,
+    /// PF-VRCT-66 measuring (VRCT_OCR_TIMING=1), and what the current tick did
+    timing: Option<OcrTiming>,
+    row: Tick,
 }
 
 impl Worker {
@@ -302,13 +307,18 @@ impl Worker {
             if let Some(settings) = pending {
                 self.apply(settings);
             }
+            self.row = Tick::default();
             self.tick(control);
+            self.row.total_ms = ms(started);
             ticks += 1;
             // the threads onnxruntime starts on the first runs
             if ticks <= 2 {
                 lower_new_threads(before, lowered);
             }
             let wait = self.poll_interval().saturating_sub(started.elapsed());
+            if let Some(timing) = self.timing.as_mut() {
+                timing.write(&self.row, wait.as_secs_f64() * 1000.0);
+            }
             let c = control.0.lock().unwrap();
             let (c, _) = control.1.wait_timeout_while(c, wait, |c| !c.stopped).unwrap();
             if c.stopped {
@@ -367,9 +377,16 @@ impl Worker {
         self.counts[0] += 1;
         self.log_status();
         let log = self.log.clone();
-        let Some(frame) = self.capture.as_mut().and_then(|c| c.get(&|l| log(l))) else { return };
+        let started = Instant::now();
+        let frame = self.capture.as_mut().and_then(|c| c.get(&|l| log(l)));
+        self.row.capture_ms = ms(started);
+        let Some(frame) = frame else { return };
+        self.row.frame = true;
         self.counts[1] += 1;
-        let mut candidates = match self.detector.detect(&frame) {
+        let started = Instant::now();
+        let detected = self.detector.detect(&frame);
+        self.row.yolox_ms = ms(started);
+        let mut candidates = match detected {
             Ok(c) => c,
             Err(e) => {
                 crate::logs::error("OCR detect", &e);
@@ -380,19 +397,32 @@ impl Worker {
             return;
         }
         self.counts[2] += candidates.len() as u64;
+        self.row.detected = candidates.len();
+        self.row.skipped_cap = candidates.len().saturating_sub(MAX_CANDIDATES_PER_TICK);
         candidates.truncate(MAX_CANDIDATES_PER_TICK);
+        let total = candidates.len();
         let now = Instant::now();
         let interval = self.last_tick.map_or(0.0, |t| now.duration_since(t).as_secs_f64());
         self.last_tick = Some(now);
         let clock = now.duration_since(self.started).as_secs_f64();
         self.dedup.evict_stale(clock, DEDUP_RETENTION_SEC.max(interval * 2.0));
         let deadline = now + self.poll_interval().mul_f64(TICK_OCR_BUDGET_RATIO);
-        for (_, crop) in candidates {
-            if control.0.lock().unwrap().stopped || Instant::now() > deadline {
+        for (i, (_, crop)) in candidates.into_iter().enumerate() {
+            if control.0.lock().unwrap().stopped {
+                return;
+            }
+            if Instant::now() > deadline {
+                self.row.skipped_deadline = total - i;
                 return;
             }
             self.counts[3] += 1;
-            let lines = match readtext_bgr(&mut self.reader, &crop, self.settings.min_confidence) {
+            let started = Instant::now();
+            let read = readtext_bgr(&mut self.reader, &crop, self.settings.min_confidence);
+            if self.timing.is_some() {
+                // the text and "emitted" are filled in below when there are any
+                self.row.bubbles.push(Bubble { ms: ms(started), text: String::new(), emitted: false });
+            }
+            let lines = match read {
                 Ok(l) => l,
                 Err(e) => {
                     crate::logs::error("OCR read", &e);
@@ -404,6 +434,9 @@ impl Worker {
             }
             self.counts[4] += 1;
             let merged = merge_lines(&lines);
+            if let Some(bubble) = self.row.bubbles.last_mut() {
+                bubble.text = merged.clone();
+            }
             if (merged.chars().count() as i64) < self.settings.min_text_length.max(1) {
                 continue;
             }
@@ -413,10 +446,18 @@ impl Worker {
             }
             self.dedup.record(key, merged.clone(), clock);
             self.counts[5] += 1;
+            if let Some(bubble) = self.row.bubbles.last_mut() {
+                bubble.emitted = true;
+            }
             let language = (self.settings.source_language != "auto").then(|| self.settings.source_language.clone());
             (self.on_text)(merged, language);
         }
     }
+}
+
+/// Milliseconds since `started`
+fn ms(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1000.0
 }
 
 /// The models beside the executable (ocr/rapidocr, ocr/chatbox_yolox_tiny.onnx)

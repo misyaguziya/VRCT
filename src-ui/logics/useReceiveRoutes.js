@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { useEffect } from "react";
 import { speechConnectionEndpoints } from "./configs/config_page_setter/transcriptionApis";
 import * as common from "@logics_common";
@@ -15,6 +16,13 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/enable_ai_models", ns: common, hook_name: "useIsVrctAvailable", method_name: "handleAiModelsAvailability" },
     { endpoint: "/get/data/compute_mode", ns: common, hook_name: "useComputeMode", method_name: "updateComputeMode" },
     { endpoint: "/get/data/installed_edition", ns: common, hook_name: "useComputeMode", method_name: "updateInstalledEdition" },
+
+    // Legacy microphone-host endpoints remain in the backend protocol, but no longer
+    // have frontend state or controls. Accept their startup/device-change notifications.
+    { endpoint: "/get/data/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/get/data/selected_mic_host", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/selected_mic_host", ns: null, hook_name: null, method_name: null },
 
     { endpoint: "/run/update_software", ns: null, hook_name: null, method_name: null },
 
@@ -49,8 +57,9 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/get/data/main_window_geometry", ns: common, hook_name: "useWindow", method_name: "restoreWindowGeometry" },
     { endpoint: "/set/data/main_window_geometry", ns: null, hook_name: null, method_name: null },
 
-    { endpoint: "/run/open_filepath_logs", ns: common, hook_name: "useOpenFolder", method_name: "openedFolder_MessageLogs" },
-    { endpoint: "/run/open_filepath_config_file", ns: common, hook_name: "useOpenFolder", method_name: "openedFolder_ConfigFile" },
+    { endpoint: "/run/open_filepath_licenses", ns: common, hook_name: "useOpenFolder", method_name: "openedFolder" },
+    { endpoint: "/run/open_filepath_logs", ns: common, hook_name: "useOpenFolder", method_name: "openedFolder" },
+    { endpoint: "/run/open_filepath_config_file", ns: common, hook_name: "useOpenFolder", method_name: "openedFolder" },
 
     { endpoint: "/get/data/connected_lmstudio", ns: common, hook_name: "useLLMConnection", method_name: "setConnectionStatus_LMStudio" },
     { endpoint: "/run/lmstudio_connection", ns: common, hook_name: "useLLMConnection", method_name: "setConnectionStatus_LMStudio" },
@@ -158,6 +167,7 @@ export const STATIC_ROUTE_META_LIST = [
 ];
 
 export const useReceiveRoutes = () => {
+    const { i18n } = useI18n();
     const { showNotification_Error } = common.useNotificationStatus();
     const { errorHandling_Backend } = _useBackendErrorHandling();
     const { updateIsBackendReady } = common.useIsBackendReady();
@@ -264,7 +274,7 @@ export const useReceiveRoutes = () => {
 
             case 500:
                 showNotification_Error(
-                    `An error occurred. Please restart VRCT or contact the developers. ${JSON.stringify(parsed_data.result)}`, { hide_duration: null });
+                    `${i18n.t("common_error.restart")} ${JSON.stringify(parsed_data.result)}`, { hide_duration: null });
                 break;
 
             default:

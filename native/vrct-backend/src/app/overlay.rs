@@ -170,7 +170,8 @@ impl Overlays {
                 }
             }
         };
-        let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events));
+        let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
+            .with_panel_owner(crate::platform::parent_process_id());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
@@ -544,8 +545,15 @@ pub fn set_overlay_vr_subtitle_settings(app: &App, data: Data) -> Result<Reply> 
 }
 
 /// The VR view drew the log window's new content: shown once captured (a subtitle's display time starts)
-pub fn vr_panel_log_rendered(app: &App, _: Data) -> Result<Reply> {
-    overlay(app).reveal_panel();
+pub fn vr_panel_log_rendered(app: &App, data: Data) -> Result<Reply> {
+    let single_line_content_size = match data {
+        None | Some(Value::Null) => None,
+        Some(data) => match serde_json::from_value::<(u32, u32)>(data) {
+            Ok(size) => Some(size),
+            Err(_) => return Ok(errors::error("VALIDATION_CONFIG_VALUE_INVALID", Value::Null)),
+        },
+    };
+    overlay(app).reveal_panel(single_line_content_size);
     Ok(Reply::ok(true))
 }
 

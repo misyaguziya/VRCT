@@ -413,7 +413,9 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             Some(Value::Object(map.iter().map(|(k, x)| (k.clone(), if is_int(x) { x.clone() } else { cur[k].clone() })).collect()))
         }
         "HOTKEYS" => {
-            let (map, cur) = (v.as_object()?, current.as_object()?);
+            let (mut map, cur) = (v.as_object()?.clone(), current.as_object()?);
+            // Older configs and clients only know the original four actions.
+            map.entry("toggle_ocr_capture").or_insert_with(|| current["toggle_ocr_capture"].clone());
             if map.len() != cur.len() || !map.keys().all(|k| cur.contains_key(k)) {
                 return None;
             }
@@ -534,6 +536,9 @@ fn migrate_language_names(data: &mut Map<String, Value>) {
         for (tab, entries) in tabs {
             let Some(slots) = entries.as_object_mut() else { continue };
             for (slot, entry) in slots {
+                if entry["language"] == "Tamil" && entry["country"] == "malaysia" {
+                    entry["country"] = json!("Malaysia");
+                }
                 let Some(name) = entry.get_mut("language") else { continue };
                 if let Some(&(old, new)) = LANGUAGE_ALIASES.iter().find(|&&(old, _)| name.as_str() == Some(old)) {
                     logs::PROCESS.write(&format!("Migrated {key}[{tab}][{slot}]: {old} -> {new}"));
@@ -927,6 +932,25 @@ mod tests {
     }
 
     #[test]
+    fn existing_hotkeys_gain_an_unassigned_chat_shortcut() {
+        let dir = std::env::temp_dir().join(format!("vrct-hotkeys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = json!({"toggle_translation": ["Ctrl", "T"], "toggle_vrct_visibility": null,
+            "toggle_transcription_send": null, "toggle_transcription_receive": null});
+        std::fs::write(dir.join("config.json"), json!({"HOTKEYS": old}).to_string()).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        let mut expected = old.clone();
+        expected["toggle_ocr_capture"] = Value::Null;
+        assert_eq!(config.get("HOTKEYS"), expected);
+        expected["toggle_ocr_capture"] = json!(["Ctrl", "O"]);
+        config.set("HOTKEYS", expected.clone()).unwrap();
+        config.set("HOTKEYS", old).unwrap();
+        assert_eq!(config.get("HOTKEYS"), expected);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn installer_language_applies_once_and_survives_restart() {
         let root = std::env::temp_dir().join(format!("vrct-installer-languages-{}", std::process::id()));
         for lang in ["en", "ja", "ko", "zh-Hant", "zh-Hans"] {
@@ -1083,7 +1107,7 @@ mod tests {
                 ("Persian/Farsi", "Persian", "Iran"), ("Kiswahili", "Swahili", "Kenya"),
                 ("Haitian creole", "Haitian Creole", "Haiti"), ("Nynorsk", "Norwegian Nynorsk", "Norway"),
                 ("Eastern Panjabi", "Punjabi", "India"), ("Nyanja", "Chichewa", "Malawi"),
-                ("Sesotho", "Southern Sotho", "Lesotho"),
+                ("Sesotho", "Southern Sotho", "Lesotho"), ("Tamil", "Tamil", "Malaysia"),
             ];
             let mut expected = json!({});
             for (i, tab) in ["1", "2", "3"].iter().enumerate() {
@@ -1092,6 +1116,9 @@ mod tests {
                     let (old, new, country) = cases[(i * 4 + j) % cases.len()];
                     let entry = json!({"language":old, "country":country, "enable":j != 3});
                     data[*key][*tab][*slot] = entry.clone();
+                    if country == "Malaysia" {
+                        data[*key][*tab][*slot]["country"] = json!("malaysia");
+                    }
                     expected[*key][*tab][*slot] = entry;
                     expected[*key][*tab][*slot]["language"] = json!(new);
                 }

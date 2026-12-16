@@ -9,7 +9,7 @@
    "serialize": false,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "4.0.0-beta.3"
+   "default": "4.0.0-beta.4"
   },
   {
    "name": "PATH_LOCAL",
@@ -236,7 +236,8 @@
    "mutable_tracking": false,
    "default": [
     "hy-mt3-1.8b",
-    "plamo-3-translate-0.8b"
+    "plamo-3-translate-0.8b",
+    "plamo-3-translate-2b"
    ]
   },
   {
@@ -525,7 +526,8 @@
    "mutable_tracking": true,
    "default": {
     "hy-mt3-1.8b": false,
-    "plamo-3-translate-0.8b": false
+    "plamo-3-translate-0.8b": false,
+    "plamo-3-translate-2b": false
    }
   },
   {
@@ -1017,7 +1019,8 @@
     "toggle_vrct_visibility": null,
     "toggle_translation": null,
     "toggle_transcription_send": null,
-    "toggle_transcription_receive": null
+    "toggle_transcription_receive": null,
+    "toggle_ocr_capture": null
    }
   },
   {

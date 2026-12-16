@@ -100,6 +100,8 @@ pub struct CatalogModel {
     /// the weight type: the settings' value, the folder's name and the push's weight_type
     pub id: String,
     pub family: Family,
+    /// Recognition models offered by the Models tab's "Try higher accuracy" filter.
+    pub high_accuracy: bool,
     /// CTranslate2: the key of languages.yml["CTranslate2"]
     pub languages: Option<String>,
     pub prompt_style: Option<PromptStyle>,
@@ -205,6 +207,11 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
+        let high_accuracy = match &m["high_accuracy"] {
+            Value::Null => false,
+            Value::Bool(b) if matches!(family, Family::Whisper | Family::Speech) => *b,
+            _ => bail!("{id}: high_accuracy is a boolean for recognition models"),
+        };
         let takes_language = match &m["takes_language"] {
             Value::Null => false,
             Value::Bool(b) if family == Family::Speech => *b,
@@ -254,6 +261,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             prompt_style,
             id,
             family,
+            high_accuracy,
             languages,
             speech_languages,
             speech_name,
@@ -708,10 +716,12 @@ mod tests {
         let mut catalog: Value = serde_json::from_str(CATALOG).unwrap();
         let hy = model("hy-mt3-1.8b").unwrap();
         let plamo = model("plamo-3-translate-0.8b").unwrap();
+        let plamo_2b = model("plamo-3-translate-2b").unwrap();
         assert_eq!((hy.family, hy.prompt_style, hy.size()), (Family::Llama, Some(PromptStyle::Hy), 1_348_432_160));
         assert_eq!((plamo.family, plamo.prompt_style, plamo.size()), (Family::Llama, Some(PromptStyle::Plamo), 573_126_848));
-        for m in [hy, plamo] {
-            assert_eq!(offline_language_table(&m.id), ("LlamaCpp", m.id.as_str()));
+        assert_eq!((plamo_2b.family, plamo_2b.prompt_style, plamo_2b.size()), (Family::Llama, Some(PromptStyle::Plamo), 1_807_203_040));
+        for (m, language_key) in [(hy, &hy.id), (plamo, &plamo.id), (plamo_2b, &plamo.id)] {
+            assert_eq!(offline_language_table(&m.id), ("LlamaCpp", language_key.as_str()));
             assert_eq!(m.dir(Path::new("root")), Path::new("root").join("weights/llama").join(&m.id));
         }
         let entry = catalog["models"].as_array_mut().unwrap().pop().unwrap();

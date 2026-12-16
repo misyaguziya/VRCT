@@ -50,10 +50,9 @@
 }
 
 .single_line {
-    padding: 15px;
-    // 板は低い (既定 180px)。溢れたら原文 (上) から隠れ、訳が残る
-    .entries { justify-content: flex-end; }
+    justify-content: center;
+    // 余白も含めて内容の高さを測り、キャプチャ領域を広げる。
+    .entries { flex: none; padding: 15px; }
     .entry { align-items: center; text-align: center; gap: 4px; }
-    .small { font-size: var(--subtitle_small); line-height: 1.35; }
-    .large { font-size: var(--subtitle_large); line-height: 1.35; }
+    .small, .large { color: inherit; font-size: var(--subtitle_large); line-height: 1.35; }
 }

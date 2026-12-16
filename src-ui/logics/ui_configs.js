@@ -103,6 +103,7 @@ export const whisper_weight_type_status = [
 // llama.cpp offline translation (sizes 1024-based like the other lists)
 export const llama_weight_type_status = [
     { id: "plamo-3-translate-0.8b", capacity: "547MB"},
+    { id: "plamo-3-translate-2b", capacity: "1.68GB"},
     { id: "hy-mt3-1.8b", capacity: "1.26GB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 

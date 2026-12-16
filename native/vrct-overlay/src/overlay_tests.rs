@@ -1032,6 +1032,27 @@ fn a_subtitle_may_be_lower_than_the_history() {
 }
 
 #[test]
+fn single_line_grows_to_fit_and_returns_to_its_saved_height() {
+    let mut r = vr_ui();
+    let pi = r.index("panel");
+    let settings = Settings { panel_size: Some((1200, 180)), ..r.w.sizes[pi].settings.clone() };
+    r.run.apply_panel_form(&mut r.w, "single_line".into(), settings.clone(), true, false);
+    r.run.apply(&mut r.w, Command::RevealPanel(Some((1200, 280))));
+    assert_eq!(r.w.layout.panel_size(), (1200, 280));
+    assert_eq!(r.w.sizes[pi].settings.panel_size, Some((1200, 180)));
+    r.run.apply(&mut r.w, Command::RevealPanel(Some((900, 360))));
+    assert_eq!(r.w.layout.panel_size(), (1200, 280));
+    r.run.apply(&mut r.w, Command::RevealPanel(Some((1200, u32::MAX))));
+    assert_eq!(r.w.layout.panel_size(), (1200, 1000));
+    r.run.apply(&mut r.w, Command::RevealPanel(Some((1200, 90))));
+    assert_eq!(r.w.layout.panel_size(), (1200, 180));
+
+    r.run.apply_panel_form(&mut r.w, "multi_line".into(), settings, true, false);
+    r.run.apply(&mut r.w, Command::RevealPanel(Some((1200, 360))));
+    assert_eq!(r.w.layout.panel_size(), (1200, 180));
+}
+
+#[test]
 fn changing_form_drops_an_anchor_asked_for_the_form_before() {
     let mut r = vr_ui();
     r.w.requested_anchor = Some("LeftHand".into());
@@ -1386,6 +1407,37 @@ fn a_locked_keyboard_is_not_grabbed() {
     r.buttons(RIGHT, GRIP);
     r.frame(20);
     assert_eq!(r.grabbed(), Some(r.index("keyboard")));
+}
+
+#[test]
+fn restored_log_and_keyboard_wait_until_the_launcher_intro_finishes() {
+    let mut r = vr_ui();
+    r.run.set_launcher_intro(&mut r.w, Intro::Pending);
+    r.w.vr_windows_wanted = (true, false, true);
+    let panel = format!("VRCT{}", r.index("panel"));
+    let launcher = format!("VRCT{}", r.index("launcher"));
+    let keyboard = format!("VRCT{}", r.index("keyboard"));
+
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Pending);
+    assert!(r.shown(&launcher));
+    assert!(!r.shown(&panel));
+    assert!(!r.shown(&keyboard));
+
+    r.run.panel.last_raw = Some(crate::panel::Frame::Gpu(1));
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Playing);
+    r.frame(0);
+    assert!(!r.shown(&panel));
+    assert!(!r.shown(&keyboard));
+
+    r.run.launcher_intro_until = Some(Instant::now());
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Idle);
+    r.frame(0);
+    assert!(r.shown(&panel));
+    assert!(r.shown(&keyboard));
+    assert_eq!(r.w.vr_windows_wanted, (true, false, true));
 }
 
 #[test]

@@ -68,7 +68,7 @@ const VrUiContainer = () => {
 
     return (
         <div className={styles.groups}>
-            <CheckboxContainer
+            <SwitchBoxContainer
                 label={t("config_page.vr.vr_panel.label")}
                 desc={[t("config_page.vr.vr_panel.desc"), status].filter(Boolean).join("\n")}
                 variable={vr.currentIsEnabledOverlayVrPanel}

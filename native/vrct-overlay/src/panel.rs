@@ -329,6 +329,22 @@ impl Run<'_> {
         }
         // the subtitles kept the overlay running: only the capture's stopped / failed state is reset
         // (the texture and the overlays stay; the old WebView's captures are not used)
+        self.reset_panel_capture(w);
+    }
+
+    pub(crate) fn validate_panel_window(&mut self, w: &mut Worker) {
+        if let Some(hwnd) = self.panel.hwnd
+            && !w.panel_owner_pid.is_some_and(|pid| window::is_vr_panel(hwnd, pid))
+        {
+            // Cancel pending captures and input before using a replacement window.
+            self.panel.hwnd = None;
+            self.reset_panel_capture(w);
+            self.reset_tooltip_epoch(w, true);
+        }
+    }
+
+    fn reset_panel_capture(&mut self, w: &Worker) {
+        self.release_all_presses();
         let now = Instant::now();
         let p = &mut self.panel;
         p.close_stream();
@@ -336,6 +352,7 @@ impl Run<'_> {
         p.hwnd = None;
         p.last_find = None;
         p.last_capture = None;
+        p.last_print = None;
         p.window_fitted = None;
         p.window_size = None;
         p.stopped = false;
@@ -396,6 +413,23 @@ impl Run<'_> {
         self.panel.last_capture = None;
     }
 
+    pub(crate) fn reveal_rendered_panel(&mut self, w: &mut Worker, content_size: Option<(u32, u32)>) {
+        if let Some((width, content_height)) = content_size {
+            if w.panel_form != "single_line" || width != w.layout.panel_size().0 {
+                return;
+            }
+            if self.resizing.is_none()
+                && let Some(pi) = w.region_index(Region::Panel)
+                && let Some((_, saved_height)) = w.sizes[pi].settings.panel_size
+            {
+                let (_, max_height) = layout::PANEL_SIZE_RANGE.1;
+                let height = content_height.max(saved_height).min(max_height);
+                self.request_layout(w, Layout::new(width, height));
+            }
+        }
+        self.reveal_panel();
+    }
+
     /// collectCapture: the capture asked for, when done (asking for the next at once), and when it was taken
     fn collect_capture(&mut self, w: &mut Worker, now: Instant) -> anyhow::Result<Option<(Capture, Instant)>> {
         let started_now = self.panel.job.is_none();
@@ -449,20 +483,17 @@ impl Run<'_> {
     /// startCapture: once the interval passed: the window found and fitted to the layout, then a
     /// Windows.Graphics.Capture frame, else PrintWindow
     fn start_capture(&mut self, w: &mut Worker, now: Instant) -> anyhow::Result<()> {
+        let Some(owner_pid) = w.panel_owner_pid else { return Ok(()) };
         if self.panel.last_capture.is_some_and(|at| since(now, at) < self.capture_interval(w, now)) {
             return Ok(());
         }
         self.panel.last_capture = Some(now);
-        if !self.panel.hwnd.is_some_and(window::is_window) {
-            self.release_all_presses();
-            if self.panel.hwnd.take().is_some() {
-                self.reset_tooltip_epoch(w, true);
-            }
+        if self.panel.hwnd.is_none() {
             if self.panel.last_find.is_some_and(|at| since(now, at) < PANEL_FIND_INTERVAL_SEC) {
                 return Ok(());
             }
             self.panel.last_find = Some(now);
-            self.panel.hwnd = window::find_window(window::VR_PANEL_TITLE);
+            self.panel.hwnd = window::find_vr_panel(owner_pid);
             if self.panel.hwnd.is_none() {
                 return Ok(());
             }
@@ -506,7 +537,8 @@ impl Run<'_> {
         // ponytail: a thread per capture (20 a second at most); a hung window leaves one behind per
         // off / on, ending when it draws
         std::thread::spawn(move || {
-            let _ = tx.send(window::capture(hwnd));
+            let printed = window::is_vr_panel(hwnd, owner_pid).then(|| window::capture(hwnd)).flatten();
+            let _ = tx.send(printed);
         });
         self.panel.job = Some(Job { layout_gen: w.layout_gen, started: now, reported: false, printing: Some(rx), result: None });
         Ok(())
@@ -754,6 +786,17 @@ impl Run<'_> {
             let fallback = self.panel.layout_applied.map_or(layout::PANEL_DEFAULT_SIZE, |(_, l)| l.panel_size());
             (w.log)(format!("overlay: VR画面が新しい大きさにならないので元に戻します (wanted {:?}, back_to {fallback:?})", w.layout.atlas));
             let pi = w.region_index(Region::Panel);
+            // A content-driven height is temporary, including when the subtitle shrinks again.
+            if w.panel_form == "single_line" && self.resize_undo.is_none()
+                && let Some(i) = pi
+                && let Some((width, saved_height)) = w.sizes[i].settings.panel_size
+                && width == fallback.0 && width == w.layout.panel_size().0
+                && (saved_height != fallback.1 || saved_height != w.layout.panel_size().1)
+            {
+                self.request_layout(w, Layout::new(fallback.0, fallback.1));
+                self.panel.layout_requested_at = now + secs(3600.0);
+                return;
+            }
             if let (Some(undo), Some(pi)) = (self.resize_undo.take(), pi) {
                 // back to the place and width before the resize (else it jumps at the old size)
                 restore_place(&mut w.sizes[pi].settings, &undo);
@@ -779,7 +822,10 @@ impl Run<'_> {
         if let Some(pi) = w.region_index(Region::Panel) {
             w.sizes[pi].settings.panel_size = Some((width, height));
         }
-        let new = Layout::new(width, height);
+        self.request_layout(w, Layout::new(width, height));
+    }
+
+    fn request_layout(&mut self, w: &mut Worker, new: Layout) {
         if new == w.layout {
             return;
         }

@@ -19,6 +19,12 @@ export function translationEngineName(id, t) {
     return service ? t(`config_page.translation.translation_services.services.${service}`) : id;
 }
 
+export function vrEngineLabel(engine, offlineModel, t) {
+    if (engine?.id !== "CTranslate2") return engine?.label?.replace("\n", " ") ?? "";
+    const name = translationEngineName(engine.id, t);
+    return offlineModel ? `${name} · ${offlineModel.name}` : name;
+}
+
 export function selectedTranslationModel(engine, readSetting) {
     if (engine === "CTranslate2") {
         const llama = readSetting("SelectedLlamaModel");

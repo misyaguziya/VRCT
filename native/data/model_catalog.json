@@ -100,6 +100,7 @@
     {
       "id": "large-v3",
       "family": "whisper",
+      "high_accuracy": true,
       "license": "MIT",
       "commercial_use": "allowed",
       "author": "OpenAI",
@@ -290,6 +291,7 @@
     {
       "id": "haas-ja-v1.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Japanese"],
       "speech_name": "Haas-ja-v1.0",
       "license": "Apache-2.0",
@@ -313,6 +315,7 @@
     {
       "id": "qwen3-asr-1.7b",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
       "speech_name": "Qwen3-ASR-1.7B",
       "takes_language": true,
@@ -337,6 +340,7 @@
     {
       "id": "cohere-transcribe-2.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
       "speech_name": "cohere-transcribe-2.0",
       "takes_language": true,
@@ -434,6 +438,7 @@
     {
       "id": "klab-asr-v1.0",
       "family": "speech",
+      "high_accuracy": true,
       "languages": ["Japanese"],
       "speech_name": "KLab-ASR-v1.0",
       "license": "CC-BY-NC-4.0",
@@ -555,6 +560,21 @@
       "revision": "7de4409f84a9d70e3a5e87b81e84883d49f77b58",
       "files": [
         {"path": "plamo-3-translate-0.8b-Q4_K_M.gguf", "size": 573126848, "sha256": "70891ec70dc7ab4205745a38307867c2881b99239f20327927633abfe4bc9ec6"}
+      ]
+    },
+    {
+      "id": "plamo-3-translate-2b",
+      "family": "llama",
+      "languages": "plamo-3-translate-0.8b",
+      "prompt_style": "plamo",
+      "license": "PLaMo Community License",
+      "commercial_use": "conditional",
+      "author": "Preferred Networks, Inc.",
+      "license_url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/blob/784723518cc5a92bdca184a79b4b9934c9543b2d/LICENSE/en",
+      "repo": "pfnet/plamo-3-translate-2b-GGUF",
+      "revision": "784723518cc5a92bdca184a79b4b9934c9543b2d",
+      "files": [
+        {"path": "plamo-3-translate-2b-Q4_K_M.gguf", "size": 1807203040, "sha256": "1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13"}
       ]
     }
   ]

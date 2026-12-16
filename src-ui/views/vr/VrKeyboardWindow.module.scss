@@ -559,6 +559,120 @@
     &::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff; transition: left var(--motion_fast) var(--ease_out); }
     &.is_on { background: var(--primary_300_color); &::after { left: 24px; } }
 }
+.trigger_modes {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 100%;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 10px;
+    background: var(--kb_menu, #1a1b1d);
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 3px auto 3px 3px;
+        width: calc((100% - 9px) / 2);
+        border-radius: 8px;
+        background: var(--primary_700_color);
+        pointer-events: none;
+        transition: transform var(--motion_base) var(--ease_move);
+    }
+    &:has(button:last-child[aria-pressed="true"])::before { transform: translateX(calc(100% + 3px)); }
+    button {
+        position: relative;
+        min-height: 38px;
+        min-width: 0;
+        padding: 4px 14px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--kb_text_dim, #c7c8cc);
+        font: inherit;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+        &[aria-pressed="true"] { color: #fff; }
+        @include pointed { box-shadow: inset 0 0 0 3px var(--primary_200_color); color: #fff; }
+    }
+}
+
+.trigger_details {
+    --trigger-live-color: var(--primary_200_color);
+    --trigger-thumb-size: 24px;
+    padding: 4px 20px 6px;
+    border-radius: 10px;
+    background: var(--kb_option, #2a2b2f);
+    color: var(--kb_text, #eceef1);
+    font-size: 18px;
+}
+.trigger_readings {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    font-size: 0.9em;
+    > span { display: inline-flex; align-items: center; gap: 6px; }
+    b { font-variant-numeric: tabular-nums; }
+}
+.trigger_thumb_key, .trigger_fill_key { display: inline-block; flex: none; }
+.trigger_thumb_key { width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; }
+.trigger_fill_key { width: 16px; height: 6px; border-radius: 3px; background: var(--trigger-live-color); }
+.trigger_scale {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--kb_text_dim, #c7c8cc);
+    font-size: 0.85em;
+}
+.trigger_slider {
+    position: relative;
+    flex: 1;
+    min-width: 48px;
+    height: 44px;
+    input {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        // 現在値は 0〜100%、つまみは同じ目盛りの 5〜95% を動く。
+        padding-inline-start: calc((100% - var(--trigger-thumb-size)) * var(--minimum));
+        padding-inline-end: calc((100% - var(--trigger-thumb-size)) * var(--remaining));
+        appearance: none;
+        background: transparent;
+        cursor: pointer;
+        &::-webkit-slider-runnable-track { height: 8px; background: transparent; }
+        &::-webkit-slider-thumb {
+            appearance: none;
+            box-sizing: border-box;
+            width: var(--trigger-thumb-size);
+            height: var(--trigger-thumb-size);
+            margin-top: calc((8px - var(--trigger-thumb-size)) / 2);
+            border: 3px solid #fff;
+            border-radius: 50%;
+            background: transparent;
+            box-shadow: 0 0 0 1px #252628, inset 0 0 0 1px #252628;
+        }
+        &:is(:focus-visible, [data-vr-hover], [data-vr-hover2]) { outline: 2px solid var(--primary_200_color); outline-offset: -2px; border-radius: 8px; }
+    }
+}
+.trigger_track {
+    position: absolute;
+    inset-inline: calc(var(--trigger-thumb-size) / 2);
+    top: 50%;
+    transform: translateY(-50%);
+    height: 8px;
+    border-radius: 4px;
+    background: var(--dark_700_color);
+    overflow: hidden;
+    pointer-events: none;
+}
+.trigger_fill { display: block; height: 100%; background: var(--trigger-live-color); }
+
 .fold { border-radius: 10px; background: var(--kb_option, #2a2b2f); }
 .fold_head {
     display: flex;

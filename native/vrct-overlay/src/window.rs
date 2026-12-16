@@ -13,11 +13,13 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, FindWindowW, GetClassNameW, GetClientRect, GetWindowRect, IsIconic, IsWindow, PostMessageW, SetWindowPos,
+    EnumChildWindows, FindWindowExW, GetClassNameW, GetClientRect, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetWindowPos,
     SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
 };
 
-pub const VR_PANEL_TITLE: &str = "VRCT VR Panel";
+// Set only on the "vr_panel" window in src-tauri/src/lib.rs.
+const VR_PANEL_WINDOW_CLASS: windows::core::PCWSTR = windows::core::w!("VRCT.VrPanel");
 const PW_RENDERFULLCONTENT: u32 = 2;
 const MK_LBUTTON: usize = 1;
 
@@ -31,17 +33,34 @@ fn h(hwnd: Hwnd) -> HWND {
     hwnd as HWND
 }
 
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
+pub(crate) fn find_vr_panel(owner_pid: u32) -> Option<Hwnd> {
+    // Explorer can give its proxy the same title. The class identifies our panel, and
+    // the PID distinguishes different running copies of VRCT.
+    let mut hwnd = std::ptr::null_mut();
+    loop {
+        hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, VR_PANEL_WINDOW_CLASS.as_ptr(), std::ptr::null()) };
+        if hwnd.is_null() {
+            return None;
+        }
+        if is_vr_panel(hwnd as Hwnd, owner_pid) {
+            return Some(hwnd as Hwnd);
+        }
+    }
 }
 
-pub fn find_window(title: &str) -> Option<Hwnd> {
-    let hwnd = unsafe { FindWindowW(std::ptr::null(), wide(title).as_ptr()) };
-    (!hwnd.is_null()).then_some(hwnd as Hwnd)
-}
-
-pub fn is_window(hwnd: Hwnd) -> bool {
-    unsafe { IsWindow(h(hwnd)) != 0 }
+pub(crate) fn is_vr_panel(hwnd: Hwnd, owner_pid: u32) -> bool {
+    let hwnd = h(hwnd);
+    let mut pid = 0;
+    let mut class = [0u16; 64];
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid) != 0
+            && pid == owner_pid
+            && IsWindowVisible(hwnd) != 0
+            && {
+                let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+                &class[..len] == VR_PANEL_WINDOW_CLASS.as_wide()
+            }
+    }
 }
 
 /// PrintWindow(PW_RENDERFULLCONTENT) of the whole window into a top-down BGRX buffer. It returns
@@ -171,7 +190,7 @@ pub struct Mouse {
 impl Mouse {
     fn target(&mut self, hwnd: Hwnd) -> HWND {
         if let Some((window, target)) = self.target
-            && window == hwnd && is_window(target)
+            && window == hwnd && unsafe { IsWindow(h(target)) != 0 }
         {
             return h(target);
         }
@@ -228,5 +247,61 @@ impl Mouse {
             ClientToScreen(target, &mut point);
             PostMessageW(target, WM_MOUSEWHEEL, ((delta as usize) & 0xFFFF) << 16, lparam(point.x, point.y));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::w;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, ShowWindow,
+        SW_SHOWNOACTIVATE, WNDCLASSW, WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+    };
+
+    #[test]
+    fn finds_only_the_visible_panel_owned_by_the_requested_process() {
+        struct TestWindow(HWND);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                unsafe { DestroyWindow(self.0) };
+            }
+        }
+
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        assert!(!instance.is_null());
+        let class = WNDCLASSW {
+            hInstance: instance,
+            lpfnWndProc: Some(DefWindowProcW),
+            lpszClassName: VR_PANEL_WINDOW_CLASS.as_ptr(),
+            ..Default::default()
+        };
+        assert_ne!(unsafe { RegisterClassW(&class) }, 0);
+        let create = |class: windows::core::PCWSTR, style| {
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE, class.as_ptr(), w!("VRCT VR Panel").as_ptr(), style,
+                    -10000, -10000, 32, 32, std::ptr::null_mut(), std::ptr::null_mut(),
+                    instance, std::ptr::null(),
+                )
+            };
+            assert!(!hwnd.is_null());
+            TestWindow(hwnd)
+        };
+
+        let pid = std::process::id();
+        let panel = create(VR_PANEL_WINDOW_CLASS, WS_POPUP);
+        let same_title = create(w!("STATIC"), WS_POPUP | WS_VISIBLE);
+        assert!(!is_vr_panel(same_title.0 as Hwnd, pid));
+        assert_eq!(find_vr_panel(pid), None);
+        unsafe { ShowWindow(panel.0, SW_SHOWNOACTIVATE) };
+        assert_eq!(find_vr_panel(pid), Some(panel.0 as Hwnd));
+        assert!(!is_vr_panel(panel.0 as Hwnd, 0));
+        assert_eq!(find_vr_panel(0), None);
+        drop(panel);
+        assert_eq!(find_vr_panel(pid), None);
+        let replacement = create(VR_PANEL_WINDOW_CLASS, WS_POPUP | WS_VISIBLE);
+        assert_eq!(find_vr_panel(pid), Some(replacement.0 as Hwnd));
     }
 }

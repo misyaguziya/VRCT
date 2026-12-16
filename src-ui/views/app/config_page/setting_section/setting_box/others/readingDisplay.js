@@ -12,7 +12,7 @@ export const readingToggleEndpoint = (option, checked) =>
     `/set/${checked ? "disable" : "enable"}/convert_message_to_${option}`;
 
 export const readingDisplay = (dictionary, selected) => {
-    const { phase, percent, reason, romaji, hiragana } = dictionary;
+    const { phase, percent, reason, romaji, hiragana } = dictionary ?? {};
     const downloading = DOWNLOADING_PHASES.includes(phase);
 
     return {

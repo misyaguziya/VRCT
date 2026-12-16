@@ -60,6 +60,10 @@ const Mic_Container = () => {
     );
 };
 
+const secondsOptions = t => Object.fromEntries(
+    Object.keys(genNumObjArray(31)).map(value => [value, t("common.seconds", { value })])
+);
+
 const MicRecordTimeout_Box = () => {
     const { t } = useI18n();
     const { currentMicRecordTimeout, setMicRecordTimeout } = useTranscription();
@@ -74,7 +78,7 @@ const MicRecordTimeout_Box = () => {
             label={t("config_page.transcription.mic_record_timeout.label")}
             desc={t("config_page.transcription.mic_record_timeout.desc")}
             selected_id={currentMicRecordTimeout.data}
-            list={genNumObjArray(31)}
+            list={secondsOptions(t)}
             selectFunction={selectFunction}
             state={currentMicRecordTimeout.state}
         />
@@ -94,7 +98,7 @@ const MicPhraseTimeout_Box = () => {
             label={t("config_page.transcription.mic_phrase_timeout.label")}
             desc={t("config_page.transcription.mic_phrase_timeout.desc")}
             selected_id={currentMicPhraseTimeout.data}
-            list={genNumObjArray(31)}
+            list={secondsOptions(t)}
             selectFunction={selectFunction}
             state={currentMicPhraseTimeout.state}
         />
@@ -161,7 +165,7 @@ const SpeakerRecordTimeout_Box = () => {
             desc={t("config_page.transcription.speaker_record_timeout.desc")}
             label={t("config_page.transcription.speaker_record_timeout.label")}
             selected_id={currentSpeakerRecordTimeout.data}
-            list={genNumObjArray(31)}
+            list={secondsOptions(t)}
             selectFunction={selectFunction}
             state={currentSpeakerRecordTimeout.state}
         />
@@ -180,7 +184,7 @@ const SpeakerPhraseTimeout_Box = () => {
             label={t("config_page.transcription.speaker_phrase_timeout.label")}
             desc={t("config_page.transcription.speaker_phrase_timeout.desc")}
             selected_id={currentSpeakerPhraseTimeout.data}
-            list={genNumObjArray(31)}
+            list={secondsOptions(t)}
             selectFunction={selectFunction}
             state={currentSpeakerPhraseTimeout.state}
         />

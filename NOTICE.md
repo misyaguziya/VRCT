@@ -97,9 +97,12 @@ Silero VAD, RapidOCR's models) are listed with their versions and
 licenses in `native/third_party.toml`. All of these notices are included in the
 built application under `_internal/licenses/`.
 
-VRCT bundles the Windows Vulkan build of speech.cpp v0.18.0 (MIT). The
-speech.cpp, ggml (MIT), cpp-httplib (MIT) and miniaudio (public domain or
-MIT-0) notices are included under `_internal/licenses/speech-cpp/`.
+VRCT bundles the Windows Vulkan build of speech.cpp v0.18.1 (MIT). Since
+v0.18.1 the ggml backends ship as separate DLLs beside `speech.exe`
+(`ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll` and the CPU variants
+`ggml-cpu-*.dll`). The speech.cpp, ggml (MIT), cpp-httplib (MIT) and miniaudio
+(public domain or MIT-0) notices are included under
+`_internal/licenses/speech-cpp/`.
 
 SudachiDict-full (20250825, Apache-2.0) is downloaded from the official
 [SudachiDict distribution](https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip)
@@ -114,7 +117,7 @@ The distribution includes the runtime notices for LLVM OpenMP, cpp-httplib,
 BoringSSL and jsonhpp under `_internal/licenses/llama-cpp/`.
 
 The translation models are optional downloads. Tencent Hy-MT3-1.8B is licensed
-under Apache-2.0. Preferred Networks PLaMo 3 Translate 0.8B is licensed under
+under Apache-2.0. Preferred Networks PLaMo 3 Translate 0.8B and 2B are licensed under
 the [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en).
 Both model licenses are included with the runtime notices.
 

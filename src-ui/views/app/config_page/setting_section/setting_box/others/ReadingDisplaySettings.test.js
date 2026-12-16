@@ -5,6 +5,13 @@ import { CANCEL_ENDPOINT, readingDisplay, readingToggleEndpoint } from "./readin
 const otherOption = (option) => (option === "romaji" ? "hiragana" : "romaji");
 const allOff = { romaji: false, hiragana: false };
 
+test("an unavailable dictionary status preserves the selected options", () => {
+    const result = readingDisplay(null, { romaji: true, hiragana: false });
+    assert.deepEqual(result.options.romaji, { checked: true, downloading: false });
+    assert.equal(result.notice, false);
+    assert.equal(result.cancelEndpoint, null);
+});
+
 for (const option of ["romaji", "hiragana"]) {
     const other = otherOption(option);
 

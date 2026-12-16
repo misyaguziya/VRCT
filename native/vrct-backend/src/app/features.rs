@@ -537,6 +537,12 @@ fn explorer(path: &std::path::Path) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
+pub fn open_filepath_licenses(app: &App, _: Data) -> Result<Reply> {
+    let dir = app.model.resources.dir.join("licenses");
+    anyhow::ensure!(dir.is_dir(), "Missing license directory");
+    explorer(&dir)
+}
+
 pub fn open_filepath_logs(app: &App, _: Data) -> Result<Reply> {
     explorer(&app.config.env().path_local.join("logs"))
 }
@@ -817,6 +823,9 @@ pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
         let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license,
             "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url,
             "notice_url": m.notice_url, "repo": m.weights.repo});
+        if m.high_accuracy {
+            model["high_accuracy"] = json!(true);
+        }
         if m.family == weights::Family::Speech {
             model["languages"] = json!(m.speech_languages);
         }
@@ -1125,7 +1134,7 @@ mod tests {
     fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 26);
+        assert_eq!(rows.len(), 27);
         let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
         for row in rows {
             let id = &row["id"];
@@ -1149,16 +1158,18 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 26);
+        assert_eq!(catalog.as_array().unwrap().len(), 27);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
         assert_eq!(haas["languages"], json!(["Japanese"]));
         let cohere = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0").unwrap();
+        assert_eq!(cohere["high_accuracy"], true);
         assert_eq!((cohere["family"].clone(), cohere["license"].clone(), cohere["size"].clone()),
                    (json!("speech"), json!("Apache-2.0"), json!(2_294_619_296_u64)));
         assert_eq!(cohere["languages"].as_array().unwrap().len(), 14);
         let cohere_q4k = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-q4k").unwrap();
+        assert!(cohere_q4k.get("high_accuracy").is_none());
         assert_eq!((cohere_q4k["family"].clone(), cohere_q4k["license"].clone(), cohere_q4k["size"].clone()),
                    (json!("speech"), json!("Apache-2.0"), json!(1_223_161_888_u64)));
         assert_eq!(cohere_q4k["languages"].as_array().unwrap().len(), 14);

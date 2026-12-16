@@ -36,10 +36,7 @@ const MicContainer = () => {
         currentEnableAutoMicSelect,
         toggleEnableAutoMicSelect,
         currentMicDeviceList,
-        currentMicHostList,
 
-        currentSelectedMicHost,
-        setSelectedMicHost,
         currentSelectedMicDevice,
         setSelectedMicDevice,
 
@@ -48,10 +45,6 @@ const MicContainer = () => {
         currentEnableAutomaticMicThreshold,
         toggleEnableAutomaticMicThreshold,
     } = useDevice();
-
-    const selectFunction_host = (selected_data) => {
-        setSelectedMicHost(selected_data.selected_id);
-    };
 
     const selectFunction_device = (selected_data) => {
         setSelectedMicDevice(selected_data.selected_id);
@@ -97,15 +90,6 @@ const MicContainer = () => {
                             toggleFunction: toggleEnableAutoMicSelect,
                         },
                         insert_to: "before",
-                    },
-                    {
-                        dropdown_id: "mic_host",
-                        secondary_label: t("config_page.device.label_host"),
-                        selected_id: currentSelectedMicHost.data,
-                        list: currentMicHostList.data,
-                        selectFunction: selectFunction_host,
-                        state: currentSelectedMicHost.state,
-                        is_disabled: is_disabled_selector,
                     },
                     {
                         dropdown_id: "mic_device",

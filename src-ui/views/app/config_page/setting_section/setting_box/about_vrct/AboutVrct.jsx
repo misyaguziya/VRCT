@@ -19,11 +19,13 @@ import special_thanks_message_ja from "@images/about_vrct/special_thanks_message
 
 import clsx from "clsx";
 import { useI18n } from "@useI18n";
+import { useOpenFolder } from "@logics_common";
 import { useAppearance } from "@logics_configs";
 
 import { generateLocalizedDocumentUrl } from "@ui_configs";
 
 export const AboutVrct = () => {
+    const { openFolder_Licenses } = useOpenFolder();
     const { t } = useI18n();
     const { currentUiLanguage } = useAppearance();
     return (
@@ -48,6 +50,9 @@ export const AboutVrct = () => {
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_documents" />
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_vrct_github" />
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_contact_us" />
+                    <button type="button" className={styles.licenses} onClick={openFolder_Licenses}>
+                        {t("config_page.open_source_licenses")}
+                    </button>
                 </div>
             </div>
 

@@ -139,7 +139,7 @@ pub(crate) enum Command {
     LayoutRendered((u32, u32)),
     /// form, its settings, its lock, used for the first time (it takes the place the log window is at)
     PanelForm(String, Settings, bool, bool),
-    RevealPanel,
+    RevealPanel(Option<(u32, u32)>),
     Stop,
 }
 
@@ -157,6 +157,7 @@ pub struct Overlay {
     thread: Option<std::thread::JoinHandle<Worker>>,
     idle: Option<Worker>,
     shared: Arc<Mutex<Shared>>,
+    panel_owner_pid: Option<u32>,
 }
 
 /// Overlay::keyboard_trigger_level
@@ -179,7 +180,13 @@ impl Overlay {
         let (commands, received) = command_wait::channel();
         let worker = Worker::new(sizes, received, log.clone(), events.clone());
         let shared = worker.shared.clone();
-        Self { commands, log, events, thread: None, idle: Some(worker), shared }
+        Self { commands, log, events, thread: None, idle: Some(worker), shared, panel_owner_pid: None }
+    }
+
+    /// The process that creates the VR panel. A standalone overlay can still show classic subtitles.
+    pub fn with_panel_owner(mut self, pid: Option<u32>) -> Self {
+        self.panel_owner_pid = pid;
+        self
     }
 
     /// startOverlay: waits for SteamVR on its thread (nothing when already running)
@@ -195,6 +202,7 @@ impl Overlay {
             Some(w) => w,
             None => return,
         };
+        worker.panel_owner_pid = self.panel_owner_pid;
         worker.stopped = false;
         self.thread = std::thread::Builder::new().name("overlay".into()).spawn(move || worker.run()).ok();
     }
@@ -357,8 +365,8 @@ impl Overlay {
     }
 
     /// The VR view drew the log window's new content: shown (and its display time starts) once captured
-    pub fn reveal_panel(&self) {
-        self.send(Command::RevealPanel);
+    pub fn reveal_panel(&self, single_line_content_size: Option<(u32, u32)>) {
+        self.send(Command::RevealPanel(single_line_content_size));
     }
 }
 
@@ -395,6 +403,7 @@ pub(crate) struct Worker {
     pub stopped: bool,
     connect_failure_logged: bool,
     pub vr_panel_enabled: bool,
+    pub panel_owner_pid: Option<u32>,
     pub panel_enabled_requests: VecDeque<bool>,
     pub panel_locked: bool,
     /// the log window's form ("history" or a subtitle's)
@@ -456,7 +465,7 @@ impl Worker {
         }));
         Self {
             sizes, commands, log, events, shared, stopped: false, connect_failure_logged: false,
-            vr_panel_enabled: true, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
+            vr_panel_enabled: true, panel_owner_pid: None, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
             keyboard_locked: false, launcher_auto_hide: true,
             laser_pitch_up_deg: LASER_PITCH_UP_DEG, shortcut: Default::default(), keyboard_trigger_depth: None,
             launcher_defaults: None, launcher_reset_requested: false, launcher_reset_keep_hand: false,
@@ -576,7 +585,7 @@ impl Worker {
             Command::FadeoutDuration(name, v) => self.with(&name, |s| s.fadeout_duration = v),
             Command::Locked(name, v) => self.with(&name, |s| s.locked = v),
             // without SteamVR an image has nowhere to go (updateImage does nothing then)
-            Command::Image(..) | Command::RevealPanel => {}
+            Command::Image(..) | Command::RevealPanel(_) => {}
             // without SteamVR there is no grab: the place given is the saved one
             Command::PanelForm(form, settings, locked, _) => {
                 let size = settings.panel_size;
@@ -1155,7 +1164,7 @@ impl<'s> Run<'s> {
     fn apply(&mut self, w: &mut Worker, command: Command) {
         let command = match command {
             Command::PanelForm(form, settings, locked, first_use) => return self.apply_panel_form(w, form, settings, locked, first_use),
-            Command::RevealPanel => return self.reveal_panel(),
+            Command::RevealPanel(content_size) => return self.reveal_rendered_panel(w, content_size),
             other => other,
         };
         let name = match &command {
@@ -1214,6 +1223,7 @@ impl<'s> Run<'s> {
                 return;
             }
             // the laser (pointer, hover) before the capture: it does not wait for it
+            self.validate_panel_window(w);
             self.step(w);
             if let Err(e) = self.update_panel(w) {
                 self.on_panel_error(w, e);

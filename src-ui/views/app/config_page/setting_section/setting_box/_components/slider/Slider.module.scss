@@ -5,9 +5,21 @@
     justify-content: center;
     width: 100%;
     padding-left: 4rem;
+    &.with_value {
+        flex-direction: row;
+        gap: 1.4rem;
+    }
     &.no_padding {
         padding-left: 0;
     }
+}
+
+.current_value {
+    min-width: 4ch;
+    text-align: end;
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .sliderRoot {

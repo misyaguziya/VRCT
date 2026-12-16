@@ -4,11 +4,22 @@
 # =================================
 
 common:
+    loading: "正在加载…"
+    starting: "正在启动…"
+    downloading_models: "正在下载 AI 模型…"
+    download_size: "约 {{size}}"
+    check_status: "查看 VRCT 状态"
+    seconds: "{{value}} 秒"
     close_button_label: "关闭"
     go_back_button_label: "返回"
     default_label: "默认"
 
 common_error:
+    network_unavailable: "未连接到网络，部分功能无法使用。"
+    models_missing: "未找到 AI 模型。请检查网络连接并重新启动 VRCT 以下载模型。"
+    manual_install: "如果问题仍然存在，请查看手动安装指南。"
+    restart: "发生错误。请重新启动 VRCT 或联系开发者。"
+    supporters_unavailable: "无法加载支持者列表。"
     no_device_mic: "未检测到麦克风设备。"
     no_device_speaker: "未检测到扬声器设备。"
     copy_to_clipboard_failed: "复制到剪贴板失败。"
@@ -50,6 +61,7 @@ main_page:
     transcription_receive: "他人语音转文字"
     ocr: "聊天读取"
     foreground: "顶层显示"
+    vr_overlay: "VR 叠加层"
 
     language_settings: "语言设定"
     your_language: "你的语言"
@@ -97,7 +109,7 @@ update_modal:
     channel_label: "发布渠道"
     channel_desc: "测试版可提前体验新功能，但可能不稳定。"
     compute_mode_label: "设备构建"
-    compute_mode_desc: "GPU 版运行更快：CUDA 适用于 NVIDIA GPU，需要约 5GB 额外磁盘空间；AMD 适用于 Radeon RX 7000 及更新型号，需要约 1GB 额外磁盘空间。"
+    compute_mode_desc: "GPU 版运行更快：CUDA 适用于 NVIDIA GPU，需要约 5GB 额外磁盘空间；AMD 适用于 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要约 1GB 额外磁盘空间。"
     version_label: "要安装的版本"
     version_desc: "可从所选渠道公开发布的版本中选择。"
     no_versions_available: "所选渠道暂无可用版本。"
@@ -153,7 +165,6 @@ config_page:
         section_label_speaker: "扬声器"
         check_volume: "音量检查"
         label_auto_select: "自动选择"
-        label_host: "主机/驱动程序"
         label_device: "设备"
         mic_host_device:
             label: "麦克风 (设备)"
@@ -211,10 +222,11 @@ config_page:
             label: "界面语言"
 
     translation:
-        section_label_ai_translation: "AI 翻译 (本地)"
+        section_label_ai_translation: "本地 AI 翻译"
         translation_services:
             label: "外部翻译 API / 本地 LLM"
             desc: "选择要显示设置的服务。翻译使用的引擎在主界面中选择。"
+            open_settings: "打开 {{service}} 设置"
             connection: "{{service}} 连接"
             tags:
                 api: "API"
@@ -236,7 +248,7 @@ config_page:
                 OpenAICompatible: "OpenAI 兼容"
 
         offline_model:
-            label: "离线翻译模型"
+            label: "本地 AI 翻译模型"
             desc: "无需联网，在此电脑上翻译。"
             groups:
                 quality: "高精度（推荐 GPU）"
@@ -254,7 +266,7 @@ config_page:
                 unknown: "无法使用"
             plamo_desc: "此翻译依据 PLaMo Community License 使用 Preferred Networks 的 PLaMo 3 Translate。"
             manage_models:
-                label: "离线翻译模型管理"
+                label: "管理本地 AI 翻译模型"
                 desc: "可在“模型”标签页下载、取消、删除模型并查看大小。"
         ctranslate2_weight_type:
             label: "选择离线翻译模型"
@@ -266,7 +278,7 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL API 密钥"
-            desc: "在使用的时候,使用时请在主屏幕上通过 DeepL_API 选择 {{translator}}\n※某些语言可能不支持"
+            desc: "请在主界面将翻译引擎切换为 DeepL。部分语言不受支持。"
 
         plamo_auth_key:
             label:
@@ -322,11 +334,11 @@ config_page:
         section_label_speaker: "扬声器"
         section_label_transcription_engines: "语音识别引擎"
         mic_record_timeout:
-            label: "语音输入结束后的静音时间"
-            desc: "当检测到静音并经过设定的秒数后，语音输入即被视为完成。"
+            label: "单次录音时限"
+            desc: "关闭 VAD 时每次录音的最长时间。开启 VAD 时根据检测到的语音分段。"
         mic_phrase_timeout:
-            label: "转录间隔"
-            desc: "在经过设定的时间后执行转录"
+            label: "语句间的停顿时长"
+            desc: "关闭 VAD 时，停顿超过此时长后将开始新语句。"
         mic_max_phrase:
             label: "麦克风最大等待消息数"
             desc: "转录后的消息在发送前最多可以积压的数量。超过后,最旧的消息会被丢弃,不会发送到VRChat。"
@@ -340,11 +352,11 @@ config_page:
             label: "麦克风VAD过滤器"
             desc: "检测到静音区间后，再将音频发送至语音识别。如果说话途中转录停止，请关闭此设置。"
         speaker_record_timeout:
-            label: "语音接收结束后的静音时间"
-            desc: "当检测到静音并经过设定的秒数后，语音接收即被视为完成。"
+            label: "单次录音时限"
+            desc: "关闭 VAD 时每次录音的最长时间。开启 VAD 时根据检测到的语音分段。"
         speaker_phrase_timeout:
-            label: "转录间隔"
-            desc: "在经过设定的时间后执行转录"
+            label: "语句间的停顿时长"
+            desc: "关闭 VAD 时，停顿超过此时长后将开始新语句。"
         speaker_max_phrase:
             label: "扬声器最大等待消息数"
             desc: "转录后的消息在显示到日志前最多可以积压的数量。超过后,最旧的消息会被丢弃,不会显示。"
@@ -354,7 +366,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "AI 转写 (本地)"
+                Whisper: "本地 AI 语音识别"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -394,7 +406,7 @@ config_page:
             label: "扬声器使用其他引擎"
             desc: "关闭时，麦克风和扬声器使用同一引擎识别。打开后可为扬声器单独选择引擎。"
         local_transcription_model:
-            label: "本地 AI 转写模型"
+            label: "本地 AI 语音识别模型"
             desc: "在本机上进行识别的模型。Whisper 模型支持所有语言，麦克风和扬声器共用。speech.cpp 模型支持的语言较少但速度快，不支持的语言使用下方的备用引擎识别。"
             all_languages: "所有语言"
             not_installed: "{{label}}（未下载）"
@@ -432,10 +444,38 @@ config_page:
 
     models:
         lead: "在这里下载或删除在本机运行的翻译和语音识别模型。在“翻译”或“语音识别”选项卡中选择要使用的模型。"
-        whisper_models: "语音识别模型（Whisper）"
-        speech_models: "speech.cpp 模型"
+        model_purpose:
+            label: "用途"
+            recognition: "语音识别"
+            translation: "翻译"
+        model_priority:
+            label: "优先条件"
+            all: "全部"
+            recommended: "推荐"
+            light: "轻量"
+            quality: "尝试高精度模型"
+        results_recognition: "语音识别模型（{{count}} 个，共 {{total}} 个）"
+        results_translation: "翻译模型（{{count}} 个，共 {{total}} 个）"
+        default_model: "默认模型"
+        hint_recommended: "请根据电脑配置或常用语言选择模型。"
+        recommendation_audience:
+            cpu: "适合仅使用 CPU 的电脑"
+            gpu: "适合 GPU 性能有余量的电脑"
+            japanese_english: "适合以日英互译为主的用户"
+            multilingual: "适合多语言翻译"
+        hint_light: "按下载大小从小到大显示不超过 500 MB 的模型。"
+        hint_quality: "适合希望尝试更高精度的用户。建议使用 GPU。"
+        empty_results: "没有符合这些条件的模型。"
+        languages:
+            label: "支持的语言"
+            separator: "、"
+            only: "仅{{names}}"
+            more: "{{names}}，另有 {{count}} 种语言"
+            directions: "输入：{{input}} ／ 输出：{{output}}"
+        whisper_models: "本地 AI 语音识别模型（Whisper）"
+        speech_models: "本地 AI 语音识别模型（特定语言和多语言）"
         ctranslate2_models: "翻译模型（CTranslate2）"
-        offline_translation_models: "翻译模型（离线）"
+        offline_translation_models: "本地 AI 翻译模型"
         in_use: "使用中"
         downloaded: "已下载"
         not_downloaded: "未下载"
@@ -443,6 +483,7 @@ config_page:
         downloading: "下载中"
         downloading_model: "正在下载 {{model}} {{progress}}"
         assigned_to: "使用中：{{sides}}"
+        multilingual: "多语言（{{count}} 种语言）"
         download_other: "下载其他模型 →"
         no_models: "还没有模型。"
         download_in_models: "前往模型选项卡下载"
@@ -450,6 +491,16 @@ config_page:
         select_model: "选择模型"
         non_commercial: "非商用"
         license:
+            for_model: "{{model}} 支持的语言和许可证"
+            commercial_use: "商业使用"
+            usage:
+                non_commercial: "仅限非商业使用"
+                conditional: "有条件允许"
+                allowed: "允许"
+            name: "许可证"
+            author: "原作者"
+            full_text: "阅读许可证全文"
+            notice: "附加声明"
             changes: "更改内容"
             redistribution: "再分发时的声明"
             sources: "来源"
@@ -545,7 +596,7 @@ config_page:
             waiting: "正在等待 SteamVR 启动。"
         reset_launcher:
             label: "重置启动器的位置和大小"
-            desc: "在VR中找不到启动器时使用。它会回到左手手腕上的默认位置和大小。"
+            desc: "在 VR 中找不到启动器时使用。除了恢复默认位置和大小，还会将佩戴的手重置为左手。"
         steamvr_bindings:
             label: "VR UI 按键设置 (SteamVR)"
             desc: "在桌面打开 SteamVR，查看或更改 VR UI 的按键绑定。若要在指向 VR UI 时不让 VRChat 响应，请开启 SteamVR 的 \"Enable global input from overlays\""
@@ -621,9 +672,9 @@ config_page:
         convert_message_to_hiragana:
             label: "显示平假名"
         telemetry:
-            label:
-            desc:
-            aptabase_privacy_policy_label:
+            label: "帮助改进 VRCT"
+            desc: "为改进 VRCT，向 PostHog 发送功能使用次数、处理时间和错误类型等数据。不会发送对话内容等个人信息。"
+            posthog_privacy_policy_label: "PostHog 隐私政策"
 
     ocr:
         section_title: "VRChat 聊天读取"
@@ -667,6 +718,8 @@ config_page:
             reinstall_button:
 
     hotkeys:
+        toggle_ocr_capture: "开启或关闭聊天识别"
+        click_to_assign: "点击设置快捷键"
         input_placeholder: "请输入按键组合"
         disabled_notice: "※打开设置页面时，为防止误操作，快捷键功能会暂时禁用。"
         error_in_use: "“{{action_name}}”的快捷键（{{hotkey}}）已在其他位置使用，无法注册。"
@@ -720,6 +773,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "描边颜色（#RRGGBB）"
 
+    open_source_licenses: "开源许可证"
     notifications:
         save_success: "设置已保存。"
         opened_folder: "已打开文件夹。"
@@ -783,6 +837,8 @@ vr_panel:
         trigger_activation: "触发位置"
         trigger_current: "当前按压深度"
         trigger_unavailable: "无法读取"
+        trigger_shallow: "浅"
+        trigger_deep: "深"
     recall_log: "召回"
     anchor_playspace: "空间"
     anchor_left_hand: "左手"
@@ -900,7 +956,7 @@ vr_panel:
         available: "可用的引擎"
         unavailable: "不可用的引擎"
         unavailable_hint: "当前语言或设置不支持此引擎。请在电脑端查看所需设置。"
-        same_reason: "您的语言与对方语言相同时，仅可使用CTranslate2。国家不同也适用。"
+        same_reason: "您的语言与对方语言相同时，仅可使用「{{ctranslate2}}」。国家不同也适用。"
         full: "已选择3 / 3项 · 点击对应行更改语言"
         busy_hint: "应用更改时请留在此页面。"
         success: "更改已应用"

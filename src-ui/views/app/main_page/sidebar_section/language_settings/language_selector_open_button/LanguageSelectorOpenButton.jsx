@@ -54,8 +54,8 @@ export const LanguageSelectorOpenButton = ({ TurnedOnSvgComponent, is_turned_on,
 
     if (getVariable(selector_key)[target_key].enable === false) return null;
 
-    const language_text = getVariable(selector_key)[target_key].language ?? "Loading...";
-    const country_text = getVariable(selector_key)[target_key].country ?? "Loading...";
+    const language_text = getVariable(selector_key)[target_key].language ?? t("common.loading");
+    const country_text = getVariable(selector_key)[target_key].country ?? t("common.loading");
 
     return (
         <div className={styles.container}>

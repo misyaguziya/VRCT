@@ -38,11 +38,36 @@ pub fn onnx_threads() -> usize {
     (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).clamp(1, 4)
 }
 
-/// A CPU session as VRCT opens them (intra = onnx_threads(), inter = 1).
-pub fn cpu_session(path: &Path) -> R<Session> {
-    init_ort()?;
-    fn open(path: &Path) -> ort::Result<Session> {
-        Session::builder()?.with_intra_threads(onnx_threads())?.with_inter_threads(1)?.commit_from_file(path)
+/// The threads of each RapidOCR session (det / cls / rec): at most 2 (PF-VRCT-66: the same text as 4 with a
+/// third less CPU). VRCT_OCR_THREADS (1-8) overrides it, to measure against another count.
+pub fn ocr_threads() -> usize {
+    threads_from(std::env::var("VRCT_OCR_THREADS").ok().as_deref())
+}
+
+fn threads_from(env: Option<&str>) -> usize {
+    match env.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(n @ 1..=8) => n,
+        _ => onnx_threads().min(2),
     }
-    Ok(open(path)?)
+}
+
+/// A CPU session as VRCT opens them (intra = `threads`, inter = 1).
+pub fn cpu_session(path: &Path, threads: usize) -> R<Session> {
+    init_ort()?;
+    fn open(path: &Path, threads: usize) -> ort::Result<Session> {
+        Session::builder()?.with_intra_threads(threads)?.with_inter_threads(1)?.commit_from_file(path)
+    }
+    Ok(open(path, threads)?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ocr_uses_at_most_two_threads_unless_overridden() {
+        assert_eq!(super::threads_from(None), super::onnx_threads().min(2));
+        assert!(super::threads_from(None) <= 2);
+        assert_eq!(super::threads_from(Some("4")), 4);
+        assert_eq!(super::threads_from(Some("0")), super::threads_from(None));
+        assert_eq!(super::threads_from(Some("x")), super::threads_from(None));
+    }
 }

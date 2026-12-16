@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { invoke } from "@tauri-apps/api/core";
 import { Command } from "@tauri-apps/plugin-shell";
 import { useEffect, useRef } from "react";
@@ -38,6 +39,8 @@ export const StartPythonController = () => {
                 if (watchdogIntervalIdRef.current === null) {
                     watchdogIntervalIdRef.current = startFeedingToWatchDogController(asyncStdoutToPython);
                 }
+                asyncStdoutToPython("/get/data/ui_language");
+                asyncStdoutToPython("/get/data/model_catalog");
                 asyncFetchFonts();
             } catch (err) {
                 console.error(err);
@@ -57,6 +60,7 @@ export const StartPythonController = () => {
 };
 
 const useStartPython = () => {
+    const { i18n } = useI18n();
     const { receiveRoutes } = useReceiveRoutes();
     const { showNotification_Success, showNotification_Error } = useNotificationStatus();
 
@@ -90,7 +94,7 @@ const useStartPython = () => {
                 return;
             }
             showNotification_Error(
-                `An error occurred. Please restart VRCT or contact the developers. The last line:${JSON.stringify(line)}`, { hide_duration: null }
+                `${i18n.t("common_error.restart")} ${JSON.stringify(line)}`, { hide_duration: null }
             );
             console.error("stderr", line);
         });

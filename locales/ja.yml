@@ -4,11 +4,22 @@
 # =================================
 
 common:
+    loading: "読み込み中…"
+    starting: "起動中…"
+    downloading_models: "AI モデルをダウンロード中…"
+    download_size: "約 {{size}}"
+    check_status: "VRCT の稼働状況を確認"
+    seconds: "{{value}} 秒"
     close_button_label: "閉じる"
     go_back_button_label: "戻る"
     default_label: "デフォルト"
 
 common_error:
+    network_unavailable: "ネットワークに接続できません。一部の機能は利用できません。"
+    models_missing: "AI モデルが見つかりません。ネットワーク接続を確認し、VRCT を再起動してダウンロードしてください。"
+    manual_install: "解決しない場合は、手動インストールの手順を確認してください。"
+    restart: "エラーが発生しました。VRCT を再起動するか、開発者にお問い合わせください。"
+    supporters_unavailable: "サポーター一覧を読み込めませんでした。"
     no_device_mic: "マイクデバイスが検出されませんでした。"
     no_device_speaker: "スピーカーデバイスが検出されませんでした。"
     copy_to_clipboard_failed: "クリップボードへのコピーに失敗しました。"
@@ -50,6 +61,7 @@ main_page:
     transcription_receive: "聞き取り"
     ocr: "チャット読み取り"
     foreground: "最前面固定"
+    vr_overlay: "VRオーバーレイ"
 
     language_settings: "言語設定"
     your_language: "あなたの言語"
@@ -97,7 +109,7 @@ update_modal:
     channel_label: "リリースチャンネル"
     channel_desc: "Beta版は新機能を先取りできますが、動作が不安定な場合があります。"
     compute_mode_label: "デバイス構成"
-    compute_mode_desc: "GPU版は高速に動作します。CUDA は NVIDIA GPU 用で約 5GB、AMD は Radeon RX 7000 以降用で約 1GB の追加ディスク容量が必要です。"
+    compute_mode_desc: "GPU版は高速に動作します。CUDA は NVIDIA GPU 用で約 5GB、AMD は Radeon RX 7000／9000 または Ryzen AI 300 シリーズ用で約 1GB の追加ディスク容量が必要です。"
     version_label: "インストールするバージョン"
     version_desc: "選択したチャンネルで公開されているリリースから選べます。"
     no_versions_available: "選択中のチャンネルには利用可能なバージョンがありません。"
@@ -153,7 +165,6 @@ config_page:
         section_label_speaker: "スピーカー"
         check_volume: "音量チェック"
         label_auto_select: "自動選択"
-        label_host: "ホスト/ドライバー"
         label_device: "デバイス"
         mic_host_device:
             label: "マイク （デバイス）"
@@ -211,10 +222,11 @@ config_page:
             label: "UIの言語"
 
     translation:
-        section_label_ai_translation: "AI翻訳（ローカル）"
+        section_label_ai_translation: "ローカル AI 翻訳"
         translation_services:
             label: "外部翻訳 API・ローカル LLM"
             desc: "設定を表示するサービスを選びます。翻訳に使うエンジンはメイン画面で選びます。"
+            open_settings: "{{service}} の設定を開く"
             connection: "{{service}} の接続"
             tags:
                 api: "API"
@@ -236,7 +248,7 @@ config_page:
                 OpenAICompatible: "OpenAI 互換"
 
         offline_model:
-            label: "オフライン翻訳のモデル"
+            label: "ローカル AI 翻訳モデル"
             desc: "インターネットを使わずに、この PC で翻訳します。"
             groups:
                 quality: "高精度（GPU 推奨）"
@@ -254,7 +266,7 @@ config_page:
                 unknown: "使用できません"
             plamo_desc: "この翻訳には Preferred Networks の PLaMo 3 Translate を、PLaMo Community License のもとで使っています。"
             manage_models:
-                label: "オフライン翻訳のモデル管理"
+                label: "ローカル AI 翻訳モデルの管理"
                 desc: "モデルの取得・中止・削除と容量の確認は「モデル」タブで行えます。"
         ctranslate2_weight_type:
             label: "CTranslate2 のモデルタイプ"
@@ -266,7 +278,7 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL APIキーの登録"
-            desc: "使用の際は、メイン画面にある {{translator}} をDeepL_APIに変更してください。\n※対応していない言語もあります。"
+            desc: "メイン画面の翻訳エンジンを DeepL に変更してください。一部の言語には対応していません。"
 
         plamo_auth_key:
             label: "Plamo APIキー"
@@ -322,11 +334,11 @@ config_page:
         section_label_speaker: "スピーカー"
         section_label_transcription_engines: "音声認識エンジン"
         mic_record_timeout:
-            label: "入力が終了したとみなす無音時間"
-            desc: "無音を検出し、設定された秒数経過すると、音声入力が終了したとみなします。"
+            label: "1回の録音の上限"
+            desc: "VAD がオフのときの、1回に録音する長さの上限です。オンのときは音声の検出結果で区切ります。"
         mic_phrase_timeout:
-            label: "一度に文字起こしする時間の長さ"
-            desc: "設定された秒数ごとに文字起こし処理が行われます。"
+            label: "発話を区切る無音時間"
+            desc: "VAD がオフのとき、この時間より長い無音が続くと、次の音声を新しい発話として扱います。"
         mic_max_phrase:
             label: "マイクの最大待機メッセージ数"
             desc: "文字起こしされたメッセージが送信されるまでに溜められる最大数です。これを超えると、古いものから VRChat に送信されずに破棄されます。"
@@ -340,11 +352,11 @@ config_page:
             label: "マイクのVADフィルター"
             desc: "無音区間を検出してから音声を認識処理に送ります。会話の途中で文字起こしが止まってしまう場合は、この設定を無効にしてください。"
         speaker_record_timeout:
-            label: "入力が終了したとみなす無音時間"
-            desc: "無音を検出し、設定された秒数経過すると、音声入力が終了したとみなします。"
+            label: "1回の録音の上限"
+            desc: "VAD がオフのときの、1回に録音する長さの上限です。オンのときは音声の検出結果で区切ります。"
         speaker_phrase_timeout:
-            label: "一度に文字起こしする時間の長さ"
-            desc: "設定された秒数ごとに文字起こし処理が行われます。"
+            label: "発話を区切る無音時間"
+            desc: "VAD がオフのとき、この時間より長い無音が続くと、次の音声を新しい発話として扱います。"
         speaker_max_phrase:
             label: "スピーカーの最大待機メッセージ数"
             desc: "文字起こしされたメッセージがログに表示されるまでに溜められる最大数です。これを超えると、古いものから表示されずに破棄されます。"
@@ -354,7 +366,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "AI音声認識（ローカル）"
+                Whisper: "ローカル AI 音声認識"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -394,7 +406,7 @@ config_page:
             label: "スピーカーは別のエンジンにする"
             desc: "OFF のときは、マイクとスピーカーを同じエンジンで認識します。ON にすると、スピーカー用のエンジンを別に選べます。"
         local_transcription_model:
-            label: "ローカルで使うAI音声認識モデル"
+            label: "ローカル AI 音声認識モデル"
             desc: "この PC で認識するモデルです。Whisper のモデルは全言語に対応し、マイクとスピーカーで共通です。speech.cpp のモデルは対応言語が限られますが高速です。対応していない言語は下の「予備のエンジン」で認識します。"
             all_languages: "全言語"
             not_installed: "{{label}}（未取得）"
@@ -432,10 +444,38 @@ config_page:
 
     models:
         lead: "この PC で動作する翻訳・音声認識モデルは、ここでダウンロード・削除できます。使用するモデルは「翻訳」「音声認識」タブで選びます。"
-        whisper_models: "音声認識モデル（Whisper）"
-        speech_models: "speech.cpp のモデル"
+        model_purpose:
+            label: "用途"
+            recognition: "音声認識"
+            translation: "翻訳"
+        model_priority:
+            label: "重視すること"
+            all: "すべて"
+            recommended: "おすすめ"
+            light: "軽量"
+            quality: "高精度を試す"
+        results_recognition: "音声認識モデル（{{count}}件／{{total}}件）"
+        results_translation: "翻訳モデル（{{count}}件／{{total}}件）"
+        default_model: "初期設定"
+        hint_recommended: "PC の構成や使う言語に合わせて選べます。"
+        recommendation_audience:
+            cpu: "CPU のみの PC 向け"
+            gpu: "GPU に余裕がある PC 向け"
+            japanese_english: "日本語・英語中心向け"
+            multilingual: "多言語向け"
+        hint_light: "ダウンロード容量が500 MB以下の候補を、小さい順に表示します。"
+        hint_quality: "精度を重視して試す候補です。GPUの利用を推奨します。"
+        empty_results: "この条件に該当するモデルはありません。"
+        languages:
+            label: "対応言語"
+            separator: "・"
+            only: "{{names}}のみ"
+            more: "{{names}} ほか{{count}}言語"
+            directions: "入力：{{input}} ／ 出力：{{output}}"
+        whisper_models: "ローカル AI 音声認識モデル（Whisper）"
+        speech_models: "ローカル AI 音声認識モデル（言語別・多言語）"
         ctranslate2_models: "翻訳モデル（CTranslate2）"
-        offline_translation_models: "翻訳モデル（オフライン）"
+        offline_translation_models: "ローカル AI 翻訳モデル"
         in_use: "使用中"
         downloaded: "ダウンロード済み"
         not_downloaded: "未ダウンロード"
@@ -451,7 +491,7 @@ config_page:
         select_model: "モデルを選択"
         non_commercial: "非商用"
         license:
-            for_model: "{{model}} のライセンス"
+            for_model: "{{model}} の対応言語とライセンス"
             commercial_use: "商用利用"
             usage:
                 non_commercial: "非商用のみ"
@@ -503,7 +543,7 @@ config_page:
     vr:
         tab_vr_ui: "VR UI"
         tab_legacy_overlay: "字幕オーバーレイ（従来）"
-        legacy_note: "VR UI のログ窓でも、一行・複数行の字幕を表示できます。"
+        legacy_note: "VR UI のログ窓でも、1行・複数行の字幕を表示できます。"
         go_vr_ui: "VR UI の設定へ"
         section_log_window: "ログ窓"
         section_controls: "操作"
@@ -520,7 +560,7 @@ config_page:
             fade_hint: "0 秒にすると、字幕は消えません。"
             tracker_hint: "固定先の変更は、次にこの形に切り替えたときに反映されます。"
             recall_hint: "ログ窓を視界に呼び戻します。"
-        single_line: "一行"
+        single_line: "1行"
         multi_lines: "複数行"
         overlay_enable: "有効にする"
         restore_default_settings: "初期値に戻す"
@@ -534,7 +574,7 @@ config_page:
         y_rotation: "Y軸の回転"
         z_rotation: "Z軸の回転"
         sample_text_button:
-            start: "サンプルテキストを\nOverlayに送信する"
+            start: "サンプルテキストを\n字幕オーバーレイに送信する"
             stop: "送信を停止"
             sample_text: "サンプルテキスト"
         opacity: "透明度"
@@ -556,7 +596,7 @@ config_page:
             waiting: "SteamVR の起動を待っています。"
         reset_launcher:
             label: "ランチャーの位置と大きさを初期に戻す"
-            desc: "VRの中でランチャーが見つからなくなったときに使います。左手の手首に、初期の位置と大きさで戻ります。"
+            desc: "VR でランチャーを見失ったときに使います。位置と大きさを初期値に戻し、取り付ける手も左手に戻します。"
         steamvr_bindings:
             label: "VR UI のボタン設定 (SteamVR)"
             desc: "SteamVR の画面をデスクトップに開き、VR UI のボタンの割り当てを確認・変更します。VR UI を指している間に VRChat の操作を止めるには、SteamVR の「Enable global input from overlays」を ON にしてください"
@@ -637,8 +677,8 @@ config_page:
             label: "ひらがなを表示"
         telemetry:
             label: "製品の改善に協力する"
-            desc: "開発者が「みんな使ってくれてるんだな～」ってにやにやしながら機能改善するための使用状況データを送信します。\n※会話内容など個人情報は一切送信しません。"
-            aptabase_privacy_policy_label: "PostHog プライバシーポリシー"
+            desc: "開発者が「みんな使ってくれてるんだな～」ってにやにやしながら機能改善するための使用状況データを送信します。\n送信先は PostHog で、機能の利用回数、処理時間、エラーの種類などを送ります。\n※会話内容など個人情報は一切送信しません。"
+            posthog_privacy_policy_label: "PostHog プライバシーポリシー"
 
     ocr:
         section_title: "VRChatチャット読み取り"
@@ -682,6 +722,8 @@ config_page:
             reinstall_button: "この設定で再インストール"
 
     hotkeys:
+        toggle_ocr_capture: "チャット読み取りのオン／オフ"
+        click_to_assign: "クリックしてキーを設定"
         input_placeholder: "キーの組み合わせを入力"
         disabled_notice: "※設定画面を開いている間は、キーの誤作動を防ぐためホットキー機能が一時的に無効化されます。"
         error_in_use: "「{{action_name}}」のホットキー（{{hotkey}}）は他で使用されているため登録できません。"
@@ -697,18 +739,18 @@ config_page:
 
     advanced_settings:
         osc_ip_address:
-            label: "OSC IP Address"
+            label: "OSC の IP アドレス"
         osc_port:
-            label: "OSC Port"
+            label: "OSC のポート"
         open_config_filepath:
             label: "設定ファイルを開く"
         enable_websocket:
             label: "WebSocketサーバーを有効にする"
             locked_by_obs_browser_source: "OBSブラウザソースを無効にしてから変更してください"
         websocket_host:
-            label: "WebSocket Host"
+            label: "WebSocket のホスト"
         websocket_port:
-            label: "WebSocket Port"
+            label: "WebSocket のポート"
         websocket_url:
             label: "WebSocket URL（クリックでコピー）"
         obs_browser_source:
@@ -735,6 +777,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "縁取りの色（#RRGGBB）"
 
+    open_source_licenses: "オープンソースライセンス"
     notifications:
         save_success: "設定を保存しました。"
         opened_folder: "フォルダを開きました。"
@@ -798,6 +841,8 @@ vr_panel:
         trigger_activation: "反応位置"
         trigger_current: "今の押し込み"
         trigger_unavailable: "取得不可"
+        trigger_shallow: "浅い"
+        trigger_deep: "深い"
     recall_log: "呼び戻す"
     anchor_playspace: "空間"
     anchor_left_hand: "左手"
@@ -820,7 +865,7 @@ vr_panel:
     speaker_threshold: "スピーカーの入力感度"
     automatic: "自動"
     paused_while_settings: "設定中は翻訳と文字起こしを止めています。閉じると再開します。"
-    overlay_small_log: "字幕（一行）"
+    overlay_small_log: "字幕（1行）"
     overlay_large_log: "字幕（複数行）"
     form_history: "履歴"
     form_multi_line: "字幕（複数行）"
@@ -885,7 +930,7 @@ vr_panel:
         unavailable: "利用できません。PC の設定を確認してください。"
         speaker_adjustments: "区切りと最大待機メッセージ数を調整"
         ui_log: "VR UI のログウィンドウ"
-        subtitle_overlay: "字幕オーバーレイ（一行・複数行）"
+        subtitle_overlay: "字幕オーバーレイ（1行・複数行）"
         decrease: "{{label}}を減らす"
         increase: "{{label}}を増やす"
         volume_check: "音量を確認"
@@ -915,7 +960,7 @@ vr_panel:
         available: "利用できるエンジン"
         unavailable: "利用できないエンジン"
         unavailable_hint: "この言語や現在の設定では利用できません。必要な設定をPC側で確認できます。"
-        same_reason: "あなたと相手に同じ言語があるため、CTranslate2のみ利用できます。国が違う場合も同じです。"
+        same_reason: "あなたと相手に同じ言語があるため、「{{ctranslate2}}」のみ利用できます。国が違う場合も同じです。"
         full: "3 / 3 選択中 · 言語の変更は各行から"
         busy_hint: "反映中はこの画面でお待ちください。"
         success: "変更を反映しました"

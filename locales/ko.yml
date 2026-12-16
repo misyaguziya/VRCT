@@ -4,11 +4,22 @@
 # =================================
 
 common:
+    loading: "불러오는 중…"
+    starting: "시작하는 중…"
+    downloading_models: "AI 모델 다운로드 중…"
+    download_size: "약 {{size}}"
+    check_status: "VRCT 상태 확인"
+    seconds: "{{value}}초"
     close_button_label: "닫기"
     go_back_button_label: "돌아가기"
     default_label: "기본값"
 
 common_error:
+    network_unavailable: "네트워크에 연결할 수 없어 일부 기능을 사용할 수 없습니다."
+    models_missing: "AI 모델을 찾을 수 없습니다. 네트워크 연결을 확인하고 VRCT를 다시 시작하여 다운로드하세요."
+    manual_install: "문제가 계속되면 수동 설치 안내를 확인하세요."
+    restart: "오류가 발생했습니다. VRCT를 다시 시작하거나 개발자에게 문의하세요."
+    supporters_unavailable: "후원자 목록을 불러올 수 없습니다."
     no_device_mic: "마이크 장치를 찾지 못했습니다."
     no_device_speaker: "스피커 장치를 찾지 못했습니다."
     copy_to_clipboard_failed: "클립보드에 복사하지 못했습니다."
@@ -50,6 +61,7 @@ main_page:
     transcription_receive: "음성 인식 (스피커)"
     ocr: "채팅 읽기"
     foreground: "항상 위로"
+    vr_overlay: "VR 오버레이"
 
     language_settings: "언어 설정"
     your_language: "내 언어"
@@ -97,7 +109,7 @@ update_modal:
     channel_label: "릴리스 채널"
     channel_desc: "베타 버전은 새로운 기능을 먼저 사용할 수 있지만 불안정할 수 있습니다."
     compute_mode_label: "장치 구성"
-    compute_mode_desc: "GPU 버전은 빠르게 동작합니다. CUDA는 NVIDIA GPU용으로 약 5GB, AMD는 Radeon RX 7000 이상용으로 약 1GB의 추가 디스크 공간이 필요합니다."
+    compute_mode_desc: "GPU 버전은 빠르게 동작합니다. CUDA는 NVIDIA GPU용으로 약 5GB, AMD는 Radeon RX 7000/9000 또는 Ryzen AI 300 시리즈용으로 약 1GB의 추가 디스크 공간이 필요합니다."
     version_label: "설치할 버전"
     version_desc: "선택한 채널에 공개된 릴리스 중에서 선택할 수 있습니다."
     no_versions_available: "선택한 채널에서 사용할 수 있는 버전이 없습니다."
@@ -153,7 +165,6 @@ config_page:
         section_label_speaker: "스피커"
         check_volume: "음량 확인"
         label_auto_select: "자동 선택"
-        label_host: "호스트/드라이버"
         label_device: "장치"
         mic_host_device:
             label: "마이크 장치"
@@ -211,10 +222,11 @@ config_page:
             label: "UI 언어"
 
     translation:
-        section_label_ai_translation: "AI 번역 (로컬)"
+        section_label_ai_translation: "로컬 AI 번역"
         translation_services:
             label: "외부 번역 API / 로컬 LLM"
             desc: "설정을 표시할 서비스를 선택합니다. 번역에 사용할 엔진은 메인 화면에서 선택합니다."
+            open_settings: "{{service}} 설정 열기"
             connection: "{{service}} 연결"
             tags:
                 api: "API"
@@ -236,7 +248,7 @@ config_page:
                 OpenAICompatible: "OpenAI 호환"
 
         offline_model:
-            label: "오프라인 번역 모델"
+            label: "로컬 AI 번역 모델"
             desc: "인터넷 없이 이 PC에서 번역합니다."
             groups:
                 quality: "고정밀 (GPU 권장)"
@@ -254,7 +266,7 @@ config_page:
                 unknown: "사용할 수 없습니다"
             plamo_desc: "이 번역은 Preferred Networks의 PLaMo 3 Translate를 PLaMo Community License에 따라 사용합니다."
             manage_models:
-                label: "오프라인 번역 모델 관리"
+                label: "로컬 AI 번역 모델 관리"
                 desc: "모델 다운로드·취소·삭제와 용량 확인은 '모델' 탭에서 할 수 있습니다."
         ctranslate2_weight_type:
             label: "CTranslate2 모델 종류"
@@ -266,7 +278,7 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL API 키"
-            desc: "사용하려면 메인 화면의 {{translator}}에서 DeepL_API를 선택해 주세요.\n※ 지원하지 않는 언어도 있습니다."
+            desc: "메인 화면에서 번역 엔진을 DeepL로 변경하세요. 일부 언어는 지원되지 않습니다."
 
         plamo_auth_key:
             label: "Plamo API 키"
@@ -322,11 +334,11 @@ config_page:
         section_label_speaker: "스피커"
         section_label_transcription_engines: "음성 인식 엔진"
         mic_record_timeout:
-            label: "최대 무음 시간"
-            desc: "무음을 감지하고 설정된 시간(초)만큼의 시간이 지나면 음성 입력이 종료된 것으로 판단합니다."
+            label: "1회 녹음 시간 제한"
+            desc: "VAD가 꺼져 있을 때 한 번에 녹음하는 최대 시간입니다. VAD가 켜져 있으면 감지한 음성에 따라 구간을 나눕니다."
         mic_phrase_timeout:
-            label: "최대 인식 시간"
-            desc: "설정한 시간(초)마다 음성 인식 처리를 합니다."
+            label: "발화를 나누는 무음 시간"
+            desc: "VAD가 꺼져 있을 때 이보다 긴 무음 뒤의 음성은 새로운 발화로 처리합니다."
         mic_max_phrase:
             label: "마이크 최대 대기 메시지 수"
             desc: "음성 인식된 메시지가 전송되기 전에 쌓일 수 있는 최대 개수입니다. 이보다 많이 쌓이면 가장 오래된 것부터 VRChat으로 전송되지 않고 버려집니다."
@@ -340,11 +352,11 @@ config_page:
             label: "마이크 VAD 필터"
             desc: "무음 구간을 감지한 뒤에 음성을 인식 처리로 보냅니다. 대화 도중에 음성 인식이 멈춘다면 이 설정을 꺼 주세요."
         speaker_record_timeout:
-            label: "최대 무음 시간"
-            desc: "무음을 감지하고 설정된 시간(초)만큼의 시간이 지나면 음성 입력이 종료된 것으로 판단합니다."
+            label: "1회 녹음 시간 제한"
+            desc: "VAD가 꺼져 있을 때 한 번에 녹음하는 최대 시간입니다. VAD가 켜져 있으면 감지한 음성에 따라 구간을 나눕니다."
         speaker_phrase_timeout:
-            label: "최대 인식 시간"
-            desc: "설정한 시간(초)마다 음성 인식 처리를 합니다."
+            label: "발화를 나누는 무음 시간"
+            desc: "VAD가 꺼져 있을 때 이보다 긴 무음 뒤의 음성은 새로운 발화로 처리합니다."
         speaker_max_phrase:
             label: "스피커 최대 대기 메시지 수"
             desc: "음성 인식된 메시지가 로그에 표시되기 전에 쌓일 수 있는 최대 개수입니다. 이보다 많이 쌓이면 가장 오래된 것부터 표시되지 않고 버려집니다."
@@ -354,7 +366,7 @@ config_page:
         select_transcription_engine:
             engines:
                 Google: "Google"
-                Whisper: "AI 음성 인식 (로컬)"
+                Whisper: "로컬 AI 음성 인식"
                 OpenAI_Whisper: "OpenAI Whisper"
                 Groq_Whisper: "Groq Whisper"
                 Deepgram: "Deepgram"
@@ -432,17 +444,46 @@ config_page:
 
     models:
         lead: "이 PC에서 실행할 번역 및 음성 인식 모델을 여기서 다운로드하거나 삭제할 수 있습니다. 사용할 모델은 번역 탭이나 음성 인식 탭에서 선택하세요."
-        whisper_models: "음성 인식 모델(Whisper)"
-        speech_models: "speech.cpp 모델"
+        model_purpose:
+            label: "용도"
+            recognition: "음성 인식"
+            translation: "번역"
+        model_priority:
+            label: "우선 조건"
+            all: "전체"
+            recommended: "추천"
+            light: "경량"
+            quality: "고정밀 모델 시도"
+        results_recognition: "음성 인식 모델 (전체 {{total}}개 중 {{count}}개)"
+        results_translation: "번역 모델 (전체 {{total}}개 중 {{count}}개)"
+        default_model: "기본 모델"
+        hint_recommended: "PC 사양이나 주로 사용하는 언어에 맞춰 모델을 선택하세요."
+        recommendation_audience:
+            cpu: "CPU만 사용하는 PC용"
+            gpu: "GPU 성능에 여유가 있는 PC용"
+            japanese_english: "주로 일본어와 영어를 번역할 때"
+            multilingual: "여러 언어를 번역할 때"
+        hint_light: "다운로드 용량이 500 MB 이하인 모델을 용량이 작은 순으로 표시합니다."
+        hint_quality: "정확도를 중시할 때 시도할 모델입니다. GPU 사용을 권장합니다."
+        empty_results: "이 조건에 맞는 모델이 없습니다."
+        languages:
+            label: "지원 언어"
+            separator: "·"
+            only: "{{names}}만 지원"
+            more: "{{names}} 외 {{count}}개 언어"
+            directions: "입력: {{input}} / 출력: {{output}}"
+        whisper_models: "로컬 AI 음성 인식 모델 (Whisper)"
+        speech_models: "로컬 AI 음성 인식 모델 (언어별 및 다국어)"
         ctranslate2_models: "번역 모델(CTranslate2)"
-        offline_translation_models: "번역 모델 (오프라인)"
+        offline_translation_models: "로컬 AI 번역 모델"
         in_use: "사용 중"
         downloaded: "다운로드 완료"
-        not_downloaded: "다운로드 안 함"
+        not_downloaded: "다운로드되지 않음"
         partially_downloaded: "일부 다운로드됨"
         downloading: "다운로드 중"
         downloading_model: "{{model}} 다운로드 중 {{progress}}"
         assigned_to: "사용 중: {{sides}}"
+        multilingual: "다국어({{count}}개 언어)"
         download_other: "다른 모델 다운로드 →"
         no_models: "아직 모델이 없습니다."
         download_in_models: "모델 탭에서 다운로드"
@@ -450,6 +491,16 @@ config_page:
         select_model: "모델 선택"
         non_commercial: "비상업용"
         license:
+            for_model: "{{model}}의 지원 언어 및 라이선스"
+            commercial_use: "상업적 이용"
+            usage:
+                non_commercial: "비상업적 이용만 가능"
+                conditional: "조건부 허용"
+                allowed: "허용"
+            name: "라이선스"
+            author: "원저작자"
+            full_text: "라이선스 전문 보기"
+            notice: "추가 고지 사항"
             changes: "변경 내용"
             redistribution: "재배포 시 표시 사항"
             sources: "출처"
@@ -545,7 +596,7 @@ config_page:
             waiting: "SteamVR이 시작되기를 기다리고 있습니다."
         reset_launcher:
             label: "런처 위치와 크기 초기화"
-            desc: "VR에서 런처를 찾을 수 없을 때 사용하세요. 왼쪽 손목의 기본 위치와 크기로 돌아옵니다."
+            desc: "VR에서 런처를 찾을 수 없을 때 사용하세요. 위치와 크기를 기본값으로 되돌리고 장착할 손도 왼손으로 변경합니다."
         steamvr_bindings:
             label: "VR UI 버튼 설정 (SteamVR)"
             desc: "SteamVR 화면을 데스크톱에 열어 VR UI의 버튼 할당을 확인·변경합니다. VR UI를 가리키는 동안 VRChat 조작을 막으려면 SteamVR의 \"Enable global input from overlays\"를 켜 주세요"
@@ -622,8 +673,8 @@ config_page:
             label: "히라가나 표시"
         telemetry:
             label: "VRCT 개선에 참여"
-            desc: "개발자가 \"다들 잘 써 주고 있구나~\" 하고 흐뭇해하며 기능을 개선할 수 있도록 사용 현황 데이터를 보냅니다.\n※ 대화 내용 등 개인 정보는 일절 보내지 않습니다."
-            aptabase_privacy_policy_label: "PostHog 개인정보 처리방침"
+            desc: "개발자가 \"다들 잘 써 주고 있구나~\" 하고 흐뭇해하며 기능을 개선할 수 있도록 사용 현황 데이터를 보냅니다.\nPostHog에 기능 사용 횟수, 처리 시간, 오류 유형 등을 전송합니다.\n※ 대화 내용 등 개인 정보는 일절 보내지 않습니다."
+            posthog_privacy_policy_label: "PostHog 개인정보 처리방침"
 
     ocr:
         section_title: "VRChat 채팅 읽기"
@@ -667,6 +718,8 @@ config_page:
             reinstall_button: "이 설정으로 재설치"
 
     hotkeys:
+        toggle_ocr_capture: "채팅 읽기 켜기/끄기"
+        click_to_assign: "클릭하여 키 지정"
         input_placeholder: "키 조합을 입력하세요"
         disabled_notice: "※설정 화면이 열려 있는 동안에는 오작동을 방지하기 위해 단축키 기능이 일시적으로 비활성화됩니다."
         error_in_use: "\"{{action_name}}\" 단축키({{hotkey}})가 이미 다른 곳에서 사용 중이므로 등록할 수 없습니다."
@@ -720,6 +773,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "외곽선 색상(#RRGGBB)"
 
+    open_source_licenses: "오픈 소스 라이선스"
     notifications:
         save_success: "설정을 저장했습니다."
         opened_folder: "폴더를 열었습니다."
@@ -783,6 +837,8 @@ vr_panel:
         trigger_activation: "입력 지점"
         trigger_current: "현재 당긴 정도"
         trigger_unavailable: "측정 불가"
+        trigger_shallow: "얕게"
+        trigger_deep: "깊게"
     recall_log: "앞으로 가져오기"
     anchor_playspace: "공간"
     anchor_left_hand: "왼손"
@@ -900,7 +956,7 @@ vr_panel:
         available: "사용 가능한 엔진"
         unavailable: "사용할 수 없는 엔진"
         unavailable_hint: "현재 언어나 설정에서는 사용할 수 없습니다. 필요한 설정은 PC에서 확인하세요."
-        same_reason: "내 언어와 상대방 언어가 같으면 CTranslate2만 사용할 수 있습니다. 국가가 달라도 동일합니다."
+        same_reason: "내 언어와 상대방 언어가 같으면 ‘{{ctranslate2}}’만 사용할 수 있습니다. 국가가 달라도 동일합니다."
         full: "3 / 3 선택됨 · 각 행에서 언어를 변경하세요"
         busy_hint: "변경을 적용하는 동안 이 화면에서 기다려 주세요."
         success: "변경 적용 완료"
