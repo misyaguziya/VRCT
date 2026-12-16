@@ -1410,6 +1410,37 @@ fn a_locked_keyboard_is_not_grabbed() {
 }
 
 #[test]
+fn restored_log_and_keyboard_wait_until_the_launcher_intro_finishes() {
+    let mut r = vr_ui();
+    r.run.set_launcher_intro(&mut r.w, Intro::Pending);
+    r.w.vr_windows_wanted = (true, false, true);
+    let panel = format!("VRCT{}", r.index("panel"));
+    let launcher = format!("VRCT{}", r.index("launcher"));
+    let keyboard = format!("VRCT{}", r.index("keyboard"));
+
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Pending);
+    assert!(r.shown(&launcher));
+    assert!(!r.shown(&panel));
+    assert!(!r.shown(&keyboard));
+
+    r.run.panel.last_raw = Some(crate::panel::Frame::Gpu(1));
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Playing);
+    r.frame(0);
+    assert!(!r.shown(&panel));
+    assert!(!r.shown(&keyboard));
+
+    r.run.launcher_intro_until = Some(Instant::now());
+    r.frame(0);
+    assert_eq!(r.w.intro, Intro::Idle);
+    r.frame(0);
+    assert!(r.shown(&panel));
+    assert!(r.shown(&keyboard));
+    assert_eq!(r.w.vr_windows_wanted, (true, false, true));
+}
+
+#[test]
 fn launcher_intro_invalidates_static_capture_without_opening_keyboard() {
     use crate::panel::Frame;
     for capture in [Frame::Gpu(1), Frame::Printed(vec![255; 4])] {

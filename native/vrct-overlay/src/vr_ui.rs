@@ -1586,7 +1586,15 @@ impl Run<'_> {
     /// applyVrWindows: shown / hidden as asked; then the log's anchor, recall and out-of-view
     fn apply_vr_windows(&mut self, w: &mut Worker) {
         let (log, popup, keyboard) = w.vr_windows_wanted;
-        let wanted = [(Region::Panel, log), (Region::Popup, popup), (Region::Keyboard, keyboard), (Region::Launcher, true)];
+        // Keep the restored window requests while the launcher starts up. Only reveal the
+        // log and keyboard once its intro has finished.
+        let intro_finished = w.intro == Intro::Idle || w.region_index(Region::Launcher).is_none();
+        let wanted = [
+            (Region::Panel, log && intro_finished),
+            (Region::Popup, popup),
+            (Region::Keyboard, keyboard && intro_finished),
+            (Region::Launcher, true),
+        ];
         // A short tracking loss may delay a recall; an old request must not move the window later,
         // including after a long grab. Opening a hidden window is a separate, ongoing request.
         if w.recall_requested.is_some_and(|(_, at)| at.elapsed().as_secs_f64() >= RECALL_PENDING_SEC) {
