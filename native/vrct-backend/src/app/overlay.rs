@@ -170,7 +170,8 @@ impl Overlays {
                 }
             }
         };
-        let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events));
+        let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
+            .with_panel_owner(crate::platform::parent_process_id());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);

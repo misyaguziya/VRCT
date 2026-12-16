@@ -130,16 +130,15 @@ pub fn lower_current_thread() {
     }
 }
 
-/// _quitApp: the process that started this one (the UI) is ended
-pub fn terminate_parent() {
+/// PID of the process that started this sidecar.
+pub(crate) fn parent_process_id() -> Option<u32> {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
                                                            PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcessId, TerminateProcess, PROCESS_TERMINATE};
     unsafe {
-        let me = GetCurrentProcessId();
+        let me = std::process::id();
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot.is_null() || snapshot as isize == -1 {
-            return;
+            return None;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -153,12 +152,19 @@ pub fn terminate_parent() {
             ok = Process32NextW(snapshot, &mut entry);
         }
         CloseHandle(snapshot);
-        if let Some(pid) = parent {
-            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
-            if !process.is_null() {
-                TerminateProcess(process, 1);
-                CloseHandle(process);
-            }
+        parent.filter(|&pid| pid != 0)
+    }
+}
+
+/// _quitApp: the process that started this one (the UI) is ended
+pub fn terminate_parent() {
+    use windows_sys::Win32::System::Threading::{TerminateProcess, PROCESS_TERMINATE};
+    let Some(pid) = parent_process_id() else { return };
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !process.is_null() {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
         }
     }
 }

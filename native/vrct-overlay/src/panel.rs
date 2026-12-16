@@ -329,6 +329,22 @@ impl Run<'_> {
         }
         // the subtitles kept the overlay running: only the capture's stopped / failed state is reset
         // (the texture and the overlays stay; the old WebView's captures are not used)
+        self.reset_panel_capture(w);
+    }
+
+    pub(crate) fn validate_panel_window(&mut self, w: &mut Worker) {
+        if let Some(hwnd) = self.panel.hwnd
+            && !w.panel_owner_pid.is_some_and(|pid| window::is_vr_panel(hwnd, pid))
+        {
+            // Cancel pending captures and input before using a replacement window.
+            self.panel.hwnd = None;
+            self.reset_panel_capture(w);
+            self.reset_tooltip_epoch(w, true);
+        }
+    }
+
+    fn reset_panel_capture(&mut self, w: &Worker) {
+        self.release_all_presses();
         let now = Instant::now();
         let p = &mut self.panel;
         p.close_stream();
@@ -336,6 +352,7 @@ impl Run<'_> {
         p.hwnd = None;
         p.last_find = None;
         p.last_capture = None;
+        p.last_print = None;
         p.window_fitted = None;
         p.window_size = None;
         p.stopped = false;
@@ -449,20 +466,17 @@ impl Run<'_> {
     /// startCapture: once the interval passed: the window found and fitted to the layout, then a
     /// Windows.Graphics.Capture frame, else PrintWindow
     fn start_capture(&mut self, w: &mut Worker, now: Instant) -> anyhow::Result<()> {
+        let Some(owner_pid) = w.panel_owner_pid else { return Ok(()) };
         if self.panel.last_capture.is_some_and(|at| since(now, at) < self.capture_interval(w, now)) {
             return Ok(());
         }
         self.panel.last_capture = Some(now);
-        if !self.panel.hwnd.is_some_and(window::is_window) {
-            self.release_all_presses();
-            if self.panel.hwnd.take().is_some() {
-                self.reset_tooltip_epoch(w, true);
-            }
+        if self.panel.hwnd.is_none() {
             if self.panel.last_find.is_some_and(|at| since(now, at) < PANEL_FIND_INTERVAL_SEC) {
                 return Ok(());
             }
             self.panel.last_find = Some(now);
-            self.panel.hwnd = window::find_window(window::VR_PANEL_TITLE);
+            self.panel.hwnd = window::find_vr_panel(owner_pid);
             if self.panel.hwnd.is_none() {
                 return Ok(());
             }
@@ -506,7 +520,8 @@ impl Run<'_> {
         // ponytail: a thread per capture (20 a second at most); a hung window leaves one behind per
         // off / on, ending when it draws
         std::thread::spawn(move || {
-            let _ = tx.send(window::capture(hwnd));
+            let printed = window::is_vr_panel(hwnd, owner_pid).then(|| window::capture(hwnd)).flatten();
+            let _ = tx.send(printed);
         });
         self.panel.job = Some(Job { layout_gen: w.layout_gen, started: now, reported: false, printing: Some(rx), result: None });
         Ok(())
