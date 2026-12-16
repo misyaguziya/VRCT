@@ -7,10 +7,10 @@ import win from "./VrWindow.module.scss";
 import styles from "./VrSubtitleWindow.module.scss";
 
 // ログ窓の字幕の形。オーバーレイの small (1 行) / large (複数行) と同じ見た目の不透明な板。
-// 文字の大きさ (訳文の px、原文・時刻はその約 2/3) は形ごとに操作バーで変える。
+// 文字の大きさは形ごとに操作バーで変える。複数行の原文・時刻は訳文の約 2/3。
 // 表示・消える演出はオーバーレイの不透明度だけで行う (ここに transition / animation を置かない)。
 // ロックを外している間だけ、角の取っ手を出す (当たり判定と大きさの変更は vrct-overlay)
-export const VrSubtitleWindow = ({ form, entries, is_locked, font_size }) => {
+export const VrSubtitleWindow = ({ form, entries, is_locked, font_size, content_ref }) => {
     const { t } = useI18n();
     // 種類の表記はメイン画面のログと同じ (送信 / 受信 / 受信 (チャット読み取り))
     const kind = (entry) => entry.category === "sent" ? t("main_page.message_log.sent")
@@ -18,7 +18,7 @@ export const VrSubtitleWindow = ({ form, entries, is_locked, font_size }) => {
         : t("main_page.message_log.received");
     return <div className={clsx(win.window, styles.board, styles[form])} data-vr-hoverable={is_locked ? undefined : ""}
         style={{ "--subtitle_large": `${font_size}px`, "--subtitle_small": `${subtitleSmallFontSize(font_size)}px` }}>
-        <div className={styles.entries}>
+        <div className={styles.entries} ref={content_ref}>
             {entries.map(entry => (
                 <div key={entry.id} className={clsx(styles.entry, styles[entry.category])}>
                     {form === "multi_line" && (

@@ -29,21 +29,44 @@ export const VrLogWindow = ({ is_open, onClose }) => {
     // 見せる中身が変わったら、描き終えてから (2 フレーム後) バックエンドに知らせる。撮れたら表示され、
     // 字幕の表示秒が始まる (形を変えたときは、それまで透明)
     const key = form === "history" ? form : subtitleKey(form, entries);
+    const single_line_content = useRef(null);
+    const single_line_saved_height = form === "single_line"
+        ? currentOverlayVrSubtitleSettings.data.single_line.height
+        : null;
     useEffect(() => {
+        const content = single_line_content.current;
+        let first = null;
         let second = null;
-        const first = requestAnimationFrame(() => {
-            second = requestAnimationFrame(() => asyncStdoutToPython("/run/vr_panel_log_rendered"));
-        });
-        return () => {
-            cancelAnimationFrame(first);
+        const cancel = () => {
+            if (first !== null) cancelAnimationFrame(first);
             if (second !== null) cancelAnimationFrame(second);
         };
-    }, [key]);
+        const report = () => {
+            cancel();
+            first = requestAnimationFrame(() => {
+                second = requestAnimationFrame(() => {
+                    const size = content
+                        ? [content.offsetWidth, Math.ceil(content.getBoundingClientRect().height)]
+                        : undefined;
+                    asyncStdoutToPython("/run/vr_panel_log_rendered", size);
+                });
+            });
+        };
+        // 折り返し・文字サイズ・読み仮名が変わったときも、字幕全体の高さを伝える。
+        const observer = content && new ResizeObserver(report);
+        observer?.observe(content, { box: "border-box" });
+        report();
+        return () => {
+            observer?.disconnect();
+            cancel();
+        };
+    }, [key, single_line_saved_height]);
 
     const is_locked = currentOverlayVrPanelLocked.data === true;
     if (form !== "history") {
         const font_size = currentOverlayVrSubtitleSettings.data[form].font_size;
-        return <VrSubtitleWindow form={form} entries={entries} is_locked={is_locked} font_size={font_size} />;
+        return <VrSubtitleWindow form={form} entries={entries} is_locked={is_locked} font_size={font_size}
+            content_ref={form === "single_line" ? single_line_content : undefined} />;
     }
     return (
         <VrWindow Icon={CopyThinSvg} title={t("vr_panel.window_log")} onClose={onClose}
