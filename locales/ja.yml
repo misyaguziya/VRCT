@@ -250,12 +250,12 @@ config_page:
 
         prompt:
             label: "翻訳プロンプト"
-            template: "システムプロンプトのテンプレート"
-            copy: "コピー"
+            template: "システムプロンプト（読み取り専用）"
+            copy: "保存済みテンプレートをコピー"
             copied: "コピー済み"
-            instructions: "追加の翻訳指示"
+            instructions: "翻訳指示を追記"
             example: "例：敬語で訳してください。"
-            instructions_hint: "空欄で保存すると追加の指示が消えます。"
+            instructions_hint: "保存すると、既定のプロンプトの末尾に追記されます。空欄で保存すると追記を削除できます。"
             save_error: "追加の翻訳指示を保存できませんでした。"
 
         offline_model:

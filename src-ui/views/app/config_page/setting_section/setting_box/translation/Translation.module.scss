@@ -9,19 +9,22 @@
 
 .prompt_panel {
     min-width: 0;
-    padding: 1.2rem 2rem;
     border-bottom: 0.1rem solid var(--dark_800_color);
 
     summary {
-        width: fit-content;
+        padding: 1.2rem 2rem;
         font-size: 1.4rem;
         cursor: pointer;
+
+        &:hover { background-color: var(--dark_800_color); }
     }
 
     :focus-visible {
         outline: 0.1rem solid var(--primary_400_color);
         outline-offset: 0.2rem;
     }
+
+    summary:focus-visible { outline-offset: -0.2rem; }
 }
 
 .prompt_content, .prompt_editor {
@@ -30,7 +33,9 @@
     font-size: 1.4rem;
 }
 
-.prompt_content { margin-top: 1.2rem; }
+.prompt_content { padding: 0 2rem 1.2rem; }
+
+.prompt_heading { margin-top: 0.8rem; }
 
 .prompt_heading, .prompt_footer {
     display: flex;
@@ -44,15 +49,14 @@
     min-width: 0;
     margin: 0;
     padding: 0.8rem 1rem;
-    border: 0.1rem solid var(--dark_750_color);
-    border-radius: 0.4rem;
-    background-color: var(--dark_875_color);
     line-height: 1.5;
     user-select: text;
 }
 
 .prompt_template {
     max-height: 18rem;
+    border-inline-start: 0.2rem solid var(--dark_750_color);
+    background-color: var(--dark_925_color);
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -61,6 +65,9 @@
 
 .prompt_input {
     width: 100%;
+    border: 0.1rem solid var(--dark_750_color);
+    border-radius: 0.4rem;
+    background-color: var(--dark_875_color);
     resize: vertical;
     font-family: inherit;
 }

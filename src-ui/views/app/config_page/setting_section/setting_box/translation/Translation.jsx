@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
-import { useStore_SelectedConfigTabId } from "@store";
+import { store, useStore_SelectedConfigTabId } from "@store";
 
 import {
     useTranslation,
@@ -11,6 +11,7 @@ import {
     useSaveButtonLogic,
 } from "@logics_configs";
 import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
+import { openTranslationPromptFromSearchAtom } from "@logics_configs/config_page_setter/_aux/useConfigSearch";
 import {
     PLAMO_LICENSE_URL, isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions,
     offlineSelectedId, resolvePendingLlama,
@@ -99,12 +100,36 @@ const TranslationServices_Container = () => {
     };
     const [selected, setSelected] = useState(() => (services.find(ready) ?? services[0]).id);
     const active = services.find(service => service.id === selected);
-    const isPlamoTranslate = active.id === "Plamo" &&
-        ["plamo-3.0-translate", "plamo-3.0-translate-trial"].includes(translation.currentSelectedPlamoModel.data);
-    const prompt = translation.currentTranslationPromptSettings.data?.[active.promptEngine];
+    const [openPromptFromSearch, setOpenPromptFromSearch] = useAtom(openTranslationPromptFromSearchAtom);
+    const promptPanel = useRef(null);
+    const plamoUsesDedicatedTranslation = ["plamo-3.0-translate", "plamo-3.0-translate-trial"]
+        .includes(translation.currentSelectedPlamoModel.data);
+    const promptFor = service => service.id === "Plamo" && plamoUsesDedicatedTranslation
+        ? null : translation.currentTranslationPromptSettings.data?.[service.promptEngine];
+    const prompt = promptFor(active);
+    const searchService = openPromptFromSearch
+        ? (prompt ? active : services.find(service => ready(service) && promptFor(service)) ?? services.find(promptFor))
+        : null;
     const tr = name => t(`config_page.translation.translation_services.${name}`);
     const label = tr("label");
     const name = id => tr(`services.${id}`);
+
+    useEffect(() => {
+        if (!searchService) return;
+        if (searchService.id !== selected) {
+            setSelected(searchService.id);
+            return;
+        }
+        const panel = promptPanel.current;
+        panel.open = true;
+        const frame = requestAnimationFrame(() => {
+            panel.querySelector("summary").focus({ preventScroll: true });
+            const container = store.setting_box_scroll_container.current;
+            container.scrollTop += panel.getBoundingClientRect().top - container.getBoundingClientRect().top;
+            setOpenPromptFromSearch(false);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [searchService, selected, setOpenPromptFromSearch]);
 
     return (
         <div className={styles.services} data-setting-id="translation_services" data-setting-label={label}>
@@ -119,9 +144,10 @@ const TranslationServices_Container = () => {
             <div className={styles.connection}>
                 <SectionLabelComponent label={t("config_page.translation.translation_services.connection", { service: name(active.id) })} />
                 <active.Panel />
-                {prompt && !isPlamoTranslate && (
+                {prompt && (
                     <TranslationPromptPanel
                         key={active.id}
+                        panelRef={promptPanel}
                         engine={active.promptEngine}
                         settings={prompt}
                         isSaving={translation.currentTranslationPromptSettings.state === "pending"}

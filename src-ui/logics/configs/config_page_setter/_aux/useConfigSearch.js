@@ -1,7 +1,10 @@
 import { useState, useMemo, useCallback } from "react";
+import { atom, useSetAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { useStore_SelectedConfigTabId } from "@store";
 import i18n from "@root/locales/config.js";
+
+export const openTranslationPromptFromSearchAtom = atom(false);
 
 // 対象とする設定タブ一覧
 const VALID_TABS = [
@@ -36,7 +39,6 @@ const PREREQUISITES = {
     ...Object.fromEntries(["transcription_hint_words", "local_transcription_model", "transcription_fallback_engine", "transcription_compute_device"]
         .map(key => [key, { parent_id: "select_transcription_engine", required_label: "config_page.transcription.select_transcription_engine.engines.Whisper" }])),
     // Translation services show one connection panel at a time; land on the cards when the panel is closed.
-    prompt: { parent_id: "translation_services", required_label: "config_page.translation.translation_services.label" },
     ...Object.fromEntries([
         ["deepl_auth_key", "DeepL"],
         ["plamo_auth_key", "PLaMo"], ["select_plamo_model", "PLaMo"],
@@ -75,6 +77,7 @@ const cleanTemplateStr = (str) => {
 export const useConfigSearch = () => {
     const { t, i18n: i18nHook } = useI18n();
     const { currentSelectedConfigTabId, updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    const setOpenTranslationPrompt = useSetAtom(openTranslationPromptFromSearchAtom);
     const [query, setQuery] = useState("");
 
     // config_page 以下のリソースから動的に検索インデックスを生成
@@ -162,6 +165,10 @@ export const useConfigSearch = () => {
             updateSelectedConfigTabId(result.tab);
         }
 
+        const opensTranslationPrompt = result.tab === "translation" && result.setting_id === "prompt";
+        setOpenTranslationPrompt(opensTranslationPrompt);
+        if (opensTranslationPrompt) return;
+
         let attempts = 0;
         const findAndScroll = () => {
             let target =
@@ -188,7 +195,7 @@ export const useConfigSearch = () => {
         };
 
         setTimeout(findAndScroll, 60);
-    }, [clearQuery, currentSelectedConfigTabId.data, updateSelectedConfigTabId]);
+    }, [clearQuery, currentSelectedConfigTabId.data, setOpenTranslationPrompt, updateSelectedConfigTabId]);
 
     return { query, setQuery, results, clearQuery, navigateToSetting };
 };

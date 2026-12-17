@@ -250,12 +250,12 @@ config_page:
 
         prompt:
             label: "翻譯提示詞"
-            template: "系統提示詞範本"
-            copy: "複製"
+            template: "系統提示詞（唯讀）"
+            copy: "複製已儲存的範本"
             copied: "已複製"
             instructions: "附加翻譯指令"
             example: "例如：請使用禮貌的語氣翻譯。"
-            instructions_hint: "清空輸入欄並儲存即可移除附加指令。"
+            instructions_hint: "儲存後，指令會附加到預設提示詞末尾。清空輸入欄並儲存即可移除附加指令。"
             save_error: "無法儲存附加翻譯指令。"
 
         offline_model:

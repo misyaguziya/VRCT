@@ -250,12 +250,12 @@ config_page:
 
         prompt:
             label: "Translation prompt"
-            template: "System prompt template"
-            copy: "Copy"
+            template: "System prompt (read-only)"
+            copy: "Copy saved template"
             copied: "Copied"
-            instructions: "Additional translation instructions"
+            instructions: "Append translation instructions"
             example: "Example: Translate in a polite tone."
-            instructions_hint: "Save an empty field to clear the additional instructions."
+            instructions_hint: "Saved instructions are appended to the default prompt. Save an empty field to clear them."
             save_error: "Could not save the additional translation instructions."
 
         offline_model:

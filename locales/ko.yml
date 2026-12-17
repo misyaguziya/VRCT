@@ -250,12 +250,12 @@ config_page:
 
         prompt:
             label: "번역 프롬프트"
-            template: "시스템 프롬프트 템플릿"
-            copy: "복사"
+            template: "시스템 프롬프트(읽기 전용)"
+            copy: "저장된 템플릿 복사"
             copied: "복사됨"
-            instructions: "추가 번역 지시"
+            instructions: "번역 지시 추가"
             example: "예: 존댓말로 번역해 주세요."
-            instructions_hint: "입력란을 비우고 저장하면 추가 지시가 삭제됩니다."
+            instructions_hint: "저장한 지시는 기본 프롬프트 끝에 추가됩니다. 입력란을 비우고 저장하면 추가 지시가 삭제됩니다."
             save_error: "추가 번역 지시를 저장할 수 없습니다."
 
         offline_model:
