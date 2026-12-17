@@ -5,8 +5,6 @@
 
 common:
     loading: "불러오는 중…"
-    starting: "시작하는 중…"
-    downloading_models: "AI 모델 다운로드 중…"
     download_size: "약 {{size}}"
     check_status: "VRCT 상태 확인"
     seconds: "{{value}}초"

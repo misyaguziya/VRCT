@@ -5,8 +5,6 @@
 
 common:
     loading: "Loading…"
-    starting: "Starting up…"
-    downloading_models: "Downloading AI models…"
     download_size: "about {{size}}"
     check_status: "Check VRCT status"
     seconds: "{{value}} s"

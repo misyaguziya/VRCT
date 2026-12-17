@@ -5,8 +5,6 @@
 
 common:
     loading: "正在加载…"
-    starting: "正在启动…"
-    downloading_models: "正在下载 AI 模型…"
     download_size: "约 {{size}}"
     check_status: "查看 VRCT 状态"
     seconds: "{{value}} 秒"

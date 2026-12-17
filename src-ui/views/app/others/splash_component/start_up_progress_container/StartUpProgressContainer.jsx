@@ -1,15 +1,12 @@
-import { useAppearance } from "@logics_configs";
-import { useI18n } from "@useI18n";
 import clsx from "clsx";
 import styles from "./StartUpProgressContainer.module.scss";
 
 import { useInitProgress } from "@logics_common";
 import chat_white_square from "@images/chato_white_square.png";
 import vrct_explanation from "@images/vrchat_chatbox_trasnlator_transcription.png";
+import vrct_starting_up from "@images/vrct_starting_up.png";
 
 export const StartUpProgressContainer = () => {
-    const { t } = useI18n();
-    const { currentUiLanguage } = useAppearance();
     const { currentInitProgress } = useInitProgress();
 
     const progress = currentInitProgress.data;
@@ -34,8 +31,7 @@ export const StartUpProgressContainer = () => {
                 ))}
             </div>
             <div className={styles.labels_wrapper}>
-                {currentUiLanguage.state === "ok" &&
-                    <p className={styles.starting_label}>{t("common.starting", { lng: currentUiLanguage.data })}</p>}
+                <img src={vrct_starting_up} className={styles.vrct_starting_up_img} alt="Starting up..." />
                 <img src={vrct_explanation} className={styles.vrct_explanation_img}/>
             </div>
         </div>

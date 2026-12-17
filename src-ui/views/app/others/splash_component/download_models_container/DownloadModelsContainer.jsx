@@ -1,6 +1,7 @@
 import { useI18n } from "@useI18n";
 import styles from "./DownloadModelsContainer.module.scss";
 import vrct_logo_for_dark_mode from "@images/vrct_logo_for_dark_mode.png";
+import vrct_now_downloading from "@images/VRCT_now_downloading.png";
 import { offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
 import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
 
@@ -39,7 +40,11 @@ export const DownloadModelsContainer = () => {
             </div>
             <div className={styles.labels_wrapper}>
                 <img src={vrct_logo_for_dark_mode} className={styles.logo_img}/>
-                <p className={styles.download_label}>{t("common.downloading_models")}</p>
+                <img
+                    src={vrct_now_downloading}
+                    className={styles.vrct_now_downloading_img}
+                    alt="Now downloading AI models for initialization..."
+                />
             </div>
         </div>
     );
