@@ -78,7 +78,7 @@ export const useSettingsLogics = (settingsArray, Category) => {
         const buildSet = () => {
             return (value) => {
                 if (pending && base !== "SpeakerSource") pending();
-                asyncStdoutToPython(`/set/data/${s.base_endpoint_name}`, value);
+                return asyncStdoutToPython(`/set/data/${s.base_endpoint_name}`, value);
             };
         };
 

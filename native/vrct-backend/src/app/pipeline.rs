@@ -137,7 +137,9 @@ pub(super) fn translate_one(app: &App, engine: &str, source: &str, target: &str,
         &json!({"engine": engine, "reason": failure_kind(reason)}));
     if !offline {
         let history = app.model.translation_history.lock().unwrap().clone();
-        match app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history) {
+        let settings = app.config.get("TRANSLATION_PROMPT_INSTRUCTIONS");
+        let instructions = settings[engine].as_str().unwrap_or_default();
+        match app.model.translator.read().unwrap().translate(engine, &weight_type, source, target, country, message, &history, instructions) {
             text @ Translation::Text(_) => return text,
             Translation::Failed(reason) => report(&reason),
             Translation::Unsupported => {}
@@ -156,7 +158,7 @@ pub(super) fn translate_one(app: &App, engine: &str, source: &str, target: &str,
     let mut attempts = if offline { 1 } else { 20 };
     loop {
         let translator = app.model.translator.read().unwrap();
-        let result = translator.translate("CTranslate2", &weight_type, source, target, country, message, &[]);
+        let result = translator.translate("CTranslate2", &weight_type, source, target, country, message, &[], "");
         let Translation::Failed(reason) = &result else { return result };
         attempts -= 1;
         if attempts == 0 || translator.ctranslate2.is_none() {

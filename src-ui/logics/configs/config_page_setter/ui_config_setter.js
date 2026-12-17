@@ -269,6 +269,13 @@ export const SETTINGS_ARRAY = [
         logics_template_id: "get_set",
         base_endpoint_name: "selected_translation_compute_device",
     },
+    {
+        Category: "Translation",
+        Base_Name: "TranslationPromptSettings",
+        default_value: {},
+        logics_template_id: "get_set",
+        base_endpoint_name: "translation_prompt_settings",
+    },
     // DeepL
     {
         Category: "Translation",

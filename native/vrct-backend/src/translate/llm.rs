@@ -12,6 +12,17 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+pub(crate) const PLAMO_TRANSLATE_LANGUAGES: &str = "Plamo_Translate";
+
+pub(crate) fn is_plamo_translate(model: &str) -> bool {
+    matches!(model, "plamo-3.0-translate" | "plamo-3.0-translate-trial")
+}
+
+pub(crate) fn select_plamo_model<'a>(models: &'a [String], selected: &str) -> Option<&'a str> {
+    // Keep the user's choice even when the available models have different prices.
+    models.iter().map(String::as_str).find(|model| *model == selected)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
     OpenAi,
@@ -25,6 +36,11 @@ pub enum Engine {
 }
 
 impl Engine {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Plamo, Self::Gemini, Self::OpenAi, Self::Groq, Self::OpenRouter,
+        Self::LmStudio, Self::Ollama, Self::OpenAiCompatible,
+    ];
+
     /// The engine's key in languages.yml / config
     pub fn key(self) -> &'static str {
         match self {
@@ -52,6 +68,12 @@ impl Engine {
         }
     }
 
+    pub(crate) fn read_prompt(self, settings_dir: &Path) -> Result<serde_yaml::Value> {
+        let path = settings_dir.join("prompt").join(self.prompt_file());
+        serde_yaml::from_slice(&std::fs::read(&path).with_context(|| format!("read {}", path.display()))?)
+            .with_context(|| format!("parse {}", path.display()))
+    }
+
     fn default_base_url(self) -> Option<&'static str> {
         match self {
             Engine::Groq => Some("https://api.groq.com/openai/v1"),
@@ -61,6 +83,15 @@ impl Engine {
             Engine::Ollama => Some("http://localhost:11434"),
             Engine::OpenAi | Engine::LmStudio | Engine::Gemini => None,
         }
+    }
+}
+
+pub(crate) fn append_prompt_instructions(prompt: &mut String, instructions: &str) {
+    let instructions = instructions.trim();
+    if !instructions.is_empty() {
+        prompt.truncate(prompt.trim_end().len());
+        prompt.push_str("\n\n");
+        prompt.push_str(instructions);
     }
 }
 
@@ -249,10 +280,7 @@ impl LlmClient {
     /// `XClient(root_path)` / `XClient(base_url=...)`: the prompt YAML and the language names come
     /// from `settings_dir` (translation_settings: prompt/*.yml, languages/languages.yml).
     pub fn new(engine: Engine, http: Http, settings_dir: &Path, base_url: Option<&str>) -> Result<Self> {
-        let prompt: serde_yaml::Value = serde_yaml::from_slice(
-            &std::fs::read(settings_dir.join("prompt").join(engine.prompt_file()))
-                .with_context(|| format!("prompt file {}", engine.prompt_file()))?,
-        )?;
+        let prompt = engine.read_prompt(settings_dir)?;
         let languages: serde_yaml::Value =
             serde_yaml::from_slice(&std::fs::read(settings_dir.join("languages").join("languages.yml"))?)?;
         let supported_languages = languages[engine.key()]["source"]
@@ -338,6 +366,10 @@ impl LlmClient {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    pub(crate) fn uses_plamo_translate(&self) -> bool {
+        self.engine == Engine::Plamo && self.model.as_deref().is_some_and(is_plamo_translate)
     }
 
     // ---- engine-specific ----------------------------------------------------------------------
@@ -479,11 +511,16 @@ impl LlmClient {
         *self.history.lock().unwrap() = items;
     }
 
-    /// The system prompt translate() builds (the template, then the recent history if enabled).
-    pub fn system_prompt(&self, input_lang: &str, output_lang: &str) -> Result<String> {
+    pub(crate) fn prompt_template(&self) -> &str {
+        &self.prompt_template
+    }
+
+    /// Expand the template before appending the literal instructions and any recent history.
+    fn system_prompt(&self, input_lang: &str, output_lang: &str, instructions: &str) -> Result<String> {
         let languages = pyfmt::repr_list(&self.supported_languages);
         let mut prompt = pyfmt::format(&self.prompt_template,
             &[("supported_languages", &languages), ("input_lang", input_lang), ("output_lang", output_lang)])?;
+        append_prompt_instructions(&mut prompt, instructions);
         let cfg = &self.history_cfg;
         if cfg.use_history {
             let history = self.history.lock().unwrap();
@@ -516,30 +553,40 @@ impl LlmClient {
     }
 
     /// translate(text, input_lang, output_lang): the reply, stripped.
-    pub fn translate(&self, text: &str, input_lang: &str, output_lang: &str) -> Result<String> {
-        let system = self.system_prompt(input_lang, output_lang)?;
-        let model = self.model.clone().ok_or_else(|| anyhow!("{}: no model", self.engine.key()))?;
+    pub fn translate(&self, text: &str, input_lang: &str, output_lang: &str, instructions: &str) -> Result<String> {
+        let model = self.model.as_deref().ok_or_else(|| anyhow!("{}: no model", self.engine.key()))?;
         let content = match self.engine {
-            Engine::Ollama => self.ollama_chat(&model, &system, text)?,
-            Engine::Gemini => self.gemini_generate(&model, &system, text)?,
+            Engine::Ollama => self.ollama_chat(model, &self.system_prompt(input_lang, output_lang, instructions)?, text)?,
+            Engine::Gemini => self.gemini_generate(model, &self.system_prompt(input_lang, output_lang, instructions)?, text)?,
             _ => {
                 let key = match self.engine {
                     Engine::LmStudio => "lmstudio".to_string(),
                     _ => self.api_key.clone().context("no API key")?,
                 };
                 let headers = [("accept", "application/json".to_string()), ("authorization", format!("Bearer {key}"))];
-                // langchain-openai sends the system message as "developer" to o-series models (^o\d)
-                let o_series = model.len() >= 2 && model.starts_with('o') && model.as_bytes()[1].is_ascii_digit();
-                let role = if o_series { "developer" } else { "system" };
-                let mut body = json!({
-                    "messages": [{"content": system, "role": role}, {"content": text, "role": "user"}],
-                    "model": model,
-                    "stream": false,
-                });
-                // ChatOpenAI.validate_temperature: o1 models get temperature=1 (a float field)
-                if model.starts_with("o1") {
-                    body["temperature"] = json!(1.0);
-                }
+                let body = if self.uses_plamo_translate() {
+                    json!({
+                        "model": model,
+                        "messages": [{"role": "user", "content": text}],
+                        "chat_template_kwargs": {"source_lang": input_lang, "target_lang": output_lang},
+                        "stream": false,
+                    })
+                } else {
+                    let system = self.system_prompt(input_lang, output_lang, instructions)?;
+                    // langchain-openai sends the system message as "developer" to o-series models (^o\d)
+                    let o_series = model.len() >= 2 && model.starts_with('o') && model.as_bytes()[1].is_ascii_digit();
+                    let role = if o_series { "developer" } else { "system" };
+                    let mut body = json!({
+                        "messages": [{"content": system, "role": role}, {"content": text, "role": "user"}],
+                        "model": model,
+                        "stream": false,
+                    });
+                    // ChatOpenAI.validate_temperature: o1 models get temperature=1 (a float field)
+                    if model.starts_with("o1") {
+                        body["temperature"] = json!(1.0);
+                    }
+                    body
+                };
                 let url = openai::url(self.openai_base(), "chat/completions");
                 let response = openai::send(&self.http, Method::POST, &url, &headers, &|| Some(Body::Json(body.clone())),
                                             openai::DEFAULT_TIMEOUT)?;

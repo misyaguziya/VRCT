@@ -8,11 +8,52 @@ use crate::errors;
 use crate::ipc::{self, Reply};
 use crate::logs;
 use crate::pyjson::py_str;
-use crate::translate::llm::Engine;
+use crate::translate::llm::{append_prompt_instructions, select_plamo_model, Engine};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 type Data = Option<Value>;
+
+pub fn get_translation_prompt_settings(app: &App, _: Data) -> Result<Reply> {
+    let saved = app.config.get("TRANSLATION_PROMPT_INSTRUCTIONS");
+    let translator = app.model.translator.read().unwrap();
+    let mut settings = serde_json::Map::new();
+    for engine in Engine::ALL {
+        let mut prompt = match translator.llm_client(engine) {
+            Some(client) => client.prompt_template().to_owned(),
+            None => {
+                let document = engine.read_prompt(translator.settings_dir());
+                match document {
+                    Ok(document) => {
+                        let Some(template) = document["system_prompt"].as_str() else { continue };
+                        template.to_owned()
+                    }
+                    Err(error) => {
+                        logs::error("read translation prompt", &format!("{error:#}"));
+                        continue;
+                    }
+                }
+            }
+        };
+        let instructions = saved[engine.key()].as_str().unwrap_or_default();
+        append_prompt_instructions(&mut prompt, instructions);
+        settings.insert(engine.key().into(), json!({"prompt": prompt, "instructions": instructions}));
+    }
+    Ok(Reply::ok(settings))
+}
+
+pub fn set_translation_prompt_settings(app: &App, data: Data) -> Result<Reply> {
+    let data = data.unwrap_or_default();
+    let (Some(engine), Some(instructions)) = (data["engine"].as_str(), data["instructions"].as_str()) else {
+        return Ok(errors::error("GENERAL_EXCEPTION", Value::Null));
+    };
+    if !Engine::ALL.iter().any(|candidate| candidate.key() == engine) {
+        return Ok(errors::error("GENERAL_EXCEPTION", Value::Null));
+    }
+    app.config.put_item("TRANSLATION_PROMPT_INSTRUCTIONS", engine, json!(instructions.trim()));
+    app.config.request_save(false);
+    get_translation_prompt_settings(app, None)
+}
 
 /// An engine of the key + model list registry (translation_providers.py's TranslationEngineSpec)
 struct KeySpec {
@@ -88,13 +129,23 @@ fn status(app: &App, key: &str, available: bool) {
     app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", key, json!(available));
 }
 
-/// The model list in the settings; the selected model kept if in it, else the first (an empty
-/// list fails: IndexError)
+fn refresh_registry_engine(app: &App, engine: Engine) -> Result<()> {
+    update_translation_engine_and_engine_list(app)?;
+    if engine == Engine::Plamo {
+        app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
+    }
+    Ok(())
+}
+
+/// Save the model list and keep a valid selection, or choose the provider's default.
 fn take_models(app: &App, x: &str, models: Vec<String>) -> Result<()> {
     app.config.set(&list_name(x), json!(models))?;
     push_list(app, x)?;
     let selected = app.config.get(&selected_name(x));
-    if !models.iter().any(|m| json!(m) == selected) {
+    if x == PLAMO.list {
+        let model = select_plamo_model(&models, selected.as_str().unwrap_or_default());
+        app.config.set(&selected_name(x), json!(model))?;
+    } else if !models.iter().any(|m| json!(m) == selected) {
         let first = models.first().ok_or_else(|| anyhow!("IndexError: list index out of range"))?;
         app.config.set(&selected_name(x), json!(first))?;
     }
@@ -104,6 +155,9 @@ fn take_models(app: &App, x: &str, models: Vec<String>) -> Result<()> {
 /// The selected model on the engine's client (setXModel)
 fn use_selected_model(app: &App, engine: Engine, x: &str) -> Result<bool> {
     let model = app.config.get_str(&selected_name(x));
+    if engine == Engine::Plamo && model.is_empty() {
+        return Ok(false);
+    }
     app.model.translator.write().unwrap().set_model(engine, &model)
 }
 
@@ -127,12 +181,12 @@ fn set_registry_auth_key(app: &App, spec: &KeySpec, data: Data) -> Result<Reply>
             return Ok(errors::error(spec.error_auth_failed, Value::Null));
         }
         set_auth_key(app, key, json!(data))?;
-        status(app, key, true);
         let models = app.model.translator.write().unwrap().get_model_list(spec.engine)?;
         take_models(app, spec.list, models)?;
-        use_selected_model(app, spec.engine, spec.selected)?;
+        let selected = use_selected_model(app, spec.engine, spec.selected)?;
+        status(app, key, spec.engine != Engine::Plamo || selected);
         push_selected(app, spec.selected)?;
-        update_translation_engine_and_engine_list(app)?;
+        refresh_registry_engine(app, spec.engine)?;
         Ok(Reply::ok(auth_key(app, key)))
     };
     // the SDK's errors may hold the key: logged only, the UI gets the failure
@@ -148,13 +202,16 @@ fn set_registry_auth_key(app: &App, spec: &KeySpec, data: Data) -> Result<Reply>
 
 fn del_registry_auth_key(app: &App, spec: &KeySpec) -> Result<Reply> {
     let key = spec.engine.key();
+    if spec.engine == Engine::Plamo {
+        app.model.translator.write().unwrap().put_client(spec.engine, None);
+    }
     set_auth_key(app, key, Value::Null)?;
     app.config.set(&list_name(spec.list), json!([]))?;
     app.config.set(&selected_name(spec.selected), Value::Null)?;
     push_list(app, spec.list)?;
     push_selected(app, spec.selected)?;
     status(app, key, false);
-    update_translation_engine_and_engine_list(app)?;
+    refresh_registry_engine(app, spec.engine)?;
     Ok(Reply::ok(auth_key(app, key)))
 }
 
@@ -169,6 +226,10 @@ fn set_engine_model(app: &App, engine: Engine, x: &str, error_model_invalid: &st
         }
         app.config.set(&selected_name(x), json!(data))?;
         use_selected_model(app, engine, x)?;
+        if engine == Engine::Plamo {
+            status(app, engine.key(), true);
+            refresh_registry_engine(app, engine)?;
+        }
         current(app, &selected_name(x))
     };
     Ok(attempt().unwrap_or_else(|e| {
@@ -459,4 +520,40 @@ pub fn set_open_ai_compatible_model(app: &App, data: Data) -> Result<Reply> {
         logs::error("set OpenAI compatible model", &format!("{e:#}"));
         exception(&e, app.config.get(&selected))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_instructions_are_saved_per_service_and_can_be_cleared() {
+        let app = super::super::test_app(9);
+        let property = "TRANSLATION_PROMPT_INSTRUCTIONS";
+        let defaults = get_translation_prompt_settings(&app, None).unwrap().result;
+        assert_eq!(defaults.as_object().unwrap().len(), Engine::ALL.len());
+        let default_prompt = defaults["OpenAI_API"]["prompt"].as_str().unwrap();
+        assert!(default_prompt.contains("{output_lang}"));
+
+        let instructions = "Preserve {VRChat} world names.";
+        let saved = set_translation_prompt_settings(&app, Some(json!({
+            "engine": "OpenAI_API", "instructions": format!("  {instructions}\n"),
+        }))).unwrap();
+        assert_eq!(saved.status, 200);
+        assert_eq!(saved.result["OpenAI_API"]["instructions"], instructions);
+        assert_eq!(saved.result["OpenAI_API"]["prompt"], format!("{}\n\n{instructions}", default_prompt.trim_end()));
+        assert_eq!(saved.result["Plamo_API"], defaults["Plamo_API"]);
+        assert_eq!(set_translation_prompt_settings(&app, Some(json!({
+            "engine": "DeepL_API", "instructions": instructions,
+        }))).unwrap().status, 400);
+
+        app.config.save_to_file().unwrap();
+        app.config.put(property, json!({}));
+        app.config.load();
+        assert_eq!(get_translation_prompt_settings(&app, None).unwrap().result, saved.result);
+        let cleared = set_translation_prompt_settings(&app, Some(json!({
+            "engine": "OpenAI_API", "instructions": " \n",
+        }))).unwrap();
+        assert_eq!(cleared.result, defaults);
+    }
 }

@@ -165,6 +165,9 @@ impl Translator {
                 let (section, key) = crate::weights::offline_language_table(weight_type);
                 &self.languages[section][key]
             }
+            "Plamo_API" if self.llm_client(Engine::Plamo).is_some_and(LlmClient::uses_plamo_translate) => {
+                &self.languages[llm::PLAMO_TRANSLATE_LANGUAGES]
+            }
             _ => &self.languages[translator],
         };
         let code = |side: &str, name: &str| table[side][name].as_str().map(String::from);
@@ -177,10 +180,10 @@ impl Translator {
     }
 
     /// translate(translator_name, weight_type, source, target, target_country, message,
-    /// context_history)
+    /// context_history, instructions)
     #[allow(clippy::too_many_arguments)]
     pub fn translate(&self, translator: &str, weight_type: &str, source_language: &str, target_language: &str,
-                     target_country: &str, message: &str, context_history: &[HistoryItem]) -> Translation {
+                     target_country: &str, message: &str, context_history: &[HistoryItem], instructions: &str) -> Translation {
         if source_language == target_language {
             return Translation::Text(message.to_string());
         }
@@ -208,7 +211,7 @@ impl Translator {
                     if !context_history.is_empty() {
                         client.set_context_history(context_history.to_vec());
                     }
-                    client.translate(message, &source, &target)
+                    client.translate(message, &source, &target, instructions)
                 }
             },
         };

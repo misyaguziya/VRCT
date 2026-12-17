@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
-import { useStore_SelectedConfigTabId } from "@store";
+import { store, useStore_SelectedConfigTabId } from "@store";
 
 import {
     useTranslation,
@@ -11,11 +11,13 @@ import {
     useSaveButtonLogic,
 } from "@logics_configs";
 import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
+import { openTranslationPromptFromSearchAtom } from "@logics_configs/config_page_setter/_aux/useConfigSearch";
 import {
     PLAMO_LICENSE_URL, isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions,
     offlineSelectedId, resolvePendingLlama,
 } from "@logics_configs/config_page_setter/offlineTranslation";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
+import { TranslationPromptPanel } from "./TranslationPromptPanel";
 
 import styles from "./Translation.module.scss";
 
@@ -71,16 +73,16 @@ const AITranslation_Container = () => {
 // One card per service; only the selected service's connection settings are shown, like the transcription API engines.
 const services = [
     { id: "DeepL", tag: "api", key: "DeepL", Panel: () => <DeepLAuthKey_Box /> },
-    { id: "Plamo", tag: "api", key: "Plamo", Panel: () => <><PlamoAuthKey_Box /><PlamoModelContainer /></> },
-    { id: "Gemini", tag: "api", key: "Gemini", Panel: () => <><GeminiAuthKey_Box /><GeminiModelContainer /></> },
-    { id: "OpenAI", tag: "api", key: "OpenAI", Panel: () => <><OpenAIAuthKey_Box /><OpenAIModelContainer /></> },
-    { id: "Groq", tag: "api", key: "Groq", Panel: () => <><GroqAuthKey_Box /><GroqModelContainer /></> },
-    { id: "OpenRouter", tag: "api", key: "OpenRouter", Panel: () => <><OpenRouterAuthKey_Box /><OpenRouterModelContainer /></> },
-    { id: "LMStudio", tag: "local", connection: "LMStudio",
+    { id: "Plamo", tag: "api", key: "Plamo", promptEngine: "Plamo_API", Panel: () => <><PlamoAuthKey_Box /><PlamoModelContainer /></> },
+    { id: "Gemini", tag: "api", key: "Gemini", promptEngine: "Gemini_API", Panel: () => <><GeminiAuthKey_Box /><GeminiModelContainer /></> },
+    { id: "OpenAI", tag: "api", key: "OpenAI", promptEngine: "OpenAI_API", Panel: () => <><OpenAIAuthKey_Box /><OpenAIModelContainer /></> },
+    { id: "Groq", tag: "api", key: "Groq", promptEngine: "Groq_API", Panel: () => <><GroqAuthKey_Box /><GroqModelContainer /></> },
+    { id: "OpenRouter", tag: "api", key: "OpenRouter", promptEngine: "OpenRouter_API", Panel: () => <><OpenRouterAuthKey_Box /><OpenRouterModelContainer /></> },
+    { id: "LMStudio", tag: "local", connection: "LMStudio", promptEngine: "LMStudio",
         Panel: () => <><LMStudioConnectionCheck_Box /><LMStudioURL_Box /><LMStudioModelContainer /></> },
-    { id: "Ollama", tag: "local", connection: "Ollama", Panel: () => <><OllamaConnectionCheck_Box /><OllamaModelContainer /></> },
+    { id: "Ollama", tag: "local", connection: "Ollama", promptEngine: "Ollama", Panel: () => <><OllamaConnectionCheck_Box /><OllamaModelContainer /></> },
     // No tag: the endpoint may be this PC or a remote server.
-    { id: "OpenAICompatible", key: "OpenAICompatible",
+    { id: "OpenAICompatible", key: "OpenAICompatible", promptEngine: "OpenAI_Compatible",
         Panel: () => <><OpenAICompatibleURL_Box /><OpenAICompatibleAuthKey_Box /><OpenAICompatibleModelContainer /></> },
 ];
 
@@ -91,11 +93,43 @@ const TranslationServices_Container = () => {
     const ready = service => service.key
         ? Boolean(translation[`current${service.key}AuthKey`].data)
         : Boolean(llm[`currentIs${service.connection}Connected`].data);
+    const serviceStatus = service => {
+        if (!ready(service)) return service.key ? "needs_key" : "needs_connection";
+        if (service.id === "Plamo" && !translation.currentSelectedPlamoModel.data) return "needs_model";
+        return service.key ? "ready" : "connected";
+    };
     const [selected, setSelected] = useState(() => (services.find(ready) ?? services[0]).id);
     const active = services.find(service => service.id === selected);
+    const [openPromptFromSearch, setOpenPromptFromSearch] = useAtom(openTranslationPromptFromSearchAtom);
+    const promptPanel = useRef(null);
+    const plamoUsesDedicatedTranslation = ["plamo-3.0-translate", "plamo-3.0-translate-trial"]
+        .includes(translation.currentSelectedPlamoModel.data);
+    const promptFor = service => service.id === "Plamo" && plamoUsesDedicatedTranslation
+        ? null : translation.currentTranslationPromptSettings.data?.[service.promptEngine];
+    const prompt = promptFor(active);
+    const searchService = openPromptFromSearch
+        ? (prompt ? active : services.find(service => ready(service) && promptFor(service)) ?? services.find(promptFor))
+        : null;
     const tr = name => t(`config_page.translation.translation_services.${name}`);
     const label = tr("label");
     const name = id => tr(`services.${id}`);
+
+    useEffect(() => {
+        if (!searchService) return;
+        if (searchService.id !== selected) {
+            setSelected(searchService.id);
+            return;
+        }
+        const panel = promptPanel.current;
+        panel.open = true;
+        const frame = requestAnimationFrame(() => {
+            panel.querySelector("summary").focus({ preventScroll: true });
+            const container = store.setting_box_scroll_container.current;
+            container.scrollTop += panel.getBoundingClientRect().top - container.getBoundingClientRect().top;
+            setOpenPromptFromSearch(false);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [searchService, selected, setOpenPromptFromSearch]);
 
     return (
         <div className={styles.services} data-setting-id="translation_services" data-setting-label={label}>
@@ -105,11 +139,22 @@ const TranslationServices_Container = () => {
                 checked_variable={{ data: selected, state: "ok" }} selectFunction={setSelected}
                 options={services.map(service => ({
                     id: service.id, label: t("config_page.translation.translation_services.open_settings", { service: name(service.id) }), tag: service.tag && tr(`tags.${service.tag}`),
-                    desc: tr(`status.${ready(service) ? (service.key ? "ready" : "connected") : (service.key ? "needs_key" : "needs_connection")}`),
+                    desc: tr(`status.${serviceStatus(service)}`),
                 }))} />
             <div className={styles.connection}>
                 <SectionLabelComponent label={t("config_page.translation.translation_services.connection", { service: name(active.id) })} />
                 <active.Panel />
+                {prompt && (
+                    <TranslationPromptPanel
+                        key={active.id}
+                        panelRef={promptPanel}
+                        engine={active.promptEngine}
+                        settings={prompt}
+                        isSaving={translation.currentTranslationPromptSettings.state === "pending"}
+                        save={translation.setTranslationPromptSettings}
+                        restoreAfterSendError={() => translation.updateTranslationPromptSettings(previous => previous.data, { set_state: "error" })}
+                    />
+                )}
             </div>
         </div>
     );
@@ -279,7 +324,6 @@ const PlamoAuthKey_Box = () => {
         <>
             <AuthKeyContainer
                 label={t("config_page.translation.plamo_auth_key.label")}
-                // desc="Plamo Auth Desc"
                 webpage_url={plamo_auth_key_url}
                 variable={variable}
                 state={currentPlamoAuthKey.state}
@@ -302,21 +346,18 @@ const PlamoModelContainer = () => {
     } = useTranslation();
 
 
-    const selectFunction = (selected_data) => {
-        setSelectedPlamoModel(selected_data.selected_id);
-    };
-
-
-    let selected_label = (!currentPlamoAuthKey.data && !currentSelectedPlamoModel.data) ? t("config_page.common.correct_auth_key_required") : currentSelectedPlamoModel.data;
+    const label = t("config_page.translation.select_plamo_model.label");
+    const selected = currentSelectedPlamoModel.data;
 
 
     return (
         <DropdownMenuContainer
             dropdown_id="select_plamo_model"
-            label={t("config_page.translation.select_plamo_model.label")}
-            selected_id={selected_label}
+            label={label}
+            selected_id={selected}
+            placeholder={selected || (currentPlamoAuthKey.data ? label : t("config_page.common.correct_auth_key_required"))}
             list={currentSelectablePlamoModelList.data}
-            selectFunction={selectFunction}
+            selectFunction={({ selected_id }) => setSelectedPlamoModel(selected_id)}
             state={currentSelectedPlamoModel.state}
             is_disabled={!currentPlamoAuthKey.data}
         />

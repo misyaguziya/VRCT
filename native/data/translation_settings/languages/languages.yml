@@ -993,3 +993,5 @@ LlamaCpp:
       Vietnamese: "vi"
     target: *plamo_languages
   plamo-3-translate-2b: *plamo_translation_table
+
+Plamo_Translate: *plamo_translation_table

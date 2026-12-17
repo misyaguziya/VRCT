@@ -6,3 +6,86 @@
 .services, .connection { display: grid; gap: 1.2rem; }
 .connection { margin-top: 1.2rem; }
 .desc { color: var(--dark_500_color); font-size: 1.2rem; line-height: 1.6; }
+
+.prompt_panel {
+    min-width: 0;
+    border-bottom: 0.1rem solid var(--dark_800_color);
+
+    summary {
+        padding: 1.2rem 2rem;
+        font-size: 1.4rem;
+        cursor: pointer;
+
+        &:hover { background-color: var(--dark_800_color); }
+    }
+
+    :focus-visible {
+        outline: 0.1rem solid var(--primary_400_color);
+        outline-offset: 0.2rem;
+    }
+
+    summary:focus-visible { outline-offset: -0.2rem; }
+}
+
+.prompt_content, .prompt_editor {
+    display: grid;
+    gap: 0.8rem;
+    font-size: 1.4rem;
+}
+
+.prompt_content { padding: 0 2rem 1.2rem; }
+
+.prompt_heading { margin-top: 0.8rem; }
+
+.prompt_heading, .prompt_footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.8rem 1.2rem;
+}
+
+.prompt_template, .prompt_input {
+    min-width: 0;
+    margin: 0;
+    padding: 0.8rem 1rem;
+    line-height: 1.5;
+    user-select: text;
+}
+
+.prompt_template {
+    max-height: 18rem;
+    border-inline-start: 0.2rem solid var(--dark_750_color);
+    background-color: var(--dark_925_color);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 1.2rem/1.5 monospace;
+}
+
+.prompt_input {
+    width: 100%;
+    border: 0.1rem solid var(--dark_750_color);
+    border-radius: 0.4rem;
+    background-color: var(--dark_875_color);
+    resize: vertical;
+    font-family: inherit;
+}
+
+.prompt_copy, .prompt_save {
+    padding: 0.6rem 1rem;
+    border-radius: 0.4rem;
+    font-size: 1.3rem;
+}
+
+.prompt_copy {
+    background-color: var(--dark_800_color);
+    &:hover { background-color: var(--dark_750_color); }
+}
+
+.prompt_save {
+    margin-inline-start: auto;
+    background-color: var(--primary_600_color);
+    &:hover:enabled { background-color: var(--primary_500_color); }
+    &:disabled { opacity: 0.6; cursor: default; }
+}

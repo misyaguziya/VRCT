@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "已設定"
                 needs_key: "需要金鑰"
+                needs_model: "未選擇模型"
                 needs_connection: "未連線"
                 connected: "已連線"
             services:
@@ -246,6 +247,16 @@ config_page:
                 LMStudio: "LM Studio"
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 相容"
+
+        prompt:
+            label: "翻譯提示詞"
+            template: "系統提示詞（唯讀）"
+            copy: "複製已儲存的範本"
+            copied: "已複製"
+            instructions: "附加翻譯指令"
+            example: "例如：請使用禮貌的語氣翻譯。"
+            instructions_hint: "儲存後，指令會附加到預設提示詞末尾。清空輸入欄並儲存即可移除附加指令。"
+            save_error: "無法儲存附加翻譯指令。"
 
         offline_model:
             label: "本機 AI 翻譯模型"
@@ -281,9 +292,9 @@ config_page:
             desc: "請在主畫面將翻譯引擎切換為 DeepL。不支援部分語言。"
 
         plamo_auth_key:
-            label:
+            label: "PLaMo API 金鑰"
         select_plamo_model:
-            label:
+            label: "選擇 PLaMo 模型"
 
         gemini_auth_key:
             label:

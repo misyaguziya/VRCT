@@ -1,7 +1,10 @@
 import { useState, useMemo, useCallback } from "react";
+import { atom, useSetAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { useStore_SelectedConfigTabId } from "@store";
 import i18n from "@root/locales/config.js";
+
+export const openTranslationPromptFromSearchAtom = atom(false);
 
 // 対象とする設定タブ一覧
 const VALID_TABS = [
@@ -74,6 +77,7 @@ const cleanTemplateStr = (str) => {
 export const useConfigSearch = () => {
     const { t, i18n: i18nHook } = useI18n();
     const { currentSelectedConfigTabId, updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    const setOpenTranslationPrompt = useSetAtom(openTranslationPromptFromSearchAtom);
     const [query, setQuery] = useState("");
 
     // config_page 以下のリソースから動的に検索インデックスを生成
@@ -161,6 +165,10 @@ export const useConfigSearch = () => {
             updateSelectedConfigTabId(result.tab);
         }
 
+        const opensTranslationPrompt = result.tab === "translation" && result.setting_id === "prompt";
+        setOpenTranslationPrompt(opensTranslationPrompt);
+        if (opensTranslationPrompt) return;
+
         let attempts = 0;
         const findAndScroll = () => {
             let target =
@@ -187,7 +195,7 @@ export const useConfigSearch = () => {
         };
 
         setTimeout(findAndScroll, 60);
-    }, [clearQuery, currentSelectedConfigTabId.data, updateSelectedConfigTabId]);
+    }, [clearQuery, currentSelectedConfigTabId.data, setOpenTranslationPrompt, updateSelectedConfigTabId]);
 
     return { query, setQuery, results, clearQuery, navigateToSetting };
 };

@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "Ready"
                 needs_key: "Key required"
+                needs_model: "Model required"
                 needs_connection: "Not connected"
                 connected: "Connected"
             services:
@@ -246,6 +247,16 @@ config_page:
                 LMStudio: "LM Studio"
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI Compatible"
+
+        prompt:
+            label: "Translation prompt"
+            template: "System prompt (read-only)"
+            copy: "Copy saved template"
+            copied: "Copied"
+            instructions: "Append translation instructions"
+            example: "Example: Translate in a polite tone."
+            instructions_hint: "Saved instructions are appended to the default prompt. Save an empty field to clear them."
+            save_error: "Could not save the additional translation instructions."
 
         offline_model:
             label: "Local AI translation model"
@@ -281,9 +292,9 @@ config_page:
             desc: "On the main screen, select DeepL as the translation engine. Some languages are unsupported."
 
         plamo_auth_key:
-            label: "Plamo API Key"
+            label: "PLaMo API Key"
         select_plamo_model:
-            label: "Select Plamo Model"
+            label: "Select PLaMo Model"
 
         gemini_auth_key:
             label: "Gemini API Key"

@@ -69,6 +69,7 @@ export const _useBackendErrorHandling = () => {
         updateSelectedOpenAICompatibleModel,
 
         updateSelectedOllamaModel,
+        updateTranslationPromptSettings,
     } = useTranslation();
 
     const { updateEnableVrcMicMuteSync } = useOthers();
@@ -96,6 +97,11 @@ export const _useBackendErrorHandling = () => {
     } = useLLMConnection();
 
     const errorHandling_Backend = ({error_code, message, data, endpoint, result}) => {
+        if (endpoint === "/set/data/translation_prompt_settings") {
+            updateTranslationPromptSettings(previous => previous.data, { set_state: "error" });
+            showNotification_Error(t("config_page.translation.prompt.save_error"));
+            return;
+        }
         const connection = speechConnectionEndpoints.get(endpoint);
         const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
         if (connection || provider) {

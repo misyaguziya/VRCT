@@ -61,7 +61,10 @@ Function ${prefix}MatchNsisRegistration
     StrCpy $1 0x201
     StrCpy $2 0x20002
   !endif
-  System::Call 'advapi32::RegGetValueW(p r0, w "${MANUPRODUCTKEY}", p 0, i r2, p 0, w .r5, *i ${REG_STRING_BYTES}) i.r6'
+  ; Pass registry paths as data so System::Call does not parse the apostrophe
+  ; in the manufacturer name as part of its call syntax.
+  StrCpy $R5 "${MANUPRODUCTKEY}"
+  System::Call 'advapi32::RegGetValueW(p r0, w R5, p 0, i r2, p 0, w .r5, *i ${REG_STRING_BYTES}) i.r6'
   StrCmp $6 0 product_read
   StrCmp $6 2 0 inspected
     StrCpy $5 ""
@@ -69,13 +72,14 @@ Function ${prefix}MatchNsisRegistration
   ; The journal is the first write of a claim, before either shared key
   ; identifies the new owner. A lone legacy default does not reserve it.
   ; An access/type error must not be mistaken for an absent journal.
-  System::Call 'advapi32::RegGetValueW(p r0, w "${MANUPRODUCTKEY}", w "PendingRegistration", i r2, p 0, w .R1, *i ${REG_STRING_BYTES}) i.R2'
+  System::Call 'advapi32::RegGetValueW(p r0, w R5, w "PendingRegistration", i r2, p 0, w .R1, *i ${REG_STRING_BYTES}) i.R2'
   ${IfThen} $R2 == 0 ${|} StrCpy $RegistrationPending 1 ${|}
   ${If} $R2 != 0
   ${AndIf} $R2 != 2
     Goto inspected
   ${EndIf}
-  System::Call 'advapi32::RegOpenKeyExW(p r0, w "${UNINSTKEY}", i 0, i r1, *p .r3) i.r6'
+  StrCpy $R5 "${UNINSTKEY}"
+  System::Call 'advapi32::RegOpenKeyExW(p r0, w R5, i 0, i r1, *p .r3) i.r6'
   ${If} $6 == 2
     ${If} $R2 == 2
       StrCpy $RegistrationState "empty"

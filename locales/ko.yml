@@ -234,6 +234,7 @@ config_page:
             status:
                 ready: "설정됨"
                 needs_key: "키 필요"
+                needs_model: "모델 선택 필요"
                 needs_connection: "연결 안 됨"
                 connected: "연결됨"
             services:
@@ -246,6 +247,16 @@ config_page:
                 LMStudio: "LM Studio"
                 Ollama: "Ollama"
                 OpenAICompatible: "OpenAI 호환"
+
+        prompt:
+            label: "번역 프롬프트"
+            template: "시스템 프롬프트(읽기 전용)"
+            copy: "저장된 템플릿 복사"
+            copied: "복사됨"
+            instructions: "번역 지시 추가"
+            example: "예: 존댓말로 번역해 주세요."
+            instructions_hint: "저장한 지시는 기본 프롬프트 끝에 추가됩니다. 입력란을 비우고 저장하면 추가 지시가 삭제됩니다."
+            save_error: "추가 번역 지시를 저장할 수 없습니다."
 
         offline_model:
             label: "로컬 AI 번역 모델"
@@ -281,9 +292,9 @@ config_page:
             desc: "메인 화면에서 번역 엔진을 DeepL로 변경하세요. 일부 언어는 지원되지 않습니다."
 
         plamo_auth_key:
-            label: "Plamo API 키"
+            label: "PLaMo API 키"
         select_plamo_model:
-            label: "Plamo 모델 선택"
+            label: "PLaMo 모델 선택"
 
         gemini_auth_key:
             label: "Gemini API 키"
