@@ -48,7 +48,8 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     });
     const hive = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
     const reg = path.join(dir, "registry.ini");
-    const base = "Software\\PF-VRCT-60-Tests-" + randomUUID();
+    // The release registry key contains an apostrophe in the manufacturer name.
+    const base = "Software\\VRCT's Maintenance Tests-" + randomUUID();
     const product = base + "\\product";
     const uninstall = base + "\\uninstall";
     function registry(args) {
