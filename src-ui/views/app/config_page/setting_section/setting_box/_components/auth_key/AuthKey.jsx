@@ -38,7 +38,7 @@ export const AuthKey = (props) => {
     return (
         <div className={styles.container}>
             <div className={styles.entry_section_wrapper}>
-                <_Entry ref={entryRef} width="24rem" onChange={onChangeEntryAuthKey} onEnterPressed={handleEnterPressed} ui_variable={props.variable} is_disabled={is_disabled}/>
+                <_Entry ref={entryRef} aria-label={props.label} type={props.type} width={props.width || "24rem"} onChange={onChangeEntryAuthKey} onEnterPressed={handleEnterPressed} ui_variable={props.variable} is_disabled={is_disabled}/>
                 <_SaveButton onClick={saveAuthKey} is_disabled={is_disabled} />
                 {is_editable
                 ? null

@@ -1,0 +1,581 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "tiny",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-tiny",
+      "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+      "files": [
+        {"path": "config.json", "size": 2249, "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8"},
+        {"path": "model.bin", "size": 75538270, "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "base",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-base",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "files": [
+        {"path": "config.json", "size": 2309, "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"},
+        {"path": "model.bin", "size": 145217532, "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "small",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "files": [
+        {"path": "config.json", "size": 2370, "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"},
+        {"path": "model.bin", "size": 483546902, "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "medium",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-medium",
+      "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+      "files": [
+        {"path": "config.json", "size": 2257, "sha256": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807"},
+        {"path": "model.bin", "size": 1527906378, "sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "large-v1",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-large-v1",
+      "revision": "b07c8d4be0be90092aa01a29c975077acb8d15c9",
+      "files": [
+        {"path": "config.json", "size": 2352, "sha256": "98eb866f6d98c38224aa2f13fc9854f75fa01280714e945f7e803aa8b16e2b4b"},
+        {"path": "model.bin", "size": 3086912962, "sha256": "a3cce8081a5414206ab09a80aa410ebf9965feef52adafeead13f4a83398b1d1"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "large-v2",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-large-v2",
+      "revision": "f0fe81560cb8b68660e564f55dd99207059c092e",
+      "files": [
+        {"path": "config.json", "size": 2796, "sha256": "d86b7a7664a12559d644aa210a32ce9a7e03913e794b7ea4fb7182de69e273a7"},
+        {"path": "model.bin", "size": 3086912962, "sha256": "bf2a9746382e1aa7ffff6b3a0d137ed9edbd9670c3b87e5d35f5e85e70d0333a"},
+        {"path": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
+        {"path": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+      ]
+    },
+    {
+      "id": "large-v3",
+      "family": "whisper",
+      "high_accuracy": true,
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Systran/faster-whisper-large-v3",
+      "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+      "files": [
+        {"path": "config.json", "size": 2394, "sha256": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"},
+        {"path": "model.bin", "size": 3087284237, "sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"},
+        {"path": "preprocessor_config.json", "size": 340, "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"},
+        {"path": "tokenizer.json", "size": 2480617, "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"},
+        {"path": "vocabulary.json", "size": 1068114, "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"}
+      ]
+    },
+    {
+      "id": "large-v3-turbo-int8",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2",
+      "revision": "846f74797293e5f605d509a6ab5395a1f2f2874e",
+      "files": [
+        {"path": "config.json", "size": 2487, "sha256": "27ec8ecb8ba05f3ac81522a7a035bd5ab19a5b567640bf68ccec90ded4fc1726"},
+        {"path": "model.bin", "size": 814054531, "sha256": "7482f978f9493b93b3d0bf68a148a1a62ca02547e8ee981358ff8ef2de8a9418"},
+        {"path": "preprocessor_config.json", "size": 340, "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"},
+        {"path": "tokenizer.json", "size": 2710337, "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"},
+        {"path": "vocabulary.json", "size": 1119981, "sha256": "697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9"}
+      ]
+    },
+    {
+      "id": "large-v3-turbo",
+      "family": "whisper",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "OpenAI",
+      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
+      "repo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+      "revision": "4df90f75321148c3a29a9e2351b7ddf8f5b115a8",
+      "files": [
+        {"path": "config.json", "size": 2263, "sha256": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e"},
+        {"path": "model.bin", "size": 1617884929, "sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"},
+        {"path": "preprocessor_config.json", "size": 340, "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"},
+        {"path": "tokenizer.json", "size": 2710337, "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"},
+        {"path": "vocabulary.json", "size": 1068114, "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"}
+      ]
+    },
+    {
+      "id": "m2m100_418M-ct2-int8",
+      "family": "m2m100",
+      "languages": "m2m100_418M-ct2-int8",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "Facebook AI",
+      "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+      "repo": "jncraton/m2m100_418M-ct2-int8",
+      "revision": "7c1b2620a4e58dacecbd8bf89cfd6da7eb9eb7b0",
+      "files": [
+        {"path": "config.json", "size": 189, "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"},
+        {"path": "generation_config.json", "size": 233, "sha256": "aed76366507333ddbb8bd49960f23c82fe6446b3319a46a54befdb45324ccf61"},
+        {"path": "model.bin", "size": 490667713, "sha256": "d6703dd9f920ff896e45c3d97b490761bed5944937b90bbe6a7245f5652542d4"},
+        {"path": "sentencepiece.bpe.model", "size": 2423393, "sha256": "d8f7c76ed2a5e0822be39f0a4f95a55eb19c78f4593ce609e2edbc2aea4d380a"},
+        {"path": "shared_vocabulary.json", "size": 2796509, "sha256": "7eb5d0ff184c6095c7c10f9911c0aea492250abd12854f9c3d787c64b1c6397e"},
+        {"path": "special_tokens_map.json", "size": 1140, "sha256": "c1a4f86c3874d279ae1b2a05162858db5dd6c61665d84223ed886cbcff08fda6"},
+        {"path": "tokenizer_config.json", "size": 272, "sha256": "ae54f15f0649bb05041cdadad8485ba1faf40bc33e6b4c2a74ae2d1ae5710fa2"},
+        {"path": "vocab.json", "size": 3708092, "sha256": "b6e77e474aeea8f441363aca7614317c06381f3eacfe10fb9856d5081d1074cc"}
+      ],
+      "tokenizer": {
+        "repo": "facebook/m2m100_418M",
+        "revision": "55c2e61bbf05dfb8d7abccdc3fae6fc8512fd636",
+        "files": [
+          {"path": "sentencepiece.bpe.model", "size": 2423393, "sha256": "d8f7c76ed2a5e0822be39f0a4f95a55eb19c78f4593ce609e2edbc2aea4d380a"},
+          {"path": "vocab.json", "size": 3708092, "sha256": "b6e77e474aeea8f441363aca7614317c06381f3eacfe10fb9856d5081d1074cc"}
+        ]
+      }
+    },
+    {
+      "id": "m2m100_1.2B-ct2-int8",
+      "family": "m2m100",
+      "languages": "m2m100_1.2B-ct2-int8",
+      "license": "MIT",
+      "commercial_use": "allowed",
+      "author": "Facebook AI",
+      "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
+      "repo": "jncraton/m2m100_1.2B-ct2-int8",
+      "revision": "e50078df6be13a88592b70ea42f4d74c2082e448",
+      "files": [
+        {"path": "config.json", "size": 189, "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"},
+        {"path": "generation_config.json", "size": 233, "sha256": "aed76366507333ddbb8bd49960f23c82fe6446b3319a46a54befdb45324ccf61"},
+        {"path": "model.bin", "size": 1249655149, "sha256": "c97df052a558895317312470e1ff7cb8eae5416f7ae16214a2983c6853dd3ce5"},
+        {"path": "sentencepiece.bpe.model", "size": 2423393, "sha256": "d8f7c76ed2a5e0822be39f0a4f95a55eb19c78f4593ce609e2edbc2aea4d380a"},
+        {"path": "shared_vocabulary.json", "size": 2796509, "sha256": "7eb5d0ff184c6095c7c10f9911c0aea492250abd12854f9c3d787c64b1c6397e"},
+        {"path": "special_tokens_map.json", "size": 1140, "sha256": "c1a4f86c3874d279ae1b2a05162858db5dd6c61665d84223ed886cbcff08fda6"},
+        {"path": "tokenizer_config.json", "size": 271, "sha256": "1566a6cfa4f541a55594c9d5e090f530812d5de7c94882ea3af156962d9933ae"},
+        {"path": "vocab.json", "size": 3708092, "sha256": "b6e77e474aeea8f441363aca7614317c06381f3eacfe10fb9856d5081d1074cc"}
+      ],
+      "tokenizer": {
+        "repo": "facebook/m2m100_1.2B",
+        "revision": "7b36184180524c1a1bbfa37f120a608046250b98",
+        "files": [
+          {"path": "sentencepiece.bpe.model", "size": 2423393, "sha256": "d8f7c76ed2a5e0822be39f0a4f95a55eb19c78f4593ce609e2edbc2aea4d380a"},
+          {"path": "vocab.json", "size": 3708092, "sha256": "b6e77e474aeea8f441363aca7614317c06381f3eacfe10fb9856d5081d1074cc"}
+        ]
+      }
+    },
+    {
+      "id": "nllb-200-distilled-600M-ct2-int8",
+      "family": "nllb",
+      "languages": "nllb-200-distilled-600M-ct2-int8",
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+      "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+      "revision": "302d78f00e6fdb50a1064059df7c392b735e9d05",
+      "files": [
+        {"path": "config.json", "size": 159, "sha256": "0c2f6fa2057c7264d052fb4a62ba3476eeae70487acddfa8e779a53a00cbf44c"},
+        {"path": "model.bin", "size": 622595991, "sha256": "ed1beaf75134de7505315a5223162f56acff397eff6b50638a500d3936fe707b"},
+        {"path": "sentencepiece.bpe.model", "size": 4852054, "sha256": "14bb8dfb35c0ffdea7bc01e56cea38b9e3d5efcdcb9c251d6b40538e1aab555a"},
+        {"path": "shared_vocabulary.txt", "size": 2568098, "sha256": "a132a83330f45514c2476eb81d1d69b3c41762264d16ce0a7ea982e5d6c728e5"},
+        {"path": "special_tokens_map.json", "size": 3548, "sha256": "992bd4ed610d644d6823081937bcc91bb8878dd556cea4ae5327f2480361330e"},
+        {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"},
+        {"path": "tokenizer_config.json", "size": 564, "sha256": "d1aa8c3697d3e35674f97b5b7e9c99d22b010f528e80140257d97316be90d044"}
+      ],
+      "tokenizer": {
+        "repo": "facebook/nllb-200-distilled-600M",
+        "revision": "f8d333a098d19b4fd9a8b18f94170487ad3f821d",
+        "files": [
+          {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"}
+        ]
+      }
+    },
+    {
+      "id": "nllb-200-distilled-1.3B-ct2-int8",
+      "family": "nllb",
+      "languages": "nllb-200-distilled-1.3B-ct2-int8",
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+      "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8",
+      "revision": "70f572adafa4794890ce7826156a4209717855af",
+      "files": [
+        {"path": "config.json", "size": 1071, "sha256": "bb11352c2579e31d4251500cd3d813beb6ab083c8a60268db52e9698c1c9cda2"},
+        {"path": "generation_config.json", "size": 189, "sha256": "0bb604cdb8392649176935a447ce994128f170a6908c135a17d0e3dfb8113cb2"},
+        {"path": "model.bin", "size": 1377755738, "sha256": "89dc4b9eb7f4dcd3ff36023c9b1c55fcecb47ddc0df97ab31b068ef9cf194940"},
+        {"path": "shared_vocabulary.json", "size": 5921176, "sha256": "af53bfd0e6f726209e7325e45b87ab3b14e5856f7d42d7b9be91de3287c45267"},
+        {"path": "special_tokens_map.json", "size": 3548, "sha256": "992bd4ed610d644d6823081937bcc91bb8878dd556cea4ae5327f2480361330e"},
+        {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"},
+        {"path": "tokenizer_config.json", "size": 564, "sha256": "d1aa8c3697d3e35674f97b5b7e9c99d22b010f528e80140257d97316be90d044"}
+      ],
+      "tokenizer": {
+        "repo": "facebook/nllb-200-distilled-1.3B",
+        "revision": "7be3e24664b38ce1cac29b8aeed6911aa0cf0576",
+        "files": [
+          {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"}
+        ]
+      }
+    },
+    {
+      "id": "nllb-200-3.3B-ct2-int8",
+      "family": "nllb",
+      "languages": "nllb-200-3.3B-ct2-int8",
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+      "repo": "OpenNMT/nllb-200-3.3B-ct2-int8",
+      "revision": "28d998cc8548ad62f4f98cf8860928c3af99b97b",
+      "files": [
+        {"path": "config.json", "size": 1071, "sha256": "fa393269e093784425d78115fa8c223722f6432fab71ae972e6e7b869ce916f2"},
+        {"path": "generation_config.json", "size": 189, "sha256": "0bb604cdb8392649176935a447ce994128f170a6908c135a17d0e3dfb8113cb2"},
+        {"path": "model.bin", "size": 3356047962, "sha256": "b7540c4e19aa2a5079c89241ffccb49711705ca8b1d255cea00c3216dc7d5165"},
+        {"path": "shared_vocabulary.json", "size": 5921176, "sha256": "af53bfd0e6f726209e7325e45b87ab3b14e5856f7d42d7b9be91de3287c45267"},
+        {"path": "special_tokens_map.json", "size": 3548, "sha256": "992bd4ed610d644d6823081937bcc91bb8878dd556cea4ae5327f2480361330e"},
+        {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"},
+        {"path": "tokenizer_config.json", "size": 564, "sha256": "d1aa8c3697d3e35674f97b5b7e9c99d22b010f528e80140257d97316be90d044"}
+      ],
+      "tokenizer": {
+        "repo": "facebook/nllb-200-3.3B",
+        "revision": "1a07f7d195896b2114afcb79b7b57ab512e7b43e",
+        "files": [
+          {"path": "tokenizer.json", "size": 17331176, "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"}
+        ]
+      }
+    },
+    {
+      "id": "haas-ja-v1.0",
+      "family": "speech",
+      "high_accuracy": true,
+      "languages": ["Japanese"],
+      "speech_name": "Haas-ja-v1.0",
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Third Intelligence",
+      "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/third-intelligence/Haas-ja-v1.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+      "revision": "6b965d5007ba780585de51549d57a8c1c0d67c7e",
+      "files": [
+        {"path": "Haas-616M-ja-v1.0-Q8_0.gguf", "size": 656381472, "sha256": "cd5f60b2f1c411404b83fca4a65e3ce30a26d9e951b6a346529e65f22758afeb"}
+      ]
+    },
+    {
+      "id": "qwen3-asr-1.7b",
+      "family": "speech",
+      "high_accuracy": true,
+      "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
+      "speech_name": "Qwen3-ASR-1.7B",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Qwen Team",
+      "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/blob/81e2423d24073cdeeccb5951df16accc89e075a2/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+      "revision": "81e2423d24073cdeeccb5951df16accc89e075a2",
+      "files": [
+        {"path": "Qwen3-ASR-1.7B-Q8_0.gguf", "size": 2176109216, "sha256": "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2.0",
+      "family": "speech",
+      "high_accuracy": true,
+      "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
+      "speech_name": "cohere-transcribe-2.0",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+      "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
+      "files": [
+        {"path": "cohere-transcribe-2.1B-v2.0-Q8_0.gguf", "size": 2294619296, "sha256": "1c4cd29d85424305b0f9b0b16b730a153e36fd0dd80f1e66a0f2f120c31caf7a"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2.0-q4k",
+      "family": "speech",
+      "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
+      "speech_name": "cohere-transcribe-2.0",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+      "revision": "2216e3e003943341daeebb0bdcd82cf9f749c188",
+      "files": [
+        {"path": "cohere-transcribe-2.1B-v2.0-Q4_K.gguf", "size": 1223161888, "sha256": "f211ccfaa8babe6765906848b49d4e348d40f7132cae4634ba68664f440615c2"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2.0-nano",
+      "family": "speech",
+      "languages": ["Arabic", "German", "Greek", "English", "Spanish", "French", "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "Vietnamese", "Chinese Simplified"],
+      "speech_name": "cohere-transcribe-2.0-nano",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Cohere Labs",
+      "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-nano-GGUF/blob/4155e4a616703c5ca9c62e75b3fb73c12abaaecf/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/cohere-transcribe-2.0-nano-GGUF",
+      "revision": "4155e4a616703c5ca9c62e75b3fb73c12abaaecf",
+      "files": [
+        {"path": "cohere-transcribe-456M-v2.0-Q8_0.gguf", "size": 493259520, "sha256": "5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672"}
+      ]
+    },
+    {
+      "id": "kanaria-v1.0",
+      "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "Kanaria-v1.0",
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Parakeet Inc.",
+      "license_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE",
+      "notice_url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/NOTICE",
+      "license_details": {
+        "changes": "kanaria",
+        "redistribution": "kanaria",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Parakeet-Inc/kanaria"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/README.md"},
+          {"label": "mit", "url": "https://huggingface.co/sakasegawa/kanaria-GGUF/blob/103355b7c8da4458d02a8df3b3bfd100b29196bf/LICENSE-MIT-ModernBERT-Ja-70M.txt"}
+        ]
+      },
+      "repo": "sakasegawa/kanaria-GGUF",
+      "revision": "103355b7c8da4458d02a8df3b3bfd100b29196bf",
+      "files": [
+        {"path": "Kanaria-262M-v1.0-Q8_0.gguf", "size": 281774656, "sha256": "733435c6e149bd9085386d4510ae6d8d2f69c59b1c98bbc677d198e387050e01"}
+      ]
+    },
+    {
+      "id": "klab-asr-v1.0",
+      "family": "speech",
+      "high_accuracy": true,
+      "languages": ["Japanese"],
+      "speech_name": "KLab-ASR-v1.0",
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "TUT-SLP-lab",
+      "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
+      "license_details": {
+        "changes": "klab",
+        "redistribution": "klab",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/TUT-SLP-lab/KLab-ASR-v1.0"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/README.md"},
+          {"label": "upstream_card", "url": "https://huggingface.co/TUT-SLP-lab/KLab-ASR-v1.0/blob/6091f0c81019a09062e80c9940a5fc718e31b4df/README.md"},
+          {"label": "nest", "url": "https://huggingface.co/sbintuitions/nest-ja-0.6b"}
+        ]
+      },
+      "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+      "revision": "8b421977c614b64dc238abd8eaf24616eb0e92c2",
+      "files": [
+        {"path": "KLab-ASR-613M-v1.0-Q8_0.gguf", "size": 653036544, "sha256": "cfc5b05aa860d9bf3d19b97d784c1c3b240d958149068969bf54b9f4463688e1"}
+      ]
+    },
+    {
+      "id": "qwen3-asr-0.6b",
+      "family": "speech",
+      "languages": ["Arabic", "Chinese Simplified", "Czech", "Danish", "Dutch", "English", "Finnish", "French", "German", "Greek", "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean", "Macedonian", "Malay", "Persian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish", "Thai", "Turkish", "Vietnamese"],
+      "speech_name": "Qwen3-ASR-0.6B",
+      "takes_language": true,
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Qwen Team",
+      "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
+      "license_details": {
+        "changes": "gguf_quantized",
+        "redistribution": "apache",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF/blob/e6744a19008a6296a361d58868077101e85d210b/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/Qwen3-ASR-0.6B-GGUF",
+      "revision": "e6744a19008a6296a361d58868077101e85d210b",
+      "files": [
+        {"path": "Qwen3-ASR-0.6B-Q8_0.gguf", "size": 841502336, "sha256": "416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0"}
+      ]
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3",
+      "family": "speech",
+      "languages": ["Bulgarian", "Croatian", "Czech", "Danish", "Dutch", "English", "Estonian", "Finnish", "French", "German", "Greek", "Hungarian", "Italian", "Latvian", "Lithuanian", "Polish", "Portuguese", "Romanian", "Russian", "Slovak", "Slovenian", "Spanish", "Swedish", "Ukrainian"],
+      "speech_name": "parakeet-tdt-0.6b-v3",
+      "license": "CC-BY-4.0",
+      "commercial_use": "allowed",
+      "author": "NVIDIA",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+      "license_details": {
+        "changes": "gguf_f16",
+        "redistribution": "cc_by",
+        "sources": [
+          {"label": "original", "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/parakeet-tdt-0.6b-v3-GGUF/blob/b7ed82dbfba6e63da0ef9cf5104f5fc67da44414/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/parakeet-tdt-0.6b-v3-GGUF",
+      "revision": "b7ed82dbfba6e63da0ef9cf5104f5fc67da44414",
+      "files": [
+        {"path": "parakeet-tdt-0.6B-v3-F16.gguf", "size": 1255370688, "sha256": "7b74de31ac48427934104f0d074613f8d759d7d108777c114476346789d94426"}
+      ]
+    },
+    {
+      "id": "parakeet-tdt_ctc-0.6b-ja-dialogue",
+      "family": "speech",
+      "languages": ["Japanese"],
+      "speech_name": "parakeet-tdt_ctc-0.6b-ja-dialogue",
+      "license": "CC-BY-4.0",
+      "commercial_use": "allowed",
+      "author": "DeNA, NVIDIA",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+      "license_details": {
+        "changes": "dialogue",
+        "redistribution": "cc_by",
+        "sources": [
+          {"label": "base_nvidia", "url": "https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja"},
+          {"label": "fine_tuned", "url": "https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue"},
+          {"label": "gguf", "url": "https://huggingface.co/sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF/blob/e61a8410766c464040e5c03bdafa75e39f885548/README.md"}
+        ]
+      },
+      "repo": "sakasegawa/parakeet-tdt_ctc-0.6b-ja-dialogue-GGUF",
+      "revision": "e61a8410766c464040e5c03bdafa75e39f885548",
+      "files": [
+        {"path": "parakeet-tdt_ctc-0.6B-ja-dialogue-Q8_0.gguf", "size": 661012608, "sha256": "d0239343a9148010e54e55e24b703395a356a06d50980494b3f2d15ac26d3ab3"}
+      ]
+    },
+    {
+      "id": "hy-mt3-1.8b",
+      "family": "llama",
+      "languages": "hy-mt3-1.8b",
+      "prompt_style": "hy",
+      "license": "Apache-2.0",
+      "commercial_use": "allowed",
+      "author": "Tencent",
+      "license_url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt",
+      "repo": "tencent/Hy-MT3-1.8B-GGUF",
+      "revision": "02969629feae5b30a9c084179517a5de188f8862",
+      "files": [
+        {"path": "Hy-MT3-1.8B-Q4_K_M.gguf", "size": 1348432160, "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942"}
+      ]
+    },
+    {
+      "id": "plamo-3-translate-0.8b",
+      "family": "llama",
+      "languages": "plamo-3-translate-0.8b",
+      "prompt_style": "plamo",
+      "license": "PLaMo Community License",
+      "commercial_use": "conditional",
+      "author": "Preferred Networks, Inc.",
+      "license_url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/blob/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
+      "repo": "pfnet/plamo-3-translate-0.8b-GGUF",
+      "revision": "7de4409f84a9d70e3a5e87b81e84883d49f77b58",
+      "files": [
+        {"path": "plamo-3-translate-0.8b-Q4_K_M.gguf", "size": 573126848, "sha256": "70891ec70dc7ab4205745a38307867c2881b99239f20327927633abfe4bc9ec6"}
+      ]
+    },
+    {
+      "id": "plamo-3-translate-2b",
+      "family": "llama",
+      "languages": "plamo-3-translate-0.8b",
+      "prompt_style": "plamo",
+      "license": "PLaMo Community License",
+      "commercial_use": "conditional",
+      "author": "Preferred Networks, Inc.",
+      "license_url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/blob/784723518cc5a92bdca184a79b4b9934c9543b2d/LICENSE/en",
+      "repo": "pfnet/plamo-3-translate-2b-GGUF",
+      "revision": "784723518cc5a92bdca184a79b4b9934c9543b2d",
+      "files": [
+        {"path": "plamo-3-translate-2b-Q4_K_M.gguf", "size": 1807203040, "sha256": "1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13"}
+      ]
+    }
+  ]
+}

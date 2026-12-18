@@ -1,11 +1,12 @@
-import { store } from "@store";
+import { getDefaultStore } from "jotai";
+import { dynamicStoreRegistry, store } from "@store";
 import { encode } from "js-base64";
 import { emit } from "@tauri-apps/api/event";
 import { isLanguageMutation, beginLanguageMutation, createLanguageRequestId, getLanguageSnapshot,
     failLanguageMutationBeforeSend, failLanguageRead, languageMutationWriteUnconfirmed } from "../main/languageMutations";
 
 export const useStdoutToPython = () => {
-    const asyncStdoutToPython = async (path, value = undefined, languageRequest = undefined) => {
+    const send = async (path, value, languageRequest) => {
         const is_language_write = isLanguageMutation(path);
         const request = is_language_write ? { ...languageRequest, endpoint: path,
             requestId: languageRequest?.requestId ?? createLanguageRequestId(),
@@ -39,6 +40,24 @@ export const useStdoutToPython = () => {
             else failLanguageRead(path);
             return false;
         }
+    };
+    const asyncStdoutToPython = async (path, value, languageRequest) => {
+        if (path !== "/set/data/speaker_source") return send(path, value, languageRequest);
+
+        // PC writes and relayed VR writes reserve the same atom before touching the sidecar.
+        // Its response (or a readback after rejection) releases both panels.
+        const atom = dynamicStoreRegistry.Atom_SpeakerSource;
+        const jotai = getDefaultStore();
+        const previous = jotai.get(atom);
+        if (previous.state !== "ok") return false;
+        jotai.set(atom, { ...previous, state: "pending" });
+        try {
+            if (await send(path, value) !== false) return true;
+        } catch (error) {
+            console.error(error);
+        }
+        jotai.set(atom, previous);
+        return false;
     };
     return { asyncStdoutToPython };
 };

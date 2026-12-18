@@ -1,15 +1,27 @@
+import { useI18n } from "@useI18n";
 import styles from "./DownloadModelsContainer.module.scss";
 import vrct_logo_for_dark_mode from "@images/vrct_logo_for_dark_mode.png";
 import vrct_now_downloading from "@images/VRCT_now_downloading.png";
+import { offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
+import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
 
 import {
     useTranslation,
     useTranscription,
+    useModels,
 } from "@logics_configs";
 
 export const DownloadModelsContainer = () => {
+    const { t, i18n } = useI18n();
     const { currentCTranslate2WeightTypeStatus } = useTranslation();
     const { currentWhisperWeightTypeStatus } = useTranscription();
+
+    const { catalog } = useModels();
+    const downloadLabel = (model, name) => {
+        const bytes = catalog?.find(entry => entry.id === model.id)?.size;
+        const size = bytes ? formatModelSize(bytes, i18n.language) : model.capacity;
+        return size ? `${name} (${t("common.download_size", { size })})` : name;
+    };
 
     const downloadingCTranslate2 = currentCTranslate2WeightTypeStatus.data.filter(d => d.progress !== null);
     const downloadingWhisper = currentWhisperWeightTypeStatus.data.filter(d => d.progress !== null);
@@ -20,15 +32,19 @@ export const DownloadModelsContainer = () => {
         <div className={styles.container}>
             <div className={styles.progress_container}>
                 {downloadingCTranslate2.map((model) => (
-                    <DownloadModelsProgress key={model.id} progress={model.progress} type_label={`Translation: ${model.id}`} />
+                    <DownloadModelsProgress key={model.id} progress={model.progress} type_label={downloadLabel(model, offlineModelName(model.id))} />
                 ))}
                 {downloadingWhisper.map((model) => (
-                    <DownloadModelsProgress key={model.id} progress={model.progress} type_label={`Transcription: ${model.id}`} />
+                    <DownloadModelsProgress key={model.id} progress={model.progress} type_label={downloadLabel(model, `Whisper ${model.id}`)} />
                 ))}
             </div>
             <div className={styles.labels_wrapper}>
                 <img src={vrct_logo_for_dark_mode} className={styles.logo_img}/>
-                <img src={vrct_now_downloading} className={styles.vrct_now_downloading_img}/>
+                <img
+                    src={vrct_now_downloading}
+                    className={styles.vrct_now_downloading_img}
+                    alt="Now downloading AI models for initialization..."
+                />
             </div>
         </div>
     );

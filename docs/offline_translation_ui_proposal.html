@@ -1,0 +1,140 @@
+<title>オフライン翻訳の設定案</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work: UI proposal for the app's owner
+   IDEA VRCT's own settings screen, mocked faithfully, three ways
+   PICTURE the settings row itself, open, in each option
+   COLOUR VRCT dark greys + its teal primary; amber for notes
+   TYPE system UI (as the app)
+   LAYOUT title + verdict, then each option as mock beside its notes; stacks under 760px */
+:root{color-scheme:dark;--bg:#1f2022;--panel:#292a2d;--row:#2e2f32;--line:#3a3b3e;--ink:#f2f2f2;--sub:#a9aaae;--dim:#7f8084;--pri:#61b4a7;--pri-d:#317767;--warn:#e0b25c}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Yu Gothic UI","Hiragino Sans",system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:22px;margin:0 0 6px}
+p{margin:0 0 10px;color:var(--sub);max-width:70ch}
+.lead{font-size:16px;color:var(--ink)}
+.opt{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;padding-block:28px;border-top:1px solid var(--line)}
+@media(max-width:760px){.opt{grid-template-columns:minmax(0,1fr)}}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--line);color:var(--sub);margin-left:6px;white-space:nowrap}
+.tag.rec{background:var(--pri-d);color:var(--ink)}
+.screen{background:var(--panel);border-radius:10px;padding:14px;border:1px solid var(--line)}
+.srow{background:var(--row);border-radius:8px;padding:14px 16px;margin-bottom:8px}
+.srow .lab{font-weight:600}
+.srow .desc{font-size:13px;color:var(--dim);margin-top:2px}
+.ctl{margin-top:10px}
+.dd{background:#1a1b1d;border:1px solid var(--line);border-radius:6px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px}
+.menu{background:#1a1b1d;border:1px solid var(--pri);border-radius:6px;margin-top:4px;overflow:hidden}
+.mi{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid #242528;font-size:14px;flex-wrap:wrap}
+.mi:first-child{border-top:0}
+.mi.sel{background:#243b36}
+.mi .st{color:var(--dim);font-size:12px;white-space:nowrap}
+.grp{font-size:12px;color:var(--dim);padding:6px 12px 2px}
+.ok{color:var(--pri)}
+.cards{display:grid;gap:8px}
+.card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.card.sel{border-color:var(--pri);background:#243b36}
+.radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--dim)}
+.sel .radio{border-color:var(--pri);background:radial-gradient(var(--pri) 45%,transparent 50%)}
+.meter{grid-column:2/4;display:grid;grid-template-columns:4.5em minmax(0,1fr) 4.5em;gap:2px 8px;font-size:12px;color:var(--sub);align-items:center}
+.bar{height:6px;background:#1a1b1d;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--pri)}
+.btn{font-size:12px;border:1px solid var(--pri);color:var(--pri);border-radius:6px;padding:2px 10px;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg span{border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:14px}
+.seg .on{background:var(--pri-d);border-color:var(--pri)}
+.note{font-size:13px;color:var(--warn);margin-top:8px}
+.plamo{font-size:12px;color:var(--sub);margin-top:8px}
+.plamo b{color:var(--ink)}
+ul{margin:6px 0 0;padding-left:1.2em;color:var(--sub)}
+li{margin-bottom:4px}
+.common{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:14px}
+.common div{background:var(--panel);border-radius:8px;padding:12px 14px;font-size:14px;color:var(--sub)}
+.common b{display:block;color:var(--ink);margin-bottom:2px}
+.was{text-decoration:line-through;color:var(--dim)}
+</style>
+
+<div class="band">
+<h1>オフライン翻訳の設定案</h1>
+<p class="lead">CTranslate2 と llama.cpp の区別は見せず、「オフライン翻訳」のモデルを選ぶだけにする案を 3 つ並べました。どの案でも中の設定キーは分けたままです。おすすめは A です（既存のプルダウンをそのまま使い、変えるのは並べ方と説明だけ）。</p>
+
+<div class="common">
+<div><b>メイン画面のエンジン名</b><span class="was">AI CTranslate2</span> → オフライン翻訳</div>
+<div><b>翻訳タブの見出し</b><span class="was">CTranslate2 のモデルタイプ</span> → オフライン翻訳のモデル</div>
+<div><b>モデルタブ</b><span class="was">翻訳モデル（CTranslate2）</span> → 翻訳モデル（オフライン）。7 つを 1 つの一覧に</div>
+<div><b>処理デバイス</b>今の「AI翻訳の処理デバイス」1 つで両方に効かせる（CPU を選ぶと llama.cpp も CPU）</div>
+</div>
+</div>
+
+<div class="band">
+<section class="opt">
+<div class="screen">
+ <div class="srow"><div class="lab">オフライン翻訳のモデル</div><div class="desc">インターネットを使わずに、この PC で翻訳します。</div>
+ <div class="ctl"><div class="dd"><span>PLaMo 3 Translate 0.8B</span><span class="st">▲</span></div>
+ <div class="menu">
+  <div class="grp">高精度（GPU 推奨）</div>
+  <div class="mi sel"><span>PLaMo 3 Translate 0.8B<span class="tag rec">おすすめ</span></span><span class="st ok">ダウンロード済み・0.57 GB</span></div>
+  <div class="mi"><span>Hy-MT3 1.8B<span class="tag">多言語</span></span><span class="st">未ダウンロード・1.35 GB</span></div>
+  <div class="grp">軽い（CPU でも速い）</div>
+  <div class="mi"><span>NLLB 600M<span class="tag">非商用</span></span><span class="st ok">ダウンロード済み・0.65 GB</span></div>
+  <div class="mi"><span>NLLB 1.3B<span class="tag">非商用</span></span><span class="st">未ダウンロード・1.40 GB</span></div>
+  <div class="mi"><span>NLLB 3.3B<span class="tag">非商用</span></span><span class="st">未ダウンロード・3.38 GB</span></div>
+  <div class="mi"><span>M2M100 418M</span><span class="st">未ダウンロード・0.50 GB</span></div>
+  <div class="mi"><span>M2M100 1.2B</span><span class="st">未ダウンロード・1.26 GB</span></div>
+ </div>
+ <div class="plamo"><b>Built with PLaMo</b>・<u>ライセンス</u></div></div></div>
+ <div class="srow"><div class="lab">AI翻訳の処理デバイス</div><div class="ctl"><div class="dd"><span>GPU（NVIDIA GeForce RTX 2080 Ti）</span><span class="st">▼</span></div></div></div>
+</div>
+<div>
+ <h2>A. プルダウンをグループ分け<span class="tag rec">おすすめ</span></h2>
+ <p>今の「通常モデル／高精度モデル」のプルダウンを、全モデルの一覧に広げる。「高精度」と「軽い」の 2 グループに分け、状態とサイズを右に出す。</p>
+ <ul><li>部品は既存のまま。文言とグループの見出しを足すだけ</li>
+ <li>未ダウンロードを選んだら、今と同じ流れでモデルタブへ案内</li>
+ <li>PLaMo を選んでいる間だけ「Built with PLaMo」とライセンスへのリンク</li>
+ <li>弱点: 精度や速さの差は「おすすめ」「軽い」の言葉でしか伝わらない</li></ul>
+</div>
+</section>
+
+<section class="opt">
+<div class="screen">
+ <div class="srow"><div class="lab">オフライン翻訳のモデル</div><div class="desc">精度は日英韓中の翻訳で測った目安です。</div>
+ <div class="ctl cards">
+  <div class="card sel"><span class="radio"></span><span>PLaMo 3 Translate 0.8B<span class="tag rec">おすすめ</span></span><span class="st ok">0.57 GB</span>
+   <div class="meter"><span>精度</span><span class="bar"><i style="width:94%"></i></span><span>高</span><span>速さ</span><span class="bar"><i style="width:95%"></i></span><span>速い</span></div></div>
+  <div class="card"><span class="radio"></span><span>Hy-MT3 1.8B<span class="tag">多言語</span></span><span class="btn">取得 1.35 GB</span>
+   <div class="meter"><span>精度</span><span class="bar"><i style="width:88%"></i></span><span>高</span><span>速さ</span><span class="bar"><i style="width:55%"></i></span><span>普通</span></div></div>
+  <div class="card"><span class="radio"></span><span>NLLB 600M<span class="tag">CPU 向け</span></span><span class="st ok">0.65 GB</span>
+   <div class="meter"><span>精度</span><span class="bar"><i style="width:70%"></i></span><span>普通</span><span>速さ</span><span class="bar"><i style="width:60%"></i></span><span>普通</span></div></div>
+  <div class="card"><span class="radio"></span><span>ほかのモデル（NLLB 1.3B・3.3B、M2M100）</span><span class="st">▼</span></div>
+ </div></div></div>
+</div>
+<div>
+ <h2>B. カードで比べて選ぶ</h2>
+ <p>主要な 3 モデルをカードで並べ、精度と速さを棒で見せる。取得もその場でできる。</p>
+ <ul><li>違いが一目で分かる。初めての人が迷いにくい</li>
+ <li>棒の長さは今回の計測（GPU の chrF と 1 文の時間）から。未計測の 4 モデルは折りたたみの中で、棒を出さない</li>
+ <li>弱点: 設定欄の中では背が高い。新しい部品（カード・棒）が要る</li>
+ <li>速さは GPU と CPU で順位が変わる（CPU では NLLB が最速）。棒をデバイスに合わせて切り替える必要がある</li></ul>
+</div>
+</section>
+
+<section class="opt">
+<div class="screen">
+ <div class="srow"><div class="lab">オフライン翻訳</div><div class="desc">何を優先するか選ぶと、合うモデルを使います。</div>
+ <div class="ctl seg"><span class="on">精度を優先</span><span>軽さを優先</span><span>言語の多さを優先</span></div>
+ <div class="ctl" style="font-size:14px;color:var(--sub)">使うモデル: <span style="color:var(--ink)">PLaMo 3 Translate 0.8B</span>（ダウンロード済み）　<u>詳しく選ぶ</u></div>
+ <div class="plamo"><b>Built with PLaMo</b>・<u>ライセンス</u></div></div>
+ <div class="srow"><div class="lab">AI翻訳の処理デバイス</div><div class="ctl"><div class="dd"><span>GPU（NVIDIA GeForce RTX 2080 Ti）</span><span class="st">▼</span></div></div></div>
+</div>
+<div>
+ <h2>C. 目的で選ぶ</h2>
+ <p>モデル名は前に出さず、「精度」「軽さ」「言語の多さ」から選ぶ。モデルは裏で決まり、「詳しく選ぶ」で A のプルダウンが開く。</p>
+ <ul><li>モデル名を知らない人には最も分かりやすい</li>
+ <li>精度 → PLaMo、軽さ → NLLB 600M、言語の多さ → Hy-MT3 と対応させる</li>
+ <li>弱点: 「どのモデルが動いているか」が見えにくく、問い合わせで状況を聞きづらい</li>
+ <li>PLaMo の対応言語（53）にない言語を選んでいると、精度優先でも別のモデルになる。その説明が要る</li></ul>
+ <p class="note">どの案でも、選んだモデルの対応言語にない言語を選んでいるときは、メイン画面の言語一覧から外れます（今の CTranslate2 と同じ挙動）。</p>
+</div>
+</section>
+</div>

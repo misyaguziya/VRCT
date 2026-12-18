@@ -1,4 +1,7 @@
 import { useI18n } from "@useI18n";
+import { getDefaultStore } from "jotai";
+import { dynamicStoreRegistry } from "./store";
+import { localModelName } from "./configs/config_page_setter/localTranscription";
 
 import {
     useNotificationStatus,
@@ -19,13 +22,15 @@ import {
 
     useAdvancedSettings,
 } from "@logics_configs";
+import { speechConnectionEndpoints, transcriptionApis } from "./configs/config_page_setter/transcriptionApis";
 import { ui_configs } from "./ui_configs";
 
 export const _useBackendErrorHandling = () => {
     const { t } = useI18n();
-    const { showNotification_Error } = useNotificationStatus();
+    const { showNotification_Error, showNotification_Warning } = useNotificationStatus();
     const { updateIsSoftwareUpdating } = useIsSoftwareUpdating();
 
+    const transcription = useTranscription();
     const {
         updateMicRecordTimeout,
         updateMicPhraseTimeout,
@@ -34,7 +39,7 @@ export const _useBackendErrorHandling = () => {
         updateSpeakerRecordTimeout,
         updateSpeakerPhraseTimeout,
         updateSpeakerMaxWords,
-    } = useTranscription();
+    } = transcription;
 
     const { updateTranslationStatus, updateTranscriptionSendStatus, updateTranscriptionReceiveStatus, updateOcrCaptureStatus } = useMainFunction();
 
@@ -64,6 +69,7 @@ export const _useBackendErrorHandling = () => {
         updateSelectedOpenAICompatibleModel,
 
         updateSelectedOllamaModel,
+        updateTranslationPromptSettings,
     } = useTranslation();
 
     const { updateEnableVrcMicMuteSync } = useOthers();
@@ -91,6 +97,19 @@ export const _useBackendErrorHandling = () => {
     } = useLLMConnection();
 
     const errorHandling_Backend = ({error_code, message, data, endpoint, result}) => {
+        if (endpoint === "/set/data/translation_prompt_settings") {
+            updateTranslationPromptSettings(previous => previous.data, { set_state: "error" });
+            showNotification_Error(t("config_page.translation.prompt.save_error"));
+            return;
+        }
+        const connection = speechConnectionEndpoints.get(endpoint);
+        const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
+        if (connection || provider) {
+            const base = connection ?? `Selected${provider.base}Model`;
+            transcription[`update${base}`](data);
+            showNotification_Error(message, { category_id: error_code });
+            return;
+        }
         switch (error_code) {
             // ============================================================================
             // デバイス関連エラー (DEVICE_*)
@@ -126,6 +145,31 @@ export const _useBackendErrorHandling = () => {
             case "TRANSCRIPTION_VRAM_SPEAKER":
                 showNotification_Error(message, { category_id: error_code });
                 return;
+            case "TRANSCRIPTION_SPEECH_UNAVAILABLE": {
+                // speech.cpp が使えない。その側の文字起こしは止まる
+                const reason = result?.details?.reason;
+                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
+                return;
+            }
+            case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {
+                // その側の speech.cpp のモデルが言語に対応しない。予備のエンジンで認識する (engine が空なら認識しない)
+                const { source, language, model, engine } = result?.details ?? {};
+                const side = t(`config_page.transcription.select_transcription_engine.sides.${source}`, { defaultValue: source ?? "" });
+                const engineName = engine === "Whisper"
+                    ? t("config_page.transcription.transcription_fallback_engine.local", { model: localModelName(`whisper:${getDefaultStore().get(dynamicStoreRegistry.Atom_SelectedWhisperWeightType).data}`) })
+                    : engine ? t(`config_page.transcription.select_transcription_engine.engines.${engine}`, { defaultValue: engine }) : "";
+                const values = { side, language: language ?? "", model: model ? localModelName(model) : "", engine: engineName };
+                showNotification_Warning(t(engine ? "common_error.speech_fallback" : "common_error.speech_off", values), { category_id: error_code });
+                return;
+            }
+            case "TRANSLATION_LLAMA_UNAVAILABLE": {
+                // llama.cpp のオフライン翻訳が使えない (理由は設定の翻訳タブにも出る)
+                const reason = result?.details?.reason;
+                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                showNotification_Error(is_known_reason ? t(`common_error.llama_unavailable_${reason}`) : message, { category_id: error_code });
+                return;
+            }
             case "TRANSCRIPTION_SEND_DISABLED_VRAM":
                 updateTranscriptionSendStatus(data);
                 showNotification_Error(message, { category_id: error_code });
@@ -166,6 +210,12 @@ export const _useBackendErrorHandling = () => {
                 return;
             case "WEIGHT_WHISPER_DOWNLOAD":
                 showNotification_Error(t("common_error.failed_download_weight_whisper"), { category_id: error_code });
+                return;
+            case "WEIGHT_SPEECH_DOWNLOAD":
+                showNotification_Error(t("common_error.failed_download_weight_speech"), { category_id: error_code });
+                return;
+            case "WEIGHT_LLAMA_DOWNLOAD":
+                showNotification_Error(t("common_error.failed_download_weight_llama"), { category_id: error_code });
                 return;
 
             // ============================================================================

@@ -179,7 +179,7 @@ export const SearchBar = () => {
                                     </span>
                                     {item.prereq && (
                                         <span className={styles.prereq_badge}>
-                                            要: {item.prereq.required_label}
+                                            要: {t(item.prereq.required_label, { defaultValue: item.prereq.required_label })}
                                         </span>
                                     )}
                                 </div>

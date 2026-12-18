@@ -10,18 +10,10 @@ export const useOpenFolder = () => {
     const openFolder_MessageLogs = () => {
         asyncStdoutToPython("/run/open_filepath_logs");
     };
-    const openedFolder_MessageLogs = () => {
-        showNotification_Success(t("config_page.notifications.opened_folder"), {
-            category_id: "opened_folder",
-            hide_duration: 2000,
-            to_hide_progress_bar: true,
-        });
-    };
-
     const openFolder_ConfigFile = () => {
         asyncStdoutToPython("/run/open_filepath_config_file");
     };
-    const openedFolder_ConfigFile = () => {
+    const openedFolder = () => {
         showNotification_Success(t("config_page.notifications.opened_folder"), {
             category_id: "opened_folder",
             hide_duration: 2000,
@@ -33,7 +25,7 @@ export const useOpenFolder = () => {
         openFolder_MessageLogs,
         openFolder_ConfigFile,
 
-        openedFolder_MessageLogs,
-        openedFolder_ConfigFile,
+        openFolder_Licenses: () => asyncStdoutToPython("/run/open_filepath_licenses"),
+        openedFolder,
     };
 };

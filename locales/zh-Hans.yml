@@ -4,17 +4,36 @@
 # =================================
 
 common:
+    loading: "正在加载…"
+    download_size: "约 {{size}}"
+    check_status: "查看 VRCT 状态"
+    seconds: "{{value}} 秒"
     close_button_label: "关闭"
     go_back_button_label: "返回"
     default_label: "默认"
 
 common_error:
+    network_unavailable: "未连接到网络，部分功能无法使用。"
+    models_missing: "未找到 AI 模型。请检查网络连接并重新启动 VRCT 以下载模型。"
+    manual_install: "如果问题仍然存在，请查看手动安装指南。"
+    restart: "发生错误。请重新启动 VRCT 或联系开发者。"
+    supporters_unavailable: "无法加载支持者列表。"
     no_device_mic: "未检测到麦克风设备。"
     no_device_speaker: "未检测到扬声器设备。"
     copy_to_clipboard_failed: "复制到剪贴板失败。"
     threshold_invalid_value: "可设置的数值范围为 {{min}} 到 {{max}}。"
     failed_download_weight_ctranslate2: "CTranslate2 模型下载失败。"
     failed_download_weight_whisper: "Whisper 模型下载失败。"
+    failed_download_weight_speech: "speech.cpp 模型下载失败。"
+    failed_download_weight_llama: "llama.cpp 模型下载失败。"
+    llama_unavailable_model_missing: "尚未下载离线翻译模型。请在设置的“模型”中下载。"
+    llama_unavailable_start_failed: "无法启动离线翻译（llama.cpp）。将 AI 翻译的处理设备改为 CPU 可能会解决。"
+    llama_unavailable_crashed: "离线翻译（llama.cpp）已停止，且无法重新启动。"
+    speech_unavailable_model_missing: "尚未下载 speech.cpp 模型，因此已停止该侧的语音识别。"
+    speech_unavailable_start_failed: "无法启动 speech.cpp，因此已停止该侧的语音识别。"
+    speech_unavailable_crashed: "speech.cpp 已停止，因此已停止该侧的语音识别。"
+    speech_fallback: "{{side}}的模型（{{model}}）不支持“{{language}}”，因此使用备用引擎“{{engine}}”识别。可在设置的语音识别标签页中更改模型。"
+    speech_off: "{{side}}的模型（{{model}}）不支持“{{language}}”，且没有备用引擎，因此{{side}}不进行识别。请在设置的语音识别标签页中更改模型或备用引擎。"
     failed_update_software: "安装程序下载失败。请稍后再试。"
     failed_update_software_verify: "下载的安装程序与公布的校验和不一致，已取消更新。"
     translation_limit: "已达到翻译引擎使用限制或临时受到使用限制。"
@@ -40,6 +59,7 @@ main_page:
     transcription_receive: "他人语音转文字"
     ocr: "聊天读取"
     foreground: "顶层显示"
+    vr_overlay: "VR 叠加层"
 
     language_settings: "语言设定"
     your_language: "你的语言"
@@ -78,6 +98,7 @@ update_modal:
     channel_beta: "测试版"
     compute_mode_cpu: "CPU 版"
     compute_mode_cuda: "GPU 版 (CUDA)"
+    compute_mode_amd: "GPU 版 (AMD)"
     latest_label: "最新"
     install_latest_button: "更新至最新版本"
     install_button: "按此设置重新安装"
@@ -86,14 +107,16 @@ update_modal:
     channel_label: "发布渠道"
     channel_desc: "测试版可提前体验新功能，但可能不稳定。"
     compute_mode_label: "设备构建"
-    compute_mode_desc: "GPU 版可在 NVIDIA GPU 上高速运行，但需要约 5GB 的额外磁盘空间。"
+    compute_mode_desc: "GPU 版运行更快：CUDA 适用于 NVIDIA GPU，需要约 5GB 额外磁盘空间；AMD 适用于 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要约 1GB 额外磁盘空间。"
     version_label: "要安装的版本"
     version_desc: "可从所选渠道公开发布的版本中选择。"
     no_versions_available: "所选渠道暂无可用版本。"
+    fetch_failed: "无法获取版本列表。请稍后再试。"
     change_col_current: "当前"
     change_col_after: "安装后"
     warn_downgrade: "这是从 {{from}} 到 {{to}} 的降级。配置文件的兼容性无法保证。"
     warn_cuda_extra_size: "GPU 版大约需要 5GB 的额外下载。"
+    warn_amd_extra_size: "AMD GPU 版大约需要 400MB 的额外下载。"
     warn_switch_channel: "将切换到{{channel}}渠道，今后的更新通知也将以{{channel}}为准。"
 
 config_page:
@@ -128,6 +151,7 @@ config_page:
         appearance: "外观"
         translation: "翻译"
         transcription: "语音识别"
+        models: "模型"
         others: "其他"
         hotkeys: "快捷键"
         advanced_settings: "高级设置"
@@ -139,7 +163,6 @@ config_page:
         section_label_speaker: "扬声器"
         check_volume: "音量检查"
         label_auto_select: "自动选择"
-        label_host: "主机/驱动程序"
         label_device: "设备"
         mic_host_device:
             label: "麦克风 (设备)"
@@ -152,7 +175,19 @@ config_page:
             option_manual: "手动"
             desc_for_vad: "使用AI(Silero VAD)检测语音，每次说完话就将音频发送至语音识别。可减少拾取背景音乐和环境音的情况。"
         speaker_device:
-            label: "他人语音 （设备）"
+            label: "扬声器音频来源"
+            app: "应用"
+            deviceHelp: "使用所选设备播放的声音。"
+            appHelp: "使用所选应用的声音。"
+            selectedDevice: "播放设备"
+            selectedApp: "目标应用"
+            chooseApp: "选择应用"
+            chooseDevice: "选择设备"
+            missing: "上次获取的列表中没有此应用。请在应用中播放声音，再重新打开列表。"
+            empty: "未找到应用。请在应用中播放声音，再重新打开列表。"
+            keep: "选择应用前，将继续使用 {{name}} 的声音。"
+            autoHelp: "自动切换到正在播放声音的设备。"
+            noDevice: "没有可用的播放设备。"
         speaker_dynamic_energy_threshold:
             label: "他人语音接收阈值"
             desc_for_automatic: "自动调节他人语音接收阈值"
@@ -185,10 +220,63 @@ config_page:
             label: "界面语言"
 
     translation:
-        section_label_ai_translation: "AI 翻译 (本地)"
-        section_label_external_api: "外部翻译 API"
-        section_label_local_llm: "本地 LLM / 兼容服务器"
+        section_label_ai_translation: "本地 AI 翻译"
+        translation_services:
+            label: "外部翻译 API / 本地 LLM"
+            desc: "选择要显示设置的服务。翻译使用的引擎在主界面中选择。"
+            open_settings: "打开 {{service}} 设置"
+            connection: "{{service}} 连接"
+            tags:
+                api: "API"
+                local: "本机"
+            status:
+                ready: "已设置"
+                needs_key: "需要密钥"
+                needs_model: "未选择模型"
+                needs_connection: "未连接"
+                connected: "已连接"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 兼容"
 
+        prompt:
+            label: "翻译提示词"
+            template: "系统提示词（只读）"
+            copy: "复制已保存的模板"
+            copied: "已复制"
+            instructions: "追加翻译指令"
+            example: "例如：请使用礼貌的语气翻译。"
+            instructions_hint: "保存后，指令会追加到默认提示词末尾。清空输入框并保存即可移除附加指令。"
+            save_error: "无法保存附加翻译指令。"
+
+        offline_model:
+            label: "本地 AI 翻译模型"
+            desc: "无需联网，在此电脑上翻译。"
+            groups:
+                quality: "高精度（推荐 GPU）"
+                light: "轻量（CPU 上也很快）"
+            option_not_installed: "{{label}}（未下载 {{size}}，选择即下载）"
+            option_downloading: "{{label}}（下载中）"
+            state:
+                stopped: "需要翻译时启动"
+                starting: "启动中…"
+                ready: "可以使用"
+            reason:
+                model_missing: "模型未下载"
+                start_failed: "无法启动（可尝试将处理设备改为 CPU）"
+                crashed: "已停止"
+                unknown: "无法使用"
+            plamo_desc: "此翻译依据 PLaMo Community License 使用 Preferred Networks 的 PLaMo 3 Translate。"
+            manage_models:
+                label: "管理本地 AI 翻译模型"
+                desc: "可在“模型”标签页下载、取消、删除模型并查看大小。"
         ctranslate2_weight_type:
             label: "选择离线翻译模型"
             desc: "可以选择用于离线翻译的翻译模型"
@@ -199,12 +287,12 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL API 密钥"
-            desc: "在使用的时候,使用时请在主屏幕上通过 DeepL_API 选择 {{translator}}\n※某些语言可能不支持"
+            desc: "请在主界面将翻译引擎切换为 DeepL。部分语言不受支持。"
 
         plamo_auth_key:
-            label:
+            label: "PLaMo API 密钥"
         select_plamo_model:
-            label:
+            label: "选择 PLaMo 模型"
 
         gemini_auth_key:
             label:
@@ -247,53 +335,240 @@ config_page:
             connection_required:
 
     transcription:
+        transcription_hint_words:
+            label: "提示词"
+            desc: "可为本机 Whisper 添加几十个以内的人名或术语，帮助识别麦克风和扬声器中的语音。如果噪声被识别为提示词，请减少提示词或启用 VAD。请勿添加问候语等日常用语，否则这些词可能会从转写结果中漏掉。"
+            placeholder: "输入词语，多个词用逗号分隔"
         section_label_mic: "麦克风"
         section_label_speaker: "扬声器"
         section_label_transcription_engines: "语音识别引擎"
         mic_record_timeout:
-            label: "语音输入结束后的静音时间"
-            desc: "当检测到静音并经过设定的秒数后，语音输入即被视为完成。"
+            label: "单次录音时限"
+            desc: "关闭 VAD 时每次录音的最长时间。开启 VAD 时根据检测到的语音分段。"
         mic_phrase_timeout:
-            label: "转录间隔"
-            desc: "在经过设定的时间后执行转录"
+            label: "语句间的停顿时长"
+            desc: "关闭 VAD 时，停顿超过此时长后将开始新语句。"
         mic_max_phrase:
             label: "麦克风最大等待消息数"
             desc: "转录后的消息在发送前最多可以积压的数量。超过后,最旧的消息会被丢弃,不会发送到VRChat。"
         mic_word_filter:
+            remove_word: "删除“{{word}}”"
             label: "单词过滤器"
             desc: "检测出被记录的单词时,不会发送这段话\n如要添加多个单词,可以用逗号来分割\n※不会记录重复的单词"
             add_button_label: "添加"
             count_desc: "现在被记录的单词数: {{count}}"
+        mic_vad_filter:
+            label: "麦克风VAD过滤器"
+            desc: "检测到静音区间后，再将音频发送至语音识别。如果说话途中转录停止，请关闭此设置。"
         speaker_record_timeout:
-            label: "语音接收结束后的静音时间"
-            desc: "当检测到静音并经过设定的秒数后，语音接收即被视为完成。"
+            label: "单次录音时限"
+            desc: "关闭 VAD 时每次录音的最长时间。开启 VAD 时根据检测到的语音分段。"
         speaker_phrase_timeout:
-            label: "转录间隔"
-            desc: "在经过设定的时间后执行转录"
+            label: "语句间的停顿时长"
+            desc: "关闭 VAD 时，停顿超过此时长后将开始新语句。"
         speaker_max_phrase:
             label: "扬声器最大等待消息数"
             desc: "转录后的消息在显示到日志前最多可以积压的数量。超过后,最旧的消息会被丢弃,不会显示。"
+        speaker_vad_filter:
+            label: "扬声器VAD过滤器"
+            desc: "检测到静音区间后，再将音频发送至语音识别。如果游戏音效或语音聊天连续播放时转录停止，或显示“语音识别请求失败”，请关闭此设置。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "本地 AI 语音识别"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "免费"
+                local: "本机"
+                api: "API"
+            connection: "连接 {{engine}}"
+            setup: "配置连接"
+            api_key: "API 密钥"
+            key_hint:
+                OpenAI_Whisper: "输入在 OpenAI 控制台创建的密钥。"
+                Groq_Whisper: "输入在 Groq Console 创建的密钥。"
+                Deepgram: "输入在 Deepgram Console 创建的密钥。"
+                Custom_Whisper: "输入转写服务器的密钥。"
+            server_url: "服务器 URL"
+            server_url_desc: "输入兼容 OpenAI 的 API 基础地址，例如 http://localhost:8000/v1。"
+            api_model: "模型"
+            api_model_desc: "保存密钥后即可查看可用模型。"
+            api_warning: "API 引擎不使用提示词，音频会发送到所连接的服务。"
             label: "语音识别使用的引擎"
-        whisper_weight_type:
-            label: "Whisper 模型类型"
-            desc: "容量越大的模型精度越高，但会占用更多 CPU/GPU 资源。\n※特别是比 medium 更大的模型，根据 CPU/GPU 性能可能难以使用。"
+            side_label: "{{side}}的语音识别引擎"
+            sides:
+                mic: "麦克风"
+                speaker: "扬声器"
         transcription_compute_device:
             label: "AI 语音识别使用的处理设备"
+            note: "Whisper 和 speech.cpp 在本地转写时都使用此设备。"
+        transcription_routes:
+            label: "当前识别"
+            line: "{{side}}：{{target}}"
+            line_language: "{{side}}（{{language}}）：{{target}}"
+            fallback: "{{side}}（{{language}}）：{{model}} 不支持该语言，正在使用备用引擎“{{engine}}”识别"
+            none: "{{side}}（{{language}}）：{{model}} 不支持该语言且没有备用引擎，因此不进行识别"
+        separate_speaker_engine:
+            label: "扬声器使用其他引擎"
+            desc: "关闭时，麦克风和扬声器使用同一引擎识别。打开后可为扬声器单独选择引擎。"
+        local_transcription_model:
+            label: "本地 AI 语音识别模型"
+            desc: "在本机上进行识别的模型。Whisper 模型支持所有语言，麦克风和扬声器共用。speech.cpp 模型支持的语言较少但速度快，不支持的语言使用下方的备用引擎识别。"
+            all_languages: "所有语言"
+            not_installed: "{{label}}（未下载）"
+            traits:
+                ja_fast: "仅限日语・高速"
+                multilingual: "{{count}} 种语言"
+                european: "{{count}} 种欧洲语言"
+            state:
+                stopped: "已停止"
+                starting: "启动中…（首次需要数十秒）"
+                ready: "可以使用"
+                unavailable: "无法使用"
+                unavailable_reason: "无法使用：{{reason}}"
+            reason:
+                model_missing: "尚未下载模型"
+                start_failed: "无法启动"
+                crashed: "已停止（正在使用所选引擎继续）"
+        transcription_fallback_engine:
+            label: "备用引擎"
+            desc: "所选模型不支持当前语言时使用的引擎。"
+            none: "不使用（不识别）"
+            local: "本地（{{model}}）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "语音识别置信度（avg_logprob）的阈值。越接近0，则只接受置信度高的语音，从而抑制误识。（默认值：-0.8）"
         mic_no_speech_prob:
             label: "Mic No Speech Prob"
-            desc: "语音不存在的概率（no_speech_prob）的阈值。超过此概率的片段被认为无音而被忽略，从而抑制噪音引起的误识。越接近0则判定越严格，微弱的声音也会被转录。（默认值：0.6）"
+            desc: "语音不存在的概率（no_speech_prob）的阈值。超过此概率的片段被认为无音而被忽略。越接近0，被视为无音的片段越多，噪音引起的误识会减少，但较小的声音更容易被忽略。越接近1，较小的声音也能被识别，但更容易因无音或噪音而产生误识。（默认值：0.6）"
         speaker_avg_logprob:
             label: "Speaker Avg Logprob"
             desc: "语音识别置信度（avg_logprob）的阈值。越接近0，则只接受置信度高的语音，从而抑制误识。（默认值：-0.8）"
         speaker_no_speech_prob:
             label: "Speaker No Speech Prob"
-            desc: "语音不存在的概率（no_speech_prob）的阈值。超过此概率的片段被认为无音而被忽略，从而抑制噪音引起的误识。越接近0则判定越严格，微弱的声音也会被转录。（默认值：0.6）"
+            desc: "语音不存在的概率（no_speech_prob）的阈值。超过此概率的片段被认为无音而被忽略。越接近0，被视为无音的片段越多，噪音引起的误识会减少，但较小的声音更容易被忽略。越接近1，较小的声音也能被识别，但更容易因无音或噪音而产生误识。（默认值：0.6）"
+
+    models:
+        lead: "在这里下载或删除在本机运行的翻译和语音识别模型。在“翻译”或“语音识别”选项卡中选择要使用的模型。"
+        model_purpose:
+            label: "用途"
+            recognition: "语音识别"
+            translation: "翻译"
+        model_priority:
+            label: "优先条件"
+            all: "全部"
+            recommended: "推荐"
+            light: "轻量"
+            quality: "尝试高精度模型"
+        results_recognition: "语音识别模型（{{count}} 个，共 {{total}} 个）"
+        results_translation: "翻译模型（{{count}} 个，共 {{total}} 个）"
+        default_model: "默认模型"
+        hint_recommended: "请根据电脑配置或常用语言选择模型。"
+        recommendation_audience:
+            cpu: "适合仅使用 CPU 的电脑"
+            gpu: "适合 GPU 性能有余量的电脑"
+            japanese_english: "适合以日英互译为主的用户"
+            multilingual: "适合多语言翻译"
+        hint_light: "按下载大小从小到大显示不超过 500 MB 的模型。"
+        hint_quality: "适合希望尝试更高精度的用户。建议使用 GPU。"
+        empty_results: "没有符合这些条件的模型。"
+        languages:
+            label: "支持的语言"
+            separator: "、"
+            only: "仅{{names}}"
+            more: "{{names}}，另有 {{count}} 种语言"
+            directions: "输入：{{input}} ／ 输出：{{output}}"
+        whisper_models: "本地 AI 语音识别模型（Whisper）"
+        speech_models: "本地 AI 语音识别模型（特定语言和多语言）"
+        ctranslate2_models: "翻译模型（CTranslate2）"
+        offline_translation_models: "本地 AI 翻译模型"
+        in_use: "使用中"
+        downloaded: "已下载"
+        not_downloaded: "未下载"
+        partially_downloaded: "已部分下载"
+        downloading: "下载中"
+        downloading_model: "正在下载 {{model}} {{progress}}"
+        assigned_to: "使用中：{{sides}}"
+        multilingual: "多语言（{{count}} 种语言）"
+        download_other: "下载其他模型 →"
+        no_models: "还没有模型。"
+        download_in_models: "前往模型选项卡下载"
+        total_size: "本机已安装模型的总大小：{{size}}"
+        select_model: "选择模型"
+        non_commercial: "非商用"
+        license:
+            for_model: "{{model}} 支持的语言和许可证"
+            commercial_use: "商业使用"
+            usage:
+                non_commercial: "仅限非商业使用"
+                conditional: "有条件允许"
+                allowed: "允许"
+            name: "许可证"
+            author: "原作者"
+            full_text: "阅读许可证全文"
+            notice: "附加声明"
+            changes: "更改内容"
+            redistribution: "再分发时的声明"
+            sources: "来源"
+            change_text:
+                gguf_quantized: "sakasegawa 将原模型转换为 GGUF 并对权重进行了量化。"
+                gguf_f16: "sakasegawa 将原模型转换为 F16 格式的 GGUF。"
+                dialogue: "DeNA 针对对话场景微调了 NVIDIA 的原模型。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                kanaria: "Parakeet Inc. 微调了 ReazonSpeech k2 v2，并在编码器中使用了 SB Intuitions 的 ModernBERT-Ja-70M（MIT）。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+                klab: "原模型使用 SB Intuitions 的 NEST（MIT）初始化编码器。sakasegawa 将其转换为 GGUF 并对权重进行了量化。"
+            redistribution_text:
+                apache: "附上 Apache 许可证全文，注明哪些文件经过修改，并保留适用的权利声明及上游 NOTICE 中的署名。"
+                cc_by: "注明作者、来源、许可证及更改内容，并保留随附的署名及免责声明。"
+                kanaria: "附上 Apache 许可证全文和 NOTICE 中的署名（包括 ReazonSpeech），同时附上 ModernBERT 的 MIT 许可证全文及版权声明，并标明修改过的文件。"
+                klab: "出于非商业目的分享时，请注明作者、来源、许可证及更改内容。原作者随后更新的模型卡还注明了研究用途。"
+            source_labels:
+                original: "原模型"
+                base_nvidia: "NVIDIA 基础模型"
+                fine_tuned: "微调模型"
+                gguf: "GGUF 发布页"
+                mit: "MIT 许可证全文"
+                upstream_card: "原作者更新后的说明"
+                nest: "NEST 编码器"
+        resume: "继续下载"
+        cancel: "取消"
+        delete: "删除"
+        error_network: "下载中断。请检查网络连接后重试。"
+        error_sha256: "文件未通过 SHA-256 校验。请检查下载源并重新下载。"
+        error_disk_space: "磁盘空间不足。请腾出 {{size}} 后重试。"
+        error_download: "无法加载模型。请重新下载。"
+        error_in_use: "请先选择其他模型或取消下载，再删除此模型。"
+        error_delete: "部分文件无法删除。请关闭正在使用模型的应用，必要时重新安装模型。"
+        error_request: "无法发送请求。请重试。"
+        hf_endpoint:
+            label: "下载源"
+            desc: "如果无法访问 Hugging Face，可以使用镜像。所有来源的文件都会经过校验。"
+            url: "下载源 URL"
+            mirror: "使用 hf-mirror.com"
+        source_invalid: "请输入 HTTPS 主机地址，可包含端口。不要包含路径、凭据、查询参数或片段。"
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕叠加层（旧版）"
+        legacy_note: "VR UI 的日志窗口也可以显示单行、多行字幕。"
+        go_vr_ui: "前往 VR UI 设置"
+        section_log_window: "日志窗口"
+        section_controls: "操作"
+        subtitle_form:
+            panel_required: "请启用 VR UI 并连接 SteamVR，然后再使用此控件。"
+            title: "日志窗口样式"
+            history: "按顺序保留并显示消息记录。"
+            multi_line: "显示最近几条消息，随后淡出。"
+            single_line: "以大字显示最新收到的一条消息。"
+            note: "也可在 VR 日志工具栏中切换样式。每种样式的设置单独保存。"
+            history_font: "设置原文字号，译文会随之缩放。"
+            subtitle_font: "设置译文字号。原文和时间约为该字号的三分之二。"
+            display_hint: "从最后一条消息到开始淡出的时间。"
+            fade_hint: "设为 0 秒可让字幕持续显示。"
+            tracker_hint: "下次切换到此样式时，新的固定位置才会生效。"
+            recall_hint: "将日志窗口召回视野内。"
         single_line: "单行"
         multi_lines: "多行"
         overlay_enable: "启用"
@@ -316,24 +591,34 @@ config_page:
         display_duration: "显示持续时间"
         fadeout_duration: "渐隐持续时间"
         common_settings: "通用设置"
-        vr_ui_beta: "VR UI（测试版）"
         tracker: "显示追踪器的位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "仅显示翻译后的消息"
+            desc: "同时适用于 VR UI 的日志窗口和旧版字幕叠加层。"
         vr_panel:
             label: "显示VR UI"
             desc: "在VR中显示手腕启动器和窗口，可切换功能开关、查看日志、更改语言和设置。可独立于字幕叠加层使用。"
+            connected: "已连接到 SteamVR。"
+            waiting: "正在等待 SteamVR 启动。"
         reset_launcher:
             label: "重置启动器的位置和大小"
-            desc: "在VR中找不到启动器时使用。它会回到左手手腕上的默认位置和大小。"
+            desc: "在 VR 中找不到启动器时使用。除了恢复默认位置和大小，还会将佩戴的手重置为左手。"
+        steamvr_bindings:
+            label: "VR UI 按键设置 (SteamVR)"
+            desc: "在桌面打开 SteamVR，查看或更改 VR UI 的按键绑定。若要在指向 VR UI 时不让 VRChat 响应，请开启 SteamVR 的 \"Enable global input from overlays\""
+            pending: "正在打开…"
+            requested: "已请求 SteamVR 显示，请查看桌面"
+            not_running: "SteamVR 未运行"
+            not_ready: "VR UI 尚未就绪。请在 VR UI 出现后再按一次"
+            failed: "无法打开。请检查与 SteamVR 的连接"
+
+    others:
         voice_typing_mode:
             label:
             desc:
-
-    others:
         section_label_sounds: "声音"
         section_label_message_formats: "消息格式"
         auto_clear_the_message_box:
@@ -374,6 +659,19 @@ config_page:
         received_message_format:
             label: "消息格式（Speaker2Chatbox）"
             desc: "目前用于通过 Speaker2Chatbox 发送时的显示。"
+        sudachi_dictionary:
+            label: 罗马音和平假名显示用词典
+            romaji: 罗马音显示
+            hiragana: 平假名显示
+            both: 罗马音和平假名显示
+            failed: 词典验证失败。请重新下载。
+            offline: 当前处于离线状态，无法下载词典。请在恢复连接后重试。
+            network: 无法下载词典。请稍后重试。
+            disk_space: 空间不足，无法保存词典。请释放空间后重试。
+            write: 无法保存词典。请检查保存位置后重试。
+            missing: |-
+                启动时未找到词典，已关闭{{target}}。
+                勾选想用的显示选项即可重新下载词典。
         common_convert_message_hiragana_romaji:
             desc_1: "仅在选择日语作为翻译语言时支持。"
             desc_2: "由于日语的特殊性，精度有限。"
@@ -383,9 +681,9 @@ config_page:
         convert_message_to_hiragana:
             label: "显示平假名"
         telemetry:
-            label:
-            desc:
-            aptabase_privacy_policy_label:
+            label: "帮助改进 VRCT"
+            desc: "为改进 VRCT，向 PostHog 发送功能使用次数、处理时间和错误类型等数据。不会发送对话内容等个人信息。"
+            posthog_privacy_policy_label: "PostHog 隐私政策"
 
     ocr:
         section_title: "VRChat 聊天读取"
@@ -429,6 +727,8 @@ config_page:
             reinstall_button:
 
     hotkeys:
+        toggle_ocr_capture: "开启或关闭聊天识别"
+        click_to_assign: "点击设置快捷键"
         input_placeholder: "请输入按键组合"
         disabled_notice: "※打开设置页面时，为防止误操作，快捷键功能会暂时禁用。"
         error_in_use: "“{{action_name}}”的快捷键（{{hotkey}}）已在其他位置使用，无法注册。"
@@ -482,6 +782,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "描边颜色（#RRGGBB）"
 
+    open_source_licenses: "开源许可证"
     notifications:
         save_success: "设置已保存。"
         opened_folder: "已打开文件夹。"
@@ -490,6 +791,63 @@ vr_panel:
     window_log: "日志"
     window_language: "语言"
     window_settings: "VR设置"
+    keyboard:
+        title: "键盘"
+        language: "键盘语言"
+        send_vrct: "通过 VRCT 发送"
+        send_paste: "粘贴到 VRChat"
+        send_to: "↵ 发送到"
+        space: "空格"
+        convert: "变换"
+        select_first: "选第一个"
+        commit: "确定"
+        delete: "删除"
+        shift: "Shift"
+        switch_english: "切换到英文"
+        left: "光标左移"
+        right: "光标右移"
+        previous_candidates: "上一页候选"
+        next_candidates: "下一页候选"
+        downloading: "正在下载词典 {{percent}}%"
+        building: "正在准备词典（仅首次，约 15 秒）"
+        failed: "无法获取词典"
+        retry: "重试"
+        copied_only: "找不到 VRChat，只复制了文字"
+        newline: "换行"
+        dictation: "用麦克风输入（把听到的句子放进输入框）"
+        history_older: "上一条已发送的句子"
+        history_newer: "下一条已发送的句子"
+        opacity: "键盘不透明度"
+        ctrl: "Ctrl"
+        switch_half_width: "切换半角英数与假名"
+        pin: "固定 (抓住也不会移动)"
+        clear: "全部清除"
+        key_sound: "按键声"
+        key_sound_volume: "按键声音量"
+        typing_indicator: "在 VRChat 中显示正在输入"
+        typing_indicator_desc: "仅在通过 VRCT 发送时，输入期间显示"
+        tab: "Tab (选取候选)"
+        select_all: "全选"
+        copy: "复制"
+        cut: "剪切"
+        paste: "粘贴"
+        undo: "撤销"
+        redo: "重做"
+        caps: "大写锁定"
+        customize: "设置"
+        shortcut: "打开快捷键"
+        shortcut_off: "无（仅手腕按钮）"
+        shortcut_stick_double: "按两次摇杆"
+        shortcut_menu_long: "长按 B / Y"
+        shortcut_menu_double: "按两次 B / Y"
+        trigger_depth: "按键触发深度"
+        trigger_depth_steamvr: "由 SteamVR 决定"
+        trigger_depth_custom: "自行调整"
+        trigger_activation: "触发位置"
+        trigger_current: "当前按压深度"
+        trigger_unavailable: "无法读取"
+        trigger_shallow: "浅"
+        trigger_deep: "深"
     recall_log: "召回"
     anchor_playspace: "空间"
     anchor_left_hand: "左手"
@@ -502,6 +860,8 @@ vr_panel:
     launcher_hand_desc: "用另一只手的激光点击"
     launcher_auto_hide: "仅在看手腕时显示"
     launcher_auto_hide_desc: "仅在把手腕转向脸部时出现"
+    laser_pitch: "指针角度 (向上)"
+    laser_pitch_desc: "将激光向上倾斜，使其指向与 VRChat 指针相同的位置"
     tooltip_enabled: "按钮提示气泡"
     tooltip_enabled_desc: "指向按钮时显示操作名称和状态"
     locked_by_config_page: "关闭设置后即可操作"
@@ -512,6 +872,12 @@ vr_panel:
     paused_while_settings: "设置期间暂停翻译和语音识别。关闭后恢复。"
     overlay_small_log: "字幕（单行）"
     overlay_large_log: "字幕（多行）"
+    form_history: "记录"
+    form_multi_line: "字幕（多行）"
+    form_single_line: "字幕（单行）"
+    subtitle_display_duration: "{{form}}的显示时间"
+    subtitle_fadeout_duration: "{{form}}的淡出时间"
+    subtitle_never_fade: "不消失"
     tooltip:
         translate: "翻译"
         microphone: "麦克风输入"
@@ -532,6 +898,7 @@ vr_panel:
         click_recall: "按下以召回"
         log_open_help: "按下以打开 · 长按以召回"
         log_close_help: "按下以关闭 · 长按以召回"
+        log_locked_help: "长按以解锁并召回"
         close_view: "按下以关闭"
         open_view: "按下以打开"
         anchor: "固定位置"
@@ -542,12 +909,18 @@ vr_panel:
         unlocked: "可移动"
         lock_help: "按下以锁定（无法抓取移动）"
         unlock_help: "按下以解除锁定"
+        form: "显示形式"
+        form_help: "每次按下：记录 → 字幕（多行） → 字幕（单行）"
+        lock_help_subtitle: "按下以锁定（激光将穿过它。解除请长按启动器的日志按钮）"
         font: "文字大小"
         smaller: "缩小文字"
         larger: "放大文字"
         font_limit: "文字大小范围：14～28"
         font_current: "当前: {{size}}（原文）"
         font_help: "译文大小也会随之变化"
+        font_limit_subtitle: "文字大小范围：16～56"
+        font_current_subtitle: "当前: {{size}}（译文）"
+        font_help_subtitle: "原文大小也会随之变化"
         opacity_help: "每次按下：100 → 80 → 60 → 40% → 100%"
     settings:
         processing: "处理设置"
@@ -558,6 +931,7 @@ vr_panel:
         devices_unavailable: "没有可用的处理设备。请检查电脑设置。"
         types_unavailable: "没有可用的处理类型。请检查所选设备。"
         prepare_model: "尚未准备模型。请在电脑设置中下载。"
+        local_model: "{{side}}的模型"
         unavailable: "无法使用。请检查电脑设置。"
         speaker_adjustments: "调整分段与最大等待消息数"
         ui_log: "VR UI 日志窗口"
@@ -591,7 +965,7 @@ vr_panel:
         available: "可用的引擎"
         unavailable: "不可用的引擎"
         unavailable_hint: "当前语言或设置不支持此引擎。请在电脑端查看所需设置。"
-        same_reason: "您的语言与对方语言相同时，仅可使用CTranslate2。国家不同也适用。"
+        same_reason: "您的语言与对方语言相同时，仅可使用「{{ctranslate2}}」。国家不同也适用。"
         full: "已选择3 / 3项 · 点击对应行更改语言"
         busy_hint: "应用更改时请留在此页面。"
         success: "更改已应用"

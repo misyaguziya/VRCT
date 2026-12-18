@@ -1,7 +1,6 @@
 import styles from "./AboutVrct.module.scss";
 import dev_section_title from "@images/about_vrct/dev_section_title.png";
 import dev_misya from "@images/about_vrct/dev_misya.png";
-import dev_shiina from "@images/about_vrct/dev_shiina.png";
 import vrct_logo_for_about_vrct from "@images/about_vrct/vrct_logo_for_about_vrct.png";
 
 import contributors_section_title from "@images/about_vrct/contributors_section_title.png";
@@ -11,6 +10,7 @@ import contributor_rera from "@images/about_vrct/contributor_rera.png";
 import contributor_poposuke from "@images/about_vrct/contributor_poposuke.png";
 import contributor_kumaguma from "@images/about_vrct/contributor_kumaguma.png";
 import contributor_riku from "@images/about_vrct/contributor_riku.png";
+import contributor_shiina from "@images/about_vrct/contributor_shiina.png";
 
 import special_thanks_section_title from "@images/about_vrct/special_thanks_section_title.png";
 import special_thanks_members from "@images/about_vrct/special_thanks_members.png";
@@ -19,11 +19,13 @@ import special_thanks_message_ja from "@images/about_vrct/special_thanks_message
 
 import clsx from "clsx";
 import { useI18n } from "@useI18n";
+import { useOpenFolder } from "@logics_common";
 import { useAppearance } from "@logics_configs";
 
 import { generateLocalizedDocumentUrl } from "@ui_configs";
 
 export const AboutVrct = () => {
+    const { openFolder_Licenses } = useOpenFolder();
     const { t } = useI18n();
     const { currentUiLanguage } = useAppearance();
     return (
@@ -35,10 +37,6 @@ export const AboutVrct = () => {
                         <img src={dev_misya} className={styles.dev_card_img} />
                         <OpenLinkContainer className={styles.dev_misya_x} href_id="dev_misya_x" />
                         <OpenLinkContainer className={styles.dev_misya_github} href_id="dev_misya_github" />
-                    </div>
-                    <div className={styles.dev_card_wrapper}>
-                        <img src={dev_shiina} className={styles.dev_card_img} />
-                        <OpenLinkContainer className={styles.dev_shiina_x} href_id="dev_shiina_x" />
                     </div>
                 </div>
             </div>
@@ -52,6 +50,9 @@ export const AboutVrct = () => {
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_documents" />
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_vrct_github" />
                     <OpenLinkContainer className={styles.project_link} href_id="project_link_contact_us" />
+                    <button type="button" className={styles.licenses} onClick={openFolder_Licenses}>
+                        {t("config_page.open_source_licenses")}
+                    </button>
                 </div>
             </div>
 
@@ -82,6 +83,9 @@ export const AboutVrct = () => {
                     <div className={styles.contributor_card_wrapper}>
                         <img src={contributor_riku} className={clsx(styles.contributors_img, styles.contributors)} />
                         <OpenLinkContainer className={styles.contributors_riku_x} href_id="contributors_riku_x" />
+                    </div>
+                    <div className={styles.contributor_card_wrapper}>
+                        <img src={contributor_shiina} className={clsx(styles.contributors_img, styles.contributors)} alt="Shiina" />
                     </div>
                 </div>
             </div>
@@ -119,7 +123,6 @@ import project_link_contact_us from "@images/about_vrct/project_link_contact_us.
 const about_vrct_links = {
     dev_misya_x: { img: dev_x_icon, href: "https://twitter.com/misya_ai" },
     dev_misya_github: { img: dev_github_icon, href: "https://github.com/misyaguziya" },
-    dev_shiina_x: { img: dev_x_icon, href: "https://twitter.com/Shiina_12siy" },
 
     project_link_booth: { img: project_link_booth, href: "https://misyaguziya.booth.pm/items/5155325" },
     project_link_documents: { img: project_link_documents, href: (lang) => generateLocalizedDocumentUrl(lang).vrct_document_home_url },

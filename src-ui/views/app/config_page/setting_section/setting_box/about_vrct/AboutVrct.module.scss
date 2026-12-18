@@ -62,10 +62,6 @@
 .dev_misya_github {
     @include dev_sns_styles(3rem);
 }
-.dev_shiina_x {
-    @include dev_sns_styles(2.4rem);
-}
-
 
 .project_links_and_logo_section {
     display: flex;
@@ -178,4 +174,9 @@ $sns_left_pos: 0.8rem;
     font-size: 1.2rem;
     margin-top: 8rem;
     color: var(--dark_600_color);
+}
+.licenses {
+    font-size: 1.4rem;
+    text-decoration: underline;
+    cursor: pointer;
 }

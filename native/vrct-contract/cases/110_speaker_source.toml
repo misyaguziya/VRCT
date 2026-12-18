@@ -1,0 +1,49 @@
+[[case]]
+name = "get speaker source memory"
+endpoint = "/get/data/speaker_source"
+rule = "shape"
+
+[[case]]
+name = "select missing speaker application"
+endpoint = "/set/data/speaker_source"
+data = { kind = "app", target = "Contract.exe [Application]" }
+rule = "shape"
+
+[[case]]
+name = "get active speaker application"
+endpoint = "/get/data/selected_speaker_device"
+
+[[case]]
+name = "get automatic following while capturing app"
+endpoint = "/get/data/auto_speaker_select"
+
+[[case]]
+name = "restore playback source and automatic following"
+endpoint = "/set/data/speaker_source"
+data = { kind = "device" }
+rule = "shape"
+
+[[case]]
+name = "get automatic following after restoring playback"
+endpoint = "/get/data/auto_speaker_select"
+
+[[case]]
+name = "restore remembered application"
+endpoint = "/set/data/speaker_source"
+data = { kind = "app" }
+rule = "shape"
+
+[[case]]
+name = "get restored application"
+endpoint = "/get/data/selected_speaker_device"
+
+[[case]]
+name = "leave contract on playback"
+endpoint = "/set/data/speaker_source"
+data = { kind = "device" }
+rule = "shape"
+
+[[case]]
+name = "get restored playback device"
+endpoint = "/get/data/selected_speaker_device"
+rule = "shape"

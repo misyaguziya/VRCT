@@ -4,17 +4,36 @@
 # =================================
 
 common:
+    loading: "Loading…"
+    download_size: "about {{size}}"
+    check_status: "Check VRCT status"
+    seconds: "{{value}} s"
     close_button_label: "Close"
     go_back_button_label: "Go Back"
     default_label: "Default"
 
 common_error:
+    network_unavailable: "No network connection. Some features are unavailable."
+    models_missing: "AI models could not be found. Check your network connection and restart VRCT to download them."
+    manual_install: "If the problem persists, see the manual installation guide."
+    restart: "An error occurred. Restart VRCT or contact the developers."
+    supporters_unavailable: "Could not load the supporter list."
     no_device_mic: "No mic device detected."
     no_device_speaker: "No speaker device detected."
     copy_to_clipboard_failed: "Failed to copy to the clipboard."
     threshold_invalid_value: "You can set it with a value between {{min}} to {{max}}."
     failed_download_weight_ctranslate2: "CTranslate2 weight download error."
     failed_download_weight_whisper: "Whisper weight download error."
+    failed_download_weight_speech: "speech.cpp model download error."
+    failed_download_weight_llama: "llama.cpp model download error."
+    llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
+    llama_unavailable_start_failed: "Offline translation (llama.cpp) could not be started. Try setting the AI translation device to CPU."
+    llama_unavailable_crashed: "Offline translation (llama.cpp) stopped and could not be restarted."
+    speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so transcription on that side was stopped."
+    speech_unavailable_start_failed: "speech.cpp could not be started, so transcription on that side was stopped."
+    speech_unavailable_crashed: "speech.cpp stopped, so transcription on that side was stopped."
+    speech_fallback: "The {{side}}'s model ({{model}}) does not support {{language}}, so the fallback engine '{{engine}}' is used. You can change the model in the Transcription tab of the settings."
+    speech_off: "The {{side}}'s model ({{model}}) does not support {{language}} and there is no fallback engine, so the {{side}} is not recognized. Change the model or the fallback engine in the Transcription tab of the settings."
     failed_update_software: "Failed to download the installer. Please try again later."
     failed_update_software_verify: "The downloaded installer did not match its published checksum, so the update was cancelled."
     translation_limit: "Translation engine limit reached or temporarily restricted."
@@ -40,6 +59,7 @@ main_page:
     transcription_receive: "Speaker2Log"
     ocr: "Chat Transcribe"
     foreground: "Set To Stay On Top"
+    vr_overlay: "VR overlay"
 
     language_settings: "Language Settings"
     your_language: "Your Language"
@@ -78,6 +98,7 @@ update_modal:
     channel_beta: "Beta"
     compute_mode_cpu: "CPU"
     compute_mode_cuda: "GPU (CUDA)"
+    compute_mode_amd: "GPU (AMD)"
     latest_label: "Latest"
     install_latest_button: "Update to Latest Version"
     install_button: "Reinstall with These Settings"
@@ -86,14 +107,16 @@ update_modal:
     channel_label: "Release channel"
     channel_desc: "Beta gives you early access but may be less stable."
     compute_mode_label: "Device build"
-    compute_mode_desc: "GPU (CUDA) runs faster on NVIDIA GPUs but requires ~5 GB of additional disk space."
+    compute_mode_desc: "GPU builds run faster: CUDA on NVIDIA GPUs (~5 GB of additional disk space), AMD on Radeon RX 7000/9000 or Ryzen AI 300 series (~1 GB of additional disk space)."
     version_label: "Version to install"
     version_desc: "Pick from releases published on the selected channel."
     no_versions_available: "No releases are available on the selected channel yet."
+    fetch_failed: "Could not fetch the list of versions. Please try again later."
     change_col_current: "Current"
     change_col_after: "After install"
     warn_downgrade: "This is a downgrade from {{from}} to {{to}}. Config file compatibility is not guaranteed."
     warn_cuda_extra_size: "The GPU build requires roughly 5 GB of additional download."
+    warn_amd_extra_size: "The AMD GPU build requires roughly 400 MB of additional download."
     warn_switch_channel: "You are switching to the {{channel}} channel. Future update notifications will follow {{channel}} releases."
 
 config_page:
@@ -128,6 +151,7 @@ config_page:
         appearance: "Appearance"
         translation: "Translation"
         transcription: "Transcription"
+        models: "Models"
         others: "Other"
         hotkeys: "Hotkeys"
         advanced_settings: "Advanced"
@@ -139,7 +163,6 @@ config_page:
         section_label_speaker: "Speaker"
         check_volume: "Check Volume"
         label_auto_select: "Auto Select"
-        label_host: "Host/Driver"
         label_device: "Device"
         mic_host_device:
             label: "Mic Device"
@@ -152,7 +175,19 @@ config_page:
             option_manual: "Manual"
             desc_for_vad: "Detects speech using AI (Silero VAD) and sends audio to transcription each time you finish speaking. Reduces background music and ambient noise."
         speaker_device:
-            label: "Speaker Device"
+            label: "Speaker audio source"
+            app: "App"
+            deviceHelp: "Use audio played on the selected device."
+            appHelp: "Use audio from the selected app."
+            selectedDevice: "Playback device"
+            selectedApp: "Selected app"
+            chooseApp: "Choose an app"
+            chooseDevice: "Choose a device"
+            missing: "Missing from the last list. Play audio in the app and reopen the list."
+            empty: "No apps found. Play audio in an app and reopen the list."
+            keep: "Until you choose an app, audio comes from {{name}}."
+            autoHelp: "Follow the device that is playing audio."
+            noDevice: "No playback devices are available."
         speaker_dynamic_energy_threshold:
             label: "Speaker Input Sensitivity Adjustment"
             desc_for_automatic: "Automatically control speaker input sensitivity."
@@ -185,13 +220,66 @@ config_page:
             label: "UI Language"
 
     translation:
-        section_label_ai_translation: "AI Translation (Local)"
-        section_label_external_api: "External Translation API"
-        section_label_local_llm: "Local LLM & Compatible Server"
+        section_label_ai_translation: "Local AI translation"
+        translation_services:
+            label: "Translation APIs & Local LLMs"
+            desc: "Choose a service to show its settings. The engine used for translation is chosen on the main screen."
+            open_settings: "Open {{service}} settings"
+            connection: "{{service}} connection"
+            tags:
+                api: "API"
+                local: "This PC"
+            status:
+                ready: "Ready"
+                needs_key: "Key required"
+                needs_model: "Model required"
+                needs_connection: "Not connected"
+                connected: "Connected"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI Compatible"
 
+        prompt:
+            label: "Translation prompt"
+            template: "System prompt (read-only)"
+            copy: "Copy saved template"
+            copied: "Copied"
+            instructions: "Append translation instructions"
+            example: "Example: Translate in a polite tone."
+            instructions_hint: "Saved instructions are appended to the default prompt. Save an empty field to clear them."
+            save_error: "Could not save the additional translation instructions."
+
+        offline_model:
+            label: "Local AI translation model"
+            desc: "Translates on this PC without the internet."
+            groups:
+                quality: "High accuracy (GPU recommended)"
+                light: "Light (fast on CPU)"
+            option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
+            option_downloading: "{{label}} (downloading)"
+            state:
+                stopped: "Starts when translation is needed"
+                starting: "Starting…"
+                ready: "Ready"
+            reason:
+                model_missing: "Not downloaded"
+                start_failed: "Could not start (try CPU as the device)"
+                crashed: "Stopped unexpectedly"
+                unknown: "Not available"
+            plamo_desc: "This translation uses PLaMo 3 Translate by Preferred Networks, under the PLaMo Community License."
+            manage_models:
+                label: "Manage local AI translation models"
+                desc: "Download, cancel and delete models and check their sizes in the Models tab."
         ctranslate2_weight_type:
-            label: "{{ctranslate2}} Model"
-            desc: "You can choose the translation model when using the {{ctranslate2}} translation engine."
+            label: "CTranslate2 Model"
+            desc: "You can choose the translation model when using the CTranslate2 translation engine."
             small: "Basic Model ({{capacity}})"
             large: "High Accuracy Model ({{capacity}})"
         translation_compute_device:
@@ -199,12 +287,12 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL API Key"
-            desc: "When using it, please change {{translator}} on the main screen to DeepL_API. ※Some languages may not be supported."
+            desc: "On the main screen, select DeepL as the translation engine. Some languages are unsupported."
 
         plamo_auth_key:
-            label: "Plamo API Key"
+            label: "PLaMo API Key"
         select_plamo_model:
-            label: "Select Plamo Model"
+            label: "Select PLaMo Model"
 
         gemini_auth_key:
             label: "Gemini API Key"
@@ -247,19 +335,24 @@ config_page:
             connection_required: "Ollama Connection Required"
 
     transcription:
+        transcription_hint_words:
+            label: "Hint words"
+            desc: "Give local Whisper a few dozen names or terms to help it recognize them on both mic and speaker audio. If noise is transcribed as a hint, shorten the list or enable VAD. Do not add everyday words such as greetings; they may be left out of the transcription."
+            placeholder: "Enter words separated by commas"
         section_label_mic: "Mic"
         section_label_speaker: "Speaker"
         section_label_transcription_engines: "Transcription Engines"
         mic_record_timeout:
-            label: "Mic Record Timeout"
-            desc: "Detects silence and, when the specified number of seconds passes, the system considers the voice input to have ended. (Second(s))"
+            label: "Recording time limit"
+            desc: "Maximum length of each recording when VAD is off. With VAD on, detected speech determines the boundaries."
         mic_phrase_timeout:
-            label: "Mic Phrase Timeout"
-            desc: "Transcription processing is performed at intervals of the specified number of seconds."
+            label: "Pause between phrases"
+            desc: "When VAD is off, a pause longer than this starts a new phrase."
         mic_max_phrase:
             label: "Mic Max Queued Messages"
             desc: "Maximum number of transcribed messages that can pile up before being sent. If more pile up, the oldest ones are discarded without being sent to VRChat."
         mic_word_filter:
+            remove_word: "Remove {{word}}"
             label: "Mic Word Filter"
             desc: "If a registered word is detected, the message will not be sent. To add multiple words at once, separate them with ',' (comma).\n*Duplicate words will not be registered."
             add_button_label: "Add"
@@ -268,11 +361,11 @@ config_page:
             label: "Mic VAD Filter"
             desc: "Only send audio to recognition after a silence gap is detected. Disable this if mic transcription stops mid-conversation instead of continuing to transcribe."
         speaker_record_timeout:
-            label: "Speaker Record Timeout"
-            desc: "Detects silence and, when the specified number of seconds has passed, considers the speaker input to have ended. (Second(s))"
+            label: "Recording time limit"
+            desc: "Maximum length of each recording when VAD is off. With VAD on, detected speech determines the boundaries."
         speaker_phrase_timeout:
-            label: "Speaker Phrase Timeout"
-            desc: "Transcription processing is performed at intervals of the specified number of seconds."
+            label: "Pause between phrases"
+            desc: "When VAD is off, a pause longer than this starts a new phrase."
         speaker_max_phrase:
             label: "Speaker Max Queued Messages"
             desc: "Maximum number of transcribed messages that can pile up before being shown in the log. If more pile up, the oldest ones are discarded without being shown."
@@ -280,26 +373,202 @@ config_page:
             label: "Speaker VAD Filter"
             desc: "Only send audio to recognition after a silence gap is detected. Disable this if speaker transcription stops or shows 'speech recognition request failed' during continuous game/voice audio."
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "Local AI transcription"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "Free"
+                local: "This PC"
+                api: "API"
+            connection: "{{engine}} connection"
+            setup: "Set up"
+            api_key: "API key"
+            key_hint:
+                OpenAI_Whisper: "Enter a key from your OpenAI dashboard."
+                Groq_Whisper: "Enter a key from Groq Console."
+                Deepgram: "Enter a key from Deepgram Console."
+                Custom_Whisper: "Enter the key for your transcription server."
+            server_url: "Server URL"
+            server_url_desc: "Enter the base URL of the OpenAI-compatible API, such as http://localhost:8000/v1."
+            api_model: "Model"
+            api_model_desc: "Save the key to see the models this service offers."
+            api_warning: "API engines ignore hint words and send audio to the selected service."
             label: "Transcription Engine Used For Speech Recognition"
-        whisper_weight_type:
-            label: "Whisper Model"
-            desc: "Larger models have higher accuracy, but they also consume more CPU or GPU resources.\nEspecially for models larger than medium, it may be difficult or even impossible to use them depending on the performance of your CPU/GPU."
+            side_label: "{{side}} recognition engine"
+            sides:
+                mic: "Mic"
+                speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
+            note: "Whisper and speech.cpp both use this device for local transcription."
+        transcription_routes:
+            label: "Current recognition"
+            line: "{{side}}: {{target}}"
+            line_language: "{{side}} ({{language}}): {{target}}"
+            fallback: "{{side}} ({{language}}): {{model}} does not support this language, recognizing with the fallback engine '{{engine}}'"
+            none: "{{side}} ({{language}}): {{model}} does not support this language and there is no fallback engine, so nothing is recognized"
+        separate_speaker_engine:
+            label: "Use a different engine for the speaker"
+            desc: "When off, the mic and the speaker use the same engine. Turn on to choose a separate engine for the speaker."
+        local_transcription_model:
+            label: "Local AI transcription model"
+            desc: "The model that recognizes speech on this PC. Whisper models support all languages and are shared by the mic and the speaker. speech.cpp models are faster but support fewer languages; other languages use the fallback engine below."
+            all_languages: "all languages"
+            not_installed: "{{label}} (not downloaded)"
+            traits:
+                ja_fast: "Japanese only, fast"
+                multilingual: "{{count}} languages"
+                european: "European languages ({{count}})"
+            state:
+                stopped: "Stopped"
+                starting: "Starting... (the first start takes tens of seconds)"
+                ready: "Ready"
+                unavailable: "Unavailable"
+                unavailable_reason: "Unavailable: {{reason}}"
+            reason:
+                model_missing: "The model has not been downloaded"
+                start_failed: "Could not be started"
+                crashed: "Stopped (continuing with the selected engine)"
+        transcription_fallback_engine:
+            label: "Fallback engine"
+            desc: "The engine used when the chosen model does not support the spoken language."
+            none: "None (do not recognize)"
+            local: "Local ({{model}})"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "Threshold for transcription confidence (avg_logprob). Closer to 0 means only high-confidence speech is accepted, suppressing hallucinations. (Default: -0.8)"
         mic_no_speech_prob:
             label: "Mic No Speech Prob"
-            desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence. Closer to 0 means stricter detection, so even faint speech gets transcribed. (Default: 0.6)"
+            desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence and ignored. Closer to 0 means more segments are treated as silence: fewer hallucinations from noise, but quiet speech is more likely to be ignored. Closer to 1 means quiet speech is picked up, but silence and noise are more likely to be transcribed by mistake. (Default: 0.6)"
         speaker_avg_logprob:
             label: "Speaker Avg Logprob"
             desc: "Threshold for transcription confidence (avg_logprob). Closer to 0 means only high-confidence speech is accepted, suppressing hallucinations. (Default: -0.8)"
         speaker_no_speech_prob:
             label: "Speaker No Speech Prob"
-            desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence. Closer to 0 means stricter detection, so even faint speech gets transcribed. (Default: 0.6)"
+            desc: "Threshold for the probability that no speech is present (no_speech_prob). Segments exceeding this are treated as silence and ignored. Closer to 0 means more segments are treated as silence: fewer hallucinations from noise, but quiet speech is more likely to be ignored. Closer to 1 means quiet speech is picked up, but silence and noise are more likely to be transcribed by mistake. (Default: 0.6)"
+
+    models:
+        lead: "Download or delete translation and transcription models that run on this PC. Choose the model to use in the Translation or Transcription tab."
+        model_purpose:
+            label: "Purpose"
+            recognition: "Speech recognition"
+            translation: "Translation"
+        model_priority:
+            label: "Priority"
+            all: "All"
+            recommended: "Recommended"
+            light: "Lightweight"
+            quality: "Try higher accuracy"
+        results_recognition: "Speech recognition models ({{count}} of {{total}})"
+        results_translation: "Translation models ({{count}} of {{total}})"
+        default_model: "Default"
+        hint_recommended: "Choose a model that suits your PC or the languages you use."
+        recommendation_audience:
+            cpu: "For CPU-only PCs"
+            gpu: "For PCs with spare GPU capacity"
+            japanese_english: "For translation between Japanese and English"
+            multilingual: "For translation across many languages"
+        hint_light: "Downloads up to 500 MB, smallest first."
+        hint_quality: "Try these models for higher accuracy. A GPU is recommended."
+        empty_results: "No models match these filters."
+        languages:
+            label: "Supported languages"
+            separator: ", "
+            only: "{{names}} only"
+            more: "{{names}} and {{count}} more"
+            directions: "Input: {{input}} / Output: {{output}}"
+        whisper_models: "Local AI transcription models (Whisper)"
+        speech_models: "Local AI transcription models (language-specific and multilingual)"
+        ctranslate2_models: "Translation (CTranslate2) models"
+        offline_translation_models: "Local AI translation models"
+        in_use: "In use"
+        downloaded: "Downloaded"
+        not_downloaded: "Not downloaded"
+        partially_downloaded: "Partially downloaded"
+        downloading: "Downloading"
+        downloading_model: "Downloading {{model}} {{progress}}"
+        assigned_to: "In use: {{sides}}"
+        multilingual: "Multilingual ({{count}} languages)"
+        download_other: "Download other models →"
+        no_models: "No models yet."
+        download_in_models: "Download in the Models tab"
+        total_size: "Total size of models on this PC: {{size}}"
+        select_model: "Select a model"
+        non_commercial: "Non-commercial"
+        license:
+            for_model: "Supported languages and license for {{model}}"
+            commercial_use: "Commercial use"
+            usage:
+                non_commercial: "Non-commercial only"
+                conditional: "Allowed with conditions"
+                allowed: "Allowed"
+            name: "License"
+            author: "Original author"
+            full_text: "Read full license"
+            notice: "Additional notices"
+            changes: "Changes"
+            redistribution: "Redistribution notices"
+            sources: "Sources"
+            change_text:
+                gguf_quantized: "sakasegawa converted the original model to GGUF and quantized the weights."
+                gguf_f16: "sakasegawa converted the original model to GGUF in F16."
+                dialogue: "DeNA fine-tuned NVIDIA’s model for dialogue. sakasegawa converted it to GGUF and quantized the weights."
+                kanaria: "Parakeet Inc. fine-tuned ReazonSpeech k2 v2 and used SB Intuitions’ ModernBERT-Ja-70M (MIT) in the encoder. sakasegawa converted the model to GGUF and quantized the weights."
+                klab: "The upstream encoder was initialized from SB Intuitions’ NEST (MIT). sakasegawa converted the model to GGUF and quantized the weights."
+            redistribution_text:
+                apache: "Include the Apache license, mark modified files, and retain applicable rights notices and attributions from any upstream NOTICE."
+                cc_by: "Credit the creators, link to the source and license, describe changes, and retain any supplied attribution and disclaimer notices."
+                kanaria: "Include the Apache license and the attributions in NOTICE, including the ReazonSpeech credit. Include the ModernBERT MIT license and copyright notice, and mark modified files."
+                klab: "When sharing for non-commercial use, credit the creators and source, identify the license, and indicate changes. The upstream author’s later model card also specifies research use."
+            source_labels:
+                original: "Original model"
+                base_nvidia: "NVIDIA base model"
+                fine_tuned: "Fine-tuned model"
+                gguf: "GGUF model card"
+                mit: "MIT license"
+                upstream_card: "Updated upstream model card"
+                nest: "NEST encoder"
+        resume: "Resume"
+        cancel: "Cancel"
+        delete: "Delete"
+        error_network: "The download was interrupted. Check your connection and try again."
+        error_sha256: "The file failed SHA-256 verification. Check the download source and try again."
+        error_disk_space: "There is not enough disk space. Free up {{size}} and try again."
+        error_download: "The model could not be loaded. Download it again."
+        error_in_use: "Select another model or cancel the download before deleting this model."
+        error_delete: "Some files could not be deleted. Close apps using the model and reinstall it if needed."
+        error_request: "The request could not be sent. Try again."
+        hf_endpoint:
+            label: "Download source"
+            desc: "If Hugging Face is unreachable, you can use a mirror. Files from every source are verified."
+            url: "Download source URL"
+            mirror: "Use hf-mirror.com"
+        source_invalid: "Enter an HTTPS origin with a host and optional port. Omit paths, credentials, queries and fragments."
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "Subtitle Overlay (Classic)"
+        legacy_note: "The VR UI log window can also show single-line and multi-line subtitles."
+        go_vr_ui: "Go to VR UI settings"
+        section_log_window: "Log Window"
+        section_controls: "Controls"
+        subtitle_form:
+            panel_required: "Enable the VR UI and connect to SteamVR to use this control."
+            title: "Log window layout"
+            history: "Keep a running history of messages."
+            multi_line: "Show recent messages on several lines, then fade out."
+            single_line: "Show the latest incoming message in large text."
+            note: "You can also switch layouts on the VR log toolbar. Each layout keeps its own settings."
+            history_font: "Sets the original text size. Translations scale with it."
+            subtitle_font: "Sets the translation size. Original text and timestamps use about two thirds of this size."
+            display_hint: "Time from the last message until fading begins."
+            fade_hint: "Set to zero to keep subtitles visible."
+            tracker_hint: "The new anchor takes effect the next time you switch to this layout."
+            recall_hint: "Bring the log window back into view."
         single_line: "Single line"
         multi_lines: "Multiple Lines"
         overlay_enable: "Enable"
@@ -322,24 +591,34 @@ config_page:
         display_duration: "Display Duration"
         fadeout_duration: "Fadeout Duration"
         common_settings: "Common Settings"
-        vr_ui_beta: "VR UI (Beta)"
         tracker: "Tracker"
         hmd: "HMD"
         left_hand: "Left Hand"
         right_hand: "Right Hand"
         overlay_show_only_translated_messages:
             label: "Show Only Translated Messages"
+            desc: "Applies to both the VR UI log window and the classic subtitle overlay."
         vr_panel:
             label: "Show the VR UI"
             desc: "Shows a wrist launcher and windows in VR for turning features on and off, reading the log, and changing languages and settings. Works independently of the subtitle overlays."
+            connected: "Connected to SteamVR."
+            waiting: "Waiting for SteamVR to start."
         reset_launcher:
             label: "Reset the launcher position and size"
-            desc: "Use this if you lose the launcher in VR. It returns to your left wrist at its default position and size."
+            desc: "Use this if you lose the launcher in VR. This also switches its attached hand to the left and restores its default position and size."
+        steamvr_bindings:
+            label: "VR UI button bindings (SteamVR)"
+            desc: "Opens SteamVR on the desktop to check or change the VR UI's controller bindings. To keep VRChat from reacting while you point at the VR UI, turn on SteamVR's \"Enable global input from overlays\""
+            pending: "Opening…"
+            requested: "Asked SteamVR to show them. Check the desktop"
+            not_running: "SteamVR is not running"
+            not_ready: "The VR UI is not ready yet. Press again once it shows"
+            failed: "Could not open them. Check the connection to SteamVR"
+
+    others:
         voice_typing_mode:
             label: "Voice Typing Mode"
             desc: "Automatically pastes transcribed text into the active input field.\n*Utilizes standard Windows clipboard functionality."
-
-    others:
         section_label_sounds: "Sounds"
         section_label_message_formats: "Message Formats"
         auto_clear_the_message_box:
@@ -380,6 +659,23 @@ config_page:
         received_message_format:
             label: "Message Format (Speaker2Chatbox)"
             desc: "Currently, it is used in Speaker2Chatbox."
+        sudachi_dictionary:
+            label: Dictionary for romaji and hiragana
+            romaji: Romaji display
+            hiragana: Hiragana display
+            both: Romaji and hiragana display
+            failed: |-
+                Dictionary verification failed.
+                Please download it again.
+            offline: |-
+                The dictionary could not be downloaded while offline.
+                Retry when the connection is back.
+            network: The download failed. Please try again later.
+            disk_space: There is not enough space for the dictionary. Free up space and retry.
+            write: Could not save the dictionary. Check the destination and retry.
+            missing: |-
+                The dictionary was missing at startup, so {{target}} is off.
+                Select the display option you want to download the dictionary again.
         common_convert_message_hiragana_romaji:
             desc_1: "Supported only when Japanese is selected as the translation language."
             desc_2: "Due to the complexity of Japanese, it has limitations on accuracy."
@@ -390,8 +686,8 @@ config_page:
             label: "Show Hiragana"
         telemetry:
             label: "Support Our Development"
-            desc: "Sends usage data so our developers can grin and say 'Thanks for using it!' while improving the app.\n* No personal info or conversation content is ever sent."
-            aptabase_privacy_policy_label: "Aptabase Privacy Policy"
+            desc: "Sends usage data so our developers can grin and say 'Thanks for using it!' while improving the app.\nPostHog receives feature usage counts, processing times and error types.\n* No personal info or conversation content is ever sent."
+            posthog_privacy_policy_label: "PostHog Privacy Policy"
 
     ocr:
         section_title: "VRChat Chat Transcribe"
@@ -435,6 +731,8 @@ config_page:
             reinstall_button: "Reinstall with This Setup"
 
     hotkeys:
+        toggle_ocr_capture: "Toggle chat transcription"
+        click_to_assign: "Click to assign keys"
         input_placeholder: "Press a key combination"
         disabled_notice: "* Hotkeys are temporarily disabled while the settings page is open to prevent unintended actions."
         error_in_use: "The hotkey ({{hotkey}}) for \"{{action_name}}\" cannot be registered because it is already in use elsewhere."
@@ -488,6 +786,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "Outline Color (#RRGGBB)"
 
+    open_source_licenses: "Open-source licenses"
     notifications:
         save_success: "Settings have been saved."
         opened_folder: "Opened the folder."
@@ -496,6 +795,63 @@ vr_panel:
     window_log: "Log"
     window_language: "Language"
     window_settings: "VR settings"
+    keyboard:
+        title: "Keyboard"
+        language: "Keyboard language"
+        send_vrct: "Send via VRCT"
+        send_paste: "Paste into VRChat"
+        send_to: "Where ↵ sends"
+        space: "Space"
+        convert: "Convert"
+        select_first: "Pick first"
+        commit: "Enter"
+        delete: "Delete"
+        shift: "Shift"
+        switch_english: "Switch to English"
+        left: "Cursor left"
+        right: "Cursor right"
+        previous_candidates: "Previous candidates"
+        next_candidates: "Next candidates"
+        downloading: "Downloading the dictionaries {{percent}}%"
+        building: "Preparing the dictionaries (first time only, about 15 s)"
+        failed: "Could not get the dictionaries"
+        retry: "Try again"
+        copied_only: "VRChat was not found, so the text was only copied"
+        newline: "New line"
+        dictation: "Type with the mic (what it hears goes into the text)"
+        history_older: "Previous message sent"
+        history_newer: "Next message sent"
+        opacity: "Keyboard opacity"
+        ctrl: "Ctrl"
+        switch_half_width: "Switch between half-width letters and kana"
+        pin: "Pin (the keyboard is not moved when grabbed)"
+        clear: "Clear"
+        key_sound: "Key sound"
+        key_sound_volume: "Key sound volume"
+        typing_indicator: "Show typing in VRChat"
+        typing_indicator_desc: "Only while typing to send with VRCT"
+        tab: "Tab (take the suggestion)"
+        select_all: "Select all"
+        copy: "Copy"
+        cut: "Cut"
+        paste: "Paste"
+        undo: "Undo"
+        redo: "Redo"
+        caps: "Caps Lock"
+        customize: "Settings"
+        shortcut: "Open shortcut"
+        shortcut_off: "None (the wrist button only)"
+        shortcut_stick_double: "Press the stick twice"
+        shortcut_menu_long: "Hold B / Y"
+        shortcut_menu_double: "Press B / Y twice"
+        trigger_depth: "Key activation depth"
+        trigger_depth_steamvr: "Use SteamVR"
+        trigger_depth_custom: "Customize"
+        trigger_activation: "Activation point"
+        trigger_current: "Current pull"
+        trigger_unavailable: "Unavailable"
+        trigger_shallow: "Shallow"
+        trigger_deep: "Deep"
     recall_log: "Recall"
     anchor_playspace: "World"
     anchor_left_hand: "Left"
@@ -508,6 +864,8 @@ vr_panel:
     launcher_hand_desc: "Press it with the laser from your other hand"
     launcher_auto_hide: "Show only when looking at the wrist"
     launcher_auto_hide_desc: "Appears only when you turn your wrist toward your face"
+    laser_pitch: "Pointer angle (up)"
+    laser_pitch_desc: "Tilt the lasers up to point where VRChat's pointer does"
     tooltip_enabled: "Button tooltips"
     tooltip_enabled_desc: "Show the name and state of a button while you point at it"
     locked_by_config_page: "Close settings to use these controls"
@@ -518,6 +876,12 @@ vr_panel:
     paused_while_settings: "Translation and transcription are paused while settings are open. They resume when you close this."
     overlay_small_log: "Subtitles (single line)"
     overlay_large_log: "Subtitles (multiple lines)"
+    form_history: "History"
+    form_multi_line: "Subtitle (multi-line)"
+    form_single_line: "Subtitle (one line)"
+    subtitle_display_duration: "{{form}}: display time"
+    subtitle_fadeout_duration: "{{form}}: fade-out time"
+    subtitle_never_fade: "Never fades"
     tooltip:
         translate: "Translate"
         microphone: "Microphone"
@@ -538,6 +902,7 @@ vr_panel:
         click_recall: "Press to recall"
         log_open_help: "Press to open · Hold to recall"
         log_close_help: "Press to close · Hold to recall"
+        log_locked_help: "Hold to unlock and recall"
         close_view: "Press to close"
         open_view: "Press to open"
         anchor: "Anchor"
@@ -548,12 +913,18 @@ vr_panel:
         unlocked: "Movable"
         lock_help: "Press to lock (can't be grabbed and moved)"
         unlock_help: "Press to unlock"
+        form: "Display"
+        form_help: "Each press: History → Subtitle (multi-line) → Subtitle (one line)"
+        lock_help_subtitle: "Press to lock (the lasers pass through it; to unlock, hold the log button on the launcher)"
         font: "Text size"
         smaller: "Smaller text"
         larger: "Larger text"
         font_limit: "Text size range: 14–28"
         font_current: "Current: {{size}} (original)"
         font_help: "Translation size changes with it"
+        font_limit_subtitle: "Text size range: 16–56"
+        font_current_subtitle: "Current: {{size}} (translation)"
+        font_help_subtitle: "Original text size changes with it"
         opacity_help: "Each press: 100 → 80 → 60 → 40% → 100%"
     settings:
         processing: "Processing settings"
@@ -564,6 +935,7 @@ vr_panel:
         devices_unavailable: "No processing devices available. Check settings on your PC."
         types_unavailable: "No processing types available. Check the selected device."
         prepare_model: "No downloaded models. Download one in PC settings."
+        local_model: "{{side}} model"
         unavailable: "Unavailable. Check settings on your PC."
         speaker_adjustments: "Adjust phrase timing and max queued messages"
         ui_log: "VR UI log window"
@@ -597,7 +969,7 @@ vr_panel:
         available: "Available engines"
         unavailable: "Unavailable engines"
         unavailable_hint: "Unavailable for these languages or current settings. Check the required setup on your PC."
-        same_reason: "Only CTranslate2 is available when your language matches a recipient language. This also applies to different countries."
+        same_reason: "Only {{ctranslate2}} is available when your language matches a recipient language. This also applies to different countries."
         full: "3 / 3 selected · Choose a row to change"
         busy_hint: "Please stay on this screen while changes are applied."
         success: "Changes applied"

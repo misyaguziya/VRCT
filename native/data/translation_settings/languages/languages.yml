@@ -1,0 +1,997 @@
+# Translation Language Mappings
+# Keys are canonical UI/settings names from native/data/language_names.json.
+# Values are provider codes or prompt tokens and need not match those names.
+
+DeepL_API:
+  source:
+    Japanese: ja
+    English: en
+    Bulgarian: bg
+    Czech: cs
+    Danish: da
+    German: de
+    Greek: el
+    Spanish: es
+    Estonian: et
+    Finnish: fi
+    French: fr
+    Hungarian: hu
+    Indonesian: id
+    Italian: it
+    Korean: ko
+    Lithuanian: lt
+    Latvian: lv
+    Norwegian: 'no'
+    Dutch: nl
+    Polish: pl
+    Portuguese: pt
+    Romanian: ro
+    Russian: ru
+    Slovak: sk
+    Slovenian: sl
+    Swedish: sv
+    Turkish: tr
+    Ukrainian: uk
+    Chinese Simplified: zh
+    Chinese Traditional: zh
+  target:
+    Japanese: ja
+    English: en
+    English American: en-US
+    English British: en-GB
+    Bulgarian: bg
+    Czech: cs
+    Danish: da
+    German: de
+    Greek: el
+    Spanish: es
+    Estonian: et
+    Finnish: fi
+    French: fr
+    Hungarian: hu
+    Indonesian: id
+    Italian: it
+    Korean: ko
+    Lithuanian: lt
+    Latvian: lv
+    Norwegian: 'no'
+    Dutch: nl
+    Polish: pl
+    Portuguese Brazilian: pt-BR
+    Portuguese European: pt-PT
+    Romanian: ro
+    Russian: ru
+    Slovak: sk
+    Slovenian: sl
+    Swedish: sv
+    Turkish: tr
+    Ukrainian: uk
+    Chinese Simplified: zh
+    Chinese Traditional: zh
+
+Google:
+  source: &google_langs
+    Japanese: ja
+    English: en
+    Chinese Simplified: zh
+    Chinese Traditional: zh-TW
+    Arabic: ar
+    Russian: ru
+    French: fr
+    German: de
+    Spanish: es
+    Portuguese: pt
+    Italian: it
+    Korean: ko
+    Greek: el
+    Dutch: nl
+    Hindi: hi
+    Turkish: tr
+    Malay: ms
+    Thai: th
+    Vietnamese: vi
+    Indonesian: id
+    Hebrew: he
+    Polish: pl
+    Mongolian: mn
+    Czech: cs
+    Hungarian: hu
+    Estonian: et
+    Bulgarian: bg
+    Danish: da
+    Finnish: fi
+    Romanian: ro
+    Swedish: sv
+    Slovenian: sl
+    Persian: fa
+    Bosnian: bs
+    Serbian: sr
+    Croatian: hr
+    Slovak: sk
+    Albanian: sq
+    Lithuanian: lt
+    Latvian: lv
+    Macedonian: mk
+    Ukrainian: uk
+    Belarusian: be
+    Kazakh: kk
+    Uzbek: uz
+    Armenian: hy
+    Azerbaijani: az
+    Georgian: ka
+    Kyrgyz: ky
+    Tajik: tg
+    Turkmen: tk
+    Nepali: ne
+    Sinhala: si
+    Khmer: km
+    Lao: lo
+    Burmese: my
+    Malayalam: ml
+    Telugu: te
+    Tamil: ta
+    Kannada: kn
+    Marathi: mr
+    Gujarati: gu
+    Punjabi: pa
+    Bengali: bn
+    Odia: or
+    Assamese: as
+    Urdu: ur
+    Amharic: am
+    Tigrinya: ti
+    Oromo: om
+    Somali: so
+    Swahili: sw
+    Kinyarwanda: rw
+    Yoruba: yo
+    Zulu: zu
+    Xhosa: xh
+    Afrikaans: af
+    Southern Sotho: st
+    Chichewa: ny
+    Malagasy: mg
+    Esperanto: eo
+    Hawaiian: haw
+    Samoan: sm
+    Shona: sn
+    Sindhi: sd
+    Pashto: ps
+    Kurdish: ku
+    Hausa: ha
+    Igbo: ig
+    Maltese: mt
+    Welsh: cy
+    Luxembourgish: lb
+    Icelandic: is
+    Irish: ga
+    Scottish Gaelic: gd
+    Basque: eu
+    Galician: gl
+    Catalan: ca
+    Corsican: co
+    Latin: la
+    Maori: mi
+    Hmong: hmn
+    Cebuano: ceb
+    Filipino: tl
+    Javanese: jw
+    Sundanese: su
+    Yiddish: yi
+    Frisian: fy
+  target: *google_langs
+
+Bing:
+  source: &bing_langs
+    Japanese: ja
+    English: en
+    Chinese Simplified: zh
+    Chinese Traditional: zh-Hant
+    Arabic: ar
+    Russian: ru
+    French: fr
+    German: de
+    Spanish: es
+    Portuguese: pt
+    Italian: it
+    Korean: ko
+    Greek: el
+    Dutch: nl
+    Hindi: hi
+    Turkish: tr
+    Malay: ms
+    Thai: th
+    Vietnamese: vi
+    Indonesian: id
+    Hebrew: he
+    Polish: pl
+    Czech: cs
+    Hungarian: hu
+    Estonian: et
+    Bulgarian: bg
+    Danish: da
+    Finnish: fi
+    Romanian: ro
+    Swedish: sv
+    Slovenian: sl
+    Persian: fa
+    Bosnian: bs
+    Serbian: sr
+    Croatian: hr
+    Albanian: sq
+    Lithuanian: lt
+    Latvian: lv
+    Ukrainian: uk
+    Welsh: cy
+    Belarusian: be
+    Icelandic: is
+    Irish: ga
+    Maltese: mt
+    Yiddish: yi
+    Afrikaans: af
+    Norwegian: 'no'
+    Bengali: bn
+    Malagasy: mg
+    Samoan: sm
+    Slovak: sk
+    Swahili: sw
+    Filipino: tl
+    Urdu: ur
+    Haitian Creole: ht
+    Catalan: ca
+    Fijian: fj
+    Tahitian: ty
+    Tongan: to
+    Klingon: tlh
+    Queretaro Otomi: otl
+    Gujarati: gu
+    Tamil: ta
+    Telugu: te
+    Punjabi: pa
+  target: *bing_langs
+
+Papago:
+  source: &papago_langs
+    German: de
+    English: en
+    Spanish: es
+    French: fr
+    Hindi: hi
+    Indonesian: id
+    Italian: it
+    Japanese: ja
+    Korean: ko
+    Portuguese: pt
+    Russian: ru
+    Thai: th
+    Vietnamese: vi
+    Chinese Simplified: zh-CN
+    Chinese Traditional: zh-TW
+  target: *papago_langs
+
+CTranslate2:
+  m2m100_418M-ct2-int8:
+    source: &m2m100_langs
+      English: en
+      Chinese Simplified: zh
+      Chinese Traditional: zh
+      German: de
+      Spanish: es
+      Russian: ru
+      Korean: ko
+      French: fr
+      Japanese: ja
+      Portuguese: pt
+      Turkish: tr
+      Polish: pl
+      Catalan: ca
+      Dutch: nl
+      Arabic: ar
+      Swedish: sv
+      Italian: it
+      Indonesian: id
+      Hindi: hi
+      Finnish: fi
+      Vietnamese: vi
+      Hebrew: he
+      Ukrainian: uk
+      Greek: el
+      Malay: ms
+      Czech: cs
+      Romanian: ro
+      Danish: da
+      Hungarian: hu
+      Tamil: ta
+      Norwegian: 'no'
+      Thai: th
+      Urdu: ur
+      Croatian: hr
+      Bulgarian: bg
+      Lithuanian: lt
+      Malayalam: ml
+      Welsh: cy
+      Slovak: sk
+      Persian: fa
+      Latvian: lv
+      Bengali: bn
+      Serbian: sr
+      Azerbaijani: az
+      Slovenian: sl
+      Kannada: kn
+      Estonian: et
+      Macedonian: mk
+      Breton: br
+      Icelandic: is
+      Armenian: hy
+      Nepali: ne
+      Mongolian: mn
+      Bosnian: bs
+      Kazakh: kk
+      Albanian: sq
+      Swahili: sw
+      Galician: gl
+      Marathi: mr
+      Punjabi: pa
+      Sinhala: si
+      Khmer: km
+      Yoruba: yo
+      Somali: so
+      Afrikaans: af
+      Occitan: oc
+      Georgian: ka
+      Belarusian: be
+      Sindhi: sd
+      Gujarati: gu
+      Amharic: am
+      Yiddish: yi
+      Lao: lo
+      Uzbek: uz
+      Haitian Creole: ht
+      Pashto: ps
+      Luxembourgish: lb
+      Burmese: my
+      Filipino: tl
+      Malagasy: mg
+      Lingala: ln
+      Hausa: ha
+      Bashkir: ba
+      Javanese: jv
+      Sundanese: su
+    target: *m2m100_langs
+  m2m100_1.2B-ct2-int8:
+    source: *m2m100_langs
+    target: *m2m100_langs
+  nllb-200-distilled-1.3B-ct2-int8:
+    source: &nllb_langs
+      Acehnese (Arabic script): ace_Arab
+      Acehnese (Latin script): ace_Latn
+      Mesopotamian Arabic: acm_Arab
+      Ta'izzi-Adeni Arabic: acq_Arab
+      Tunisian Arabic: aeb_Arab
+      Afrikaans: afr_Latn
+      South Levantine Arabic: ajp_Arab
+      Akan: aka_Latn
+      Amharic: amh_Ethi
+      North Levantine Arabic: apc_Arab
+      Arabic: arb_Arab
+      Najdi Arabic: ars_Arab
+      Moroccan Arabic: ary_Arab
+      Egyptian Arabic: arz_Arab
+      Assamese: asm_Beng
+      Asturian: ast_Latn
+      Awadhi: awa_Deva
+      Central Aymara: ayr_Latn
+      South Azerbaijani: azb_Arab
+      Azerbaijani: azj_Latn
+      Bashkir: bak_Cyrl
+      Bambara: bam_Latn
+      Balinese: ban_Latn
+      Belarusian: bel_Cyrl
+      Bemba: bem_Latn
+      Bengali: ben_Beng
+      Bhojpuri: bho_Deva
+      Banjar (Arabic script): bjn_Arab
+      Banjar (Latin script): bjn_Latn
+      Tibetan: bod_Tibt
+      Bosnian: bos_Latn
+      Buginese: bug_Latn
+      Bulgarian: bul_Cyrl
+      Catalan: cat_Latn
+      Cebuano: ceb_Latn
+      Czech: ces_Latn
+      Chokwe: cjk_Latn
+      Central Kurdish (Sorani): ckb_Arab
+      Crimean Tatar: crh_Latn
+      Welsh: cym_Latn
+      Danish: dan_Latn
+      German: deu_Latn
+      Southwestern Dinka: dik_Latn
+      Dyula: dyu_Latn
+      Dzongkha: dzo_Tibt
+      Greek: ell_Grek
+      English: eng_Latn
+      Esperanto: epo_Latn
+      Estonian: est_Latn
+      Basque: eus_Latn
+      Ewe: ewe_Latn
+      Faroese: fao_Latn
+      Fijian: fij_Latn
+      Finnish: fin_Latn
+      Fon: fon_Latn
+      French: fra_Latn
+      Friulian: fur_Latn
+      Nigerian Fulfulde: fuv_Latn
+      Scottish Gaelic: gla_Latn
+      Irish: gle_Latn
+      Galician: glg_Latn
+      Guarani: grn_Latn
+      Gujarati: guj_Gujr
+      Haitian Creole: hat_Latn
+      Hausa: hau_Latn
+      Hebrew: heb_Hebr
+      Hindi: hin_Deva
+      Chhattisgarhi: hne_Deva
+      Croatian: hrv_Latn
+      Hungarian: hun_Latn
+      Armenian: hye_Armn
+      Igbo: ibo_Latn
+      Ilocano: ilo_Latn
+      Indonesian: ind_Latn
+      Icelandic: isl_Latn
+      Italian: ita_Latn
+      Javanese: jav_Latn
+      Japanese: jpn_Jpan
+      Kabyle: kab_Latn
+      Jingpho: kac_Latn
+      Kamba: kam_Latn
+      Kannada: kan_Knda
+      Kashmiri (Arabic script): kas_Arab
+      Kashmiri (Devanagari script): kas_Deva
+      Georgian: kat_Geor
+      Central Kanuri (Arabic script): knc_Arab
+      Central Kanuri (Latin script): knc_Latn
+      Kazakh: kaz_Cyrl
+      Kabiyè: kbp_Latn
+      Kabuverdianu: kea_Latn
+      Khmer: khm_Khmr
+      Kikuyu: kik_Latn
+      Kinyarwanda: kin_Latn
+      Kyrgyz: kir_Cyrl
+      Kimbundu: kmb_Latn
+      Kurdish: kmr_Latn
+      Kikongo: kon_Latn
+      Korean: kor_Hang
+      Lao: lao_Laoo
+      Ligurian: lij_Latn
+      Limburgish: lim_Latn
+      Lingala: lin_Latn
+      Lithuanian: lit_Latn
+      Lombard: lmo_Latn
+      Latgalian: ltg_Latn
+      Luxembourgish: ltz_Latn
+      Luba-Kasai: lua_Latn
+      Ganda: lug_Latn
+      Luo: luo_Latn
+      Mizo: lus_Latn
+      Latvian: lvs_Latn
+      Magahi: mag_Deva
+      Maithili: mai_Deva
+      Malayalam: mal_Mlym
+      Marathi: mar_Deva
+      Minangkabau (Latin script): min_Latn
+      Macedonian: mkd_Cyrl
+      Malagasy: plt_Latn
+      Maltese: mlt_Latn
+      Meitei (Bengali script): mni_Beng
+      Mongolian: khk_Cyrl
+      Mossi: mos_Latn
+      Maori: mri_Latn
+      Burmese: mya_Mymr
+      Dutch: nld_Latn
+      Norwegian Nynorsk: nno_Latn
+      Norwegian: nob_Latn
+      Nepali: npi_Deva
+      Northern Sotho: nso_Latn
+      Nuer: nus_Latn
+      Chichewa: nya_Latn
+      Occitan: oci_Latn
+      Oromo: gaz_Latn
+      Odia: ory_Orya
+      Pangasinan: pag_Latn
+      Punjabi: pan_Guru
+      Papiamento: pap_Latn
+      Persian: pes_Arab
+      Polish: pol_Latn
+      Portuguese: por_Latn
+      Dari: prs_Arab
+      Pashto: pbt_Arab
+      Ayacucho Quechua: quy_Latn
+      Romanian: ron_Latn
+      Rundi: run_Latn
+      Russian: rus_Cyrl
+      Sango: sag_Latn
+      Sanskrit: san_Deva
+      Santali: sat_Beng
+      Sicilian: scn_Latn
+      Shan: shn_Mymr
+      Sinhala: sin_Sinh
+      Slovak: slk_Latn
+      Slovenian: slv_Latn
+      Samoan: smo_Latn
+      Shona: sna_Latn
+      Sindhi: snd_Arab
+      Somali: som_Latn
+      Southern Sotho: sot_Latn
+      Spanish: spa_Latn
+      Albanian: als_Latn
+      Sardinian: srd_Latn
+      Serbian: srp_Cyrl
+      Swati: ssw_Latn
+      Sundanese: sun_Latn
+      Swedish: swe_Latn
+      Swahili: swh_Latn
+      Silesian: szl_Latn
+      Tamil: tam_Taml
+      Tatar: tat_Cyrl
+      Telugu: tel_Telu
+      Tajik: tgk_Cyrl
+      Filipino: tgl_Latn
+      Thai: tha_Thai
+      Tigrinya: tir_Ethi
+      Tamasheq (Latin script): taq_Latn
+      Tamasheq (Tifinagh script): taq_Tfng
+      Tok Pisin: tpi_Latn
+      Tswana: tsn_Latn
+      Tsonga: tso_Latn
+      Turkmen: tuk_Latn
+      Tumbuka: tum_Latn
+      Turkish: tur_Latn
+      Twi: twi_Latn
+      Central Atlas Tamazight: tzm_Tfng
+      Uyghur: uig_Arab
+      Ukrainian: ukr_Cyrl
+      Umbundu: umb_Latn
+      Urdu: urd_Arab
+      Uzbek: uzn_Latn
+      Venetian: vec_Latn
+      Vietnamese: vie_Latn
+      Waray: war_Latn
+      Wolof: wol_Latn
+      Xhosa: xho_Latn
+      Yiddish: ydd_Hebr
+      Yoruba: yor_Latn
+      Yue Chinese: yue_Hant
+      Chinese Simplified: zho_Hans
+      Chinese Traditional: zho_Hant
+      Malay: zsm_Latn
+      Zulu: zul_Latn
+    target: *nllb_langs
+  nllb-200-3.3B-ct2-int8:
+    source: *nllb_langs
+    target: *nllb_langs
+  nllb-200-distilled-600M-ct2-int8:
+    source: *nllb_langs
+    target: *nllb_langs
+
+Plamo_API:
+  source: &plamo_langs
+    English: English
+    Japanese: Japanese
+    Korean: Korean
+    French: French
+    German: German
+    Spanish: Spanish
+    Portuguese: Portuguese
+    Russian: Russian
+    Italian: Italian
+    Dutch: Dutch
+    Polish: Polish
+    Turkish: Turkish
+    Arabic: Arabic
+    Hindi: Hindi
+    Thai: Thai
+    Vietnamese: Vietnamese
+    Indonesian: Indonesian
+    Malay: Malay
+    Filipino: Filipino
+    Swedish: Swedish
+    Finnish: Finnish
+    Danish: Danish
+    Norwegian: Norwegian
+    Romanian: Romanian
+    Czech: Czech
+    Hungarian: Hungarian
+    Greek: Greek
+    Hebrew: Hebrew
+    Chinese Simplified: Simplified Chinese
+    Chinese Traditional: Traditional Chinese
+  target: *plamo_langs
+
+Gemini_API:
+  source: &gemini_langs
+    Arabic: Arabic
+    Bengali: Bengali
+    Bulgarian: Bulgarian
+    Chinese Simplified: Simplified Chinese
+    Chinese Traditional: Traditional Chinese
+    Croatian: Croatian
+    Czech: Czech
+    Danish: Danish
+    Dutch: Dutch
+    English: English
+    Estonian: Estonian
+    Finnish: Finnish
+    French: French
+    German: German
+    Greek: Greek
+    Hebrew: Hebrew
+    Hindi: Hindi
+    Hungarian: Hungarian
+    Indonesian: Indonesian
+    Italian: Italian
+    Japanese: Japanese
+    Korean: Korean
+    Latvian: Latvian
+    Lithuanian: Lithuanian
+    Norwegian: Norwegian
+    Polish: Polish
+    Portuguese: Portuguese
+    Romanian: Romanian
+    Russian: Russian
+    Serbian: Serbian
+    Slovak: Slovak
+    Slovenian: Slovenian
+    Spanish: Spanish
+    Swedish: Swedish
+    Thai: Thai
+    Turkish: Turkish
+    Ukrainian: Ukrainian
+    Vietnamese: Vietnamese
+  target: *gemini_langs
+
+OpenAI_API:
+  source: &openai_langs
+    Afrikaans: Afrikaans
+    Arabic: Arabic
+    Armenian: Armenian
+    Azerbaijani: Azerbaijani
+    Belarusian: Belarusian
+    Bosnian: Bosnian
+    Bulgarian: Bulgarian
+    Catalan: Catalan
+    Chinese Simplified: Chinese Simplified
+    Chinese Traditional: Chinese Traditional
+    Croatian: Croatian
+    Czech: Czech
+    Danish: Danish
+    Dutch: Dutch
+    English: English
+    Estonian: Estonian
+    Finnish: Finnish
+    French: French
+    Galician: Galician
+    German: German
+    Greek: Greek
+    Hebrew: Hebrew
+    Hindi: Hindi
+    Hungarian: Hungarian
+    Icelandic: Icelandic
+    Indonesian: Indonesian
+    Italian: Italian
+    Japanese: Japanese
+    Kannada: Kannada
+    Kazakh: Kazakh
+    Korean: Korean
+    Latvian: Latvian
+    Lithuanian: Lithuanian
+    Macedonian: Macedonian
+    Malay: Malay
+    Marathi: Marathi
+    Maori: Maori
+    Nepali: Nepali
+    Norwegian: Norwegian
+    Persian: Persian
+    Polish: Polish
+    Portuguese: Portuguese
+    Romanian: Romanian
+    Russian: Russian
+    Serbian: Serbian
+    Slovak: Slovak
+    Slovenian: Slovenian
+    Spanish: Spanish
+    Swahili: Swahili
+    Swedish: Swedish
+    Filipino: Tagalog
+    Tamil: Tamil
+    Thai: Thai
+    Turkish: Turkish
+    Ukrainian: Ukrainian
+    Urdu: Urdu
+    Vietnamese: Vietnamese
+    Welsh: Welsh
+  target: *openai_langs
+
+LMStudio:
+  source: *openai_langs
+  target: *openai_langs
+
+OpenAI_Compatible:
+  source: *openai_langs
+  target: *openai_langs
+
+Ollama:
+  source: *openai_langs
+  target: *openai_langs
+
+Groq_API:
+  source: *openai_langs
+  target: *openai_langs
+
+OpenRouter_API:
+  source: *openai_langs
+  target: *openai_langs
+
+LlamaCpp:
+  hy-mt3-1.8b:
+    source: &hy_languages
+      Afrikaans: "Afrikaans"
+      Albanian: "Albanian"
+      Amharic: "Amharic"
+      Arabic: "Arabic"
+      Armenian: "Armenian"
+      Assamese: "Assamese"
+      Azerbaijani: "Azerbaijani"
+      Bashkir: "Bashkir"
+      Basque: "Basque"
+      Belarusian: "Belarusian"
+      Bengali: "Bengali"
+      Bulgarian: "Bulgarian"
+      Burmese: "Burmese"
+      Catalan: "Catalan"
+      Cebuano: "Cebuano"
+      Central Kurdish (Sorani): "Central Kurdish"
+      Chinese Simplified: "Chinese"
+      Chinese Traditional: "Traditional Chinese"
+      Croatian: "Croatian"
+      Czech: "Czech"
+      Danish: "Danish"
+      Dutch: "Dutch"
+      English: "English"
+      Esperanto: "Esperanto"
+      Estonian: "Estonian"
+      Filipino: "Filipino"
+      Finnish: "Finnish"
+      French: "French"
+      Galician: "Galician"
+      Georgian: "Georgian"
+      German: "German"
+      Greek: "Greek"
+      Gujarati: "Gujarati"
+      Haitian Creole: "Haitian Creole"
+      Hebrew: "Hebrew"
+      Hindi: "Hindi"
+      Hungarian: "Hungarian"
+      Icelandic: "Icelandic"
+      Indonesian: "Indonesian"
+      Irish: "Irish"
+      Italian: "Italian"
+      Japanese: "Japanese"
+      Javanese: "Javanese"
+      Kannada: "Kannada"
+      Kazakh: "Cyrillic Kazakh"
+      Khmer: "Khmer"
+      Korean: "Korean"
+      Kurdish: "Kurdish"
+      Kyrgyz: "Kyrgyz"
+      Lao: "Lao"
+      Latvian: "Latvian"
+      Lithuanian: "Lithuanian"
+      Luxembourgish: "Luxembourgish"
+      Macedonian: "Macedonian"
+      Malagasy: "Malagasy"
+      Malay: "Malay"
+      Malayalam: "Malayalam"
+      Maltese: "Maltese"
+      Marathi: "Marathi"
+      Mongolian: "Cyrillic Mongolian"
+      Nepali: "Nepali"
+      Norwegian: "Norwegian"
+      Norwegian Nynorsk: "Norwegian Nynorsk"
+      Odia: "Odia"
+      Pashto: "Pashto"
+      Persian: "Persian"
+      Polish: "Polish"
+      Portuguese: "Portuguese"
+      Punjabi: "Punjabi"
+      Romanian: "Romanian"
+      Russian: "Russian"
+      Sanskrit: "Sanskrit"
+      Scottish Gaelic: "Scottish Gaelic"
+      Serbian: "Serbian"
+      Sindhi: "Sindhi"
+      Sinhala: "Sinhala"
+      Slovak: "Slovak"
+      Slovenian: "Slovenian"
+      Somali: "Somali"
+      Spanish: "Spanish"
+      Sundanese: "Sundanese"
+      Swahili: "Swahili"
+      Swedish: "Swedish"
+      Tajik: "Tajik"
+      Tamil: "Tamil"
+      Tatar: "Tatar"
+      Telugu: "Telugu"
+      Thai: "Thai"
+      Tibetan: "Tibetan"
+      Turkish: "Turkish"
+      Turkmen: "Turkmen"
+      Ukrainian: "Ukrainian"
+      Urdu: "Urdu"
+      Uyghur: "Uyghur"
+      Uzbek: "Uzbek"
+      Vietnamese: "Vietnamese"
+      Waray: "Waray"
+      Welsh: "Welsh"
+      Yiddish: "Yiddish"
+      Yue Chinese: "Cantonese"
+    target: *hy_languages
+    target_zh:
+      Afrikaans: 南非荷兰语
+      Albanian: 阿尔巴尼亚语
+      Amharic: 阿姆哈拉语
+      Arabic: 阿拉伯语
+      Armenian: 亚美尼亚语
+      Assamese: 阿萨姆语
+      Azerbaijani: 阿塞拜疆语
+      Bashkir: 巴什基尔语
+      Basque: 巴斯克语
+      Belarusian: 白俄罗斯语
+      Bengali: 孟加拉语
+      Bulgarian: 保加利亚语
+      Burmese: 缅甸语
+      Catalan: 加泰罗尼亚语
+      Cebuano: 宿务语
+      Central Kurdish (Sorani): 中库尔德语
+      Chinese Simplified: 中文
+      Chinese Traditional: 繁体中文
+      Croatian: 克罗地亚语
+      Czech: 捷克语
+      Danish: 丹麦语
+      Dutch: 荷兰语
+      English: 英语
+      Esperanto: 世界语
+      Estonian: 爱沙尼亚语
+      Filipino: 菲律宾语
+      Finnish: 芬兰语
+      French: 法语
+      Galician: 加利西亚语
+      Georgian: 格鲁吉亚语
+      German: 德语
+      Greek: 希腊语
+      Gujarati: 古吉拉特语
+      Haitian Creole: 海地克里奥尔语
+      Hebrew: 希伯来语
+      Hindi: 印地语
+      Hungarian: 匈牙利语
+      Icelandic: 冰岛语
+      Indonesian: 印尼语
+      Irish: 爱尔兰语
+      Italian: 意大利语
+      Japanese: 日语
+      Javanese: 爪哇语
+      Kannada: 卡纳达语
+      Kazakh: 西里尔哈萨克语
+      Khmer: 高棉语
+      Korean: 韩语
+      Kurdish: 库尔德语
+      Kyrgyz: 吉尔吉斯语
+      Lao: 老挝语
+      Latvian: 拉脱维亚语
+      Lithuanian: 立陶宛语
+      Luxembourgish: 卢森堡语
+      Macedonian: 马其顿语
+      Malagasy: 马达加斯加语
+      Malay: 马来语
+      Malayalam: 马拉雅拉姆语
+      Maltese: 马耳他语
+      Marathi: 马拉地语
+      Mongolian: 西里尔蒙古语
+      Nepali: 尼泊尔语
+      Norwegian: 挪威语
+      Norwegian Nynorsk: 新挪威语
+      Odia: 奥里亚语
+      Pashto: 普什图语
+      Persian: 波斯语
+      Polish: 波兰语
+      Portuguese: 葡萄牙语
+      Punjabi: 旁遮普语
+      Romanian: 罗马尼亚语
+      Russian: 俄语
+      Sanskrit: 梵语
+      Scottish Gaelic: 苏格兰盖尔语
+      Serbian: 塞尔维亚语
+      Sindhi: 信德语
+      Sinhala: 僧伽罗语
+      Slovak: 斯洛伐克语
+      Slovenian: 斯洛文尼亚语
+      Somali: 索马里语
+      Spanish: 西班牙语
+      Sundanese: 巽他语
+      Swahili: 斯瓦希里语
+      Swedish: 瑞典语
+      Tajik: 塔吉克语
+      Tamil: 泰米尔语
+      Tatar: 鞑靼语
+      Telugu: 泰卢固语
+      Thai: 泰语
+      Tibetan: 藏语
+      Turkish: 土耳其语
+      Turkmen: 土库曼语
+      Ukrainian: 乌克兰语
+      Urdu: 乌尔都语
+      Uyghur: 维吾尔语
+      Uzbek: 乌兹别克语
+      Vietnamese: 越南语
+      Waray: 瓦瑞语
+      Welsh: 威尔士语
+      Yiddish: 意第绪语
+      Yue Chinese: 粤语
+  plamo-3-translate-0.8b: &plamo_translation_table
+    source: &plamo_languages
+      Arabic: "ar"
+      Armenian: "hy"
+      Azerbaijani: "az"
+      Basque: "eu"
+      Belarusian: "be"
+      Bengali: "bn"
+      Bulgarian: "bg"
+      Burmese: "my"
+      Catalan: "ca"
+      Cebuano: "ceb"
+      Chinese Simplified: "zh-hans"
+      Chinese Traditional: "zh-hant"
+      Croatian: "hr"
+      Dutch: "nl"
+      English: "en"
+      Estonian: "et"
+      Filipino: "tl"
+      French: "fr"
+      Georgian: "ka"
+      German: "de"
+      Gujarati: "gu"
+      Hebrew: "he"
+      Hindi: "hi"
+      Hungarian: "hu"
+      Indonesian: "id"
+      Italian: "it"
+      Japanese: "ja"
+      Javanese: "jv"
+      Kazakh: "kk"
+      Khmer: "km"
+      Korean: "ko"
+      Latvian: "lv"
+      Lithuanian: "lt"
+      Malay: "ms"
+      Malayalam: "ml"
+      Marathi: "mr"
+      Nepali: "ne"
+      Persian: "fa"
+      Polish: "pl"
+      Punjabi: "pa"
+      Russian: "ru"
+      Serbian: "sr"
+      Sinhala: "si"
+      Slovak: "sk"
+      Slovenian: "sl"
+      Spanish: "es"
+      Swahili: "sw"
+      Tamil: "ta"
+      Telugu: "te"
+      Thai: "th"
+      Urdu: "ur"
+      Uzbek: "uz"
+      Vietnamese: "vi"
+    target: *plamo_languages
+  plamo-3-translate-2b: *plamo_translation_table
+
+Plamo_Translate: *plamo_translation_table

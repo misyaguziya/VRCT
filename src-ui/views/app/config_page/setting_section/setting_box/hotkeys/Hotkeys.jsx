@@ -46,6 +46,13 @@ const HotkeysBoxContainer = () => {
                 state={currentHotkeys.state}
                 setHotkeys={setHotkeys}
             />
+            <HotkeysEntryContainer
+                label={t("config_page.hotkeys.toggle_ocr_capture")}
+                hotkey_id="toggle_ocr_capture"
+                value={currentHotkeys.data}
+                state={currentHotkeys.state}
+                setHotkeys={setHotkeys}
+            />
         </div>
     );
 };

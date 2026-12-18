@@ -17,29 +17,34 @@ export const OpenQuickSettingButton = (props) => {
         );
     };
 
+    const Icon = props.Icon;
+    const status = variable === null ? "" : t(variable ? "main_page.state_text_enabled" : "main_page.state_text_disabled");
+    const buttonLabel = [props.label, status].filter(Boolean).join(" · ");
+
     return (
         <div className={styles.container}>
-            <div
+            <button type="button" title={buttonLabel} aria-label={buttonLabel} disabled={is_pending || !is_available}
                 className={clsx(styles.button_wrapper, is_pending && styles.is_pending)}
-                onClick={is_pending ? undefined : props.onClickFunction}
+                onClick={props.onClickFunction}
             >
                 {is_pending && <span className={styles.loader}></span>}
-                <p className={clsx(styles.button_label, is_pending && styles.is_pending)}>{props.label}</p>
+                <Icon aria-hidden="true" className={clsx(styles.compact_icon, variable && styles.is_enabled, !is_available && styles.unavailable)} />
+                <span className={clsx(styles.button_label, is_pending && styles.is_pending)}>{props.label}</span>
                 {variable !== null && (
                     props.variable === true ? (
-                        <p className={getIndicatorLabelClassName([styles.button_indicator_label, styles.is_enabled])}>
+                        <span className={getIndicatorLabelClassName([styles.button_indicator_label, styles.is_enabled])}>
                             {t("main_page.state_text_enabled")}
                             {is_available === false && (
                                 <WarningSvg className={styles.warning_svg} />
                             )}
-                        </p>
+                        </span>
                     ) : (
-                        <p className={getIndicatorLabelClassName([styles.button_indicator_label, styles.is_disabled])}>
+                        <span className={getIndicatorLabelClassName([styles.button_indicator_label, styles.is_disabled])}>
                             {t("main_page.state_text_disabled")}
-                        </p>
+                        </span>
                     )
                 )}
-            </div>
+            </button>
         </div>
     );
 };

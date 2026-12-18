@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { invoke } from "@tauri-apps/api/core";
 import { Command } from "@tauri-apps/plugin-shell";
 import { useEffect, useRef } from "react";
@@ -38,6 +39,8 @@ export const StartPythonController = () => {
                 if (watchdogIntervalIdRef.current === null) {
                     watchdogIntervalIdRef.current = startFeedingToWatchDogController(asyncStdoutToPython);
                 }
+                asyncStdoutToPython("/get/data/ui_language");
+                asyncStdoutToPython("/get/data/model_catalog");
                 asyncFetchFonts();
             } catch (err) {
                 console.error(err);
@@ -57,6 +60,7 @@ export const StartPythonController = () => {
 };
 
 const useStartPython = () => {
+    const { i18n } = useI18n();
     const { receiveRoutes } = useReceiveRoutes();
     const { showNotification_Success, showNotification_Error } = useNotificationStatus();
 
@@ -85,14 +89,12 @@ const useStartPython = () => {
             // (FutureWarning 等: 依存ライブラリの将来非互換の予告など) まで致命的な
             // エラー通知に昇格させると、実際にはクラッシュしていないのに
             // 「An error occurred」ダイアログが出てしまう。警告行はログに残すだけにする。
-            // 警告は2行で届く (「...: FutureWarning: 本文」と、続く「  warnings.warn(...)」)。
-            // 2行目には "Warning: " が無いので、warnings.warn( でも見分ける。
-            if (typeof line === "string" && /\b[A-Za-z]*Warning: |warnings\.warn\(/.test(line)) {
+            if (typeof line === "string" && /\b[A-Za-z]*Warning: /.test(line)) {
                 console.warn("stderr (warning, ignored)", line);
                 return;
             }
             showNotification_Error(
-                `An error occurred. Please restart VRCT or contact the developers. The last line:${JSON.stringify(line)}`, { hide_duration: null }
+                `${i18n.t("common_error.restart")} ${JSON.stringify(line)}`, { hide_duration: null }
             );
             console.error("stderr", line);
         });

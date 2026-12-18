@@ -1,7 +1,10 @@
 import { useState, useMemo, useCallback } from "react";
+import { atom, useSetAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { useStore_SelectedConfigTabId } from "@store";
 import i18n from "@root/locales/config.js";
+
+export const openTranslationPromptFromSearchAtom = atom(false);
 
 // 対象とする設定タブ一覧
 const VALID_TABS = [
@@ -9,6 +12,7 @@ const VALID_TABS = [
     "appearance",
     "translation",
     "transcription",
+    "models",
     "ocr",
     // "vr",
     "others",
@@ -21,6 +25,7 @@ const TAB_LABEL_KEYS = {
     appearance: "config_page.side_menu_labels.appearance",
     translation: "config_page.side_menu_labels.translation",
     transcription: "config_page.side_menu_labels.transcription",
+    models: "config_page.side_menu_labels.models",
     ocr: "config_page.side_menu_labels.ocr",
     others: "config_page.side_menu_labels.others",
     // vr: "config_page.side_menu_labels.vr",
@@ -30,14 +35,22 @@ const TAB_LABEL_KEYS = {
 
 // 親項目（前提条件）の依存関係
 const PREREQUISITES = {
-    whisper_weight_type: {
-        parent_id: "select_transcription_engine",
-        required_label: "Whisper",
-    },
-    transcription_compute_device: {
-        parent_id: "select_transcription_engine",
-        required_label: "Whisper",
-    },
+    // shown while a side is on local transcription (required_label: a locale key)
+    ...Object.fromEntries(["transcription_hint_words", "local_transcription_model", "transcription_fallback_engine", "transcription_compute_device"]
+        .map(key => [key, { parent_id: "select_transcription_engine", required_label: "config_page.transcription.select_transcription_engine.engines.Whisper" }])),
+    // Translation services show one connection panel at a time; land on the cards when the panel is closed.
+    ...Object.fromEntries([
+        ["deepl_auth_key", "DeepL"],
+        ["plamo_auth_key", "PLaMo"], ["select_plamo_model", "PLaMo"],
+        ["gemini_auth_key", "Gemini"], ["select_gemini_model", "Gemini"],
+        ["openai_auth_key", "OpenAI"], ["select_openai_model", "OpenAI"],
+        ["groq_auth_key", "Groq"], ["select_groq_model", "Groq"],
+        ["openrouter_auth_key", "OpenRouter"], ["select_openrouter_model", "OpenRouter"],
+        ["lmstudio_connection_check", "LM Studio"], ["select_lmstudio_model", "LM Studio"],
+        ["ollama_connection_check", "Ollama"], ["select_ollama_model", "Ollama"],
+        ["openai_compatible_url", "OpenAI Compatible"], ["openai_compatible_auth_key", "OpenAI Compatible"],
+        ["select_openai_compatible_model", "OpenAI Compatible"],
+    ].map(([key, required_label]) => [key, { parent_id: "translation_services", required_label }])),
 };
 
 // オブジェクト内のすべての文字列値を再帰的に収集
@@ -64,6 +77,7 @@ const cleanTemplateStr = (str) => {
 export const useConfigSearch = () => {
     const { t, i18n: i18nHook } = useI18n();
     const { currentSelectedConfigTabId, updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    const setOpenTranslationPrompt = useSetAtom(openTranslationPromptFromSearchAtom);
     const [query, setQuery] = useState("");
 
     // config_page 以下のリソースから動的に検索インデックスを生成
@@ -78,7 +92,10 @@ export const useConfigSearch = () => {
         for (const tab of VALID_TABS) {
             const curTab = curRes[tab] || {};
             const enTab = enRes[tab] || {};
-            const allKeys = new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
+            // The model filters and footer are always visible, including for empty results.
+            const allKeys = tab === "models"
+                ? ["model_purpose", "model_priority", "total_size", "hf_endpoint"]
+                : new Set([...Object.keys(curTab), ...Object.keys(enTab)]);
 
             for (const key of allKeys) {
                 const curVal = curTab[key];
@@ -103,6 +120,11 @@ export const useConfigSearch = () => {
                 }
                 if (!isEn && enVal) {
                     searchStrings.push(...collectStrings(enVal));
+                }
+                if (tab === "models" && key === "model_purpose") {
+                    for (const family of ["whisper_models", "speech_models", "ctranslate2_models", "offline_translation_models"]) {
+                        searchStrings.push(...collectStrings(curTab[family]), ...collectStrings(enTab[family]));
+                    }
                 }
 
                 const searchTarget = searchStrings
@@ -143,6 +165,10 @@ export const useConfigSearch = () => {
             updateSelectedConfigTabId(result.tab);
         }
 
+        const opensTranslationPrompt = result.tab === "translation" && result.setting_id === "prompt";
+        setOpenTranslationPrompt(opensTranslationPrompt);
+        if (opensTranslationPrompt) return;
+
         let attempts = 0;
         const findAndScroll = () => {
             let target =
@@ -169,7 +195,7 @@ export const useConfigSearch = () => {
         };
 
         setTimeout(findAndScroll, 60);
-    }, [clearQuery, currentSelectedConfigTabId.data, updateSelectedConfigTabId]);
+    }, [clearQuery, currentSelectedConfigTabId.data, setOpenTranslationPrompt, updateSelectedConfigTabId]);
 
     return { query, setQuery, results, clearQuery, navigateToSetting };
 };

@@ -15,6 +15,7 @@ export const useHotkeys = () => {
         toggleTranslation,
         toggleTranscriptionSend,
         toggleTranscriptionReceive,
+        toggleOcrCapture,
     } = useMainFunction();
 
     const getHotkeys = () => {
@@ -122,6 +123,10 @@ export const useHotkeys = () => {
                                 toggleTranscriptionReceive();
                                 break;
                             }
+                            case "toggle_ocr_capture": {
+                                toggleOcrCapture();
+                                break;
+                            }
                             default: {
                                 console.warn(`No handler defined for action: ${actionKey}`);
                                 break;
@@ -203,6 +208,8 @@ const getHotkeyActionLabel = (actionKey, t) => {
             return t("config_page.hotkeys.toggle_transcription_receive.label", {
                 transcription_receive: t("main_page.transcription_receive"),
             });
+        case "toggle_ocr_capture":
+            return t("config_page.hotkeys.toggle_ocr_capture");
         default:
             return actionKey;
     }

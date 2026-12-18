@@ -20,7 +20,7 @@
         }
     }
 
-    &.has_desc:not(.column) {
+    &.has_desc:not(.column):not(.cards) {
         max-width: 100%;
         flex: 1;
         gap: 0.8rem;
@@ -46,7 +46,6 @@
     gap: 1.2rem;
     position: relative;
 }
-
 
 .radio_button_wrapper {
     display: flex;
@@ -74,16 +73,8 @@
     &.is_selected {
         pointer-events: none;
 
-        .capacity_label {
-            color: var(--dark_350_color);
-        }
-
         .radio_button_desc {
             color: var(--dark_400_color);
-        }
-
-        .default_badge {
-            outline-color: var(--primary_300_color);
         }
     }
 
@@ -91,18 +82,39 @@
         pointer-events: none;
         color: var(--dark_600_color);
 
-        .capacity_label {
-            color: var(--dark_600_color);
-        }
-
         .radio_button_desc {
             color: var(--dark_650_color);
         }
+    }
+}
 
-        .default_badge {
-            color: var(--dark_600_color);
-            outline-color: var(--dark_850_color);
-        }
+.container.cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.8rem;
+    max-width: 100%;
+
+    .radio_button_container {
+        min-width: 0;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 0;
+        border: 0.1rem solid transparent;
+        border-radius: 0.6rem;
+        background: var(--dark_875_color);
+        &.is_selected { border-color: var(--primary_400_color); }
+        &:focus-within { outline: 0.2rem solid var(--primary_200_color); }
+    }
+    .radio_button_wrapper { width: 100%; flex: 1; box-sizing: border-box; padding: 1rem; }
+    .label_heading_wrapper { min-width: 0; flex-wrap: wrap; }
+    .radio_button_label { flex-shrink: 1; overflow-wrap: anywhere; }
+    .tag {
+        margin-left: auto;
+        font-size: 1.1rem;
+        padding: 0.2rem 0.5rem;
+        background: var(--dark_888_color);
+        border: 0.1rem solid var(--dark_800_color);
+        border-radius: 0.2rem;
     }
 }
 
@@ -153,31 +165,6 @@
     line-height: 1.4;
     overflow-wrap: break-word;
     width: 100%;
-}
-
-.capacity_label {
-    margin-left: auto;
-    font-size: 1.2rem;
-    color: var(--dark_500_color);
-    text-align: right;
-    font-weight: 400;
-    user-select: none;
-    white-space: nowrap;
-    letter-spacing: 0.02em;
-    flex-shrink: 0;
-}
-
-.default_badge {
-    font-size: 1.1rem;
-    line-height: 1;
-    padding: 0.2rem 0.5rem;
-    border-radius: 0.2rem;
-    background-color: var(--dark_875_color);
-    outline: 0.1rem solid var(--dark_800_color);
-    pointer-events: none;
-    user-select: none;
-    white-space: nowrap;
-    flex-shrink: 0;
 }
 
 .loader {

@@ -31,7 +31,7 @@ export const StartUpProgressContainer = () => {
                 ))}
             </div>
             <div className={styles.labels_wrapper}>
-                <img src={vrct_starting_up} className={styles.vrct_starting_up_img}/>
+                <img src={vrct_starting_up} className={styles.vrct_starting_up_img} alt="Starting up..." />
                 <img src={vrct_explanation} className={styles.vrct_explanation_img}/>
             </div>
         </div>

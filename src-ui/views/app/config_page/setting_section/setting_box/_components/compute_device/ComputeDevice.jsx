@@ -8,6 +8,7 @@ import { buildComputeDeviceOptions } from "./computeDeviceOptions";
 
 export const ComputeDevice = ({
     label,
+    note,
     dropdownIdPrefix,
     currentDeviceList,
     currentSelectedDevice,
@@ -38,7 +39,7 @@ export const ComputeDevice = ({
         <MultiDropdownMenuContainer
             setting_id={`${dropdownIdPrefix}_compute_device`}
             label={label}
-            desc={t("config_page.common.compute_device.desc")}
+            desc={[note, t("config_page.common.compute_device.desc")].filter(Boolean).join("\n")}
             dropdown_settings={[
                 {
                     dropdown_id: `${dropdownIdPrefix}_compute_device`,

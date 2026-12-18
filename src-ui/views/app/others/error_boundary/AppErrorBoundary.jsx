@@ -1,3 +1,4 @@
+import { useI18n } from "@useI18n";
 import { useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
@@ -14,6 +15,7 @@ import {
     useSoftwareVersion,
     useComputeMode,
     useCopyToClipboard,
+    UPDATE_SOFTWARE_ENDPOINTS,
 } from "@logics_common";
 import { CloseButton } from "@common_components";
 
@@ -37,6 +39,7 @@ export const AppErrorBoundary = ({children}) => {
 };
 
 const ErrorContainer = ({error, errorInfo}) => {
+    const { t } = useI18n();
     const { asyncCloseApp } = useWindow();
     const { currentSoftwareVersion } = useSoftwareVersion();
     const { is_copied, copyToClipboard } = useCopyToClipboard({ show_error_notification: false });
@@ -64,7 +67,7 @@ const ErrorContainer = ({error, errorInfo}) => {
             <div className={styles.drag_able_area} data-tauri-drag-region></div>
             <CloseButton variant="active_error" onClick={asyncCloseApp} />
             <div className={styles.wrapper}>
-                <p className={styles.error_message}>An error occurred. Please restart VRCT or contact the developers.</p>
+                <p className={styles.error_message}>{t("common_error.restart")}</p>
                 <SafeActionButtons />
                 {error ?
                     <div className={styles.error_detail_container}>
@@ -74,7 +77,7 @@ const ErrorContainer = ({error, errorInfo}) => {
                             </p>
                         </div>
                         <button className={styles.copy_error_message_button} onClick={onCopyErrorLog}>
-                            <p className={styles.copy_text}>Copy</p>
+                            <p className={styles.copy_text}>{t("vr_panel.keyboard.copy")}</p>
                             {is_copied
                                 ? <CheckMarkSvg className={styles.check_mark_svg}/>
                                 : <CopySvg className={styles.copy_svg}/>
@@ -98,23 +101,21 @@ const SafeActionButtons = () => {
 };
 
 const ActionButtons = () => {
-    const { updateSoftware, updateSoftware_CUDA } = useUpdateSoftware();
+    const { t } = useI18n();
+    const { updateSoftware } = useUpdateSoftware();
     const { currentIsSoftwareUpdating, updateIsSoftwareUpdating } = useIsSoftwareUpdating();
     const { currentLatestSoftwareVersionInfo } = useSoftwareVersion();
-    const { currentComputeMode } = useComputeMode();
+    const { currentInstalledEdition } = useComputeMode();
 
     const is_update_available = currentLatestSoftwareVersionInfo?.data?.is_update_available === true;
     const is_updating = currentIsSoftwareUpdating?.data === true;
-    const is_cpu = currentComputeMode?.data === "cpu";
+    // 導入済みの版が分かるまでは更新先を決められない
+    const edition = currentInstalledEdition?.data;
+    const is_edition_known = Object.hasOwn(UPDATE_SOFTWARE_ENDPOINTS, edition);
 
     const onClickUpdate = () => {
         try {
-            updateIsSoftwareUpdating(true);
-            if (is_cpu) {
-                updateSoftware();
-            } else {
-                updateSoftware_CUDA();
-            }
+            if (updateSoftware(edition)) updateIsSoftwareUpdating(true);
         } catch (e) {
             console.error("[AppErrorBoundary] Update failed:", e);
         }
@@ -127,9 +128,9 @@ const ActionButtons = () => {
                 <button
                     className={styles.update_button}
                     onClick={onClickUpdate}
-                    disabled={is_updating}
+                    disabled={is_updating || !is_edition_known}
                 >
-                    {is_updating ? "Updating..." : "Update Available — Update Now"}
+                    {is_updating ? t("main_page.updating") : t("update_modal.install_latest_button")}
                 </button>
             )}
             <a
@@ -138,7 +139,7 @@ const ActionButtons = () => {
                 target="_blank"
                 rel="noreferrer"
             >
-                <span>Check VRCT Status</span>
+                <span>{t("common.check_status")}</span>
                 <ExternalLinkSvg className={styles.external_link_svg} />
             </a>
         </div>

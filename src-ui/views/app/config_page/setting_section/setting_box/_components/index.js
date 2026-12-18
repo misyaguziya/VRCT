@@ -12,6 +12,6 @@ export { Slider } from "./slider/Slider";
 export { SwitchBox } from "./switch_box/SwitchBox";
 export { ThresholdComponent } from "./threshold_component/ThresholdComponent";
 export { WordFilter, WordFilterListToggleComponent } from "./word_filter/WordFilter";
-export { DownloadModels } from "./download_models/DownloadModels";
+export { ModelSelector } from "./model_selector/ModelSelector";
 export { MessageFormat } from "./message_format/MessageFormat";
 export { ConnectionCheckButton } from "./connection_check_button/ConnectionCheckButton";

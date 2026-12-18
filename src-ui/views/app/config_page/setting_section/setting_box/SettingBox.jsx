@@ -5,6 +5,7 @@ import {
     Appearance,
     Translation,
     Transcription,
+    Models,
     Others,
     AdvancedSettings,
     Vr,
@@ -26,6 +27,8 @@ export const SettingBox = () => {
             return <Translation />;
         case "transcription":
             return <Transcription />;
+        case "models":
+            return <Models />;
         case "others":
             return <Others />;
         case "vr":

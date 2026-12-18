@@ -100,6 +100,25 @@ export const whisper_weight_type_status = [
     { id: "large-v3-turbo", capacity: "1.58GB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
+// llama.cpp offline translation (sizes 1024-based like the other lists)
+export const llama_weight_type_status = [
+    { id: "plamo-3-translate-0.8b", capacity: "547MB"},
+    { id: "plamo-3-translate-2b", capacity: "1.68GB"},
+    { id: "hy-mt3-1.8b", capacity: "1.26GB"},
+].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
+
+export const speech_weight_type_status = [
+    { id: "haas-ja-v1.0", capacity: "626MB"},
+    { id: "cohere-transcribe-2.0", capacity: "2.29GB"},
+    { id: "cohere-transcribe-2.0-q4k", capacity: "1.22GB"},
+    { id: "cohere-transcribe-2.0-nano", capacity: "493MB"},
+    { id: "kanaria-v1.0", capacity: "282MB"},
+    { id: "klab-asr-v1.0", capacity: "653MB"},
+    { id: "qwen3-asr-0.6b", capacity: "842MB"},
+    { id: "parakeet-tdt-0.6b-v3", capacity: "1.26GB"},
+    { id: "parakeet-tdt_ctc-0.6b-ja-dialogue", capacity: "661MB"},
+].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
+
 
 export const deepl_auth_key_url = "https://www.deepl.com/ja/your-account/keys";
 export const plamo_auth_key_url = "https://plamo.preferredai.jp/api";

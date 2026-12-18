@@ -21,6 +21,11 @@ import WarningSvg from "@images/warning.svg?react";
 import { VrWindow } from "./VrWindow";
 import { Disclosure, Picker, SectionLabel, SegmentRow, SelectRow, StepperRow, ThresholdRow, ToggleRow } from "./VrSettingsRows";
 import { buildComputeDeviceOptions } from "../app/config_page/setting_section/setting_box/_components/compute_device/computeDeviceOptions";
+import { useSpeakerSource } from "@logics_configs/config_page_setter/useSpeakerSource";
+import { speakerOptions } from "@logics_configs/config_page_setter/speakerSource";
+import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
+import { localModelChoices, localModelName, sideModelId, sideModelSelection } from "@logics_configs/config_page_setter/localTranscription";
+import { offlineModelPicker } from "./offlineModelPicker";
 import styles from "./VrSettingsWindow.module.scss";
 
 // 左のカテゴリはデスクトップの設定画面と同じ順序・名前・アイコン。VRでは文字入力が要る項目
@@ -84,9 +89,11 @@ export const VrSettingsWindow = ({ onClose }) => {
     const is_ready = currentIsOpenedConfigPage.data === true;
     const openPicker = (title, options, selected_id, onPick) => {
         savedScroll.current = listRef.current?.scrollTop ?? 0;
-        setPicker({ title, options, selected_id, onPick });
+        // Device lists and installed models can change while the picker is open.
+        setPicker(Array.isArray(options) ? { title, options, selected_id, onPick } : { title, ...options });
     };
 
+    const PickerComponent = picker?.Component ?? Picker;
     const category_label = (id) => (id === "vr" ? "VR" : t(`config_page.side_menu_labels.${id}`));
 
     return (
@@ -114,8 +121,8 @@ export const VrSettingsWindow = ({ onClose }) => {
                         <Category id={category} t={t} openPicker={openPicker} />
                     </div>
                     {picker && <div ref={pickerRef} className={styles.list} data-vr-settings-list="picker" onKeyDown={(event) => { if (event.key === "Escape") setPicker(null); }}>
-                        <Picker {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
-                            onPick={(id) => { picker.onPick(id); setPicker(null); }} onBack={() => setPicker(null)} />
+                        <PickerComponent {...picker} title={`${category_label(category)} › ${picker.title}`} back_label={t("common.go_back_button_label")}
+                            t={t} onPick={id => { picker.onPick?.(id); setPicker(null); }} onBack={() => setPicker(null)} />
                     </div>}
                 </fieldset>
             </div>
@@ -138,6 +145,7 @@ const Category = ({ id, t, openPicker }) => {
 
 const DeviceSettings = ({ t, openPicker }) => {
     const d = useDevice();
+    const source = useSpeakerSource(d, t);
     const v = useVolume();
     const { currentMicVolume } = useStore_MicVolume();
     const { currentSpeakerVolume } = useStore_SpeakerVolume();
@@ -154,10 +162,9 @@ const DeviceSettings = ({ t, openPicker }) => {
     };
     return (
         <>
-            <SectionLabel label={t("config_page.device.mic_host_device.label")} />
+            <SectionLabel label={t("config_page.device.section_label_mic")} />
             <ToggleRow label={t("config_page.device.label_auto_select")}
                 variable={d.currentEnableAutoMicSelect} onToggle={d.toggleEnableAutoMicSelect} />
-            {deviceRow(t("config_page.device.label_host"), d.currentMicHostList, d.currentSelectedMicHost, d.setSelectedMicHost, d.currentEnableAutoMicSelect)}
             {deviceRow(t("config_page.device.label_device"), d.currentMicDeviceList, d.currentSelectedMicDevice, d.setSelectedMicDevice, d.currentEnableAutoMicSelect)}
             <ThresholdRow
                 label={t("vr_panel.mic_threshold")} automatic_label={t("vr_panel.automatic")} CheckIcon={MicSvg}
@@ -167,10 +174,24 @@ const DeviceSettings = ({ t, openPicker }) => {
                 volume={currentMicVolume.data}
                 min={ui_configs.mic_threshold_min} max={ui_configs.mic_threshold_max} step={THRESHOLD_STEP}
             />
-            <SectionLabel label={t("config_page.device.speaker_device.label")} />
-            <ToggleRow label={t("config_page.device.label_auto_select")}
-                variable={d.currentEnableAutoSpeakerSelect} onToggle={d.toggleEnableAutoSpeakerSelect} />
-            {deviceRow(t("config_page.device.label_device"), d.currentSpeakerDeviceList, d.currentSelectedSpeakerDevice, d.setSelectedSpeakerDevice, d.currentEnableAutoSpeakerSelect)}
+            <SectionLabel label={t("config_page.device.section_label_speaker")} />
+            <div className={styles.speaker_source}>
+                <SegmentRow label={source.sourceLabel} variable={{ state: source.busy ? "pending" : "ok", data: source.kind }}
+                    options={source.kinds} onSelect={source.changeKind} />
+                {!source.isApp && <ToggleRow label={t("config_page.device.label_auto_select")} sub={source.autoHelp}
+                    variable={{ state: source.busy ? "pending" : "ok", data: source.auto }} onToggle={source.toggleAuto} />}
+                <SelectRow label={source.targetLabel} value={source.value} is_pending={source.busy}
+                    is_disabled={!source.isApp && source.auto} disabled_reason={t("vr_panel.settings.auto_device")}
+                    onOpen={() => {
+                        source.refresh();
+                        openPicker(source.targetLabel, { Component: SpeakerPicker, speakerKind: source.kind,
+                            selected_id: source.id, onPick: source.select });
+                    }} />
+                {source.hint && <p role="status" className={styles.source_hint}>
+                    {source.missing && <WarningSvg aria-hidden="true" />}{source.hint}
+                </p>}
+                {source.keep && <p className={styles.source_hint}>{source.keep}</p>}
+            </div>
             <ThresholdRow
                 label={t("vr_panel.speaker_threshold")} automatic_label={t("vr_panel.automatic")} CheckIcon={HeadphonesSvg}
                 threshold={d.currentSpeakerThreshold} setThreshold={d.setSpeakerThreshold}
@@ -181,6 +202,23 @@ const DeviceSettings = ({ t, openPicker }) => {
             />
         </>
     );
+};
+
+// The Picker stays mounted while the freshly requested list arrives from the desktop mirror.
+const SpeakerPicker = ({ speakerKind, selected_id, title, t, onPick, onBack }) => {
+    const { currentSpeakerDeviceList: list, currentSpeakerSource: memory, currentEnableAutoSpeakerSelect: auto } = useDevice();
+    const options = list.state === "ok" ? toOptions(speakerOptions(list.data, speakerKind)) : [];
+    const blocked = memory.state !== "ok" || (speakerKind === "device" && auto.data);
+    return <>
+        <Picker title={title} options={blocked ? [] : options} selected_id={selected_id}
+            back_label={t("common.go_back_button_label")} onBack={onBack}
+            onPick={onPick} />
+        {(!options.length || blocked) && <p role="status" className={styles.source_hint}>
+            {list.state !== "ok" || memory.state !== "ok" ? t("vr_panel.settings.changing")
+                : blocked ? t("vr_panel.settings.auto_device")
+                : t(`config_page.device.speaker_device.${speakerKind === "app" ? "empty" : "noDevice"}`)}
+        </p>}
+    </>;
 };
 
 // UIの言語・フォントはデスクトップと共通 (VR UIの表示にも使う)
@@ -229,14 +267,51 @@ const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, comput
     );
 };
 
+// 案B: エンジンは1つ (両側)。「スピーカーは別のエンジンにする」をONにしたときだけスピーカーの行が出る。
+// 「AI音声認識（ローカル）」を選んだ側にはモデルと予備のエンジンを表示する
 const TranscriptionSettings = ({ t, openPicker }) => {
     const tr = useTranscription();
-    const engines = [{ id: "Google", label: "Google" }, { id: "Whisper", label: "Whisper" }];
+    const engine_name = id => t(`config_page.transcription.select_transcription_engine.engines.${id}`, { defaultValue: id });
+    const engines = ["Google", "Whisper", ...transcriptionApis.map(api => api.id).filter(id => tr.currentSelectableTranscriptionEngines.data.includes(id))]
+        .map(id => ({ id, label: engine_name(id) }));
+    const mic = tr.currentMicTranscriptionEngine;
+    const speaker = tr.currentSpeakerTranscriptionEngine;
+    const [chosen, setChosen] = useState(null);
+    const separate = chosen ?? (Boolean(mic.data) && Boolean(speaker.data) && mic.data !== speaker.data);
+    const local = mic.data === "Whisper" || speaker.data === "Whisper";
+    const weight = tr.currentSelectedWhisperWeightType.data;
     const engine_label = t("config_page.transcription.select_transcription_engine.label");
-    const whisper_label = t("config_page.transcription.whisper_weight_type.label");
-    const weights = (tr.currentWhisperWeightTypeStatus.data ?? [])
-        .filter(w => w.is_downloaded)
-        .map(w => ({ id: w.id, label: `${w.id} (${w.capacity})` }));
+    const side_label = side => t("config_page.transcription.select_transcription_engine.side_label", { side: t(`config_page.transcription.select_transcription_engine.sides.${side}`) });
+    const engineRow = (label, variable, set) => (
+        <SelectRow label={label} value={engine_name(variable.data)} is_pending={variable.state === "pending"}
+            onOpen={() => openPicker(label, engines, variable.data, set)} />
+    );
+    const modelRow = (side, engine, model, setModel) => {
+        if (engine.data !== "Whisper") return null;
+        const label = t("vr_panel.settings.local_model", { side: t(`config_page.transcription.select_transcription_engine.sides.${side}`) });
+        const selected = sideModelId(model.data, weight);
+        const choices = localModelChoices(tr.currentWhisperWeightTypeStatus.data ?? [], tr.currentSpeechWeightTypeStatus.data ?? [], selected)
+            .filter(choice => !choice.missing).map(choice => ({ id: choice.id, label: localModelName(choice.id) }));
+        return (
+            <SelectRow key={side} label={label} value={selected ? localModelName(selected) : ""}
+                is_pending={model.state === "pending" || tr.currentSelectedWhisperWeightType.state === "pending"}
+                is_disabled={choices.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
+                onOpen={() => openPicker(label, choices, selected, (id) => {
+                    const { speechModel, whisperWeight } = sideModelSelection(id);
+                    if (whisperWeight && whisperWeight !== weight) tr.setSelectedWhisperWeightType(whisperWeight);
+                    if (speechModel !== model.data) setModel(speechModel);
+                })} />
+        );
+    };
+    const fallback_label = t("config_page.transcription.transcription_fallback_engine.label");
+    const fallbacks = [
+        { id: "", label: t("config_page.transcription.transcription_fallback_engine.none") },
+        { id: "Whisper", label: t("config_page.transcription.transcription_fallback_engine.local", { model: localModelName(`whisper:${weight}`) }) },
+        ...["Google", "Groq_Whisper", "OpenAI_Whisper", "Custom_Whisper"]
+            .filter(id => id === "Google" || tr.currentSelectableTranscriptionEngines.data.includes(id))
+            .map(id => ({ id, label: engine_name(id) })),
+    ];
+    const fallback = tr.currentTranscriptionFallbackEngine;
     // 区切りの秒数は「記録の上限 ≦ 無音で区切る秒数」でないとバックエンドが受け付けない
     const timeoutRows = (prefix, max_words) => {
         const record = tr[`current${prefix}RecordTimeout`];
@@ -246,9 +321,9 @@ const TranscriptionSettings = ({ t, openPicker }) => {
             <>
                 <SectionLabel label={t(`config_page.transcription.section_label_${lower}`)} />
                 <StepperRow label={t(`config_page.transcription.${lower}_record_timeout.label`)}
-                    variable={record} setValue={tr[`set${prefix}RecordTimeout`]} min={0} max={Math.min(30, Number(phrase.data))} step={1} />
+                    format={value => t("common.seconds", { value })} variable={record} setValue={tr[`set${prefix}RecordTimeout`]} min={0} max={Math.min(30, Number(phrase.data))} step={1} />
                 <StepperRow label={t(`config_page.transcription.${lower}_phrase_timeout.label`)}
-                    variable={phrase} setValue={tr[`set${prefix}PhraseTimeout`]} min={Number(record.data)} max={30} step={1} />
+                    format={value => t("common.seconds", { value })} variable={phrase} setValue={tr[`set${prefix}PhraseTimeout`]} min={Number(record.data)} max={30} step={1} />
                 <StepperRow label={t(`config_page.transcription.${lower}_max_phrase.label`)}
                     variable={tr[`current${prefix}MaxWords`]} setValue={tr[`set${prefix}MaxWords`]} min={0} max={max_words} step={1} />
             </>
@@ -256,22 +331,28 @@ const TranscriptionSettings = ({ t, openPicker }) => {
     };
     return (
         <>
-            <SelectRow label={engine_label} value={tr.currentSelectedTranscriptionEngine.data}
-                is_pending={tr.currentSelectedTranscriptionEngine.state === "pending"}
-                onOpen={() => openPicker(engine_label, engines, tr.currentSelectedTranscriptionEngine.data, tr.setSelectedTranscriptionEngine)} />
-            {tr.currentSelectedTranscriptionEngine.data === "Whisper" && (
-                <SelectRow label={whisper_label} value={tr.currentSelectedWhisperWeightType.data}
-                    is_pending={tr.currentSelectedWhisperWeightType.state === "pending" || tr.currentSelectedTranscriptionEngine.state === "pending"}
-                    is_disabled={weights.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
-                    onOpen={() => openPicker(whisper_label, weights, tr.currentSelectedWhisperWeightType.data, tr.setSelectedWhisperWeightType)} />
+            {engineRow(separate ? side_label("mic") : engine_label, mic, separate ? tr.setMicTranscriptionEngine : tr.setSelectedTranscriptionEngine)}
+            <ToggleRow label={t("config_page.transcription.separate_speaker_engine.label")}
+                variable={{ data: separate, state: "ok" }}
+                onToggle={() => {
+                    if (separate && mic.data !== speaker.data) tr.setSelectedTranscriptionEngine(mic.data);
+                    setChosen(!separate);
+                }} />
+            {separate && engineRow(side_label("speaker"), speaker, tr.setSpeakerTranscriptionEngine)}
+            {modelRow("mic", mic, tr.currentMicSpeechModel, tr.setMicSpeechModel)}
+            {modelRow("speaker", speaker, tr.currentSpeakerSpeechModel, tr.setSpeakerSpeechModel)}
+            {local && (
+                <SelectRow label={fallback_label} value={fallbacks.find(item => item.id === fallback.data)?.label ?? fallback.data}
+                    is_pending={fallback.state === "pending"}
+                    onOpen={() => openPicker(fallback_label, fallbacks, fallback.data, tr.setTranscriptionFallbackEngine)} />
             )}
             {timeoutRows("Mic", 30)}
-            {tr.currentSelectedTranscriptionEngine.data === "Whisper" && (
+            {local && (
                 <ComputeSettings t={t} openPicker={openPicker}
                     device_list={tr.currentSelectableTranscriptionComputeDeviceList}
                     device={tr.currentSelectedTranscriptionComputeDevice} setDevice={tr.setSelectedTranscriptionComputeDevice}
                     compute_type={tr.currentSelectedTranscriptionComputeType} setComputeType={tr.setSelectedTranscriptionComputeType}
-                    is_pending={tr.currentSelectedTranscriptionEngine.state === "pending"} />
+                    is_pending={mic.state === "pending" || speaker.state === "pending"} />
             )}
             <Disclosure label={t("config_page.transcription.section_label_speaker")} summary={t("vr_panel.settings.speaker_adjustments")}>
                 {timeoutRows("Speaker", 60)}
@@ -280,19 +361,22 @@ const TranscriptionSettings = ({ t, openPicker }) => {
     );
 };
 
+const OfflineTranslationPicker = ({ title, back_label, onBack }) => {
+    const model = offlineModelPicker(useTranslation());
+    return <Picker title={title} back_label={back_label} onBack={onBack}
+        options={model.pending ? [] : model.options} selected_id={model.selected_id}
+        onPick={id => { model.select(id); onBack(); }} />;
+};
+
 const TranslationSettings = ({ t, openPicker }) => {
     const tl = useTranslation();
-    // CTranslate2 はダウンロード済みのモデルだけ選べる (ダウンロードはデスクトップで行う)
-    const weights = (tl.currentCTranslate2WeightTypeStatus.data ?? [])
-        .filter(w => w.is_downloaded)
-        .map(w => ({ id: w.id, label: `${w.id} (${w.capacity})` }));
-    const ct2_label = t("config_page.translation.ctranslate2_weight_type.label", { ctranslate2: "CTranslate2" });
-    const selected_weight = tl.currentSelectedCTranslate2WeightType;
+    const model = offlineModelPicker(tl);
+    const label = t("config_page.translation.offline_model.label");
     return (
         <>
-            <SelectRow label={ct2_label} value={selected_weight.data} is_pending={selected_weight.state === "pending"}
-                is_disabled={weights.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
-                onOpen={() => openPicker(ct2_label, weights, selected_weight.data, tl.setSelectedCTranslate2WeightType)} />
+            <SelectRow label={label} value={model.value} is_pending={model.pending}
+                is_disabled={model.options.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
+                onOpen={() => openPicker(label, { Component: OfflineTranslationPicker })} />
             <ComputeSettings t={t} openPicker={openPicker}
                 device_list={tl.currentSelectableTranslationComputeDeviceList}
                 device={tl.currentSelectedTranslationComputeDevice} setDevice={tl.setSelectedTranslationComputeDevice}
@@ -320,6 +404,7 @@ const VrSettings = ({ t }) => {
             <SectionLabel label={t("vr_panel.settings.ui_log")} />
             <StepperRow label={t("vr_panel.log_opacity")} variable={opacity} setValue={vr.setOverlayVrPanelOpacity}
                 min={0.2} max={1.0} step={0.1} format={(v) => `${Math.round(v * 100)}%`} />
+            {["multi_line", "single_line"].map(form => <SubtitleTimingRows key={form} t={t} vr={vr} form={form} />)}
             <SectionLabel label={t("vr_panel.settings.subtitle_overlay")} />
             <ToggleRow label={t("vr_panel.overlay_small_log")} variable={vr.currentIsEnabledOverlaySmallLog}
                 onToggle={vr.toggleIsEnabledOverlaySmallLog} />
@@ -337,8 +422,28 @@ const VrSettings = ({ t }) => {
                 ]} />
             <ToggleRow label={t("vr_panel.launcher_auto_hide")} sub={t("vr_panel.launcher_auto_hide_desc")}
                 variable={vr.currentOverlayVrLauncherAutoHide} onToggle={vr.toggleOverlayVrLauncherAutoHide} />
+            <StepperRow label={t("vr_panel.laser_pitch")} sub={t("vr_panel.laser_pitch_desc")} variable={vr.currentOverlayVrLaserPitch}
+                setValue={vr.setOverlayVrLaserPitch} min={-30} max={30} step={1} format={(v) => `${v}°`} />
             <ToggleRow label={t("vr_panel.tooltip_enabled")} sub={t("vr_panel.tooltip_enabled_desc")}
                 variable={vr.currentOverlayVrTooltip} onToggle={vr.toggleOverlayVrTooltip} />
+
+        </>
+    );
+};
+
+// ログ窓の字幕の形ごとの表示秒・消える秒 (0: 消えない)。最後の新着から数える
+const SubtitleTimingRows = ({ t, vr, form }) => {
+    const settings = vr.currentOverlayVrSubtitleSettings;
+    const field = (key) => ({ state: settings.state, data: settings.data?.[form]?.[key] ?? 0 });
+    const set = (key) => (value) => vr.setOverlayVrSubtitleSettings({ [form]: { [key]: value } });
+    const name = t(`vr_panel.form_${form}`);
+    return (
+        <>
+            <StepperRow label={t("vr_panel.subtitle_display_duration", { form: name })} variable={field("display_duration")}
+                setValue={set("display_duration")} min={1} max={60} step={1} format={(v) => `${v}s`} />
+            <StepperRow label={t("vr_panel.subtitle_fadeout_duration", { form: name })} variable={field("fadeout_duration")}
+                setValue={set("fadeout_duration")} min={0} max={10} step={1}
+                format={(v) => (v === 0 ? t("vr_panel.subtitle_never_fade") : `${v}s`)} />
         </>
     );
 };

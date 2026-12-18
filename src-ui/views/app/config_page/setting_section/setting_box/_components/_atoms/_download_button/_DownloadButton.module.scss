@@ -3,10 +3,12 @@
 .download_container {
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 8rem;
+    justify-content: flex-end;
+    gap: 0.6rem;
     min-width: 8rem;
     flex-shrink: 0;
+    > button:only-child { min-width: 8rem; }
+    :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
 }
 
 .download_button {
@@ -15,20 +17,20 @@
     padding: 0.8rem;
     flex-shrink: 0;
     border-radius: 0.2rem;
-    width: 100%;
+    font-size: 1.2rem;
+    white-space: nowrap;
     display: flex;
     align-items: center;
     justify-content: center;
-    &:hover {
+    &:hover:enabled {
         background-color: var(--dark_750_color);
     }
-    &:active {
+    &:active:enabled {
         background-color: var(--dark_800_color);
     }
-}
-.download_button_label {
-    font-size: 1.2rem;
-    white-space: nowrap;
+    &:disabled { opacity: 0.45; }
+    &.primary { background-color: var(--primary_600_color); }
+    &.primary:hover:enabled { background-color: var(--primary_500_color); }
 }
 
 .progress_wrapper {
@@ -52,35 +54,4 @@
     user-select: none;
     pointer-events: none;
     white-space: nowrap;
-}
-
-.update_button {
-    pointer-events: auto;
-    background-color: var(--primary_400_color);
-    padding: 0.8rem;
-    flex-shrink: 0;
-    border-radius: 0.2rem;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    &:hover {
-        background-color: var(--primary_450_color);
-    }
-    &:active {
-        background-color: var(--primary_500_color);
-    }
-}
-
-.default_badge {
-    font-size: 1.1rem;
-    line-height: 1;
-    padding: 0.2rem 0.5rem;
-    border-radius: 0.2rem;
-    background-color: var(--dark_875_color);
-    outline: 0.1rem solid var(--dark_800_color);
-    pointer-events: none;
-    user-select: none;
-    white-space: nowrap;
-    flex-shrink: 0;
 }

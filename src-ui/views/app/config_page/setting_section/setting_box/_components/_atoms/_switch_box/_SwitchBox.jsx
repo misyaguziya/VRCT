@@ -27,18 +27,20 @@ export const _SwitchBox = (props) => {
 
     return (
         <div className={styles.switchbox_container}>
-            <div className={getClassNames(styles.switchbox_wrapper)}
+            <button type="button" role="switch" aria-checked={props.variable.data === true}
+                aria-label={props.secondary_label ?? props.label} title={props.title} disabled={is_pending}
+                className={getClassNames(styles.switchbox_wrapper)}
                 onMouseEnter={onMouseEnter}
                 onMouseLeave={onMouseLeave}
                 onMouseDown={onMouseDown}
                 onMouseUp={onMouseUp}
                 onClick={toggleFunction}
             >
-                <div className={getClassNames(styles.toggle_control)}>
+                <span className={getClassNames(styles.toggle_control)}>
                     <span className={getClassNames(styles.control)}></span>
                     {is_pending && <span className={styles.loader}></span>}
-                </div>
-            </div>
+                </span>
+            </button>
         </div>
     );
 };

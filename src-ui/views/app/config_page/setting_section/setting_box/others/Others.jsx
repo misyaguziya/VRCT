@@ -1,5 +1,8 @@
 import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
+import { DownloadProgress } from "../_components/_atoms/_download_button/_DownloadButton";
+import { useStdoutToPython } from "@useStdoutToPython";
+import { CANCEL_ENDPOINT, readingDisplay } from "./readingDisplay";
 
 import {
     useOpenFolder,
@@ -8,10 +11,12 @@ import {
 
 import {
     useOthers,
+    useVr,
 } from "@logics_configs";
 
 import {
     CheckboxContainer,
+    TemplatesContainerWrapper,
     MessageFormatContainer,
 } from "../_templates/Templates";
 
@@ -36,6 +41,7 @@ export const Others = () => {
                 <AutoExportMessageLogsContainer />
                 <VrcMicMuteSyncContainer />
                 <SendMessageToVrcContainer />
+                <VoiceTypingModeContainer />
             </div>
             <div>
                 <SectionLabelComponent label={t("config_page.others.section_label_sounds")} />
@@ -50,10 +56,7 @@ export const Others = () => {
                 <SendMessageFormatPartsContainer />
                 <ReceivedMessageFormatPartsContainer />
             </div>
-            <div>
-                <ConvertMessageToRomajiContainer />
-                <ConvertMessageToHiraganaContainer />
-            </div>
+            <ReadingDisplaySettings />
             <div>
                 <TelemetryContainer />
             </div>
@@ -84,6 +87,20 @@ const SendOnlyTranslatedMessagesContainer = () => {
             label={t("config_page.others.send_only_translated_messages.label")}
             variable={currentEnableSendOnlyTranslatedMessages}
             toggleFunction={toggleEnableSendOnlyTranslatedMessages}
+        />
+    );
+};
+const VoiceTypingModeContainer = () => {
+    const { t } = useI18n();
+    const { currentVoiceTypingMode, toggleVoiceTypingMode } = useVr();
+
+    return (
+        <CheckboxContainer
+            setting_id="voice_typing_mode"
+            label={t("config_page.others.voice_typing_mode.label")}
+            desc={t("config_page.others.voice_typing_mode.desc")}
+            variable={currentVoiceTypingMode}
+            toggleFunction={toggleVoiceTypingMode}
         />
     );
 };
@@ -222,47 +239,64 @@ const ReceivedMessageFormatPartsContainer = () => {
     );
 };
 
-const ConvertMessageToRomajiContainer = () => {
+export const ReadingDisplaySettings = () => {
     const { t } = useI18n();
-    const { currentConvertMessageToRomaji, toggleConvertMessageToRomaji } = useOthers();
-
-    const desc_1 = t("config_page.others.common_convert_message_hiragana_romaji.desc_1");
-    const desc_2 = t("config_page.others.common_convert_message_hiragana_romaji.desc_2");
-    const desc_romaji = t(
-        "config_page.others.convert_message_to_romaji.desc",
-        { convert_message_to_hiragana: t("config_page.others.convert_message_to_hiragana.label") }
-    );
-    const desc = [desc_1, desc_2, desc_romaji].join("\n");
+    const { asyncStdoutToPython } = useStdoutToPython();
+    const {
+        currentSudachiDictionary: { data: dictionary },
+        currentConvertMessageToRomaji, toggleConvertMessageToRomaji,
+        currentConvertMessageToHiragana, toggleConvertMessageToHiragana,
+    } = useOthers();
+    const display = readingDisplay(dictionary, {
+        romaji: currentConvertMessageToRomaji.data,
+        hiragana: currentConvertMessageToHiragana.data,
+    });
+    const prefix = "config_page.others.sudachi_dictionary";
+    const cancel = () => asyncStdoutToPython(CANCEL_ENDPOINT);
+    const commonDesc = [
+        t("config_page.others.common_convert_message_hiragana_romaji.desc_1"),
+        t("config_page.others.common_convert_message_hiragana_romaji.desc_2"),
+    ];
+    const hiraganaLabel = t("config_page.others.convert_message_to_hiragana.label");
+    const romajiDesc = t("config_page.others.convert_message_to_romaji.desc", { convert_message_to_hiragana: hiraganaLabel });
 
     return (
-        <CheckboxContainer
-            setting_id="convert_message_to_romaji"
-            label={t("config_page.others.convert_message_to_romaji.label")}
-            desc={desc}
-            variable={currentConvertMessageToRomaji}
-            toggleFunction={toggleConvertMessageToRomaji}
-        />
+        <div>
+            {display.notice && (
+                <TemplatesContainerWrapper setting_id="sudachi_dictionary" label={t(`${prefix}.label`)} add_break_point={false}>
+                    <LabelComponent label={t(`${prefix}.label`)} desc={<span role="status" className={styles.dictionary_desc}>
+                        {t(`${prefix}.${display.error}`, { target: t(`${prefix}.${display.target}`) })}
+                    </span>} />
+                </TemplatesContainerWrapper>
+            )}
+            <ReadingOption
+                setting_id="convert_message_to_romaji"
+                label={t("config_page.others.convert_message_to_romaji.label")}
+                desc={[...commonDesc, romajiDesc].join("\n")}
+                variable={currentConvertMessageToRomaji}
+                checked={display.options.romaji.checked}
+                toggleFunction={toggleConvertMessageToRomaji}
+                downloading={display.options.romaji.downloading} progress={display.progress} cancel={cancel}
+            />
+            <ReadingOption
+                setting_id="convert_message_to_hiragana" label={hiraganaLabel} desc={commonDesc.join("\n")}
+                variable={currentConvertMessageToHiragana}
+                checked={display.options.hiragana.checked}
+                toggleFunction={toggleConvertMessageToHiragana}
+                downloading={display.options.hiragana.downloading} progress={display.progress} cancel={cancel}
+            />
+        </div>
     );
 };
 
-const ConvertMessageToHiraganaContainer = () => {
-    const { t } = useI18n();
-    const { currentConvertMessageToHiragana, toggleConvertMessageToHiragana } = useOthers();
-
-    const desc_1 = t("config_page.others.common_convert_message_hiragana_romaji.desc_1");
-    const desc_2 = t("config_page.others.common_convert_message_hiragana_romaji.desc_2");
-    const desc = [desc_1, desc_2].join("\n");
-
-    return (
-        <CheckboxContainer
-            setting_id="convert_message_to_hiragana"
-            label={t("config_page.others.convert_message_to_hiragana.label")}
-            desc={desc}
-            variable={currentConvertMessageToHiragana}
-            toggleFunction={toggleConvertMessageToHiragana}
-        />
-    );
-};
+const ReadingOption = ({ setting_id, label, desc, variable, checked, toggleFunction, downloading, progress, cancel }) => (
+    <TemplatesContainerWrapper setting_id={setting_id} label={label} add_break_point={false}>
+        <LabelComponent label={label} desc={desc} />
+        {downloading
+            ? <DownloadProgress id={label} progress={progress} onCancel={cancel} />
+            : <Checkbox label={label} variable={{ ...variable, data: checked }} toggleFunction={toggleFunction} />}
+    </TemplatesContainerWrapper>
+);
 
 const TelemetryContainer = () => {
     const { t } = useI18n();
@@ -272,8 +306,8 @@ const TelemetryContainer = () => {
         <CheckboxContainer
             setting_id="telemetry"
             label={t("config_page.others.telemetry.label")}
-            webpage_url="https://aptabase.com/legal/privacy"
-            open_webpage_label={t("config_page.others.telemetry.aptabase_privacy_policy_label")}
+            webpage_url="https://posthog.com/privacy"
+            open_webpage_label={t("config_page.others.telemetry.posthog_privacy_policy_label")}
             desc={t("config_page.others.telemetry.desc")}
             variable={currentTelemetry}
             toggleFunction={toggleTelemetry}

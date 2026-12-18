@@ -4,17 +4,36 @@
 # =================================
 
 common:
+    loading: "載入中…"
+    download_size: "約 {{size}}"
+    check_status: "查看 VRCT 狀態"
+    seconds: "{{value}} 秒"
     close_button_label: "關閉"
     go_back_button_label: "返回"
     default_label: "預設"
 
 common_error:
+    network_unavailable: "未連上網路，部分功能無法使用。"
+    models_missing: "找不到 AI 模型。請檢查網路連線並重新啟動 VRCT 以下載模型。"
+    manual_install: "若問題持續發生，請參閱手動安裝指南。"
+    restart: "發生錯誤。請重新啟動 VRCT 或聯絡開發者。"
+    supporters_unavailable: "無法載入支持者名單。"
     no_device_mic: "未偵測到麥克風裝置。"
     no_device_speaker: "未偵測到喇叭裝置。"
     copy_to_clipboard_failed: "複製到剪貼簿失敗。"
     threshold_invalid_value: "可以設置 {{min}} 到 {{max}} 之間的值。"
     failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
+    failed_download_weight_speech: "speech.cpp 模型下載失敗。"
+    failed_download_weight_llama: "llama.cpp 模型下載失敗。"
+    llama_unavailable_model_missing: "尚未下載離線翻譯模型。請在設定的「模型」中下載。"
+    llama_unavailable_start_failed: "無法啟動離線翻譯（llama.cpp）。將 AI 翻譯的處理裝置改為 CPU 可能會解決。"
+    llama_unavailable_crashed: "離線翻譯（llama.cpp）已停止，且無法重新啟動。"
+    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此已停止該側的語音辨識。"
+    speech_unavailable_start_failed: "無法啟動 speech.cpp，因此已停止該側的語音辨識。"
+    speech_unavailable_crashed: "speech.cpp 已停止，因此已停止該側的語音辨識。"
+    speech_fallback: "{{side}}的模型（{{model}}）不支援「{{language}}」，因此使用備用引擎「{{engine}}」辨識。可在設定的語音辨識分頁中變更模型。"
+    speech_off: "{{side}}的模型（{{model}}）不支援「{{language}}」，且沒有備用引擎，因此{{side}}不進行辨識。請在設定的語音辨識分頁中變更模型或備用引擎。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
     failed_update_software_verify: "下載的安裝程式與公布的檢查碼不一致，已取消更新。"
     translation_limit: "已達到翻譯引擎使用限制或臨時受到使用限制。"
@@ -40,6 +59,7 @@ main_page:
     transcription_receive: "喇叭轉文字"
     ocr: "聊天讀取"
     foreground: "最上層顯示"
+    vr_overlay: "VR 疊加層"
 
     language_settings: "語言設定"
     your_language: "你的語言"
@@ -78,6 +98,7 @@ update_modal:
     channel_beta: "測試版"
     compute_mode_cpu: "CPU 版"
     compute_mode_cuda: "GPU 版 (CUDA)"
+    compute_mode_amd: "GPU 版 (AMD)"
     latest_label: "最新"
     install_latest_button: "更新至最新版本"
     install_button: "以此設定重新安裝"
@@ -86,14 +107,16 @@ update_modal:
     channel_label: "發布頻道"
     channel_desc: "測試版可搶先體驗新功能，但可能不穩定。"
     compute_mode_label: "裝置組建"
-    compute_mode_desc: "GPU 版可在 NVIDIA GPU 上高速運行，但需要約 5GB 的額外磁碟空間。"
+    compute_mode_desc: "GPU 版運行更快：CUDA 適用於 NVIDIA GPU，需要約 5GB 額外磁碟空間；AMD 適用於 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要約 1GB 額外磁碟空間。"
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
+    fetch_failed: "無法取得版本清單。請稍後再試。"
     change_col_current: "目前"
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"
     warn_cuda_extra_size: "GPU 版大約需要 5GB 的額外下載。"
+    warn_amd_extra_size: "AMD GPU 版大約需要 400MB 的額外下載。"
     warn_switch_channel: "將切換至{{channel}}頻道，之後的更新通知也將以{{channel}}為主。"
 
 config_page:
@@ -128,6 +151,7 @@ config_page:
         appearance: "外觀"
         translation: "翻譯"
         transcription: "語音辨識"
+        models: "模型"
         others: "其他"
         hotkeys: "快捷鍵"
         advanced_settings: "進階設定"
@@ -139,7 +163,6 @@ config_page:
         section_label_speaker: "揚聲器"
         check_volume: "音量檢查"
         label_auto_select: "自動選擇"
-        label_host: "主機/驅動程式"
         label_device: "裝置"
         mic_host_device:
             label: "麥克風裝置"
@@ -152,7 +175,19 @@ config_page:
             option_manual: "手動"
             desc_for_vad: "使用AI(Silero VAD)檢測語音，每次說完話就將音訊發送至語音辨識。可減少拾取背景音樂和環境音的情況。"
         speaker_device:
-            label: "喇叭裝置"
+            label: "揚聲器音訊來源"
+            app: "應用程式"
+            deviceHelp: "使用所選裝置播放的聲音。"
+            appHelp: "使用所選應用程式的聲音。"
+            selectedDevice: "播放裝置"
+            selectedApp: "目標應用程式"
+            chooseApp: "選擇應用程式"
+            chooseDevice: "選擇裝置"
+            missing: "上次取得的清單中找不到此應用程式。請在應用程式中播放聲音，再重新開啟清單。"
+            empty: "找不到應用程式。請在應用程式中播放聲音，再重新開啟清單。"
+            keep: "選擇應用程式前，將繼續使用 {{name}} 的聲音。"
+            autoHelp: "自動切換至正在播放聲音的裝置。"
+            noDevice: "沒有可用的播放裝置。"
         speaker_dynamic_energy_threshold:
             label: "喇叭能量閾值"
             desc_for_automatic: "自動確定喇叭輸入靈敏度。"
@@ -185,10 +220,63 @@ config_page:
             label: "介面語言"
 
     translation:
-        section_label_ai_translation: "AI 翻譯 (本地)"
-        section_label_external_api: "外部翻譯 API"
-        section_label_local_llm: "本地 LLM / 相容伺服器"
+        section_label_ai_translation: "本機 AI 翻譯"
+        translation_services:
+            label: "外部翻譯 API / 本地 LLM"
+            desc: "選擇要顯示設定的服務。翻譯使用的引擎在主畫面中選擇。"
+            open_settings: "開啟 {{service}} 設定"
+            connection: "{{service}} 連線"
+            tags:
+                api: "API"
+                local: "本機"
+            status:
+                ready: "已設定"
+                needs_key: "需要金鑰"
+                needs_model: "未選擇模型"
+                needs_connection: "未連線"
+                connected: "已連線"
+            services:
+                DeepL: "DeepL"
+                Plamo: "PLaMo"
+                Gemini: "Gemini"
+                OpenAI: "OpenAI"
+                Groq: "Groq"
+                OpenRouter: "OpenRouter"
+                LMStudio: "LM Studio"
+                Ollama: "Ollama"
+                OpenAICompatible: "OpenAI 相容"
 
+        prompt:
+            label: "翻譯提示詞"
+            template: "系統提示詞（唯讀）"
+            copy: "複製已儲存的範本"
+            copied: "已複製"
+            instructions: "附加翻譯指令"
+            example: "例如：請使用禮貌的語氣翻譯。"
+            instructions_hint: "儲存後，指令會附加到預設提示詞末尾。清空輸入欄並儲存即可移除附加指令。"
+            save_error: "無法儲存附加翻譯指令。"
+
+        offline_model:
+            label: "本機 AI 翻譯模型"
+            desc: "無需連網，在此電腦上翻譯。"
+            groups:
+                quality: "高精度（建議 GPU）"
+                light: "輕量（CPU 上也很快）"
+            option_not_installed: "{{label}}（未下載 {{size}}，選擇即下載）"
+            option_downloading: "{{label}}（下載中）"
+            state:
+                stopped: "需要翻譯時啟動"
+                starting: "啟動中…"
+                ready: "可以使用"
+            reason:
+                model_missing: "模型未下載"
+                start_failed: "無法啟動（可嘗試將處理裝置改為 CPU）"
+                crashed: "已停止"
+                unknown: "無法使用"
+            plamo_desc: "此翻譯依據 PLaMo Community License 使用 Preferred Networks 的 PLaMo 3 Translate。"
+            manage_models:
+                label: "管理本機 AI 翻譯模型"
+                desc: "可在「模型」分頁下載、取消、刪除模型並查看大小。"
         ctranslate2_weight_type:
             label: "選擇離線翻譯模型"
             desc: "你可以選擇用於離線翻譯引擎的翻譯模型。"
@@ -199,12 +287,12 @@ config_page:
 
         deepl_auth_key:
             label: "DeepL API 金鑰"
-            desc: "使用 DeepL API 時請在主螢幕選擇 {{translator}}。※可能不支援某些語言。"
+            desc: "請在主畫面將翻譯引擎切換為 DeepL。不支援部分語言。"
 
         plamo_auth_key:
-            label:
+            label: "PLaMo API 金鑰"
         select_plamo_model:
-            label:
+            label: "選擇 PLaMo 模型"
 
         gemini_auth_key:
             label:
@@ -247,53 +335,240 @@ config_page:
             connection_required:
 
     transcription:
+        transcription_hint_words:
+            label: "提示詞"
+            desc: "可為本機 Whisper 加入數十個以內的人名或術語，幫助辨識麥克風和喇叭的語音。若雜音被辨識為提示詞，請減少提示詞或啟用 VAD。請勿加入問候語等日常用語，否則這些詞可能會從轉寫結果中漏掉。"
+            placeholder: "輸入詞語，以逗號分隔多個詞"
         section_label_mic: "麥克風"
         section_label_speaker: "喇叭"
         section_label_transcription_engines: "語音辨識引擎"
         mic_record_timeout:
-            label: "麥克風音訊 - 判定結束時間"
-            desc: "麥克風未收到音訊後，結束一段話的判定時間（秒）。"
+            label: "單次錄音時限"
+            desc: "關閉 VAD 時每次錄音的最長時間。開啟 VAD 時會依偵測到的語音分段。"
         mic_phrase_timeout:
-            label: "麥克風音訊 - 紀錄間隔時間"
-            desc: "每隔多久要紀錄一次音訊。"
+            label: "語句間的停頓時間"
+            desc: "關閉 VAD 時，停頓超過此時間後會開始新語句。"
         mic_max_phrase:
             label: "麥克風最大等待訊息數"
             desc: "轉錄後的訊息在發送前最多可以積壓的數量。超過後，最舊的訊息會被捨棄，不會發送到 VRChat。"
         mic_word_filter:
+            remove_word: "刪除「{{word}}」"
             label: "麥克風單詞過濾器"
             desc: "如果偵測到清單內的單詞，則不會發送訊息。要一次新增多個詞語，請用「,」（半形逗號）分隔。\n*重複詞語會被忽略。"
             add_button_label: "新增"
             count_desc: "當前註冊詞語數量：{{count}}"
+        mic_vad_filter:
+            label: "麥克風VAD過濾器"
+            desc: "偵測到靜音區間後，再將音訊發送至語音辨識。如果說話途中轉錄停止，請關閉此設定。"
         speaker_record_timeout:
-            label: "喇叭音訊 - 判定結束時間"
-            desc: "偵測到靜音並在指定秒數後認為喇叭輸入已結束。（秒）"
+            label: "單次錄音時限"
+            desc: "關閉 VAD 時每次錄音的最長時間。開啟 VAD 時會依偵測到的語音分段。"
         speaker_phrase_timeout:
-            label: "喇叭音訊 - 紀錄間隔時間"
-            desc: "以指定秒數間隔進行轉錄處理。"
+            label: "語句間的停頓時間"
+            desc: "關閉 VAD 時，停頓超過此時間後會開始新語句。"
         speaker_max_phrase:
             label: "喇叭最大等待訊息數"
             desc: "轉錄後的訊息在顯示到記錄前最多可以積壓的數量。超過後，最舊的訊息會被捨棄，不會顯示。"
+        speaker_vad_filter:
+            label: "喇叭VAD過濾器"
+            desc: "偵測到靜音區間後，再將音訊發送至語音辨識。如果遊戲音效或語音聊天連續播放時轉錄停止，或顯示「語音辨識請求失敗」，請關閉此設定。"
         select_transcription_engine:
+            engines:
+                Google: "Google"
+                Whisper: "本機 AI 語音辨識"
+                OpenAI_Whisper: "OpenAI Whisper"
+                Groq_Whisper: "Groq Whisper"
+                Deepgram: "Deepgram"
+                Custom_Whisper: "Custom"
+            tags:
+                free: "免費"
+                local: "本機"
+                api: "API"
+            connection: "連線至 {{engine}}"
+            setup: "設定連線"
+            api_key: "API 金鑰"
+            key_hint:
+                OpenAI_Whisper: "輸入在 OpenAI 控制台建立的金鑰。"
+                Groq_Whisper: "輸入在 Groq Console 建立的金鑰。"
+                Deepgram: "輸入在 Deepgram Console 建立的金鑰。"
+                Custom_Whisper: "輸入語音辨識伺服器的金鑰。"
+            server_url: "伺服器 URL"
+            server_url_desc: "輸入相容於 OpenAI 的 API 基底網址，例如 http://localhost:8000/v1。"
+            api_model: "模型"
+            api_model_desc: "儲存金鑰後即可查看可用模型。"
+            api_warning: "API 引擎不使用提示詞，音訊會傳送至連線的服務。"
             label: "語音辨識使用的引擎"
-        whisper_weight_type:
-            label: "Whisper 模型類型"
-            desc: "容量越大的模型精度越高，但會占用更多 CPU/GPU 資源。\n※特別是比 medium 更大的模型，根據 CPU/GPU 效能可能難以使用。"
+            side_label: "{{side}}的語音辨識引擎"
+            sides:
+                mic: "麥克風"
+                speaker: "喇叭"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
+            note: "Whisper 和 speech.cpp 在本機轉寫時都會使用此裝置。"
+        transcription_routes:
+            label: "目前的辨識"
+            line: "{{side}}：{{target}}"
+            line_language: "{{side}}（{{language}}）：{{target}}"
+            fallback: "{{side}}（{{language}}）：{{model}} 不支援此語言，正在使用備用引擎「{{engine}}」辨識"
+            none: "{{side}}（{{language}}）：{{model}} 不支援此語言且沒有備用引擎，因此不進行辨識"
+        separate_speaker_engine:
+            label: "喇叭使用其他引擎"
+            desc: "關閉時，麥克風與喇叭使用同一引擎辨識。開啟後可為喇叭另外選擇引擎。"
+        local_transcription_model:
+            label: "本機 AI 語音辨識模型"
+            desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。speech.cpp 模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
+            all_languages: "所有語言"
+            not_installed: "{{label}}（未下載）"
+            traits:
+                ja_fast: "僅限日語・高速"
+                multilingual: "{{count}} 種語言"
+                european: "{{count}} 種歐洲語言"
+            state:
+                stopped: "已停止"
+                starting: "啟動中…（首次需要數十秒）"
+                ready: "可以使用"
+                unavailable: "無法使用"
+                unavailable_reason: "無法使用：{{reason}}"
+            reason:
+                model_missing: "尚未下載模型"
+                start_failed: "無法啟動"
+                crashed: "已停止（正在使用所選引擎繼續）"
+        transcription_fallback_engine:
+            label: "備用引擎"
+            desc: "所選模型不支援目前語言時使用的引擎。"
+            none: "不使用（不辨識）"
+            local: "本機（{{model}}）"
         mic_avg_logprob:
             label: "Mic Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"
         mic_no_speech_prob:
             label: "Mic No Speech Prob"
-            desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略，從而抑制噪音引起的誤識。越接近0則判定越嚴格，微弱的聲音也會被轉錄。（預設值：0.6）"
+            desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略。越接近0，被視為無音的片段越多，噪音引起的誤識會減少，但較小的聲音更容易被忽略。越接近1，較小的聲音也能被辨識，但更容易因無音或噪音而產生誤識。（預設值：0.6）"
         speaker_avg_logprob:
             label: "Speaker Avg Logprob"
             desc: "語音辨識置信度（avg_logprob）的閾值。越接近0，則僅接受置信度高的語音，從而抑制誤識。（預設值：-0.8）"
         speaker_no_speech_prob:
             label: "Speaker No Speech Prob"
-            desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略，從而抑制噪音引起的誤識。越接近0則判定越嚴格，微弱的聲音也會被轉錄。（預設值：0.6）"
+            desc: "語音不存在的機率（no_speech_prob）的閾值。超過此機率的片段被視為無音而被忽略。越接近0，被視為無音的片段越多，噪音引起的誤識會減少，但較小的聲音更容易被忽略。越接近1，較小的聲音也能被辨識，但更容易因無音或噪音而產生誤識。（預設值：0.6）"
+
+    models:
+        lead: "在這裡下載或刪除在這台電腦上執行的翻譯與語音辨識模型。在「翻譯」或「語音辨識」分頁中選擇要使用的模型。"
+        model_purpose:
+            label: "用途"
+            recognition: "語音辨識"
+            translation: "翻譯"
+        model_priority:
+            label: "優先條件"
+            all: "全部"
+            recommended: "推薦"
+            light: "輕量"
+            quality: "嘗試高精度模型"
+        results_recognition: "語音辨識模型（{{count}} 個，共 {{total}} 個）"
+        results_translation: "翻譯模型（{{count}} 個，共 {{total}} 個）"
+        default_model: "預設模型"
+        hint_recommended: "請依電腦配備或常用語言選擇模型。"
+        recommendation_audience:
+            cpu: "適合僅使用 CPU 的電腦"
+            gpu: "適合 GPU 效能有餘裕的電腦"
+            japanese_english: "適合以日英互譯為主的使用者"
+            multilingual: "適合多語言翻譯"
+        hint_light: "依下載大小由小到大顯示不超過 500 MB 的模型。"
+        hint_quality: "適合希望嘗試更高精度的使用者。建議使用 GPU。"
+        empty_results: "沒有符合這些條件的模型。"
+        languages:
+            label: "支援的語言"
+            separator: "、"
+            only: "僅{{names}}"
+            more: "{{names}}，另有 {{count}} 種語言"
+            directions: "輸入：{{input}} ／ 輸出：{{output}}"
+        whisper_models: "本機 AI 語音辨識模型（Whisper）"
+        speech_models: "本機 AI 語音辨識模型（特定語言和多語言）"
+        ctranslate2_models: "翻譯模型（CTranslate2）"
+        offline_translation_models: "本機 AI 翻譯模型"
+        in_use: "使用中"
+        downloaded: "已下載"
+        not_downloaded: "尚未下載"
+        partially_downloaded: "已下載一部分"
+        downloading: "下載中"
+        downloading_model: "正在下載 {{model}} {{progress}}"
+        assigned_to: "使用中：{{sides}}"
+        multilingual: "多語言（{{count}} 種語言）"
+        download_other: "下載其他模型 →"
+        no_models: "目前還沒有模型。"
+        download_in_models: "前往模型分頁下載"
+        total_size: "這台電腦上已安裝模型的總大小：{{size}}"
+        select_model: "選擇模型"
+        non_commercial: "非商用"
+        license:
+            for_model: "{{model}} 支援的語言與授權條款"
+            commercial_use: "商業使用"
+            usage:
+                non_commercial: "僅限非商業使用"
+                conditional: "有條件允許"
+                allowed: "允許"
+            name: "授權條款"
+            author: "原作者"
+            full_text: "閱讀授權條款全文"
+            notice: "附加聲明"
+            changes: "變更內容"
+            redistribution: "再散布時的聲明"
+            sources: "來源"
+            change_text:
+                gguf_quantized: "sakasegawa 將原模型轉換為 GGUF，並將權重量化。"
+                gguf_f16: "sakasegawa 將原模型轉換為 F16 格式的 GGUF。"
+                dialogue: "DeNA 針對對話情境微調了 NVIDIA 的原模型。sakasegawa 將其轉換為 GGUF，並將權重量化。"
+                kanaria: "Parakeet Inc. 微調了 ReazonSpeech k2 v2，並在編碼器中使用 SB Intuitions 的 ModernBERT-Ja-70M（MIT）。sakasegawa 將其轉換為 GGUF，並將權重量化。"
+                klab: "原模型使用 SB Intuitions 的 NEST（MIT）初始化編碼器。sakasegawa 將其轉換為 GGUF，並將權重量化。"
+            redistribution_text:
+                apache: "附上 Apache 授權條款全文，標註修改過的檔案，並保留適用的權利聲明及上游 NOTICE 中的署名。"
+                cc_by: "註明作者、來源、授權條款與變更內容，並保留隨附的署名和免責聲明。"
+                kanaria: "附上 Apache 授權條款全文和 NOTICE 中的署名（含 ReazonSpeech），並附上 ModernBERT 的 MIT 授權條款全文與著作權聲明，標註修改過的檔案。"
+                klab: "以非商業目的分享時，請註明作者、來源、授權條款與變更內容。原作者隨後更新的模型卡也註明了研究用途。"
+            source_labels:
+                original: "原模型"
+                base_nvidia: "NVIDIA 基礎模型"
+                fine_tuned: "微調模型"
+                gguf: "GGUF 發布頁"
+                mit: "MIT 授權條款全文"
+                upstream_card: "原作者更新後的說明"
+                nest: "NEST 編碼器"
+        resume: "繼續下載"
+        cancel: "取消"
+        delete: "刪除"
+        error_network: "下載中斷。請檢查網路連線後重試。"
+        error_sha256: "檔案未通過 SHA-256 驗證。請確認下載來源並重新下載。"
+        error_disk_space: "磁碟空間不足。請騰出 {{size}} 後重試。"
+        error_download: "無法載入模型。請重新下載。"
+        error_in_use: "請先選取其他模型或取消下載，再刪除此模型。"
+        error_delete: "部分檔案無法刪除。請關閉使用模型的應用程式，必要時重新安裝模型。"
+        error_request: "無法送出請求。請再試一次。"
+        hf_endpoint:
+            label: "下載來源"
+            desc: "若無法連上 Hugging Face，可以使用鏡像站。所有來源的檔案都會經過驗證。"
+            url: "下載來源網址"
+            mirror: "使用 hf-mirror.com"
+        source_invalid: "請輸入 HTTPS 主機網址，可包含連接埠。請勿包含路徑、登入資訊、查詢參數或片段。"
 
     vr:
+        tab_vr_ui: "VR UI"
+        tab_legacy_overlay: "字幕疊加層（舊版）"
+        legacy_note: "VR UI 的日誌視窗也可以顯示單行、多行字幕。"
+        go_vr_ui: "前往 VR UI 設定"
+        section_log_window: "日誌視窗"
+        section_controls: "操作"
+        subtitle_form:
+            panel_required: "請啟用 VR UI 並連上 SteamVR，再使用此控制項。"
+            title: "日誌視窗樣式"
+            history: "依序保留並顯示訊息紀錄。"
+            multi_line: "顯示最近幾則訊息，之後淡出。"
+            single_line: "以大字顯示最新收到的一則訊息。"
+            note: "也可以在 VR 紀錄工具列切換樣式。每種樣式的設定會分別儲存。"
+            history_font: "設定原文字級，譯文會隨之縮放。"
+            subtitle_font: "設定譯文字級。原文與時間約為此字級的三分之二。"
+            display_hint: "從最後一則訊息到開始淡出的時間。"
+            fade_hint: "設為 0 秒可讓字幕持續顯示。"
+            tracker_hint: "下次切換到此樣式時，新的固定位置才會生效。"
+            recall_hint: "將日誌視窗喚回視野內。"
         single_line: "單行"
         multi_lines: "多行"
         overlay_enable: "啟用"
@@ -316,24 +591,34 @@ config_page:
         display_duration: "顯示持續時間"
         fadeout_duration: "淡出持續時間"
         common_settings: "通用設定"
-        vr_ui_beta: "VR UI（測試版）"
         tracker: "顯示追蹤器的位置"
         hmd: "HMD"
         left_hand: "左手"
         right_hand: "右手"
         overlay_show_only_translated_messages:
             label: "僅顯示翻譯後的訊息"
+            desc: "同時適用於 VR UI 的日誌視窗和舊版字幕疊加層。"
         vr_panel:
             label: "顯示VR UI"
             desc: "在VR中顯示手腕啟動器與視窗，可切換功能開關、查看日誌、變更語言與設定。可獨立於字幕疊加層使用。"
+            connected: "已連線到 SteamVR。"
+            waiting: "正在等待 SteamVR 啟動。"
         reset_launcher:
             label: "重設啟動器的位置與大小"
-            desc: "在VR中找不到啟動器時使用。它會回到左手手腕上的預設位置與大小。"
+            desc: "在 VR 中找不到啟動器時使用。除了還原預設位置與大小，也會將配戴的手重設為左手。"
+        steamvr_bindings:
+            label: "VR UI 按鍵設定 (SteamVR)"
+            desc: "在桌面開啟 SteamVR，查看或變更 VR UI 的按鍵綁定。若要在指向 VR UI 時不讓 VRChat 反應，請開啟 SteamVR 的 \"Enable global input from overlays\""
+            pending: "正在開啟…"
+            requested: "已請求 SteamVR 顯示，請查看桌面"
+            not_running: "SteamVR 未執行"
+            not_ready: "VR UI 尚未就緒。請在 VR UI 出現後再按一次"
+            failed: "無法開啟。請檢查與 SteamVR 的連線"
+
+    others:
         voice_typing_mode:
             label:
             desc:
-
-    others:
         section_label_sounds: "音效"
         section_label_message_formats: "訊息格式"
         auto_clear_the_message_box:
@@ -374,6 +659,19 @@ config_page:
         received_message_format:
             label: "訊息格式（Speaker2Chatbox）"
             desc: "目前用於透過 Speaker2Chatbox 發送時的顯示。"
+        sudachi_dictionary:
+            label: 羅馬字和平假名顯示用辭典
+            romaji: 羅馬字顯示
+            hiragana: 平假名顯示
+            both: 羅馬字和平假名顯示
+            failed: 辭典驗證失敗。請重新下載。
+            offline: 目前處於離線狀態，無法下載辭典。請在恢復連線後重試。
+            network: 無法下載辭典。請稍後重試。
+            disk_space: 空間不足，無法儲存辭典。請釋出空間後重試。
+            write: 無法儲存辭典。請檢查儲存位置後重試。
+            missing: |-
+                啟動時找不到辭典，已關閉{{target}}。
+                勾選想用的顯示選項即可重新下載辭典。
         common_convert_message_hiragana_romaji:
             desc_1: "僅在選擇日語作為翻譯語言時支援。"
             desc_2: "由於日語的特殊性，精度有限。"
@@ -383,9 +681,9 @@ config_page:
         convert_message_to_hiragana:
             label: "顯示平假名"
         telemetry:
-            label:
-            desc:
-            aptabase_privacy_policy_label:
+            label: "協助改進 VRCT"
+            desc: "為改進 VRCT，將功能使用次數、處理時間及錯誤類型等資料傳送至 PostHog。不會傳送對話內容等個人資訊。"
+            posthog_privacy_policy_label: "PostHog 隱私權政策"
 
     ocr:
         section_title: "VRChat 聊天讀取"
@@ -429,6 +727,8 @@ config_page:
             reinstall_button:
 
     hotkeys:
+        toggle_ocr_capture: "開啟或關閉聊天辨識"
+        click_to_assign: "點擊設定快捷鍵"
         input_placeholder: "請輸入按鍵組合"
         disabled_notice: "※開啟設定頁面時，為防止誤操作，快捷鍵功能會暫時停用。"
         error_in_use: "「{{action_name}}」的快捷鍵（{{hotkey}}）已在其他位置使用，無法註冊。"
@@ -446,7 +746,7 @@ config_page:
         osc_ip_address:
             label: "OSC IP 位址"
         osc_port:
-            label: "OSC 端口"
+            label: "OSC 連接埠"
         open_config_filepath:
             label: "打開設定文件"
         enable_websocket:
@@ -482,6 +782,7 @@ config_page:
         obs_browser_source_font_outline_color:
             label: "描邊顏色（#RRGGBB）"
 
+    open_source_licenses: "開放原始碼授權條款"
     notifications:
         save_success: "設定已儲存。"
         opened_folder: "已開啟檔案夾。"
@@ -490,6 +791,63 @@ vr_panel:
     window_log: "日誌"
     window_language: "語言"
     window_settings: "VR設定"
+    keyboard:
+        title: "鍵盤"
+        language: "鍵盤語言"
+        send_vrct: "透過 VRCT 傳送"
+        send_paste: "貼到 VRChat"
+        send_to: "↵ 傳送到"
+        space: "空格"
+        convert: "變換"
+        select_first: "選第一個"
+        commit: "確定"
+        delete: "刪除"
+        shift: "Shift"
+        switch_english: "切換到英文"
+        left: "游標左移"
+        right: "游標右移"
+        previous_candidates: "上一頁候選"
+        next_candidates: "下一頁候選"
+        downloading: "正在下載詞典 {{percent}}%"
+        building: "正在準備詞典（僅首次，約 15 秒）"
+        failed: "無法取得詞典"
+        retry: "重試"
+        copied_only: "找不到 VRChat，只複製了文字"
+        newline: "換行"
+        dictation: "用麥克風輸入（把聽到的句子放進輸入框）"
+        history_older: "上一則已傳送的句子"
+        history_newer: "下一則已傳送的句子"
+        opacity: "鍵盤不透明度"
+        ctrl: "Ctrl"
+        switch_half_width: "切換半形英數與假名"
+        pin: "固定 (抓住也不會移動)"
+        clear: "全部清除"
+        key_sound: "按鍵聲"
+        key_sound_volume: "按鍵聲音量"
+        typing_indicator: "在 VRChat 中顯示正在輸入"
+        typing_indicator_desc: "僅在透過 VRCT 傳送時，輸入期間顯示"
+        tab: "Tab (選取候選)"
+        select_all: "全選"
+        copy: "複製"
+        cut: "剪下"
+        paste: "貼上"
+        undo: "復原"
+        redo: "重做"
+        caps: "大寫鎖定"
+        customize: "設定"
+        shortcut: "開啟快捷鍵"
+        shortcut_off: "無（僅手腕按鈕）"
+        shortcut_stick_double: "按兩次搖桿"
+        shortcut_menu_long: "長按 B / Y"
+        shortcut_menu_double: "按兩次 B / Y"
+        trigger_depth: "按鍵觸發深度"
+        trigger_depth_steamvr: "由 SteamVR 決定"
+        trigger_depth_custom: "自行調整"
+        trigger_activation: "觸發位置"
+        trigger_current: "目前按壓深度"
+        trigger_unavailable: "無法讀取"
+        trigger_shallow: "淺"
+        trigger_deep: "深"
     recall_log: "召回"
     anchor_playspace: "空間"
     anchor_left_hand: "左手"
@@ -502,6 +860,8 @@ vr_panel:
     launcher_hand_desc: "用另一隻手的雷射點擊"
     launcher_auto_hide: "僅在看手腕時顯示"
     launcher_auto_hide_desc: "僅在把手腕轉向臉部時出現"
+    laser_pitch: "指標角度 (向上)"
+    laser_pitch_desc: "將雷射向上傾斜，使其指向與 VRChat 指標相同的位置"
     tooltip_enabled: "按鈕提示氣泡"
     tooltip_enabled_desc: "指向按鈕時顯示操作名稱和狀態"
     locked_by_config_page: "關閉設定後即可操作"
@@ -512,6 +872,12 @@ vr_panel:
     paused_while_settings: "設定期間暫停翻譯與語音辨識。關閉後恢復。"
     overlay_small_log: "字幕（單行）"
     overlay_large_log: "字幕（多行）"
+    form_history: "記錄"
+    form_multi_line: "字幕（多行）"
+    form_single_line: "字幕（單行）"
+    subtitle_display_duration: "{{form}}的顯示時間"
+    subtitle_fadeout_duration: "{{form}}的淡出時間"
+    subtitle_never_fade: "不消失"
     tooltip:
         translate: "翻譯"
         microphone: "麥克風輸入"
@@ -532,6 +898,7 @@ vr_panel:
         click_recall: "按下以召回"
         log_open_help: "按下以開啟 · 長按以召回"
         log_close_help: "按下以關閉 · 長按以召回"
+        log_locked_help: "長按以解鎖並召回"
         close_view: "按下以關閉"
         open_view: "按下以開啟"
         anchor: "固定位置"
@@ -542,12 +909,18 @@ vr_panel:
         unlocked: "可移動"
         lock_help: "按下以鎖定（無法抓取移動）"
         unlock_help: "按下以解除鎖定"
+        form: "顯示形式"
+        form_help: "每次按下：記錄 → 字幕（多行） → 字幕（單行）"
+        lock_help_subtitle: "按下以鎖定（雷射將穿過它。解除請長按啟動器的記錄按鈕）"
         font: "文字大小"
         smaller: "縮小文字"
         larger: "放大文字"
         font_limit: "文字大小範圍：14～28"
         font_current: "目前: {{size}}（原文）"
         font_help: "譯文大小也會隨之變化"
+        font_limit_subtitle: "文字大小範圍：16～56"
+        font_current_subtitle: "目前: {{size}}（譯文）"
+        font_help_subtitle: "原文大小也會隨之變化"
         opacity_help: "每次按下：100 → 80 → 60 → 40% → 100%"
     settings:
         processing: "處理設定"
@@ -558,6 +931,7 @@ vr_panel:
         devices_unavailable: "沒有可用的處理裝置。請檢查電腦設定。"
         types_unavailable: "沒有可用的處理類型。請檢查所選裝置。"
         prepare_model: "尚未準備模型。請在電腦設定中下載。"
+        local_model: "{{side}}的模型"
         unavailable: "無法使用。請檢查電腦設定。"
         speaker_adjustments: "調整分段與最大等待訊息數"
         ui_log: "VR UI 記錄視窗"
@@ -591,7 +965,7 @@ vr_panel:
         available: "可用的引擎"
         unavailable: "不可用的引擎"
         unavailable_hint: "目前語言或設定不支援此引擎。請在電腦端查看所需設定。"
-        same_reason: "您的語言與對方語言相同時，僅可使用CTranslate2。國家不同也適用。"
+        same_reason: "您的語言與對方語言相同時，僅可使用「{{ctranslate2}}」。國家不同也適用。"
         full: "已選擇3 / 3項 · 點選對應行變更語言"
         busy_hint: "套用變更時請留在此頁面。"
         success: "變更已套用"
