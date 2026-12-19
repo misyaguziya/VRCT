@@ -44,6 +44,7 @@
             "webviewInstallMode": { "type": "embedBootstrapper" },
             "nsis": {
                 "installMode": "currentUser",
+                "installerIcon": "icons/icon.ico",
                 "displayLanguageSelector": true,
                 "languages": ["English", "Japanese", "Korean", "TradChinese", "SimpChinese"]
             }

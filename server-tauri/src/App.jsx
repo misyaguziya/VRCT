@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
-import logo from "./assets/vrct_logo_for_dark_mode.png";
+import logo from "./assets/logo.svg";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
 const LOCAL = "127.0.0.1";
@@ -185,8 +185,7 @@ export default function App() {
     return (
         <div className="app">
             <header className="topbar">
-                <img className="logo" src={logo} alt="VRCT" />
-                <span className="logo_suffix">Server</span>
+                <img className="logo" src={logo} alt="VRCT Server" />
                 <span className="grow" />
                 <span className={`state_badge ${status.running ? "on" : ""}`}>
                     <span className="dot" />
