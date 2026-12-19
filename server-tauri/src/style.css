@@ -4,6 +4,7 @@
 :root {
     font-size: 62.5%;
     --primary_200_color: #8acac0;
+    --primary_300_color: #61b4a7;
     --primary_350_color: #55ac9e;
     --primary_400_color: #48a495;
     --primary_500_color: #3b9483;
@@ -21,6 +22,7 @@
     --dark_800_color: #4b4c4f;
     --dark_850_color: #3a3b3e;
     --dark_875_color: #323336;
+    --dark_888_color: #2e2f32;
     --dark_900_color: #292a2d;
     --dark_925_color: #242528;
     --dark_950_color: #1f2022;
@@ -78,7 +80,7 @@ button { cursor: pointer; background: none; }
     display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.6rem;
 }
 .card > .label_component { flex: 1 1 20rem; min-width: 0; }
-.card.stack { flex-direction: column; align-items: stretch; }
+.card.stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
 .card.stack > .label_component { flex: none; }
 .label_component { display: flex; flex-direction: column; gap: 0.4rem; }
 .label { font-size: 1.6rem; }
@@ -145,8 +147,6 @@ input.entry.host { width: 18rem; }
 .button.primary:disabled { background: var(--primary_800_color); opacity: 1; color: var(--dark_500_color); }
 .button.small { padding: 0.6rem 1rem; font-size: 1.2rem; }
 
-progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color); }
-.progress_text { font-size: 1.2rem; color: var(--dark_400_color); }
 
 /* RadioButton */
 .radios { display: flex; gap: 0.4rem; flex-wrap: wrap; }
@@ -176,3 +176,50 @@ progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color);
 
 .log { margin-top: 1.2rem; height: 16rem; overflow: auto; padding: 1rem 1.2rem; background: var(--dark_950_color); border-radius: 0.4rem;
        font-family: Consolas, "Cascadia Mono", monospace; font-size: 1.2rem; color: var(--dark_500_color); white-space: pre-wrap; user-select: text; }
+
+/* the model lists: models/Models.module.scss (model_list, row) and _download_button of VRCT's models tab,
+   with a column in front for choosing the model */
+.model_head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 1rem 1.6rem; }
+.model_head > .label_component { flex: 1 1 20rem; }
+.model_list {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    gap: 0.4rem 1.4rem;
+    margin: 0; padding: 0; list-style: none;
+}
+.model_row {
+    display: grid; grid-template-columns: subgrid; grid-column: 1 / -1;
+    align-items: center; row-gap: 0.6rem;
+    min-height: 4.6rem;
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.4rem;
+    background: var(--dark_888_color);
+    font-size: 1.3rem;
+}
+.model_row .radio { padding: 0; }
+.model_row .radio:hover { background: none; }
+.model_name { font-size: 1.4rem; overflow-wrap: anywhere; }
+.model_size, .model_status { color: var(--dark_400_color); font-variant-numeric: tabular-nums; }
+.model_size { text-align: end; white-space: nowrap; }
+.in_use {
+    justify-self: start; color: var(--primary_200_color);
+    font-size: 1.2rem; padding: 0.1rem 0.5rem; border: 0.1rem solid currentColor; border-radius: 0.3rem;
+}
+.model_error { grid-column: 1 / -1; font-size: 1.2rem; color: var(--warning_color); }
+
+.download_container { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; min-width: 8rem; }
+.download_container > button:only-child { min-width: 8rem; }
+.download_button {
+    background-color: var(--dark_800_color);
+    padding: 0.8rem; border-radius: 0.2rem;
+    font-size: 1.2rem; white-space: nowrap;
+}
+.download_button:hover:enabled { background-color: var(--dark_750_color); }
+.download_button.primary { background-color: var(--primary_600_color); }
+.download_button.primary:hover:enabled { background-color: var(--primary_500_color); }
+
+/* CircularProgress (3rem) with the percent inside */
+.progress_ring { position: relative; display: grid; place-items: center; width: 3rem; height: 3rem; flex-shrink: 0; }
+.progress_ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.progress_ring circle { fill: none; stroke: var(--primary_300_color); stroke-width: 2.6; transition: stroke-dasharray .3s; }
+.progress_label { font-size: 1rem; line-height: 1; }

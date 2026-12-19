@@ -70,25 +70,28 @@ function Section({ title, children }) {
 function Card({ label, desc, descClass = "", children, stack = false }) {
     return (
         <div className={`card ${stack ? "stack" : ""}`}>
-            <div className="label_component">
-                <span className="label">{label}</span>
-                {desc && <span className={`desc ${descClass}`}>{desc}</span>}
-            </div>
+            {(label || desc) && (
+                <div className="label_component">
+                    {label && <span className="label">{label}</span>}
+                    {desc && <span className={`desc ${descClass}`}>{desc}</span>}
+                </div>
+            )}
             {children}
         </div>
     );
 }
 
-/// ① download the models, ② start, ③ enter the values in VRCT
+/// ① choose where to listen and start, ② enter the URLs and the API key in VRCT, ③ download the models
+/// (② cannot be seen from here: it is the step left once ① and ③ are done)
 function Steps({ status, t }) {
     const config = status.config;
     const chosen = [config.asr_model, config.mt_model].filter(Boolean);
     const downloaded = (id) => status.models.find((m) => m.id === id)?.download.state === "downloaded";
-    const done = [chosen.length > 0 && chosen.every(downloaded), status.running, false];
-    const current = done.indexOf(false);
+    const done = [status.running, false, chosen.length > 0 && chosen.every(downloaded)];
+    const current = !done[0] ? 0 : !done[2] ? 2 : 1;
     return (
         <ol className="steps" aria-label={t("steps_label")}>
-            {["step_download", "step_start", "step_enter"].map((key, i) => (
+            {["step_listen", "step_enter", "step_download"].map((key, i) => (
                 <li key={key} className={done[i] ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
                     <span className="num">{done[i] ? "✓" : i + 1}</span>{t(key)}
                 </li>
@@ -142,29 +145,61 @@ function ListenCard({ status, save, t }) {
     );
 }
 
-function ModelCard({ kind, status, save, t, language }) {
+/// VRCT's CircularProgress (MUI) as the models tab shows it: 3rem, in steps of 10 %, the percent inside
+function Progress({ value }) {
+    const r = 13, length = 2 * Math.PI * r;
+    return (
+        <span className="progress_ring" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r={r} strokeDasharray={`${(Math.floor(value * 10) / 10) * length} ${length}`} /></svg>
+            <span className="progress_label">{Math.round(value * 100)}%</span>
+        </span>
+    );
+}
+
+/// One model of the list, as a row of VRCT's models tab: the choice, the name, the size, the state, download / cancel
+function ModelRow({ model, chosen, choose, t }) {
+    const download = model.download;
+    const state = download.state === "downloading" ? "downloading" : download.state === "downloaded" ? (chosen ? "in_use" : "downloaded") : "not_downloaded";
+    return (
+        <li className={`model_row ${chosen ? "chosen" : ""}`}>
+            <label className="radio">
+                <input type="radio" name={model.kind} checked={chosen} onChange={choose} aria-label={model.id} />
+            </label>
+            <span className="model_name">{model.id}</span>
+            <span className="model_size">{mb(model.size)}</span>
+            <span className={state === "in_use" ? "in_use" : "model_status"}>{t(`model_${state}`)}</span>
+            <span className="download_container">
+                {download.state === "downloading" ? (
+                    <>
+                        <Progress value={download.progress} />
+                        <button className="download_button" onClick={() => invoke("cancel_download", { id: model.id })}>{t("cancel")}</button>
+                    </>
+                ) : download.state !== "downloaded" && (
+                    <button className="download_button primary" onClick={() => invoke("download", { id: model.id })}>{t("download")}</button>
+                )}
+            </span>
+            {download.state === "failed" && <p className="model_error" role="alert">{t("dl_failed", { r: download.reason })}</p>}
+        </li>
+    );
+}
+
+/// The models of one feature as a list to choose from (OFF first), the feature's state above it
+function ModelList({ kind, status, save, t, language }) {
     const config = status.config;
     const key = kind === "asr" ? "asr_model" : "mt_model";
     const feature = status[kind];
     const models = status.models.filter((m) => m.kind === kind);
     const selected = models.find((m) => m.id === config[key]);
-    const download = selected?.download;
     const state = feature.state === "failed" && feature.detail ? `${t("state_failed")}: ${feature.detail}` : t(`state_${feature.state}`);
     const stateClass = { ready: "ready", missing: "warning", starting: "warning", failed: "error" }[feature.state] ?? "";
-    const failed = download?.state === "failed" ? t("dl_failed", { r: download.reason }) : null;
+    const choose = (id) => save({ ...config, [key]: id });
     return (
-        <Card label={t(kind === "asr" ? "transcription" : "translation")} desc={failed ?? (selected ? (download?.state === "downloaded" && feature.state !== "ready" ? `${state} (${t("dl_downloaded")})` : state) : t("state_off"))}
-              descClass={failed ? "error" : stateClass}>
-            <div className="control">
-                <select className="wide" aria-label={t(kind === "asr" ? "transcription" : "translation")} value={config[key] ?? ""}
-                        onChange={(e) => save({ ...config, [key]: e.target.value || null })}>
-                    <option value="">{t("off")}</option>
-                    {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                            {m.id} ({mb(m.size)}){m.download.state === "downloaded" ? " ✓" : ""}
-                        </option>
-                    ))}
-                </select>
+        <div className="card stack">
+            <div className="model_head">
+                <div className="label_component">
+                    <span className="label">{t(kind === "asr" ? "transcription" : "translation")}</span>
+                    <span className={`desc ${selected ? stateClass : ""}`}>{selected ? state : t("state_off")}</span>
+                </div>
                 {kind === "asr" && selected && (
                     <label className="inline_label">
                         <span>{t("asr_language")}</span>
@@ -174,20 +209,15 @@ function ModelCard({ kind, status, save, t, language }) {
                         </select>
                     </label>
                 )}
-                {download?.state === "downloading" && (
-                    <>
-                        <progress value={download.progress} max={1} />
-                        <span className="progress_text">{t("dl_downloading", { p: Math.floor(download.progress * 100) })}</span>
-                        <button className="button" onClick={() => invoke("cancel_download", { id: selected.id })}>{t("cancel")}</button>
-                    </>
-                )}
-                {(download?.state === "not_downloaded" || download?.state === "failed") && (
-                    <button className="button primary" onClick={() => invoke("download", { id: selected.id })}>
-                        {t("download")} ({mb(selected.size)})
-                    </button>
-                )}
             </div>
-        </Card>
+            <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
+                <li className={`model_row ${selected ? "" : "chosen"}`}>
+                    <label className="radio"><input type="radio" name={kind} checked={!selected} onChange={() => choose(null)} aria-label={t("off")} /></label>
+                    <span className="model_name">{t("off")}</span>
+                </li>
+                {models.map((m) => <ModelRow key={m.id} model={m} chosen={m.id === config[key]} choose={() => choose(m.id)} t={t} />)}
+            </ul>
+        </div>
     );
 }
 
@@ -232,7 +262,7 @@ export default function App() {
     // one set of URLs: the listen address, or the recommended LAN address when listening on every network
     const urlAddress = config.host === ALL ? status.addresses[0] ?? LOCAL : config.host;
     const others = config.host === ALL ? status.addresses.slice(1) : [];
-    const urlNote = loopback(config.host) ? t("other_off") : others.length ? t("other_ips", { ips: others.join(", ") }) : null;
+    const urlNote = others.length ? t("other_ips", { ips: others.join(", ") }) : null;
     const problem = error || status.error;
     const [stateWord, stateClass] = serverState(status);
 
@@ -258,23 +288,12 @@ export default function App() {
                 <Steps status={status} t={t} />
                 {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
 
-                <Section title={t("section_models")}>
-                    <ModelCard kind="asr" status={status} save={save} t={t} language={language} />
-                    <ModelCard kind="mt" status={status} save={save} t={t} language={language} />
-                    <Card label={t("device")} desc={t("device_note")}>
-                        <div className="control radios">
-                            {["auto", "cpu"].map((d) => (
-                                <label key={d} className="radio">
-                                    <input type="radio" name="device" checked={config.device === d} onChange={() => save({ ...config, device: d })} />
-                                    {t(d === "auto" ? "gpu" : "cpu")}
-                                </label>
-                            ))}
-                        </div>
-                    </Card>
+                <Section title={t("section_server")}>
+                    <ListenCard status={status} save={save} t={t} />
                 </Section>
 
                 <Section title={t("values")}>
-                    <Card label={t("urls")} desc={urlNote} stack>
+                    <Card desc={urlNote} stack>
                         <Urls host={urlAddress} config={config} t={t} />
                     </Card>
                     <Card label={t("api_key")} desc={t("api_key_desc")}>
@@ -285,15 +304,21 @@ export default function App() {
                             <button className="button small" onClick={() => window.confirm(t("regen_confirm")) && run("new_key")}>{t("regenerate")}</button>
                         </div>
                     </Card>
-                    <Card label={t("model_names")} desc={t("model_names_desc")}>
-                        <div className="control">
-                            <div className="value_row grow"><code>{config.asr_model ?? "-"} / {config.mt_model ?? "-"}</code></div>
-                        </div>
-                    </Card>
                 </Section>
 
-                <Section title={t("section_server")}>
-                    <ListenCard status={status} save={save} t={t} />
+                <Section title={t("section_models")}>
+                    <ModelList kind="asr" status={status} save={save} t={t} language={language} />
+                    <ModelList kind="mt" status={status} save={save} t={t} language={language} />
+                    <Card label={t("device")} desc={t("device_note")}>
+                        <div className="control radios">
+                            {["auto", "cpu"].map((d) => (
+                                <label key={d} className="radio">
+                                    <input type="radio" name="device" checked={config.device === d} onChange={() => save({ ...config, device: d })} />
+                                    {t(d === "auto" ? "gpu" : "cpu")}
+                                </label>
+                            ))}
+                        </div>
+                    </Card>
                 </Section>
 
                 <Section title={t("log")}>

@@ -214,6 +214,26 @@ fn vrct_openai_compatible_translation_accepts_the_server() {
 }
 
 #[test]
+fn the_model_name_in_a_request_does_not_matter() {
+    // the server answers with the model chosen on its screen, whatever name the request carries
+    let (asr_child, _) = fake_child(SPEECH_ANSWER);
+    let (mt_child, _) = fake_child(LLAMA_ANSWER);
+    let server = start_server(Some(("qwen3-asr-0.6b", starter(vec![asr_child], Default::default(), Duration::ZERO))),
+                              Some(("hy-mt3-1.8b", starter(vec![mt_child], Default::default(), Duration::ZERO))), Duration::from_secs(5));
+    let mut api = custom(&server.base, KEY);
+    api.model = "another-model".into();
+    let (text, _, _) = api.transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+    assert_eq!(text, "こんにちは");
+    let request = json!({"model": "another-model", "stream": false, "messages": [
+        {"role": "system", "content": "Translate the user provided text from Japanese to English."}, {"role": "user", "content": "こんにちは"}]});
+    let response = reqwest::blocking::Client::new().post(format!("{}/mt/v1/chat/completions", server.base)).bearer_auth(KEY)
+        .json(&request).send().unwrap();
+    assert_eq!(response.status(), 200);
+    let body = response.json::<Value>().unwrap();
+    assert_eq!((body["model"].as_str(), body["choices"][0]["message"]["content"].as_str()), (Some("hy-mt3-1.8b"), Some("Hello")));
+}
+
+#[test]
 fn a_language_pair_the_model_does_not_know_is_400() {
     let (child, _) = fake_child(LLAMA_ANSWER);
     let server = start_server(None, Some(("hy-mt3-1.8b", starter(vec![child], Default::default(), Duration::ZERO))), Duration::from_secs(5));
