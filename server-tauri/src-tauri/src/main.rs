@@ -56,6 +56,13 @@ fn cancel_download(c: Ctl, id: String) {
     c.cancel_download(&id);
 }
 
+/// Off the window's thread: it waits for the request the model may be answering
+#[tauri::command]
+async fn delete_model(c: Ctl<'_>, id: String) -> Result<(), String> {
+    let c = c.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.delete(&id)).await.map_err(text)?.map_err(|e| format!("{e:#}"))
+}
+
 /// The tray menu in the screen's language
 #[tauri::command]
 fn tray_labels(tray: State<Tray>, show: String, quit: String) -> Result<(), String> {
@@ -119,7 +126,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, tray_labels])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, tray_labels])
         .run(tauri::generate_context!())
         .expect("VRCT Server");
 }

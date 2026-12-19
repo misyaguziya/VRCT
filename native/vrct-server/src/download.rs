@@ -21,6 +21,8 @@ pub enum DownloadState {
     NotDownloaded,
     Downloading { progress: f64 },
     Downloaded,
+    /// its child is being stopped and its files removed
+    Deleting,
     /// "network", "sha256", "disk_space" (weights::Outcome) or "invalid" (got, but it does not load)
     Failed { reason: String },
 }
@@ -28,6 +30,7 @@ pub enum DownloadState {
 enum Job {
     Running { progress: f64, cancel: Arc<AtomicBool> },
     Failed(String),
+    Deleting,
 }
 
 #[derive(Default)]
@@ -40,19 +43,18 @@ impl Downloads {
         match self.jobs.lock().unwrap().get(&m.id) {
             Some(Job::Running { progress, .. }) => return DownloadState::Downloading { progress: *progress },
             Some(Job::Failed(reason)) => return DownloadState::Failed { reason: reason.clone() },
+            Some(Job::Deleting) => return DownloadState::Deleting,
             None => {}
         }
         if present(m, data) { DownloadState::Downloaded } else { DownloadState::NotDownloaded }
     }
 
-    /// Downloads `m` on its own thread (nothing when it is already downloading); `done` gets true
-    /// once it is there
-    pub fn start(self: &Arc<Self>, m: &'static CatalogModel, data: PathBuf, endpoint: String, log: Arc<Log>,
-                 done: impl FnOnce(bool) + Send + 'static) {
+    /// Downloads `m` on its own thread (nothing when it is already downloading or being deleted)
+    pub fn start(self: &Arc<Self>, m: &'static CatalogModel, data: PathBuf, endpoint: String, log: Arc<Log>) {
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut jobs = self.jobs.lock().unwrap();
-            if matches!(jobs.get(&m.id), Some(Job::Running { .. })) {
+            if matches!(jobs.get(&m.id), Some(Job::Running { .. } | Job::Deleting)) {
                 return;
             }
             jobs.insert(m.id.clone(), Job::Running { progress: 0.0, cancel: cancel.clone() });
@@ -83,15 +85,33 @@ impl Downloads {
                 (_, Some(Job::Failed(reason))) => format!("failed ({reason})"),
                 _ => unreachable!(),
             }));
-            let ok = result.is_none() && outcome == Outcome::Done;
             let mut jobs = me.jobs.lock().unwrap();
             match result {
                 Some(failed) => jobs.insert(m.id.clone(), failed),
                 None => jobs.remove(&m.id),
             };
-            drop(jobs);
-            done(ok);
         });
+    }
+
+    /// Marks `id` as being deleted (it is no longer used nor downloaded); a download under way is not
+    /// deleted but cancelled (the screen offers that instead)
+    pub fn begin_delete(&self, id: &str) -> anyhow::Result<()> {
+        let mut jobs = self.jobs.lock().unwrap();
+        match jobs.get(id) {
+            Some(Job::Running { .. }) => anyhow::bail!("{id} is downloading; cancel it instead"),
+            Some(Job::Deleting) => anyhow::bail!("{id} is already being deleted"),
+            _ => jobs.insert(id.to_string(), Job::Deleting),
+        };
+        Ok(())
+    }
+
+    /// Removes the folder of `m` (named from the catalog only) and ends `begin_delete`, or ends it
+    /// without removing anything (`remove` false: the child could not be stopped)
+    pub fn finish_delete(&self, m: &CatalogModel, data: &Path, remove: bool) -> std::io::Result<()> {
+        let dir = m.dir(data);
+        let result = if remove && dir.exists() { std::fs::remove_dir_all(&dir) } else { Ok(()) };
+        self.jobs.lock().unwrap().remove(&m.id);
+        result
     }
 
     /// Stops a download; its `.part` files are kept for the next time (as VRCT's model tab)

@@ -17,7 +17,9 @@
     --dark_400_color: #c7c8cc;
     --dark_500_color: #a9aaae;
     --dark_550_color: #949599;
+    --dark_550_color_22: #94959922;
     --dark_600_color: #7f8084;
+    --dark_650_color: #75767a;
     --dark_750_color: #5b5c5f;
     --dark_800_color: #4b4c4f;
     --dark_850_color: #3a3b3e;
@@ -46,7 +48,65 @@ button, select, input { font: inherit; color: inherit; border: none; outline: no
 button { cursor: pointer; background: none; }
 :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
 
-.app { height: 100%; display: flex; flex-direction: column; }
+.app { height: 100%; position: relative; overflow: hidden; }
+
+/* the main page and the settings page: config_page/ConfigPage.module.scss and main_page/MainPage.module.scss
+   (the main page slides up to show the settings page behind it, and back down) */
+.page { position: absolute; inset: 0; overflow: hidden; }
+.main_page { display: flex; flex-direction: column; background: var(--dark_900_color); z-index: 1; transition: transform 0.5s ease; }
+.main_page.show_config { transform: translateY(-100%); }
+.config_page { display: flex; background: var(--dark_900_color); visibility: visible; transition: visibility 0s linear 0s; }
+.config_page.is_closed { pointer-events: none; visibility: hidden; transition: visibility 0s linear 0.5s; }
+
+/* open_settings/OpenSettings.module.scss */
+.open_settings { display: flex; padding: 0.8rem; border-radius: 0.6rem; color: var(--dark_500_color); }
+.open_settings:hover { background-color: var(--dark_800_color); }
+.open_settings:active { background-color: var(--dark_875_color); }
+.open_settings svg { width: 2rem; height: 2rem; }
+
+/* sidebar_section/SidebarSection.module.scss */
+.side_menu { width: 12.8rem; flex-shrink: 0; padding-top: 8rem; display: flex; flex-direction: column; gap: 0.1rem; background: var(--dark_900_color); }
+.side_menu .tab { position: relative; display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.8rem; text-align: start; }
+.side_menu .tab:hover { background-color: var(--dark_800_color); }
+.side_menu .tab:active { background-color: var(--dark_900_color); }
+.side_menu .tab.is_selected { color: var(--primary_200_color); cursor: default; pointer-events: none; }
+.side_menu .tab.is_selected::before {
+    content: ""; position: absolute; top: 50%; left: 0.4rem; transform: translate(-50%, -50%);
+    width: 0.2rem; height: 2rem; border-radius: 0.1rem; background-color: var(--primary_300_color);
+}
+.tab_icon { width: 2.4rem; aspect-ratio: 1 / 1; display: flex; justify-content: center; align-items: center; flex-shrink: 0; color: var(--dark_400_color); }
+.tab_icon svg { width: 1.6rem; height: 1.6rem; }
+.tab.is_selected .tab_icon { color: var(--primary_200_color); }
+.tab_text { font-size: 1.2rem; white-space: nowrap; }
+.config_content { flex: 1; min-width: 0; padding-top: 8rem; display: flex; flex-direction: column; }
+.config_content > .scroll { padding-top: 0; }
+.lead { font-size: 1.4rem; line-height: 1.5; color: var(--dark_400_color); margin-top: 0.8rem; }
+
+/* topbar/Topbar.module.scss: the bar at the top that takes the settings page away */
+.back_bar { position: absolute; top: 0; left: 0; width: 100%; height: 0; }
+.back_wrapper { display: block; position: relative; width: 100%; height: 1rem; background-color: var(--dark_850_color); transition: all 0.3s ease; }
+.back_button {
+    position: absolute; top: -13.2rem; right: 10rem; width: 16rem; height: 16rem;
+    border-radius: 1.2rem; background-color: var(--dark_850_color); transform: rotate(30deg); transition: all 0.3s ease;
+}
+.back_button svg { position: absolute; right: 1rem; bottom: 0.4rem; height: 2.8rem; width: 2.8rem; color: var(--dark_600_color); transform: rotate(-100deg); }
+.back_text_wrapper { position: absolute; top: -4.6rem; right: 0; width: 15.2rem; padding: 7.2rem 0 1rem; text-align: start; transition: all 0.3s ease; }
+.back_text { color: var(--dark_650_color); font-size: 1.6rem; padding-left: 4rem; transition: all 0.3s ease; }
+.back_wrapper:hover, .back_wrapper:focus-visible { height: 2rem; }
+.back_wrapper:hover .back_button, .back_wrapper:focus-visible .back_button { top: -12rem; transform: rotate(35deg); }
+.back_wrapper:hover svg, .back_wrapper:hover .back_text,
+.back_wrapper:focus-visible svg, .back_wrapper:focus-visible .back_text { color: var(--dark_400_color); }
+.back_wrapper:hover .back_text_wrapper, .back_wrapper:focus-visible .back_text_wrapper { padding-top: 8.2rem; }
+
+/* the confirmation: others/modal_controller/ModalController.module.scss, sized to what it says */
+.modal { position: absolute; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: center; }
+.modal_bg { position: absolute; inset: 0; background-color: var(--dark_550_color_22); backdrop-filter: blur(0.2rem); }
+.modal_box { position: relative; width: min(48rem, 90%); padding: 2rem; border-radius: 0.6rem; background-color: var(--dark_900_color);
+             display: flex; flex-direction: column; gap: 1.2rem; box-shadow: 0 0.4rem 2rem #0006; }
+.modal_box h3 { font-size: 1.6rem; font-weight: 400; overflow-wrap: anywhere; }
+.modal_buttons { display: flex; justify-content: flex-end; gap: 0.8rem; margin-top: 0.4rem; }
+.button.danger { background: var(--error_bc_color); }
+.button.danger:hover:enabled { filter: brightness(1.1); }
 
 /* the top bar: logo, state, start/stop, language */
 .topbar {
@@ -177,15 +237,12 @@ input.entry.host { width: 18rem; }
 .log { margin-top: 1.2rem; height: 16rem; overflow: auto; padding: 1rem 1.2rem; background: var(--dark_950_color); border-radius: 0.4rem;
        font-family: Consolas, "Cascadia Mono", monospace; font-size: 1.2rem; color: var(--dark_500_color); white-space: pre-wrap; user-select: text; }
 
-/* the model lists: models/Models.module.scss (model_list, row) and _download_button of VRCT's models tab,
-   with a column in front for choosing the model */
-.model_head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 1rem 1.6rem; }
-.model_head > .label_component { flex: 1 1 20rem; }
+/* the model lists: models/Models.module.scss (model_list, row) and _download_button of VRCT's models tab */
 .model_list {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     gap: 0.4rem 1.4rem;
-    margin: 0; padding: 0; list-style: none;
+    margin: 1.2rem 0 0; padding: 0; list-style: none;
 }
 .model_row {
     display: grid; grid-template-columns: subgrid; grid-column: 1 / -1;
@@ -196,8 +253,6 @@ input.entry.host { width: 18rem; }
     background: var(--dark_888_color);
     font-size: 1.3rem;
 }
-.model_row .radio { padding: 0; }
-.model_row .radio:hover { background: none; }
 .model_name { font-size: 1.4rem; overflow-wrap: anywhere; }
 .model_size, .model_status { color: var(--dark_400_color); font-variant-numeric: tabular-nums; }
 .model_size { text-align: end; white-space: nowrap; }
@@ -223,3 +278,6 @@ input.entry.host { width: 18rem; }
 .progress_ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
 .progress_ring circle { fill: none; stroke: var(--primary_300_color); stroke-width: 2.6; transition: stroke-dasharray .3s; }
 .progress_label { font-size: 1rem; line-height: 1; }
+.progress_ring.busy svg { animation: turn 1.4s linear infinite; }
+.progress_ring.busy circle { stroke: var(--dark_600_color); }
+@keyframes turn { to { transform: rotate(270deg); } }

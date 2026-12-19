@@ -1,6 +1,6 @@
 //! VRCT Server (D:\VRCT-work\PF-VRCT-server-design\design-lite.md): speech.cpp and llama.cpp as
-//! child processes, behind the three requests VRCT's "Custom" transcription and "OpenAI Compatible"
-//! translation send. VRCT's own code does the work: `local_server` starts the children,
+//! child processes, behind the requests VRCT's "Custom" transcription and "OpenAI Compatible"
+//! translation send. The request's `model` says which downloaded model answers. VRCT's own code does the work: `local_server` starts the children,
 //! `weights::download_model` fetches the models, `llamacpp::translate` asks llama.cpp and
 //! `Translator::language_code` maps the language names.
 pub mod control;
@@ -16,8 +16,8 @@ use vrct_backend::weights::{self, CatalogModel, Family};
 
 pub const DEFAULT_PORT: u16 = 2233;
 
-/// The settings file (`%LOCALAPPDATA%\VRCT-Server\config.json`). The models and the language are
-/// fixed here; VRCT's request does not change them (D-8).
+/// The settings file (`%LOCALAPPDATA%\VRCT-Server\config.json`). The models are VRCT's choice
+/// (the request's `model`); the device and the fallback language are set here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -28,12 +28,9 @@ pub struct Config {
     pub api_key: String,
     /// "auto" (the first GPU, else the CPU) or "cpu", for both children
     pub device: String,
-    /// a speech.cpp model of the catalog; null turns transcription off
-    pub asr_model: Option<String>,
-    /// the VRCT language (transcription_languages.json) used when VRCT sends no `language`
+    /// the VRCT language (transcription_languages.json) a multi-language model hears when VRCT
+    /// sends no `language` (VRCT sends one only when it has one candidate)
     pub asr_language: String,
-    /// a llama.cpp model of the catalog; null turns translation off
-    pub mt_model: Option<String>,
     pub hf_endpoint: String,
 }
 
@@ -44,9 +41,7 @@ impl Default for Config {
             host: "127.0.0.1".into(),
             api_key: String::new(),
             device: "auto".into(),
-            asr_model: Some("qwen3-asr-0.6b".into()),
             asr_language: "Japanese".into(),
-            mt_model: Some("hy-mt3-1.8b".into()),
             hf_endpoint: "https://huggingface.co".into(),
         }
     }
@@ -83,21 +78,6 @@ impl Config {
         std::fs::write(path, serde_json::to_vec_pretty(self)?).with_context(|| path.display().to_string())
     }
 
-    pub fn asr(&self) -> Result<Option<&'static CatalogModel>> {
-        let Some(id) = self.asr_model.as_deref() else { return Ok(None) };
-        let model = weights::speech_model(id).with_context(|| format!("asr_model {id} is not a speech.cpp model of the catalog"))?;
-        if model.speech_languages.len() > 1 && !model.speech_languages.contains(&self.asr_language) {
-            bail!("asr_language {} is not one {id} recognizes: {:?}", self.asr_language, model.speech_languages);
-        }
-        Ok(Some(model))
-    }
-
-    pub fn mt(&self) -> Result<Option<&'static CatalogModel>> {
-        let Some(id) = self.mt_model.as_deref() else { return Ok(None) };
-        Ok(Some(weights::model(id).filter(|m| m.family == Family::Llama && m.prompt_style.is_some())
-            .with_context(|| format!("mt_model {id} is not a llama.cpp model of the catalog"))?))
-    }
-
     pub fn check(&self) -> Result<()> {
         if !matches!(self.device.as_str(), "auto" | "cpu") {
             bail!("device must be \"auto\" or \"cpu\", not {}", self.device);
@@ -108,10 +88,22 @@ impl Config {
         if self.api_key.trim().is_empty() {
             bail!("api_key is empty");
         }
-        self.asr()?;
-        self.mt()?;
+        if !served_models(Family::Speech).any(|m| m.speech_languages.contains(&self.asr_language)) {
+            bail!("asr_language {} is not one a speech.cpp model recognizes", self.asr_language);
+        }
         Ok(())
     }
+}
+
+/// The catalog's models VRCT Server serves: speech.cpp ones for transcription, llama.cpp ones with
+/// a prompt for translation
+pub fn served_models(family: Family) -> impl Iterator<Item = &'static CatalogModel> {
+    weights::catalog().iter().filter(move |m| m.family == family && (family == Family::Speech || m.prompt_style.is_some()))
+}
+
+/// `id` if it is one of `served_models(family)`
+pub fn served(family: Family, id: &str) -> Option<&'static CatalogModel> {
+    served_models(family).find(|m| m.id == id)
 }
 
 /// An address the server may listen on: loopback, every interface, or a private address
@@ -193,18 +185,14 @@ mod tests {
             c.check().is_err()
         };
         assert!(bad(|c| c.asr_language = "Klingon".into()));
-        assert!(bad(|c| c.asr_model = Some("hy-mt3-1.8b".into())));
-        assert!(bad(|c| c.mt_model = Some("qwen3-asr-0.6b".into())));
+        assert!(served(Family::Speech, "qwen3-asr-0.6b").is_some() && served(Family::Speech, "hy-mt3-1.8b").is_none());
+        assert!(served(Family::Llama, "hy-mt3-1.8b").is_some() && served(Family::Llama, "qwen3-asr-0.6b").is_none());
         assert!(bad(|c| c.device = "cuda".into()));
         assert!(bad(|c| c.host = "8.8.8.8".into()), "a public address");
         assert!(bad(|c| c.host = "localhost".into()), "an address, not a name");
         for host in ["127.0.0.1", "0.0.0.0", "192.168.1.20", "10.0.0.5", "::"] {
             assert!(listenable(host), "{host}");
         }
-        // a one-language model ignores the language
-        let mut c = config.clone();
-        (c.asr_model, c.asr_language) = (Some("haas-ja-v1.0".into()), "English".into());
-        c.check().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

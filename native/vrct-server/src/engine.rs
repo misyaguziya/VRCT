@@ -1,6 +1,7 @@
-//! One child server per feature (speech.cpp for transcription, llama.cpp for translation): prepared
-//! (fetched, started) on its own thread when the server starts, restarted once when it is lost (as
-//! VRCT's app/speech.rs does), and asked one request at a time.
+//! One child server per feature (speech.cpp for transcription, llama.cpp for translation) with the
+//! model the request names: started on its own thread when a request needs it, swapped when another
+//! model is named, restarted once when it is lost (as VRCT's app/speech.rs does), and asked one
+//! request at a time.
 use crate::{Log, Paths};
 use anyhow::{bail, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,21 +53,28 @@ impl std::error::Error for NotDownloaded {}
 
 #[derive(Clone)]
 enum State {
+    /// nothing loaded
+    Idle,
     Preparing,
-    /// waits for its download (`start` again once it is there)
+    /// its files went away before it started
     Missing,
     Ready(Arc<Child>),
     Failed(String),
 }
 
 struct Inner {
+    /// the model loaded (or being loaded, or that failed)
+    model: Option<&'static CatalogModel>,
     state: State,
     /// restarted once since the last request that worked
     restarted: bool,
+    /// counts the loads: a load that finishes after another began (or after a release) is dropped
+    generation: u64,
 }
 
+/// One feature's child: the model the request names is loaded, one at a time; another model's
+/// request swaps it (requests take turns, so a swap never cuts one off)
 pub struct Engine {
-    pub model: &'static CatalogModel,
     starter: Starter,
     inner: Mutex<Inner>,
     queued: AtomicUsize,
@@ -78,7 +86,7 @@ pub struct Engine {
 pub enum Unavailable {
     /// still being loaded / restarted, or too many requests: 503
     Busy(&'static str),
-    /// not downloaded: 503 too (VRCT skips the utterance), with what to do
+    /// not downloaded (deleted meanwhile, or being deleted)
     Missing,
     /// fetching or starting failed for good: 500
     Failed(String),
@@ -94,57 +102,60 @@ impl Drop for Slot<'_> {
 }
 
 impl Engine {
-    /// The engine of `model`, started at once
-    pub fn new(model: &'static CatalogModel, starter: Starter, log: Arc<Log>) -> Arc<Self> {
-        let engine = Arc::new(Self {
-            model,
+    /// Nothing is loaded until a request names a model
+    pub fn new(starter: Starter, log: Arc<Log>) -> Arc<Self> {
+        Arc::new(Self {
             starter,
-            inner: Mutex::new(Inner { state: State::Preparing, restarted: false }),
+            inner: Mutex::new(Inner { model: None, state: State::Idle, restarted: false, generation: 0 }),
             queued: AtomicUsize::new(0),
             turn: tokio::sync::Semaphore::new(1),
             log,
-        });
-        engine.start();
-        engine
+        })
     }
 
-    pub fn start(self: &Arc<Self>) {
-        self.inner.lock().unwrap().state = State::Preparing;
+    /// Loads `model` on its own thread, dropping what was loaded
+    fn load(self: &Arc<Self>, g: &mut Inner, model: &'static CatalogModel) {
+        g.generation += 1;
+        let generation = g.generation;
+        if let Some(old) = g.model.filter(|old| old.id != model.id && matches!(g.state, State::Ready(_))) {
+            self.log.line(&format!("{} unloaded for {}", old.id, model.id));
+        }
+        (g.model, g.state) = (Some(model), State::Preparing);
         let me = self.clone();
         std::thread::spawn(move || {
-            let started = (me.starter)(me.model);
-            let state = match started {
+            let started = (me.starter)(model);
+            let mut g = me.inner.lock().unwrap();
+            if g.generation != generation {
+                // swapped or released meanwhile: the child (if any) is stopped as it is dropped
+                return;
+            }
+            g.state = match started {
                 Ok(child) => {
-                    me.log.line(&format!("{} ready", me.model.id));
+                    me.log.line(&format!("{} ready", model.id));
                     State::Ready(Arc::new(child))
                 }
                 Err(e) if e.is::<NotDownloaded>() => {
-                    me.log.line(&format!("{} is not downloaded", me.model.id));
+                    me.log.line(&format!("{} is not downloaded", model.id));
                     State::Missing
                 }
                 Err(e) => {
-                    me.log.line(&format!("{} failed: {e:#}", me.model.id));
+                    me.log.line(&format!("{} failed: {e:#}", model.id));
                     State::Failed(format!("{e:#}"))
                 }
             };
-            me.inner.lock().unwrap().state = state;
         });
     }
 
-    /// "starting", "missing", "ready" or "failed", and the failure
-    pub fn state(&self) -> (&'static str, Option<String>) {
-        match &self.inner.lock().unwrap().state {
-            State::Preparing => ("starting", None),
-            State::Missing => ("missing", None),
-            State::Ready(_) => ("ready", None),
-            State::Failed(e) => ("failed", Some(e.clone())),
-        }
-    }
-
-    /// Starts the child once its model has been downloaded
-    pub fn downloaded(self: &Arc<Self>) {
-        if matches!(self.inner.lock().unwrap().state, State::Missing) {
-            self.start();
+    /// The model loaded and "idle", "starting", "missing", "ready" or "failed", and the failure
+    pub fn state(&self) -> (Option<&'static str>, &'static str, Option<String>) {
+        let g = self.inner.lock().unwrap();
+        let model = g.model.map(|m| m.id.as_str());
+        match &g.state {
+            State::Idle => (None, "idle", None),
+            State::Preparing => (model, "starting", None),
+            State::Missing => (model, "missing", None),
+            State::Ready(_) => (model, "ready", None),
+            State::Failed(e) => (model, "failed", Some(e.clone())),
         }
     }
 
@@ -157,23 +168,61 @@ impl Engine {
         Some(Slot(self))
     }
 
-    /// The child once it is ready, waiting up to `wait` while it is prepared, then this request's
-    /// turn (one request at a time goes to the child)
-    pub async fn ready(&self, wait: Duration) -> Result<(Arc<Child>, tokio::sync::SemaphorePermit<'_>), Unavailable> {
+    /// This request's turn (one request at a time goes to the child), then `model`'s child: loaded
+    /// when another one is (or none), waited for up to `wait`. `downloaded` is asked once the turn
+    /// is ours, so a model being deleted is not loaded again.
+    pub async fn ready(self: &Arc<Self>, model: &'static CatalogModel, wait: Duration, downloaded: &(dyn Fn(&CatalogModel) -> bool + Sync))
+                       -> Result<(Arc<Child>, tokio::sync::SemaphorePermit<'_>), Unavailable> {
+        let permit = self.turn.acquire().await.expect("the semaphore is never closed");
+        if !downloaded(model) {
+            return Err(Unavailable::Missing);
+        }
+        {
+            let mut g = self.inner.lock().unwrap();
+            let same = g.model.is_some_and(|m| m.id == model.id);
+            if !same || matches!(g.state, State::Idle | State::Missing) {
+                g.restarted = false;
+                self.load(&mut g, model);
+            }
+        }
         let deadline = Instant::now() + wait;
-        let child = loop {
+        loop {
             let state = self.inner.lock().unwrap().state.clone();
             match state {
-                State::Ready(child) => break child,
+                State::Ready(child) => return Ok((child, permit)),
                 State::Failed(e) => return Err(Unavailable::Failed(e)),
-                State::Missing => return Err(Unavailable::Missing),
+                State::Missing | State::Idle => return Err(Unavailable::Missing),
                 State::Preparing if Instant::now() >= deadline => return Err(Unavailable::Busy("model_loading")),
                 // ponytail: polled every 100 ms, a Notify if many requests ever wait at once
                 State::Preparing => tokio::time::sleep(Duration::from_millis(100)).await,
             }
+        }
+    }
+
+    /// Unloads `id` once the request under way (if any) is done; true when it was loaded. The
+    /// child process is gone when this returns, so its files can be deleted.
+    pub async fn release(&self, id: &str) -> bool {
+        let _turn = self.turn.acquire().await.expect("the semaphore is never closed");
+        let child = {
+            let mut g = self.inner.lock().unwrap();
+            if !g.model.is_some_and(|m| m.id == id) {
+                return false;
+            }
+            g.generation += 1;
+            g.model = None;
+            match std::mem::replace(&mut g.state, State::Idle) {
+                State::Ready(child) => Some(child),
+                _ => None,
+            }
         };
-        let permit = self.turn.acquire().await.expect("the semaphore is never closed");
-        Ok((child, permit))
+        self.log.line(&format!("{id} unloaded"));
+        if let Some(child) = child {
+            // the request that just finished may still hold its handle for a moment
+            while Arc::strong_count(&child) > 1 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+        true
     }
 
     /// What came of a request to `child`: Ok resets the restart; a failure with the child gone or not
@@ -184,16 +233,16 @@ impl Engine {
         if !Arc::ptr_eq(current, child) {
             return;
         }
+        let model = g.model.expect("a ready child has its model");
         match result {
             Ok(()) => g.restarted = false,
             Err(lost) if lost || !child.alive() => {
                 if std::mem::replace(&mut g.restarted, true) {
-                    self.log.line(&format!("{} lost again, not restarted", self.model.id));
+                    self.log.line(&format!("{} lost again, not restarted", model.id));
                     g.state = State::Failed("crashed".into());
                 } else {
-                    self.log.line(&format!("{} lost, restarting", self.model.id));
-                    drop(g);
-                    self.start();
+                    self.log.line(&format!("{} lost, restarting", model.id));
+                    self.load(&mut g, model);
                 }
             }
             Err(_) => {}
@@ -228,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_queue_takes_four() {
-        let engine = Engine::new(vrct_backend::weights::model("hy-mt3-1.8b").unwrap(), Arc::new(|_| bail!("not started")), Arc::new(Log::stderr_only()));
+        let engine = Engine::new(Arc::new(|_| bail!("not started")), Arc::new(Log::stderr_only()));
         let slots: Vec<_> = (0..MAX_QUEUED).map(|_| engine.enter().unwrap()).collect();
         assert!(engine.enter().is_none());
         drop(slots);

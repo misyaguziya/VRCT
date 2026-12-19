@@ -1,5 +1,6 @@
 //! The API (design §2): `GET /{asr,mt}/v1/models`, `POST /asr/v1/audio/transcriptions`,
-//! `POST /mt/v1/chat/completions`, all behind the Bearer key, private addresses only (§5.3).
+//! `POST /mt/v1/chat/completions`, all behind the Bearer key, private addresses only (§5.3). The
+//! lists have the downloaded models; a request's `model` is the one that answers.
 use crate::engine::{Child, Engine, Unavailable};
 use crate::Log;
 use axum::body::Bytes;
@@ -18,7 +19,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use vrct_backend::asr::Languages;
 use vrct_backend::translate::{llamacpp, Translator};
-use vrct_backend::weights::CatalogModel;
+use vrct_backend::weights::{CatalogModel, Family};
 
 /// VRCT sends at most 15 s of 16 kHz 16 bit audio (~480 KB)
 pub const MAX_AUDIO: usize = 2 * 1024 * 1024;
@@ -30,12 +31,16 @@ const LOCKOUT: Duration = Duration::from_secs(60);
 /// speech.cpp's answer must come before VRCT's 60 s timeout
 const ASR_CHILD_TIMEOUT: Duration = Duration::from_secs(55);
 
+/// Whether a model can be used: downloaded, and not being downloaded or deleted
+pub type Downloaded = Arc<dyn Fn(&CatalogModel) -> bool + Send + Sync>;
+
 pub struct AppState {
     pub api_key: String,
-    pub asr: Option<Arc<Engine>>,
-    /// the VRCT language recognized when VRCT sends none
+    pub asr: Arc<Engine>,
+    /// the VRCT language a multi-language model recognizes when VRCT sends none
     pub asr_language: String,
-    pub mt: Option<Arc<Engine>>,
+    pub mt: Arc<Engine>,
+    pub downloaded: Downloaded,
     /// languages.yml, for the language names of VRCT's prompt
     pub translator: Translator,
     /// transcription_languages.json
@@ -48,9 +53,11 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(api_key: String, asr: Option<Arc<Engine>>, asr_language: String, mt: Option<Arc<Engine>>,
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(api_key: String, asr: Arc<Engine>, asr_language: String, mt: Arc<Engine>, downloaded: Downloaded,
                translator: Translator, languages: Languages, log: Arc<Log>) -> Self {
-        Self { api_key, asr, asr_language, mt, translator, languages, log, loading_wait: LOADING_WAIT, auth_failures: Mutex::default(), next_id: AtomicU64::new(1) }
+        Self { api_key, asr, asr_language, mt, downloaded, translator, languages, log, loading_wait: LOADING_WAIT,
+               auth_failures: Mutex::default(), next_id: AtomicU64::new(1) }
     }
 }
 
@@ -126,24 +133,49 @@ async fn guard(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAdd
     next.run(request).await
 }
 
-fn models(model: Option<&Arc<Engine>>) -> Json<Value> {
-    let data: Vec<Value> = model.iter().map(|e| json!({"id": e.model.id, "object": "model", "created": 0, "owned_by": "vrct-server"})).collect();
+/// The downloaded models of the feature: the ones VRCT can choose
+fn models(s: &AppState, family: Family) -> Json<Value> {
+    let data: Vec<Value> = crate::served_models(family).filter(|m| (s.downloaded)(m))
+        .map(|m| json!({"id": m.id, "object": "model", "created": 0, "owned_by": "vrct-server"})).collect();
     Json(json!({"object": "list", "data": data}))
 }
 
 async fn asr_models(State(s): State<Shared>) -> Json<Value> {
-    models(s.asr.as_ref())
+    models(&s, Family::Speech)
 }
 
 async fn mt_models(State(s): State<Shared>) -> Json<Value> {
-    models(s.mt.as_ref())
+    models(&s, Family::Llama)
 }
 
-fn unavailable(engine: &Engine, u: Unavailable) -> Response {
+/// A model that is not downloaded (or was deleted): 400, which VRCT does not retry and stops on, as
+/// it will not come back by itself (a 5xx would make VRCT skip the utterance and send again)
+fn not_downloaded(id: &str) -> Response {
+    error(StatusCode::BAD_REQUEST, "model_not_downloaded", &format!(
+        "The model {id} is not downloaded on VRCT Server. Download it on VRCT Server's model page, or choose another model in VRCT."))
+}
+
+/// The model a request names: 404 when VRCT Server has no such model, 400 when it is not downloaded
+// the response is what the handler returns at once
+#[allow(clippy::result_large_err)]
+fn requested(s: &AppState, family: Family, name: Option<&str>) -> Result<&'static CatalogModel, Response> {
+    let name = name.unwrap_or("").trim();
+    if name.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "model_required", "model is required (one of GET /models)"));
+    }
+    let Some(model) = crate::served(family, name) else {
+        return Err(error(StatusCode::NOT_FOUND, "model_not_found", &format!("VRCT Server has no model {name}. Choose one of GET /models.")));
+    };
+    if !(s.downloaded)(model) {
+        return Err(not_downloaded(name));
+    }
+    Ok(model)
+}
+
+fn unavailable(model: &CatalogModel, u: Unavailable) -> Response {
     match u {
         Unavailable::Busy(why) => error(StatusCode::SERVICE_UNAVAILABLE, why, "the model is not ready yet"),
-        Unavailable::Missing => error(StatusCode::SERVICE_UNAVAILABLE, "model_not_downloaded", &format!(
-            "The model {} is not downloaded on VRCT Server. Open VRCT Server, choose the model and press Download.", engine.model.id)),
+        Unavailable::Missing => not_downloaded(&model.id),
         Unavailable::Failed(e) => error(StatusCode::INTERNAL_SERVER_ERROR, "engine_failed", &e),
     }
 }
@@ -296,9 +328,7 @@ fn ask_speech(child: &Child, model: &CatalogModel, language: Option<String>, wav
 }
 
 async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, mut multipart: Multipart) -> Response {
-    let Some(engine) = s.asr.clone() else {
-        return error(StatusCode::NOT_FOUND, "feature_off", "transcription is off on this server");
-    };
+    let engine = s.asr.clone();
     let (mut file, mut language, mut format, mut model) = (None, None, None, None);
     loop {
         let field = match multipart.next_field().await {
@@ -331,7 +361,11 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
         Ok(pcm) => (pcm.len() as f64 / 32000.0, silent(pcm)),
         Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_audio", e),
     };
-    let Some((child_language, answer_language)) = resolve_language(&s.languages, engine.model, language.as_deref(), &s.asr_language) else {
+    let model_cat = match requested(&s, Family::Speech, model.as_deref()) {
+        Ok(m) => m,
+        Err(response) => return response,
+    };
+    let Some((child_language, answer_language)) = resolve_language(&s.languages, model_cat, language.as_deref(), &s.asr_language) else {
         return error(StatusCode::BAD_REQUEST, "unsupported_language", "the model does not recognize this language");
     };
     if quiet {
@@ -339,26 +373,24 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
         return Json(json!({"text": "", "segments": []})).into_response();
     }
     let Some(_slot) = engine.enter() else { return queue_full() };
-    let (child, _turn) = match engine.ready(s.loading_wait).await {
+    let (child, _turn) = match engine.ready(model_cat, s.loading_wait, &*s.downloaded).await {
         Ok(ready) => ready,
-        Err(u) => return unavailable(&engine, u),
+        Err(u) => return unavailable(model_cat, u),
     };
     let started = Instant::now();
-    let model_cat = engine.model;
     let language = model_cat.takes_language.then_some(child_language);
     let asked = child.clone();
     let result = tokio::task::spawn_blocking(move || ask_speech(&asked, model_cat, language, wav)).await
         .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     engine.done(&child, result.as_ref().map(|_| ()).map_err(lost));
     let ms = started.elapsed().as_millis();
-    let sent_model = model.unwrap_or_default();
     match result {
         Ok(answer) => {
-            s.log.line(&format!("asr {} {duration:.1}s {ms}ms {answer_language} model={sent_model}", peer.ip()));
+            s.log.line(&format!("asr {} {} {duration:.1}s {ms}ms {answer_language}", peer.ip(), model_cat.id));
             Json(transcription(&answer, &answer_language, duration)).into_response()
         }
         Err(e) => {
-            s.log.line(&format!("asr {} {duration:.1}s {ms}ms failed: {}", peer.ip(), error_kind(&e)));
+            s.log.line(&format!("asr {} {} {duration:.1}s {ms}ms failed: {}", peer.ip(), model_cat.id, error_kind(&e)));
             error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", "speech.cpp failed")
         }
     }
@@ -394,9 +426,7 @@ pub fn translation_request(request: &Value) -> Result<(String, String, String), 
 }
 
 async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, body: Bytes) -> Response {
-    let Some(engine) = s.mt.clone() else {
-        return error(StatusCode::NOT_FOUND, "feature_off", "translation is off on this server");
-    };
+    let engine = s.mt.clone();
     let Ok(request) = serde_json::from_slice::<Value>(&body) else {
         return error(StatusCode::BAD_REQUEST, "invalid_json", "the body is not JSON");
     };
@@ -407,7 +437,10 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
         Ok(r) => r,
         Err((code, message)) => return error(StatusCode::BAD_REQUEST, code, message),
     };
-    let model = engine.model;
+    let model = match requested(&s, Family::Llama, request.get("model").and_then(Value::as_str)) {
+        Ok(m) => m,
+        Err(response) => return response,
+    };
     // as VRCT's own llama.cpp translation (app/llama.rs): the model's names of the languages
     let Some((_, target_name)) = s.translator.language_code("CTranslate2", &model.id, "", &source, &target) else {
         return error(StatusCode::BAD_REQUEST, "unsupported_language", "the model does not translate this language pair");
@@ -423,12 +456,12 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
         return answer(text);
     }
     let Some(_slot) = engine.enter() else { return queue_full() };
-    let (child, _turn) = match engine.ready(s.loading_wait).await {
+    let (child, _turn) = match engine.ready(model, s.loading_wait, &*s.downloaded).await {
         Ok(ready) => ready,
-        Err(u) => return unavailable(&engine, u),
+        Err(u) => return unavailable(model, u),
     };
     let started = Instant::now();
-    let style = model.prompt_style.expect("checked by Config::mt");
+    let style = model.prompt_style.expect("served_models has a prompt");
     let chinese = llamacpp::chinese_pair(&source, &target);
     let asked = child.clone();
     let result = tokio::task::spawn_blocking(move || llamacpp::translate(&asked.http, &asked.base_url, style, chinese, &target_name, &text))
@@ -437,11 +470,11 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
     let ms = started.elapsed().as_millis();
     match result {
         Ok(translation) => {
-            s.log.line(&format!("mt {} {source}->{target} {ms}ms", peer.ip()));
+            s.log.line(&format!("mt {} {} {source}->{target} {ms}ms", peer.ip(), model.id));
             answer(translation)
         }
         Err(e) => {
-            s.log.line(&format!("mt {} {source}->{target} {ms}ms failed: {}", peer.ip(), error_kind(&e)));
+            s.log.line(&format!("mt {} {} {source}->{target} {ms}ms failed: {}", peer.ip(), model.id, error_kind(&e)));
             error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", "llama.cpp failed")
         }
     }

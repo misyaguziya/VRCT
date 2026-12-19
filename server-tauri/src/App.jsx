@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
+import { ArrowLeftIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
 const LOCAL = "127.0.0.1";
@@ -34,16 +35,19 @@ function explain(message, t) {
         if (why.includes("os error 10049")) return t("err_host_gone", { host });
         return t("err_listen", { host, port, why });
     }
+    if (/ is still answering a request/.test(m)) return t("err_delete_busy");
+    if (/^delete .*: /s.test(m)) return t("err_delete");
     return t("err_other", { why: m });
 }
 
-/// The badge's words and color: running is green only when every chosen model can answer
+const downloadedAny = (status) => status.models.some((m) => m.download.state === "downloaded");
+
+/// The badge's words and color: running is green once there is a model VRCT can choose and none failed
 function serverState(status) {
     if (!status.running) return ["stopped", ""];
-    const states = [status.asr, status.mt].map((f) => f.state).filter((s) => s !== "off");
-    if (!states.length) return ["running_unselected", "warning"];
+    if (!downloadedAny(status)) return ["running_no_models", "warning"];
+    const states = [status.asr.state, status.mt.state];
     if (states.includes("failed")) return ["running_failed", "error"];
-    if (states.includes("missing")) return ["running_missing", "warning"];
     if (states.includes("starting")) return ["running_starting", "warning"];
     return ["running", "on"];
 }
@@ -81,17 +85,15 @@ function Card({ label, desc, descClass = "", children, stack = false }) {
     );
 }
 
-/// ① choose where to listen and start, ② enter the URLs and the API key in VRCT, ③ download the models
-/// (② cannot be seen from here: it is the step left once ① and ③ are done)
+/// ① choose where to listen and start, ② download models, ③ enter the URLs and the API key in VRCT and
+/// choose the models there. VRCT reads the model list when the key is entered, so ② comes first;
+/// ③ cannot be seen from here: it is the step left once ① and ② are done.
 function Steps({ status, t }) {
-    const config = status.config;
-    const chosen = [config.asr_model, config.mt_model].filter(Boolean);
-    const downloaded = (id) => status.models.find((m) => m.id === id)?.download.state === "downloaded";
-    const done = [status.running, false, chosen.length > 0 && chosen.every(downloaded)];
-    const current = !done[0] ? 0 : !done[2] ? 2 : 1;
+    const done = [status.running, downloadedAny(status), false];
+    const current = done.indexOf(false);
     return (
         <ol className="steps" aria-label={t("steps_label")}>
-            {["step_listen", "step_enter", "step_download"].map((key, i) => (
+            {["step_listen", "step_download", "step_enter"].map((key, i) => (
                 <li key={key} className={done[i] ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
                     <span className="num">{done[i] ? "✓" : i + 1}</span>{t(key)}
                 </li>
@@ -145,9 +147,17 @@ function ListenCard({ status, save, t }) {
     );
 }
 
-/// VRCT's CircularProgress (MUI) as the models tab shows it: 3rem, in steps of 10 %, the percent inside
+/// VRCT's CircularProgress (MUI) as the models tab shows it: 3rem, in steps of 10 %, the percent inside;
+/// without a value it turns (deleting)
 function Progress({ value }) {
     const r = 13, length = 2 * Math.PI * r;
+    if (value == null) {
+        return (
+            <span className="progress_ring busy" role="progressbar">
+                <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r={r} strokeDasharray={`${length / 4} ${length}`} /></svg>
+            </span>
+        );
+    }
     return (
         <span className="progress_ring" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
             <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r={r} strokeDasharray={`${(Math.floor(value * 10) / 10) * length} ${length}`} /></svg>
@@ -156,25 +166,27 @@ function Progress({ value }) {
     );
 }
 
-/// One model of the list, as a row of VRCT's models tab: the choice, the name, the size, the state, download / cancel
-function ModelRow({ model, chosen, choose, t }) {
+/// One model, as a row of VRCT's models tab: the name, the size, the state, download / cancel / delete
+function ModelRow({ model, inUse, askDelete, t }) {
     const download = model.download;
-    const state = download.state === "downloading" ? "downloading" : download.state === "downloaded" ? (chosen ? "in_use" : "downloaded") : "not_downloaded";
+    const state = download.state === "downloaded" ? (inUse ? "in_use" : "downloaded")
+        : ["downloading", "deleting"].includes(download.state) ? download.state : "not_downloaded";
     return (
-        <li className={`model_row ${chosen ? "chosen" : ""}`}>
-            <label className="radio">
-                <input type="radio" name={model.kind} checked={chosen} onChange={choose} aria-label={model.id} />
-            </label>
+        <li className="model_row">
             <span className="model_name">{model.id}</span>
             <span className="model_size">{mb(model.size)}</span>
             <span className={state === "in_use" ? "in_use" : "model_status"}>{t(`model_${state}`)}</span>
-            <span className="download_container">
+            <span className="download_container" role="group" aria-label={model.id}>
                 {download.state === "downloading" ? (
                     <>
                         <Progress value={download.progress} />
                         <button className="download_button" onClick={() => invoke("cancel_download", { id: model.id })}>{t("cancel")}</button>
                     </>
-                ) : download.state !== "downloaded" && (
+                ) : download.state === "deleting" ? (
+                    <Progress value={null} />
+                ) : download.state === "downloaded" ? (
+                    <button className="download_button" onClick={() => askDelete(model, inUse)}>{t("delete")}</button>
+                ) : (
                     <button className="download_button primary" onClick={() => invoke("download", { id: model.id })}>{t("download")}</button>
                 )}
             </span>
@@ -183,41 +195,74 @@ function ModelRow({ model, chosen, choose, t }) {
     );
 }
 
-/// The models of one feature as a list to choose from (OFF first), the feature's state above it
-function ModelList({ kind, status, save, t, language }) {
-    const config = status.config;
-    const key = kind === "asr" ? "asr_model" : "mt_model";
+/// The models of one feature (VRCT's models tab: a section label, then the rows). The one loaded is "in use".
+function ModelList({ kind, status, askDelete, t }) {
     const feature = status[kind];
-    const models = status.models.filter((m) => m.kind === kind);
-    const selected = models.find((m) => m.id === config[key]);
-    const state = feature.state === "failed" && feature.detail ? `${t("state_failed")}: ${feature.detail}` : t(`state_${feature.state}`);
-    const stateClass = { ready: "ready", missing: "warning", starting: "warning", failed: "error" }[feature.state] ?? "";
-    const choose = (id) => save({ ...config, [key]: id });
+    const loaded = ["ready", "starting"].includes(feature.state) ? feature.model : null;
     return (
-        <div className="card stack">
-            <div className="model_head">
-                <div className="label_component">
-                    <span className="label">{t(kind === "asr" ? "transcription" : "translation")}</span>
-                    <span className={`desc ${selected ? stateClass : ""}`}>{selected ? state : t("state_off")}</span>
-                </div>
-                {kind === "asr" && selected && (
-                    <label className="inline_label">
-                        <span>{t("asr_language")}</span>
-                        <select value={config.asr_language} disabled={selected.languages.length < 2}
-                                onChange={(e) => save({ ...config, asr_language: e.target.value })}>
-                            {selected.languages.map((l) => <option key={l} value={l}>{languageName(l, language)}</option>)}
-                        </select>
-                    </label>
-                )}
-            </div>
+        <Section title={t(kind === "asr" ? "transcription" : "translation")}>
             <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
-                <li className={`model_row ${selected ? "" : "chosen"}`}>
-                    <label className="radio"><input type="radio" name={kind} checked={!selected} onChange={() => choose(null)} aria-label={t("off")} /></label>
-                    <span className="model_name">{t("off")}</span>
-                </li>
-                {models.map((m) => <ModelRow key={m.id} model={m} chosen={m.id === config[key]} choose={() => choose(m.id)} t={t} />)}
+                {status.models.filter((m) => m.kind === kind).map((m) => (
+                    <ModelRow key={m.id} model={m} inUse={m.id === loaded} askDelete={askDelete} t={t} />
+                ))}
             </ul>
+        </Section>
+    );
+}
+
+/// The confirmation before a deletion, as VRCT's modal (ModalController): the page dimmed behind a box
+function ConfirmDelete({ target, onCancel, onDelete, t }) {
+    useEffect(() => {
+        const key = (e) => e.key === "Escape" && onCancel();
+        window.addEventListener("keydown", key);
+        return () => window.removeEventListener("keydown", key);
+    }, [onCancel]);
+    const { model, inUse } = target;
+    return (
+        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="delete_title">
+            <div className="modal_bg" onClick={onCancel} />
+            <div className="modal_box">
+                <h3 id="delete_title">{t("delete_title", { model: model.id })}</h3>
+                <p className="desc">{t("delete_body", { size: mb(model.size) })}</p>
+                {inUse && <p className="desc warning">{t("delete_in_use")}</p>}
+                <div className="modal_buttons">
+                    <button className="button" autoFocus onClick={onCancel}>{t("keep")}</button>
+                    <button className="button danger" onClick={onDelete}>{t("delete")}</button>
+                </div>
+            </div>
         </div>
+    );
+}
+
+/// The settings page's tabs (VRCT's config page side menu)
+const TABS = [["models", OpenFolderIcon], ["processing", TuneIcon]];
+
+/// What the server does with the models: the device, and the language when VRCT sends none
+function Processing({ status, save, t, language }) {
+    const config = status.config;
+    // the languages of the multi-language models (a one-language model always hears its own)
+    const languages = [...new Set(status.models.filter((m) => m.kind === "asr" && m.languages.length > 1).flatMap((m) => m.languages))]
+        .sort((a, b) => languageName(a, language).localeCompare(languageName(b, language), language));
+    return (
+        <>
+            <Card label={t("device")} desc={t("device_note")}>
+                <div className="control radios">
+                    {["auto", "cpu"].map((d) => (
+                        <label key={d} className="radio">
+                            <input type="radio" name="device" checked={config.device === d} onChange={() => save({ ...config, device: d })} />
+                            {t(d === "auto" ? "gpu" : "cpu")}
+                        </label>
+                    ))}
+                </div>
+            </Card>
+            <Card label={t("asr_language")} desc={t("asr_language_desc")}>
+                <div className="control">
+                    <select value={config.asr_language} aria-label={t("asr_language")} onChange={(e) => save({ ...config, asr_language: e.target.value })}>
+                        {languages.map((l) => <option key={l} value={l}>{languageName(l, language)}</option>)}
+                    </select>
+                </div>
+            </Card>
+        </>
     );
 }
 
@@ -225,12 +270,8 @@ function Urls({ host, config, t }) {
     const base = `http://${urlHost(host)}:${config.port}`;
     return (
         <div className="values">
-            {config.asr_model && (
-                <div className="value_row"><span className="name">{t("asr_url")}</span><code>{base}/asr/v1</code><CopyButton value={`${base}/asr/v1`} t={t} /></div>
-            )}
-            {config.mt_model && (
-                <div className="value_row"><span className="name">{t("mt_url")}</span><code>{base}/mt/v1</code><CopyButton value={`${base}/mt/v1`} t={t} /></div>
-            )}
+            <div className="value_row"><span className="name">{t("asr_url")}</span><code>{base}/asr/v1</code><CopyButton value={`${base}/asr/v1`} t={t} /></div>
+            <div className="value_row"><span className="name">{t("mt_url")}</span><code>{base}/mt/v1</code><CopyButton value={`${base}/mt/v1`} t={t} /></div>
         </div>
     );
 }
@@ -240,6 +281,10 @@ export default function App() {
     const [status, setStatus] = useState(null);
     const [error, setError] = useState(null);
     const [showKey, setShowKey] = useState(false);
+    // VRCT's config page: opened over the main page, which slides up
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [tab, setTab] = useState("models");
+    const [deleting, setDeleting] = useState(null);
     const t = translator(language);
 
     const refresh = () => invoke("status").then(setStatus).catch((e) => setError(String(e)));
@@ -266,65 +311,93 @@ export default function App() {
     const problem = error || status.error;
     const [stateWord, stateClass] = serverState(status);
 
+    const remove = () => {
+        const id = deleting.model.id;
+        setDeleting(null);
+        run("delete_model", { id });
+    };
+
     return (
         <div className="app">
-            <header className="topbar">
-                <img className="logo" src={logo} alt="VRCT Server" />
-                <span className="grow" />
-                <span className={`state_badge ${stateClass}`}>
-                    <span className="dot" />
-                    <span>{t(stateWord)}</span>
-                    {status.listen && <span className="where">{status.listen}</span>}
-                </span>
-                <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
-                    {status.running ? t("stop") : t("start")}
-                </button>
-                <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                    {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-            </header>
+            <div className={`page main_page ${settingsOpen ? "show_config" : ""}`} inert={settingsOpen ? "" : undefined}>
+                <header className="topbar">
+                    <img className="logo" src={logo} alt="VRCT Server" />
+                    <span className="grow" />
+                    <span className={`state_badge ${stateClass}`}>
+                        <span className="dot" />
+                        <span>{t(stateWord)}</span>
+                        {status.listen && <span className="where">{status.listen}</span>}
+                    </span>
+                    <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
+                        {status.running ? t("stop") : t("start")}
+                    </button>
+                    <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                        {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                    <button className="open_settings" aria-label={t("open_settings")} title={t("open_settings")} onClick={() => setSettingsOpen(true)}>
+                        <ConfigurationIcon />
+                    </button>
+                </header>
 
-            <main className="scroll">
-                <Steps status={status} t={t} />
-                {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
+                <main className="scroll">
+                    <Steps status={status} t={t} />
+                    {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
 
-                <Section title={t("section_server")}>
-                    <ListenCard status={status} save={save} t={t} />
-                </Section>
+                    <Section title={t("section_server")}>
+                        <ListenCard status={status} save={save} t={t} />
+                    </Section>
 
-                <Section title={t("values")}>
-                    <Card desc={urlNote} stack>
-                        <Urls host={urlAddress} config={config} t={t} />
-                    </Card>
-                    <Card label={t("api_key")} desc={t("api_key_desc")}>
-                        <div className="control">
-                            <div className="value_row grow"><code>{showKey ? config.api_key : "●".repeat(16)}</code></div>
-                            <button className="button small" onClick={() => setShowKey(!showKey)}>{showKey ? t("hide") : t("show")}</button>
-                            <CopyButton value={config.api_key} t={t} />
-                            <button className="button small" onClick={() => window.confirm(t("regen_confirm")) && run("new_key")}>{t("regenerate")}</button>
-                        </div>
-                    </Card>
-                </Section>
+                    <Section title={t("values")}>
+                        <Card desc={urlNote} stack>
+                            <Urls host={urlAddress} config={config} t={t} />
+                        </Card>
+                        <Card label={t("api_key")} desc={t("api_key_desc")}>
+                            <div className="control">
+                                <div className="value_row grow"><code>{showKey ? config.api_key : "●".repeat(16)}</code></div>
+                                <button className="button small" onClick={() => setShowKey(!showKey)}>{showKey ? t("hide") : t("show")}</button>
+                                <CopyButton value={config.api_key} t={t} />
+                                <button className="button small" onClick={() => window.confirm(t("regen_confirm")) && run("new_key")}>{t("regenerate")}</button>
+                            </div>
+                        </Card>
+                    </Section>
 
-                <Section title={t("section_models")}>
-                    <ModelList kind="asr" status={status} save={save} t={t} language={language} />
-                    <ModelList kind="mt" status={status} save={save} t={t} language={language} />
-                    <Card label={t("device")} desc={t("device_note")}>
-                        <div className="control radios">
-                            {["auto", "cpu"].map((d) => (
-                                <label key={d} className="radio">
-                                    <input type="radio" name="device" checked={config.device === d} onChange={() => save({ ...config, device: d })} />
-                                    {t(d === "auto" ? "gpu" : "cpu")}
-                                </label>
-                            ))}
-                        </div>
-                    </Card>
-                </Section>
+                    <Section title={t("log")}>
+                        <pre className="log">{status.log.slice().reverse().join("\n")}</pre>
+                    </Section>
+                </main>
+            </div>
 
-                <Section title={t("log")}>
-                    <pre className="log">{status.log.slice().reverse().join("\n")}</pre>
-                </Section>
-            </main>
+            <div className={`page config_page ${settingsOpen ? "" : "is_closed"}`} inert={settingsOpen ? undefined : ""}>
+                <nav className="side_menu" aria-label={t("open_settings")}>
+                    {TABS.map(([id, Icon]) => (
+                        <button key={id} className={`tab ${tab === id ? "is_selected" : ""}`} aria-current={tab === id ? "page" : undefined}
+                                onClick={() => setTab(id)}>
+                            <span className="tab_icon"><Icon /></span>
+                            <span className="tab_text">{t(`tab_${id}`)}</span>
+                        </button>
+                    ))}
+                </nav>
+                <div className="config_content"><div className="scroll">
+                    {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
+                    {tab === "models" ? (
+                        <>
+                            <p className="lead">{t("models_lead")}</p>
+                            <ModelList kind="asr" status={status} askDelete={(model, inUse) => setDeleting({ model, inUse })} t={t} />
+                            <ModelList kind="mt" status={status} askDelete={(model, inUse) => setDeleting({ model, inUse })} t={t} />
+                        </>
+                    ) : (
+                        <Processing status={status} save={save} t={t} language={language} />
+                    )}
+                </div></div>
+                <div className="back_bar">
+                    <button className="back_wrapper" onClick={() => setSettingsOpen(false)}>
+                        <span className="back_button"><ArrowLeftIcon /></span>
+                        <span className="back_text_wrapper"><span className="back_text">{t("go_back")}</span></span>
+                    </button>
+                </div>
+            </div>
+
+            {deleting && <ConfirmDelete target={deleting} onCancel={() => setDeleting(null)} onDelete={remove} t={t} />}
         </div>
     );
 }

@@ -2,9 +2,9 @@
 //! the downloads, and the state to show.
 use crate::download::{DownloadState, Downloads};
 use crate::engine::{local_starter, Engine};
-use crate::http::{serve, AppState};
-use crate::{Config, Log, Paths};
-use anyhow::{Context, Result};
+use crate::http::{serve, AppState, Downloaded};
+use crate::{served, served_models, Config, Log, Paths};
+use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -13,14 +13,17 @@ use std::time::Duration;
 use vrct_backend::asr::Languages;
 use vrct_backend::net::Http;
 use vrct_backend::translate::Translator;
-use vrct_backend::weights::{self, Family};
+use vrct_backend::weights::Family;
+
+/// How long a deletion waits for the request the model is answering
+const RELEASE_WAIT: Duration = Duration::from_secs(60);
 
 struct Running {
     shutdown: tokio::sync::oneshot::Sender<()>,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
     listen: SocketAddr,
-    asr: Option<Arc<Engine>>,
-    mt: Option<Arc<Engine>>,
+    asr: Arc<Engine>,
+    mt: Arc<Engine>,
 }
 
 pub struct Controller {
@@ -37,8 +40,10 @@ pub struct Controller {
 
 #[derive(Serialize)]
 pub struct Feature {
+    /// the model loaded (the last one a request named)
     pub model: Option<String>,
-    /// "off", "stopped", "starting", "missing" (not downloaded), "ready" or "failed"
+    /// "stopped" (the server), "idle" (nothing loaded yet), "starting", "missing" (deleted while it
+    /// started), "ready" or "failed"
     pub state: &'static str,
     pub detail: Option<String>,
 }
@@ -106,14 +111,8 @@ impl Controller {
         self.config.lock().unwrap().clone()
     }
 
-    /// Checks and saves `config`; a running server is restarted with it. A multi-language model
-    /// whose languages do not have the chosen one gets its first.
-    pub fn set_config(&self, mut config: Config) -> Result<()> {
-        if let Some(m) = config.asr_model.as_deref().and_then(weights::speech_model) {
-            if !m.speech_languages.contains(&config.asr_language) {
-                config.asr_language = m.speech_languages[0].clone();
-            }
-        }
+    /// Checks and saves `config`; a running server is restarted with it
+    pub fn set_config(&self, config: Config) -> Result<()> {
         config.check()?;
         config.save(&self.config_path)?;
         *self.config.lock().unwrap() = config;
@@ -159,18 +158,19 @@ impl Controller {
             .with_context(|| format!("translation_settings in {}", self.paths.resources.display()))?;
         let languages = Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?);
         let starter = local_starter(self.paths.clone(), config.device.clone(), self.log.clone());
-        let asr = config.asr()?.map(|m| Engine::new(m, starter.clone(), self.log.clone()));
-        let mt = config.mt()?.map(|m| Engine::new(m, starter.clone(), self.log.clone()));
+        let asr = Engine::new(starter.clone(), self.log.clone());
+        let mt = Engine::new(starter, self.log.clone());
+        let (downloads, data) = (self.downloads.clone(), self.paths.data.clone());
+        let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &data) == DownloadState::Downloaded);
         let state = Arc::new(AppState::new(config.api_key.clone(), asr.clone(), config.asr_language.clone(), mt.clone(),
-                                           translator, languages, self.log.clone()));
+                                           downloaded, translator, languages, self.log.clone()));
         let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
         let task = {
             let _runtime = self.runtime.enter();
             let listener = tokio::net::TcpListener::from_std(listener)?;
             self.runtime.spawn(serve(listener, state, async { let _ = stopped.await; }))
         };
-        self.log.line(&format!("started on {listen} (asr {}, mt {}, device {})", config.asr_model.as_deref().unwrap_or("off"),
-                               config.mt_model.as_deref().unwrap_or("off"), config.device));
+        self.log.line(&format!("started on {listen} (device {})", config.device));
         *running = Some(Running { shutdown, task, listen, asr, mt });
         Ok(())
     }
@@ -192,21 +192,33 @@ impl Controller {
         self.log.line(if finished { "stopped" } else { "stopped (requests under way were cut)" });
     }
 
-    /// Downloads the catalog's model `id`; a running server starts its child once it is there
-    pub fn download(self: &Arc<Self>, id: &str) -> Result<()> {
-        let m = weights::model(id).filter(|m| matches!(m.family, Family::Speech | Family::Llama))
-            .with_context(|| format!("{id} is not a model VRCT Server can use"))?;
-        let me = self.clone();
-        self.downloads.start(m, self.paths.data.clone(), self.config().hf_endpoint, self.log.clone(), move |ok| {
-            if !ok {
-                return;
-            }
-            if let Some(running) = me.running.lock().unwrap().as_ref() {
-                for engine in running.asr.iter().chain(&running.mt).filter(|e| e.model.id == m.id) {
-                    engine.downloaded();
+    /// Downloads the catalog's model `id` (VRCT lists it once it is there)
+    pub fn download(&self, id: &str) -> Result<()> {
+        let m = model(id)?;
+        self.downloads.start(m, self.paths.data.clone(), self.config().hf_endpoint, self.log.clone());
+        Ok(())
+    }
+
+    /// Deletes a downloaded model. One loaded is unloaded first, once the request it is answering
+    /// (if any) has its answer; requests that name it meanwhile get model_not_downloaded. A download
+    /// under way is cancelled instead (`cancel_download`).
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let m = model(id)?;
+        self.downloads.begin_delete(id)?;
+        let engines: Vec<Arc<Engine>> = self.running.lock().unwrap().iter().flat_map(|r| [r.asr.clone(), r.mt.clone()]).collect();
+        let released = self.runtime.block_on(async {
+            tokio::time::timeout(RELEASE_WAIT, async {
+                for engine in &engines {
+                    engine.release(id).await;
                 }
-            }
+            }).await.is_ok()
         });
+        if !released {
+            self.downloads.finish_delete(m, &self.paths.data, false)?;
+            bail!("{id} is still answering a request; try again");
+        }
+        self.downloads.finish_delete(m, &self.paths.data, true).with_context(|| format!("delete {}", m.dir(&self.paths.data).display()))?;
+        self.log.line(&format!("{id} deleted"));
         Ok(())
     }
 
@@ -215,39 +227,38 @@ impl Controller {
     }
 
     pub fn download_state(&self, id: &str) -> Option<DownloadState> {
-        weights::model(id).map(|m| self.downloads.state(m, &self.paths.data))
+        model(id).ok().map(|m| self.downloads.state(m, &self.paths.data))
     }
 
     pub fn status(&self) -> Status {
         let config = self.config();
         let running = self.running.lock().unwrap();
-        let feature = |model: &Option<String>, engine: Option<&Arc<Engine>>| {
-            let (state, detail) = match (model, engine) {
-                (None, _) => ("off", None),
-                (Some(_), None) => ("stopped", None),
-                (Some(_), Some(e)) => e.state(),
-            };
-            Feature { model: model.clone(), state, detail }
+        let feature = |engine: Option<&Arc<Engine>>| match engine {
+            None => Feature { model: None, state: "stopped", detail: None },
+            Some(e) => {
+                let (model, state, detail) = e.state();
+                Feature { model: model.map(String::from), state, detail }
+            }
         };
-        let models = weights::catalog().iter().filter_map(|m| {
-            let kind = match m.family {
-                Family::Speech => "asr",
-                Family::Llama => "mt",
-                _ => return None,
-            };
-            Some(ModelInfo { id: m.id.clone(), kind, size: m.size(), languages: m.speech_languages.clone(), license: m.license.clone(),
-                             download: self.downloads.state(m, &self.paths.data) })
-        }).collect();
+        let models = [(Family::Speech, "asr"), (Family::Llama, "mt")].into_iter().flat_map(|(family, kind)| {
+            served_models(family).map(move |m| (m, kind))
+        }).map(|(m, kind)| ModelInfo { id: m.id.clone(), kind, size: m.size(), languages: m.speech_languages.clone(),
+                                       license: m.license.clone(), download: self.downloads.state(m, &self.paths.data) }).collect();
         Status {
             running: running.is_some(),
             listen: running.as_ref().map(|r| r.listen.to_string()),
             error: self.error.lock().unwrap().clone(),
             addresses: addresses(),
-            asr: feature(&config.asr_model, running.as_ref().and_then(|r| r.asr.as_ref())),
-            mt: feature(&config.mt_model, running.as_ref().and_then(|r| r.mt.as_ref())),
+            asr: feature(running.as_ref().map(|r| &r.asr)),
+            mt: feature(running.as_ref().map(|r| &r.mt)),
             config,
             models,
             log: self.log.recent(),
         }
     }
+}
+
+/// A model of the catalog VRCT Server serves
+fn model(id: &str) -> Result<&'static vrct_backend::weights::CatalogModel> {
+    served(Family::Speech, id).or_else(|| served(Family::Llama, id)).with_context(|| format!("{id} is not a model VRCT Server can use"))
 }
