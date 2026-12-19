@@ -161,6 +161,11 @@ fn lost(e: &anyhow::Error) -> bool {
 
 /// The seconds of a 16 kHz, 16 bit, mono PCM WAV
 pub fn wav_seconds(wav: &[u8]) -> Result<f64, &'static str> {
+    wav_samples(wav).map(|pcm| pcm.len() as f64 / 32000.0)
+}
+
+/// The PCM samples of a 16 kHz, 16 bit, mono PCM WAV
+fn wav_samples(wav: &[u8]) -> Result<&[u8], &'static str> {
     if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return Err("not a WAV file");
     }
@@ -180,7 +185,7 @@ pub fn wav_seconds(wav: &[u8]) -> Result<f64, &'static str> {
             if !format_ok {
                 return Err("the WAV has no format before its data");
             }
-            return Ok(body.len() as f64 / 32000.0);
+            return Ok(&body[..body.len() & !1]);
         }
         at += 8 + size + (size & 1);
     }
@@ -202,6 +207,47 @@ pub fn resolve_language(languages: &Languages, model: &CatalogModel, requested: 
     Some((codes(name, "Whisper")?, codes(name, "Custom_Whisper")?))
 }
 
+/// No 100 ms of the audio reaches this RMS: nothing to recognize. VRCT's own microphone threshold
+/// defaults to 300 (the same RMS), so a third of it only drops what VRCT would not have heard.
+const SILENCE_RMS: u32 = 100;
+
+/// Whether the audio is (almost) silent: speech.cpp makes words up from silence ("ええ。")
+pub fn silent(pcm: &[u8]) -> bool {
+    pcm.chunks(3200).all(|window| vrct_audio::rms(window).is_ok_and(|rms| rms < SILENCE_RMS))
+}
+
+/// Words alone that mean nothing (said or made up from noise), after `plain`
+const FILLERS: &[&str] = &[
+    "あ", "い", "う", "え", "お", "ん", "えと", "あの", "その", "ふ", "は", "へ", "ほ",
+    "ア", "ウ", "エ", "オ", "ン", "エト",
+    "uh", "um", "uhm", "umm", "hm", "m", "mh", "ah", "eh", "er", "erm", "oh", "huh",
+    "嗯", "啊", "呃", "哦", "额", "음", "어", "아", "으", "흠",
+];
+
+/// What speech.cpp writes for silence and noise, after `plain`
+const MADE_UP: &[&str] = &[
+    "ご視聴ありがとうございました", "チャンネル登録よろしくお願いします", "thankyouforwatching", "thanksforwatching",
+];
+
+/// One word, lowercase, without long marks, small kana and repeats ("えーーっと" -> "えと", "Hmmm" -> "hm")
+fn plain(word: &str) -> String {
+    let mut out = String::new();
+    for c in word.chars().flat_map(char::to_lowercase) {
+        if !"ー〜~っッぁぃぅぇぉァィゥェォ".contains(c) && !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether a transcript is only fillers ("あー、えー。") or a phrase speech.cpp makes up from silence
+pub fn meaningless(text: &str) -> bool {
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric() && !"ー〜~".contains(c))
+        .filter(|w| !w.is_empty()).map(plain).collect();
+    let whole: String = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    !words.is_empty() && (words.iter().all(|w| FILLERS.contains(&w.as_str())) || MADE_UP.contains(&whole.as_str()))
+}
+
 /// speech.cpp's answer as VRCT reads it: the text, our language code, the length, and the segments
 /// with only what speech.cpp gave (no made-up scores, design §2.2)
 fn transcription(child: &Value, language: &str, duration: f64) -> Value {
@@ -217,7 +263,12 @@ fn transcription(child: &Value, language: &str, duration: f64) -> Value {
             out
         }).collect()
     });
-    if text.is_empty() && segments.as_ref().is_none_or(Vec::is_empty) {
+    let said = if text.is_empty() {
+        segments.iter().flatten().filter_map(|s| s["text"].as_str()).collect::<Vec<_>>().join(" ")
+    } else {
+        text.to_string()
+    };
+    if (text.is_empty() && segments.as_ref().is_none_or(Vec::is_empty)) || meaningless(&said) {
         return json!({"text": "", "segments": []});
     }
     let mut out = json!({"text": text, "language": language, "duration": duration});
@@ -276,13 +327,17 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
     if format.as_deref().is_some_and(|f| f != "verbose_json" && f != "json") {
         return error(StatusCode::BAD_REQUEST, "unsupported_response_format", "response_format must be verbose_json or json");
     }
-    let duration = match wav_seconds(&wav) {
-        Ok(d) => d,
+    let (duration, quiet) = match wav_samples(&wav) {
+        Ok(pcm) => (pcm.len() as f64 / 32000.0, silent(pcm)),
         Err(e) => return error(StatusCode::BAD_REQUEST, "invalid_audio", e),
     };
     let Some((child_language, answer_language)) = resolve_language(&s.languages, engine.model, language.as_deref(), &s.asr_language) else {
         return error(StatusCode::BAD_REQUEST, "unsupported_language", "the model does not recognize this language");
     };
+    if quiet {
+        s.log.line(&format!("asr {} {duration:.1}s silent, not recognized", peer.ip()));
+        return Json(json!({"text": "", "segments": []})).into_response();
+    }
     let Some(_slot) = engine.enter() else { return queue_full() };
     let (child, _turn) = match engine.ready(s.loading_wait).await {
         Ok(ready) => ready,
@@ -412,5 +467,22 @@ mod tests {
         assert_eq!(wav_seconds(&wav), Ok(1.0));
         assert!(wav_seconds(&vrct_audio::audioop::wav(&[0u8; 100], 44100, 2)).is_err());
         assert!(wav_seconds(b"not a wav").is_err());
+    }
+
+    #[test]
+    fn silence_and_fillers() {
+        let quiet: Vec<u8> = (0..16000).flat_map(|i| (if i % 2 == 0 { 60i16 } else { -60 }).to_le_bytes()).collect();
+        assert!(silent(&quiet));
+        assert!(silent(&[]));
+        // one loud 100 ms is enough to be heard
+        let mut word = quiet.clone();
+        word[16000..19200].copy_from_slice(&(0..1600).flat_map(|i| (if i % 2 == 0 { 2000i16 } else { -2000 }).to_le_bytes()).collect::<Vec<_>>());
+        assert!(!silent(&word));
+        for text in ["ええ。", "あー、えー。", "えーっと…", "うー", "Uh, um.", "Hmmm...", "ご視聴ありがとうございました。", "Thank you for watching!", "嗯。"] {
+            assert!(meaningless(text), "{text}");
+        }
+        for text in ["", "ええ、そうです。", "はい", "うん", "あの人", "Oh, hello.", "ありがとうございました", "Thank you."] {
+            assert!(!meaningless(text), "{text}");
+        }
     }
 }

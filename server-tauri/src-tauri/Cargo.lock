@@ -5657,6 +5657,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "vrct-audio",
  "vrct-backend",
 ]
 

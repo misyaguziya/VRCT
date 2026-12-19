@@ -78,7 +78,13 @@ fn start_server(asr: Option<(&str, Starter)>, mt: Option<(&str, Starter)>, loadi
     Server { base }
 }
 
+/// A 400 Hz square wave (RMS 3000): sound the server sends on to speech.cpp
 fn wav(seconds: f64) -> Vec<u8> {
+    let pcm: Vec<u8> = (0..(seconds * 16000.0) as usize).flat_map(|i| (if i % 40 < 20 { 3000i16 } else { -3000 }).to_le_bytes()).collect();
+    vrct_audio::audioop::wav(&pcm, 16000, 2)
+}
+
+fn silence(seconds: f64) -> Vec<u8> {
     vrct_audio::audioop::wav(&vec![0u8; (seconds * 32000.0) as usize], 16000, 2)
 }
 
@@ -130,6 +136,22 @@ fn vrct_custom_transcription_accepts_the_server() {
         assert_eq!(field(body, "response_format").as_deref(), Some("verbose_json"));
         assert!(!body.contains("temperature"), "{body}");
     }
+}
+
+#[test]
+fn silence_is_not_recognized_and_fillers_alone_come_back_empty() {
+    let (child, seen) = fake_child(SPEECH_ANSWER);
+    let server = start_server(Some(("qwen3-asr-0.6b", starter(vec![child], Default::default(), Duration::ZERO))), None, Duration::from_secs(5));
+    let api = custom(&server.base, KEY);
+    let (text, _, _) = api.transcribe(&languages(), &silence(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+    assert_eq!(text, "");
+    assert!(seen.lock().unwrap().is_empty(), "silence must not reach speech.cpp");
+
+    let (child, seen) = fake_child(r#"{"text":"ええ。","segments":[{"id":0,"text":"ええ。","start":0.0,"end":1.0}]}"#);
+    let server = start_server(Some(("qwen3-asr-0.6b", starter(vec![child], Default::default(), Duration::ZERO))), None, Duration::from_secs(5));
+    let (text, _, _) = custom(&server.base, KEY).transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+    assert_eq!(text, "");
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
 #[test]
