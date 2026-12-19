@@ -229,10 +229,10 @@ export default function App() {
     if (!status) return <div className="app">{error && explain(error, t)}</div>;
 
     const config = status.config;
-    // this PC reaches 127.0.0.1 unless the server listens on one address only; other PCs need a LAN address
-    const here = config.host === ALL || loopback(config.host) ? LOCAL : config.host;
-    const there = loopback(config.host) ? null : config.host === ALL ? status.addresses[0] : config.host;
+    // one set of URLs: the listen address, or the recommended LAN address when listening on every network
+    const urlAddress = config.host === ALL ? status.addresses[0] ?? LOCAL : config.host;
     const others = config.host === ALL ? status.addresses.slice(1) : [];
+    const urlNote = loopback(config.host) ? t("other_off") : others.length ? t("other_ips", { ips: others.join(", ") }) : null;
     const problem = error || status.error;
     const [stateWord, stateClass] = serverState(status);
 
@@ -274,20 +274,9 @@ export default function App() {
                 </Section>
 
                 <Section title={t("values")}>
-                    {here === there ? (
-                        <Card label={t("from_any_pc")} stack>
-                            <Urls host={here} config={config} t={t} />
-                        </Card>
-                    ) : (
-                        <>
-                            <Card label={t("from_this_pc")} stack>
-                                <Urls host={here} config={config} t={t} />
-                            </Card>
-                            <Card label={t("from_other_pc")} desc={there ? (others.length ? t("other_ips", { ips: others.join(", ") }) : null) : t("other_off")} stack>
-                                {there && <Urls host={there} config={config} t={t} />}
-                            </Card>
-                        </>
-                    )}
+                    <Card label={t("urls")} desc={urlNote} stack>
+                        <Urls host={urlAddress} config={config} t={t} />
+                    </Card>
                     <Card label={t("api_key")} desc={t("api_key_desc")}>
                         <div className="control">
                             <div className="value_row grow"><code>{showKey ? config.api_key : "●".repeat(16)}</code></div>
