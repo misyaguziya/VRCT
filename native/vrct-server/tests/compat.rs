@@ -72,7 +72,7 @@ fn start_server(asr: Option<(&str, Starter)>, mt: Option<(&str, Starter)>, loadi
     listener.set_nonblocking(true).unwrap();
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async move {
-            serve(tokio::net::TcpListener::from_std(listener).unwrap(), Arc::new(state)).await.unwrap();
+            serve(tokio::net::TcpListener::from_std(listener).unwrap(), Arc::new(state), std::future::pending()).await.unwrap();
         })
     });
     Server { base }
@@ -306,4 +306,75 @@ fn e2e_real_models() {
         println!("mt {source}->{target}: {result:?} in {:?}", started.elapsed());
         assert!(result.is_ok());
     }
+}
+
+#[test]
+fn a_model_not_downloaded_is_503_with_what_to_do_and_starts_once_downloaded() {
+    let present = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (child, _) = fake_child(LLAMA_ANSWER);
+    let there = present.clone();
+    let starter: Starter = Arc::new(move |_| {
+        if !there.load(Ordering::SeqCst) {
+            return Err(vrct_server::engine::NotDownloaded.into());
+        }
+        Child::remote(child.clone())
+    });
+    let log = Arc::new(Log::stderr_only());
+    let engine = Engine::new(weights::model("hy-mt3-1.8b").unwrap(), starter, log.clone());
+    let translator = Translator::new(Http::local().unwrap(), std::path::Path::new(SETTINGS)).unwrap();
+    let state = AppState::new(KEY.into(), None, "Japanese".into(), Some(engine.clone()), translator, languages(), log);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async move {
+            serve(tokio::net::TcpListener::from_std(listener).unwrap(), Arc::new(state), std::future::pending()).await.unwrap();
+        })
+    });
+    let post = || reqwest::blocking::Client::new().post(format!("{base}/mt/v1/chat/completions")).bearer_auth(KEY)
+        .json(&json!({"messages": [{"role": "system", "content": "Translate the user provided text from Japanese to English."},
+                                   {"role": "user", "content": "x"}]})).send().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(engine.state().0, "missing");
+    let response = post();
+    assert_eq!(response.status(), 503);
+    assert_eq!(response.headers()["x-should-retry"], "false");
+    let body: Value = response.json().unwrap();
+    assert_eq!(body["error"]["code"], "model_not_downloaded");
+    assert!(body["error"]["message"].as_str().unwrap().contains("hy-mt3-1.8b"), "{body}");
+    // still listed, so VRCT's settings can be done first
+    let models: Value = reqwest::blocking::Client::new().get(format!("{base}/mt/v1/models")).bearer_auth(KEY).send().unwrap().json().unwrap();
+    assert_eq!(models["data"][0]["id"], "hy-mt3-1.8b");
+    present.store(true, Ordering::SeqCst);
+    engine.downloaded();
+    assert_eq!(post().status(), 200);
+}
+
+#[test]
+fn the_controller_starts_without_downloading_and_tells_the_state() {
+    use vrct_server::control::Controller;
+    use vrct_server::download::DownloadState;
+    let dir = std::env::temp_dir().join(format!("vrct-server-controller-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let controller = Controller::new(dir.join("config.json"), paths).unwrap();
+    let mut config = controller.config();
+    config.port = 0;
+    controller.set_config(config).unwrap();
+    controller.start().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let status = controller.status();
+    assert!(status.running);
+    assert_eq!((status.asr.state, status.mt.state), ("missing", "missing"));
+    assert!(status.models.iter().all(|m| m.download == DownloadState::NotDownloaded));
+    // nothing was fetched
+    assert!(!dir.join("weights").exists());
+    let base = format!("http://{}", status.listen.unwrap());
+    let key = controller.config().api_key;
+    let failure = custom(&base, &key).transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true);
+    assert_eq!(failure, Err(asr::SERVER_UNAVAILABLE), "skipped by VRCT, not a stop");
+    controller.stop();
+    assert!(!controller.status().running);
+    assert!(reqwest::blocking::Client::new().get(format!("{base}/asr/v1/models")).send().is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }

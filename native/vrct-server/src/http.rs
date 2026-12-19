@@ -68,8 +68,10 @@ pub fn router(state: Shared) -> Router {
         .with_state(state)
 }
 
-pub async fn serve(listener: tokio::net::TcpListener, state: Shared) -> std::io::Result<()> {
-    axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>()).await
+/// Serves until `shutdown` completes
+pub async fn serve(listener: tokio::net::TcpListener, state: Shared,
+                   shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+    axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown).await
 }
 
 /// `{"error": {...}}` as OpenAI's; a 503 says "do not retry" (VRCT then skips the utterance)
@@ -137,9 +139,11 @@ async fn mt_models(State(s): State<Shared>) -> Json<Value> {
     models(s.mt.as_ref())
 }
 
-fn unavailable(u: Unavailable) -> Response {
+fn unavailable(engine: &Engine, u: Unavailable) -> Response {
     match u {
         Unavailable::Busy(why) => error(StatusCode::SERVICE_UNAVAILABLE, why, "the model is not ready yet"),
+        Unavailable::Missing => error(StatusCode::SERVICE_UNAVAILABLE, "model_not_downloaded", &format!(
+            "The model {} is not downloaded on VRCT Server. Open VRCT Server, choose the model and press Download.", engine.model.id)),
         Unavailable::Failed(e) => error(StatusCode::INTERNAL_SERVER_ERROR, "engine_failed", &e),
     }
 }
@@ -282,7 +286,7 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
     let Some(_slot) = engine.enter() else { return queue_full() };
     let (child, _turn) = match engine.ready(s.loading_wait).await {
         Ok(ready) => ready,
-        Err(u) => return unavailable(u),
+        Err(u) => return unavailable(&engine, u),
     };
     let started = Instant::now();
     let model_cat = engine.model;
@@ -366,7 +370,7 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
     let Some(_slot) = engine.enter() else { return queue_full() };
     let (child, _turn) = match engine.ready(s.loading_wait).await {
         Ok(ready) => ready,
-        Err(u) => return unavailable(u),
+        Err(u) => return unavailable(&engine, u),
     };
     let started = Instant::now();
     let style = model.prompt_style.expect("checked by Config::mt");

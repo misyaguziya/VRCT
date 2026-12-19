@@ -3,13 +3,12 @@
 //! VRCT's app/speech.rs does), and asked one request at a time.
 use crate::{Log, Paths};
 use anyhow::{bail, Result};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vrct_backend::local_server::{start_llama_server, start_speech_server, LocalServer};
 use vrct_backend::net::Http;
-use vrct_backend::weights::{self, CatalogModel, Family, Outcome};
+use vrct_backend::weights::{CatalogModel, Family};
 
 /// Requests of one feature waiting or running; more are refused with 503 (design §2.3)
 pub const MAX_QUEUED: usize = 4;
@@ -39,9 +38,23 @@ impl Child {
 /// Fetches the model when needed and starts its child (blocking; run on its own thread)
 pub type Starter = Arc<dyn Fn(&'static CatalogModel) -> Result<Child> + Send + Sync>;
 
+/// The starter's error when the model is not downloaded (the user downloads it on the screen)
+#[derive(Debug)]
+pub struct NotDownloaded;
+
+impl std::fmt::Display for NotDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the model is not downloaded")
+    }
+}
+
+impl std::error::Error for NotDownloaded {}
+
 #[derive(Clone)]
 enum State {
     Preparing,
+    /// waits for its download (`start` again once it is there)
+    Missing,
     Ready(Arc<Child>),
     Failed(String),
 }
@@ -63,8 +76,10 @@ pub struct Engine {
 
 /// Why a request cannot be served now
 pub enum Unavailable {
-    /// still being fetched / loaded / restarted, or too many requests: 503
+    /// still being loaded / restarted, or too many requests: 503
     Busy(&'static str),
+    /// not downloaded: 503 too (VRCT skips the utterance), with what to do
+    Missing,
     /// fetching or starting failed for good: 500
     Failed(String),
 }
@@ -93,7 +108,7 @@ impl Engine {
         engine
     }
 
-    fn start(self: &Arc<Self>) {
+    pub fn start(self: &Arc<Self>) {
         self.inner.lock().unwrap().state = State::Preparing;
         let me = self.clone();
         std::thread::spawn(move || {
@@ -103,6 +118,10 @@ impl Engine {
                     me.log.line(&format!("{} ready", me.model.id));
                     State::Ready(Arc::new(child))
                 }
+                Err(e) if e.is::<NotDownloaded>() => {
+                    me.log.line(&format!("{} is not downloaded", me.model.id));
+                    State::Missing
+                }
                 Err(e) => {
                     me.log.line(&format!("{} failed: {e:#}", me.model.id));
                     State::Failed(format!("{e:#}"))
@@ -110,6 +129,23 @@ impl Engine {
             };
             me.inner.lock().unwrap().state = state;
         });
+    }
+
+    /// "starting", "missing", "ready" or "failed", and the failure
+    pub fn state(&self) -> (&'static str, Option<String>) {
+        match &self.inner.lock().unwrap().state {
+            State::Preparing => ("starting", None),
+            State::Missing => ("missing", None),
+            State::Ready(_) => ("ready", None),
+            State::Failed(e) => ("failed", Some(e.clone())),
+        }
+    }
+
+    /// Starts the child once its model has been downloaded
+    pub fn downloaded(self: &Arc<Self>) {
+        if matches!(self.inner.lock().unwrap().state, State::Missing) {
+            self.start();
+        }
     }
 
     /// A place in the queue, None when it is full
@@ -130,6 +166,7 @@ impl Engine {
             match state {
                 State::Ready(child) => break child,
                 State::Failed(e) => return Err(Unavailable::Failed(e)),
+                State::Missing => return Err(Unavailable::Missing),
                 State::Preparing if Instant::now() >= deadline => return Err(Unavailable::Busy("model_loading")),
                 // ponytail: polled every 100 ms, a Notify if many requests ever wait at once
                 State::Preparing => tokio::time::sleep(Duration::from_millis(100)).await,
@@ -164,30 +201,14 @@ impl Engine {
     }
 }
 
-/// The children of VRCT's own: the model fetched when it is not there (VRCT's download, SHA-256
-/// checked) into `<data>/weights`, then speech.exe / llama-server.exe from `<resources>`
-pub fn local_starter(paths: Paths, device: String, endpoint: String, log: Arc<Log>) -> Starter {
+/// The children of VRCT's own: speech.exe / llama-server.exe from `<resources>` with the model under
+/// `<data>/weights`, `NotDownloaded` when it is not there (nothing is downloaded here: see `download`)
+pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
     Arc::new(move |m: &'static CatalogModel| {
-        let dir = m.dir(&paths.data);
-        let loads = |p: &Path| weights::gguf_loads(m, p);
-        if !weights::check(&dir, &loads) {
-            log.line(&format!("{} downloading from {endpoint}", m.id));
-            let last = Mutex::new(-1i64);
-            let progress = |p: f64| {
-                let tenth = (p * 10.0) as i64;
-                let mut last = last.lock().unwrap();
-                if tenth > *last {
-                    *last = tenth;
-                    log.line(&format!("{} download {}%", m.id, tenth * 10));
-                }
-            };
-            let outcome = weights::download_model(&Http::new()?, &endpoint, &paths.data, m, &loads, &AtomicBool::new(false),
-                                                  &progress, &|message, what| log.line(&format!("{message} ({what})")));
-            if outcome != Outcome::Done || !weights::check(&dir, &loads) {
-                bail!("download of {} failed ({outcome:?})", m.id);
-            }
+        if !crate::download::present(m, &paths.data) {
+            return Err(NotDownloaded.into());
         }
-        let gguf = dir.join(&m.weights.files[0].path);
+        let gguf = m.dir(&paths.data).join(&m.weights.files[0].path);
         let logs = paths.data.join("logs");
         log.line(&format!("{} starting ({device})", m.id));
         let server = match m.family {
@@ -207,7 +228,7 @@ mod tests {
 
     #[test]
     fn the_queue_takes_four() {
-        let engine = Engine::new(weights::model("hy-mt3-1.8b").unwrap(), Arc::new(|_| bail!("not started")), Arc::new(Log::stderr_only()));
+        let engine = Engine::new(vrct_backend::weights::model("hy-mt3-1.8b").unwrap(), Arc::new(|_| bail!("not started")), Arc::new(Log::stderr_only()));
         let slots: Vec<_> = (0..MAX_QUEUED).map(|_| engine.enter().unwrap()).collect();
         assert!(engine.enter().is_none());
         drop(slots);

@@ -3,6 +3,8 @@
 //! translation send. VRCT's own code does the work: `local_server` starts the children,
 //! `weights::download_model` fetches the models, `llamacpp::translate` asks llama.cpp and
 //! `Translator::language_code` maps the language names.
+pub mod control;
+pub mod download;
 pub mod engine;
 pub mod http;
 
@@ -122,27 +124,44 @@ impl Paths {
     }
 }
 
-/// The server's log: stderr, and `<data>/logs/server.log` (cut at 10 MB as VRCT's logs are). Never
-/// the recognized text or the translations (D-9).
-pub struct Log(Option<vrct_backend::logs::LogFile>);
+/// The server's log: stderr, `<data>/logs/server.log` (cut at 10 MB as VRCT's logs are) and the
+/// last lines for the screen. Never the recognized text or the translations (D-9).
+pub struct Log {
+    file: Option<vrct_backend::logs::LogFile>,
+    recent: std::sync::Mutex<std::collections::VecDeque<String>>,
+}
+
+/// Lines kept for the screen
+const RECENT_LINES: usize = 200;
 
 impl Log {
     pub fn to_file(path: &Path) -> Self {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        Self(Some(vrct_backend::logs::LogFile::at(path.to_string_lossy().into_owned(), "vrct-server", "INFO")))
+        Self { file: Some(vrct_backend::logs::LogFile::at(path.to_string_lossy().into_owned(), "vrct-server", "INFO")), recent: Default::default() }
     }
 
     pub fn stderr_only() -> Self {
-        Self(None)
+        Self { file: None, recent: Default::default() }
     }
 
     pub fn line(&self, message: &str) {
-        eprintln!("{} {message}", vrct_backend::logs::asctime());
-        if let Some(file) = &self.0 {
+        let time = vrct_backend::logs::asctime();
+        eprintln!("{time} {message}");
+        if let Some(file) = &self.file {
             file.write(message);
         }
+        let mut recent = self.recent.lock().unwrap();
+        if recent.len() == RECENT_LINES {
+            recent.pop_front();
+        }
+        // "HH:MM:SS message"
+        recent.push_back(format!("{} {message}", time.get(11..19).unwrap_or(&time)));
+    }
+
+    pub fn recent(&self) -> Vec<String> {
+        self.recent.lock().unwrap().iter().cloned().collect()
     }
 }
 
