@@ -12,7 +12,9 @@ const HELP: &str = "vrct-server [options]
   --data <dir>           weights and logs (default: the settings file's folder)
   --resources <dir>      speech\\speech.exe, llama\\llama-server.exe, translation_settings\\ (default: beside the exe)
   --port <n>             (default 2233)
-  --lan / --no-lan       listen on every interface (private addresses only) / 127.0.0.1 only (default)
+  --host <ip>            the address to listen on: 127.0.0.1 (default, this PC only), a LAN address
+                         of this PC, or 0.0.0.0 (every interface); private addresses only either way
+  --lan / --no-lan       the same as --host 0.0.0.0 / --host 127.0.0.1
   --asr-model <id|none>  speech.cpp model of VRCT's catalog (default qwen3-asr-0.6b)
   --asr-language <name>  VRCT language used when VRCT sends none (default Japanese)
   --mt-model <id|none>   llama.cpp model of VRCT's catalog (default hy-mt3-1.8b)
@@ -36,7 +38,7 @@ fn main() -> Result<()> {
             "--data" => data = Some(PathBuf::from(value()?)),
             "--resources" => resources = Some(PathBuf::from(value()?)),
             "--download" => download = Some(value()?),
-            "--port" | "--asr-model" | "--asr-language" | "--mt-model" | "--device" => {
+            "--port" | "--host" | "--asr-model" | "--asr-language" | "--mt-model" | "--device" => {
                 let v = value()?;
                 changes.push((arg, v));
             }
@@ -75,8 +77,9 @@ fn main() -> Result<()> {
     for (option, v) in changes {
         match option.as_str() {
             "--port" => config.port = v.parse().context("--port")?,
-            "--lan" => config.allow_lan = true,
-            "--no-lan" => config.allow_lan = false,
+            "--host" => config.host = v,
+            "--lan" => config.host = "0.0.0.0".into(),
+            "--no-lan" => config.host = "127.0.0.1".into(),
             "--asr-model" => config.asr_model = none(v),
             "--asr-language" => config.asr_language = v,
             "--mt-model" => config.mt_model = none(v),

@@ -22,8 +22,9 @@ pub const DEFAULT_PORT: u16 = 2233;
 #[serde(default)]
 pub struct Config {
     pub port: u16,
-    /// false: 127.0.0.1 only; true: every interface (private addresses only, design §5.3)
-    pub allow_lan: bool,
+    /// The address to listen on: 127.0.0.1 (this PC only), one of this PC's LAN addresses, or
+    /// 0.0.0.0 (every interface). Requests from outside the private addresses are refused anyway (§5.3).
+    pub host: String,
     pub api_key: String,
     /// "auto" (the first GPU, else the CPU) or "cpu", for both children
     pub device: String,
@@ -40,7 +41,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             port: DEFAULT_PORT,
-            allow_lan: false,
+            host: "127.0.0.1".into(),
             api_key: String::new(),
             device: "auto".into(),
             asr_model: Some("qwen3-asr-0.6b".into()),
@@ -101,6 +102,9 @@ impl Config {
         if !matches!(self.device.as_str(), "auto" | "cpu") {
             bail!("device must be \"auto\" or \"cpu\", not {}", self.device);
         }
+        if !listenable(&self.host) {
+            bail!("host must be 127.0.0.1, 0.0.0.0 or a private address of this PC, not {}", self.host);
+        }
         if self.api_key.trim().is_empty() {
             bail!("api_key is empty");
         }
@@ -108,6 +112,11 @@ impl Config {
         self.mt()?;
         Ok(())
     }
+}
+
+/// An address the server may listen on: loopback, every interface, or a private address
+pub fn listenable(host: &str) -> bool {
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified() || http::private_address(ip))
 }
 
 /// Where things are: `resources` as VRCT's `_internal` (speech/speech.exe, llama/llama-server.exe,
@@ -187,6 +196,11 @@ mod tests {
         assert!(bad(|c| c.asr_model = Some("hy-mt3-1.8b".into())));
         assert!(bad(|c| c.mt_model = Some("qwen3-asr-0.6b".into())));
         assert!(bad(|c| c.device = "cuda".into()));
+        assert!(bad(|c| c.host = "8.8.8.8".into()), "a public address");
+        assert!(bad(|c| c.host = "localhost".into()), "an address, not a name");
+        for host in ["127.0.0.1", "0.0.0.0", "192.168.1.20", "10.0.0.5", "::"] {
+            assert!(listenable(host), "{host}");
+        }
         // a one-language model ignores the language
         let mut c = config.clone();
         (c.asr_model, c.asr_language) = (Some("haas-ja-v1.0".into()), "English".into());

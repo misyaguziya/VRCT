@@ -59,8 +59,8 @@ pub struct Status {
     pub running: bool,
     pub listen: Option<String>,
     pub error: Option<String>,
-    /// this PC's address on the LAN, for the URLs to give VRCT
-    pub lan_address: Option<String>,
+    /// this PC's private IPv4 addresses, the one the default route goes out of first
+    pub addresses: Vec<String>,
     pub config: Config,
     pub asr: Feature,
     pub mt: Feature,
@@ -68,13 +68,22 @@ pub struct Status {
     pub log: Vec<String>,
 }
 
-/// The address of the interface the default route goes out of (no packet is sent)
-// ponytail: one address; a list of the adapters if a PC with several LANs needs it
-fn lan_address() -> Option<String> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("192.0.2.1:9").ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    crate::http::private_address(ip).then(|| ip.to_string())
+/// This PC's private IPv4 addresses (what its name resolves to), the one of the default route
+/// first (found by connecting a UDP socket: no packet is sent)
+fn addresses() -> Vec<String> {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let route = std::net::UdpSocket::bind("0.0.0.0:0").ok()
+        .filter(|s| s.connect("192.0.2.1:9").is_ok()).and_then(|s| s.local_addr().ok()).map(|a| a.ip());
+    let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "localhost".into());
+    let mut found: Vec<IpAddr> = route.into_iter().collect();
+    found.extend((name.as_str(), 0).to_socket_addrs().into_iter().flatten().map(|a| a.ip()));
+    let mut out: Vec<String> = vec![];
+    for ip in found.into_iter().filter(|ip| ip.is_ipv4() && !ip.is_loopback() && crate::http::private_address(*ip)) {
+        if !out.contains(&ip.to_string()) {
+            out.push(ip.to_string());
+        }
+    }
+    out
 }
 
 impl Controller {
@@ -142,7 +151,7 @@ impl Controller {
         }
         let config = self.config();
         config.check()?;
-        let host = if config.allow_lan { "0.0.0.0" } else { "127.0.0.1" };
+        let host = config.host.as_str();
         let listener = std::net::TcpListener::bind((host, config.port)).with_context(|| format!("listen on {host}:{}", config.port))?;
         listener.set_nonblocking(true)?;
         let listen = listener.local_addr()?;
@@ -233,7 +242,7 @@ impl Controller {
             running: running.is_some(),
             listen: running.as_ref().map(|r| r.listen.to_string()),
             error: self.error.lock().unwrap().clone(),
-            lan_address: lan_address(),
+            addresses: addresses(),
             asr: feature(&config.asr_model, running.as_ref().and_then(|r| r.asr.as_ref())),
             mt: feature(&config.mt_model, running.as_ref().and_then(|r| r.mt.as_ref())),
             config,
