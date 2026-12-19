@@ -55,10 +55,14 @@ button { cursor: pointer; background: none; }
 }
 .logo { height: 3.6rem; }
 .grow { flex: 1; }
-.state_badge { display: flex; align-items: center; gap: 0.6rem; }
+.state_badge { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
 .state_badge .dot { width: 1rem; height: 1rem; border-radius: 50%; background: var(--dark_750_color); }
 .state_badge.on .dot { background: var(--primary_400_color); }
-.state_badge .where { color: var(--dark_500_color); font-size: 1.2rem; }
+.state_badge.warning .dot { background: var(--warning_color); }
+.state_badge.warning { color: var(--warning_color); }
+.state_badge.error .dot { background: var(--error_bc_color); }
+.state_badge.error { color: var(--error_bc_color); }
+.state_badge .where { color: var(--dark_400_color); font-size: 1.2rem; }
 
 .scroll { flex: 1; overflow-y: scroll; padding: 0.8rem 1.4rem 4rem 2rem; }
 
@@ -78,11 +82,23 @@ button { cursor: pointer; background: none; }
 .card.stack > .label_component { flex: none; }
 .label_component { display: flex; flex-direction: column; gap: 0.4rem; }
 .label { font-size: 1.6rem; }
-.desc { font-size: 1.2rem; color: var(--dark_500_color); white-space: pre-wrap; }
-.desc.warning { color: var(--warning_color); }
-.desc.error { color: var(--error_bc_color); }
+.desc { font-size: 1.3rem; color: var(--dark_400_color); white-space: pre-wrap; }
+.desc.warning, .desc .warning { color: var(--warning_color); }
+.desc.error, .desc .error { color: var(--error_bc_color); }
 .desc.ready { color: var(--primary_200_color); }
 .control { flex: 1.2 1 24rem; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.8rem; flex-wrap: wrap; }
+
+/* a small label in front of a control (the port, the spoken language) */
+.inline_label { display: flex; align-items: center; gap: 0.8rem; font-size: 1.3rem; color: var(--dark_400_color); }
+
+/* ① download → ② start → ③ enter the values in VRCT */
+.steps { list-style: none; padding: 0; margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: 0.8rem 2.4rem; font-size: 1.4rem; color: var(--dark_400_color); }
+.steps li { display: flex; align-items: center; gap: 0.8rem; }
+.steps .num { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.3rem;
+              border: 0.2rem solid var(--dark_600_color); }
+.steps li.done .num { border-color: var(--primary_400_color); color: var(--primary_200_color); }
+.steps li.current { color: var(--dark_basic_text_color); }
+.steps li.current .num { background: var(--primary_600_color); border-color: var(--primary_600_color); }
 
 /* DropdownMenu */
 select {
@@ -146,7 +162,7 @@ progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color);
 /* the values to enter in VRCT */
 .values { display: flex; flex-direction: column; gap: 0.8rem; }
 .value_row { display: flex; align-items: center; gap: 0.8rem; }
-.value_row .name { font-size: 1.2rem; color: var(--dark_500_color); width: 20rem; flex-shrink: 0; }
+.value_row .name { font-size: 1.3rem; color: var(--dark_400_color); width: 20rem; flex-shrink: 0; }
 .value_row code {
     flex: 1; min-width: 0;
     background: var(--dark_950_color);
