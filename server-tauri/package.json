@@ -1,0 +1,22 @@
+{
+  "name": "vrct-server-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "vite": "vite",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path ../native/Cargo.toml -p vrct-server"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "@vitejs/plugin-react": "4.4.1",
+    "vite": "6.3.4"
+  }
+}

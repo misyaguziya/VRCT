@@ -1,0 +1,103 @@
+//! The models' downloads, only when the user asks (the screen's Download, or `--download`): VRCT's
+//! own `weights::download_model` (each file's SHA-256 checked, `.part` files resumed, cancellable),
+//! then the same check as VRCT's model tab (`gguf_model_ok`).
+use crate::Log;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use vrct_backend::net::Http;
+use vrct_backend::weights::{self, CatalogModel, Outcome};
+
+/// The model's files are there and load (VRCT's gguf_model_ok)
+pub fn present(m: &CatalogModel, data: &Path) -> bool {
+    weights::check(&m.dir(data), &|p| weights::gguf_loads(m, p))
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DownloadState {
+    NotDownloaded,
+    Downloading { progress: f64 },
+    Downloaded,
+    /// "network", "sha256", "disk_space" (weights::Outcome) or "invalid" (got, but it does not load)
+    Failed { reason: String },
+}
+
+enum Job {
+    Running { progress: f64, cancel: Arc<AtomicBool> },
+    Failed(String),
+}
+
+#[derive(Default)]
+pub struct Downloads {
+    jobs: Mutex<HashMap<String, Job>>,
+}
+
+impl Downloads {
+    pub fn state(&self, m: &CatalogModel, data: &Path) -> DownloadState {
+        match self.jobs.lock().unwrap().get(&m.id) {
+            Some(Job::Running { progress, .. }) => return DownloadState::Downloading { progress: *progress },
+            Some(Job::Failed(reason)) => return DownloadState::Failed { reason: reason.clone() },
+            None => {}
+        }
+        if present(m, data) { DownloadState::Downloaded } else { DownloadState::NotDownloaded }
+    }
+
+    /// Downloads `m` on its own thread (nothing when it is already downloading); `done` gets true
+    /// once it is there
+    pub fn start(self: &Arc<Self>, m: &'static CatalogModel, data: PathBuf, endpoint: String, log: Arc<Log>,
+                 done: impl FnOnce(bool) + Send + 'static) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut jobs = self.jobs.lock().unwrap();
+            if matches!(jobs.get(&m.id), Some(Job::Running { .. })) {
+                return;
+            }
+            jobs.insert(m.id.clone(), Job::Running { progress: 0.0, cancel: cancel.clone() });
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            log.line(&format!("{} download started ({endpoint})", m.id));
+            let progress = |p: f64| {
+                if let Some(Job::Running { progress, .. }) = me.jobs.lock().unwrap().get_mut(&m.id) {
+                    *progress = p;
+                }
+            };
+            let outcome = match Http::new() {
+                Ok(http) => weights::download_model(&http, endpoint.trim_end_matches('/'), &data, m,
+                                                    &|p| weights::gguf_loads(m, p), &cancel, &progress,
+                                                    &|message, what| log.line(&format!("{message} ({what})"))),
+                Err(_) => Outcome::Failed("network"),
+            };
+            let result = match outcome {
+                Outcome::Done if present(m, &data) => None,
+                Outcome::Done => Some(Job::Failed("invalid".into())),
+                Outcome::Failed(reason) => Some(Job::Failed(reason.into())),
+                Outcome::Cancelled => None,
+            };
+            log.line(&format!("{} download {}", m.id, match (&outcome, &result) {
+                (Outcome::Cancelled, _) => "cancelled".to_string(),
+                (_, None) => "finished".to_string(),
+                (_, Some(Job::Failed(reason))) => format!("failed ({reason})"),
+                _ => unreachable!(),
+            }));
+            let ok = result.is_none() && outcome == Outcome::Done;
+            let mut jobs = me.jobs.lock().unwrap();
+            match result {
+                Some(failed) => jobs.insert(m.id.clone(), failed),
+                None => jobs.remove(&m.id),
+            };
+            drop(jobs);
+            done(ok);
+        });
+    }
+
+    /// Stops a download; its `.part` files are kept for the next time (as VRCT's model tab)
+    pub fn cancel(&self, id: &str) {
+        if let Some(Job::Running { cancel, .. }) = self.jobs.lock().unwrap().get(id) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}

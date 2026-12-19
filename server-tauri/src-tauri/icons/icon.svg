@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<!-- VRCT Server: VRCT's Chato with a server badge, as VRCT-TTS has a speaker badge. --><path d="M30 30 H482 Q496 30 496 44 V344 Q496 358 482 358 H206 Q198 358 198 366 V456 Q198 472 186 460 L96 362 Q92 358 86 358 H30 Q16 358 16 344 V44 Q16 30 30 30 Z"
+  fill="#f2f2f2" stroke="#141514" stroke-width="16" stroke-linejoin="round"/>
+<rect x="130" y="88" width="70" height="140" rx="14" fill="#141514"/>
+<rect x="312" y="88" width="70" height="140" rx="14" fill="#141514"/>
+<path d="M229 298 L256 252 L283 298 Z" fill="#141514"/><circle cx="398" cy="372" r="104" fill="#f2f2f2" stroke="#141514" stroke-width="16"/><rect x="342" y="322" width="112" height="28" rx="7" fill="#141514"/><circle cx="360" cy="336" r="6.5" fill="#48a495"/><rect x="392" y="333" width="46" height="6" rx="3" fill="#f2f2f2" opacity="0.55"/><rect x="342" y="358" width="112" height="28" rx="7" fill="#141514"/><circle cx="360" cy="372" r="6.5" fill="#48a495"/><rect x="392" y="369" width="46" height="6" rx="3" fill="#f2f2f2" opacity="0.55"/><rect x="342" y="394" width="112" height="28" rx="7" fill="#141514"/><circle cx="360" cy="408" r="6.5" fill="#48a495"/><rect x="392" y="405" width="46" height="6" rx="3" fill="#f2f2f2" opacity="0.55"/></svg>
