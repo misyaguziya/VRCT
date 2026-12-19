@@ -1,0 +1,65 @@
+/* VRCT's colors (src-ui/views/app/_index_css/variables.css) */
+:root {
+    --primary: #368777;
+    --primary_light: #48a495;
+    --text: #f2f2f2;
+    --muted: #a9aaae;
+    --bg: #242528;
+    --panel: #2e2f32;
+    --input: #3a3b3e;
+    --border: #4b4c4f;
+    --error: #bb4448;
+    --warning: #cb944f;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Yu Gothic UI", "Meiryo UI", "Segoe UI", sans-serif;
+    font-size: 14px;
+}
+
+.app { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 6px; color: var(--muted); font-weight: normal; }
+section { background: var(--panel); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row.sub { padding-left: 8px; }
+.grow { flex: 1; }
+.label { color: var(--muted); min-width: 96px; }
+.muted { color: var(--muted); }
+.feature { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+
+button, select, input {
+    background: var(--input);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font: inherit;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--primary_light); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--primary); border-color: var(--primary); }
+input.port { width: 72px; }
+input[type="checkbox"], input[type="radio"] { padding: 0; }
+progress { width: 160px; accent-color: var(--primary_light); }
+
+code { background: var(--input); padding: 3px 8px; border-radius: 4px; user-select: all; }
+.value .label { min-width: 230px; }
+
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+.dot.on { background: var(--primary_light); }
+.state.ready { color: var(--primary_light); }
+.state.missing, .state.starting { color: var(--warning); }
+.state.failed, .error { color: var(--error); }
+
+.note { font-size: 12px; color: var(--muted); }
+.note.warning { color: var(--warning); }
+.note.error { color: var(--error); }
+
+.log pre { margin: 0; height: 140px; overflow: auto; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
