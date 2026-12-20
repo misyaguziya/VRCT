@@ -121,6 +121,11 @@ button { cursor: pointer; background: none; }
 .logo { height: 3.6rem; }
 .grow { flex: 1; }
 .topbar_right { display: flex; align-items: center; gap: 1.2rem; margin-left: auto; }
+.statusbar {
+    padding: 0.8rem 2rem;
+    background: var(--dark_925_color);
+    border-top: 0.1rem solid var(--dark_800_color);
+}
 .state_badge { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
 .state_badge .dot { flex-shrink: 0; }
 .state_badge .dot { width: 1rem; height: 1rem; border-radius: 50%; background: var(--dark_750_color); }

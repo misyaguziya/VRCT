@@ -466,11 +466,6 @@ export default function App() {
             <div className={`page main_page ${settingsOpen ? "is_hidden" : ""}`} inert={settingsOpen ? "" : undefined} ref={mainRef}>
                 <header className="topbar">
                     <img className="logo" src={logo} alt="VRCT Server" />
-                    <span className={`state_badge ${stateClass}`}>
-                        <span className="dot" />
-                        <span>{t(stateWord, stateValues)}</span>
-                        {status.listen && <span className="where">{status.listen}</span>}
-                    </span>
                     {/* the buttons keep together and go to a second line when the window is narrow (VRCT-TTS's header) */}
                     <div className="topbar_right">
                     <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
@@ -513,6 +508,14 @@ export default function App() {
                     </Section>
                 </main>
 
+                {/* the server's state at the bottom of the main page, as the owner asked */}
+                <footer className="statusbar">
+                    <span className={`state_badge ${stateClass}`} role="status">
+                        <span className="dot" />
+                        <span>{t(stateWord, stateValues)}</span>
+                        {status.listen && <span className="where">{status.listen}</span>}
+                    </span>
+                </footer>
             </div>
 
             <div className={`page config_page ${settingsOpen ? "" : "is_hidden"}`} inert={settingsOpen ? undefined : ""} ref={configRef}>
