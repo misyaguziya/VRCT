@@ -112,6 +112,14 @@ pub fn served(family: Family, id: &str) -> Option<&'static CatalogModel> {
     served_models(family).find(|m| m.id == id)
 }
 
+/// A link of the models' license details (license, notice or source): the only pages the screen opens
+pub fn license_link(url: &str) -> bool {
+    url.starts_with("https://") && weights::catalog().iter().any(|m| {
+        m.license_url == url || m.notice_url.as_deref() == Some(url)
+            || serde_json::to_value(&m.license_details).is_ok_and(|v| v.to_string().contains(&format!("\"url\":{}", serde_json::Value::from(url))))
+    })
+}
+
 /// An address the server may listen on: loopback, every interface, or a private address
 pub fn listenable(host: &str) -> bool {
     host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified() || http::private_address(ip))

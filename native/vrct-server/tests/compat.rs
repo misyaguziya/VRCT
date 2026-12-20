@@ -582,3 +582,32 @@ fn the_controller_saves_the_model_used_last_and_keeps_it_over_the_screen_s_setti
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+#[test]
+fn the_screen_gets_each_model_s_languages_and_license_as_vrct_s_models_tab_shows_them() {
+    use vrct_server::control::Controller;
+    let dir = std::env::temp_dir().join(format!("vrct-server-model-info-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let status = serde_json::to_value(Controller::new(dir.join("config.json"), paths).unwrap().status()).unwrap();
+    let model = |id: &str| status["models"].as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap();
+    // transcription: the catalog's languages and "higher accuracy" pick
+    let haas = model("haas-ja-v1.0");
+    assert_eq!((haas["languages"].clone(), haas["high_accuracy"].clone()), (serde_json::json!(["Japanese"]), true.into()));
+    // translation: languages.yml's table, the same both ways
+    let plamo = model("plamo-3-translate-2b");
+    assert_eq!(plamo["languages"].as_array().unwrap().len(), 53);
+    assert!(plamo["target_languages"].is_null());
+    assert_eq!((plamo["commercial_use"].as_str(), plamo["license"].as_str()), (Some("conditional"), Some("PLaMo Community License")));
+    // the license details and their links
+    let klab = model("klab-asr-v1.0");
+    assert_eq!(klab["commercial_use"], "non_commercial");
+    assert!(klab["license_details"]["sources"].as_array().is_some_and(|s| !s.is_empty()));
+    let link = klab["license_details"]["sources"][0]["url"].as_str().unwrap();
+    assert!(vrct_server::license_link(link) && vrct_server::license_link(klab["license_url"].as_str().unwrap()));
+    assert!(!vrct_server::license_link("https://example.com/") && !vrct_server::license_link("file:///C:/Windows"));
+    // the catalog's order (the "all" priority keeps it)
+    let ids: Vec<_> = status["models"].as_array().unwrap().iter().filter(|m| m["kind"] == "mt").map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

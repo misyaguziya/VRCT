@@ -63,6 +63,15 @@ async fn delete_model(c: Ctl<'_>, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || c.delete(&id)).await.map_err(text)?.map_err(|e| format!("{e:#}"))
 }
 
+/// A license page of a model in the browser (VRCT's models tab links)
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !vrct_server::license_link(&url) {
+        return Err(format!("not a license link: {url}"));
+    }
+    std::process::Command::new("explorer").arg(&url).spawn().map(drop).map_err(text)
+}
+
 /// The tray menu in the screen's language
 #[tauri::command]
 fn tray_labels(tray: State<Tray>, show: String, quit: String) -> Result<(), String> {
@@ -126,7 +135,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, tray_labels])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, open_link, tray_labels])
         .run(tauri::generate_context!())
         .expect("VRCT Server");
 }

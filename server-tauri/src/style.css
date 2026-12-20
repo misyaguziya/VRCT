@@ -113,14 +113,16 @@ button { cursor: pointer; background: none; }
 
 /* the top bar: logo, state, start/stop, language */
 .topbar {
-    display: flex; align-items: center; gap: 1.2rem;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem 1.2rem;
     padding: 1.2rem 2rem;
     background: var(--dark_925_color);
     border-bottom: 0.1rem solid var(--dark_800_color);
 }
 .logo { height: 3.6rem; }
 .grow { flex: 1; }
-.state_badge { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
+.topbar_right { display: flex; align-items: center; gap: 1.2rem; margin-left: auto; }
+.state_badge { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.state_badge .dot { flex-shrink: 0; }
 .state_badge .dot { width: 1rem; height: 1rem; border-radius: 50%; background: var(--dark_750_color); }
 .state_badge.on .dot { background: var(--primary_400_color); }
 .state_badge.warning .dot { background: var(--warning_color); }
@@ -256,7 +258,7 @@ input.entry.host { width: 18rem; }
     background: var(--dark_888_color);
     font-size: 1.3rem;
 }
-.model_name { font-size: 1.4rem; overflow-wrap: anywhere; }
+.model_name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; font-size: 1.4rem; overflow-wrap: anywhere; min-width: 0; }
 .model_size, .model_status { color: var(--dark_400_color); font-variant-numeric: tabular-nums; }
 .model_size { text-align: end; white-space: nowrap; }
 .in_use {
@@ -264,6 +266,39 @@ input.entry.host { width: 18rem; }
     font-size: 1.2rem; padding: 0.1rem 0.5rem; border: 0.1rem solid currentColor; border-radius: 0.3rem;
 }
 .model_error { grid-column: 1 / -1; font-size: 1.2rem; color: var(--warning_color); }
+
+/* the rest of VRCT's Models.module.scss: the priority filter, the name that opens the languages and license,
+   the tags under the name, the details */
+.config_content { container-type: inline-size; }
+.filter { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: center; gap: 0.6rem; font-size: 1.4rem; margin-top: 1.6rem; }
+.hint { margin-top: 0.6rem; font-size: 1.3rem; color: var(--dark_400_color); }
+.model_toggle { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.4rem; text-align: start; overflow-wrap: anywhere; }
+.model_toggle::before {
+    content: ""; width: 0.7rem; height: 0.7rem; flex: none;
+    border: solid currentColor; border-width: 0 0.15rem 0.15rem 0; transform: rotate(-45deg);
+}
+.model_toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.model_toggle:hover, .model_toggle[aria-expanded="true"] { color: var(--primary_200_color); }
+.languages { font-size: 1.2rem; color: var(--dark_400_color); }
+.license_tag { justify-self: start; font-size: 1.2rem; padding: 0.1rem 0.5rem; border: 0.1rem solid currentColor; border-radius: 0.3rem; color: var(--warning_color); }
+.license_details {
+    grid-column: 1 / -1;
+    display: grid; grid-template-columns: fit-content(38%) minmax(0, 1fr); gap: 0.4rem 1.6rem;
+    border-top: 0.1rem solid var(--dark_750_color);
+    padding: 0.8rem 0 0.2rem;
+    line-height: 1.5; overflow-wrap: anywhere;
+    user-select: text;
+}
+.license_details dt { color: var(--dark_400_color); font-weight: normal; }
+.license_details dd { margin: 0; }
+.license_details a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; cursor: pointer; }
+.license_details .source_links { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
+.license_details .source_links a { margin-inline-start: 0; }
+@container (max-width: 48rem) {
+    .filter { grid-template-columns: minmax(0, 1fr); }
+    .model_list { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .model_name { grid-column: 1 / -1; }
+}
 
 .download_container { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; min-width: 8rem; }
 .download_container > button:only-child { min-width: 8rem; }

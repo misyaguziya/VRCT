@@ -13,7 +13,7 @@ use std::time::Duration;
 use vrct_backend::asr::Languages;
 use vrct_backend::net::Http;
 use vrct_backend::translate::Translator;
-use vrct_backend::weights::Family;
+use vrct_backend::weights::{CatalogModel, Family, LicenseDetails};
 
 /// How long a deletion waits for the request the model is answering
 const RELEASE_WAIT: Duration = Duration::from_secs(60);
@@ -36,6 +36,8 @@ pub struct Controller {
     running: Mutex<Option<Running>>,
     /// why the last start failed
     error: Mutex<Option<String>>,
+    /// translation_settings/languages/languages.yml (the translation models' languages), Null when unreadable
+    translation_languages: serde_yaml::Value,
 }
 
 #[derive(Serialize)]
@@ -48,15 +50,39 @@ pub struct Feature {
     pub detail: Option<String>,
 }
 
+/// A model of the catalog with what VRCT's models tab shows of it
 #[derive(Serialize)]
 pub struct ModelInfo {
     pub id: String,
     /// "asr" or "mt"
     pub kind: &'static str,
     pub size: u64,
+    /// the VRCT language names it takes (a translation model's input languages)
     pub languages: Vec<String>,
+    /// a translation model's output languages when they are not its input ones
+    pub target_languages: Option<Vec<String>>,
+    /// VRCT's "Try higher accuracy" pick
+    pub high_accuracy: bool,
     pub license: String,
+    /// "allowed", "conditional" or "non_commercial"
+    pub commercial_use: String,
+    pub author: String,
+    pub license_url: String,
+    pub notice_url: Option<String>,
+    pub license_details: Option<&'static LicenseDetails>,
     pub download: DownloadState,
+}
+
+/// (input, output if different) language names of a translation model in languages.yml, as VRCT's
+/// models tab reads them (modelLanguages.js getModelLanguages)
+pub fn translation_languages(table: &serde_yaml::Value, m: &CatalogModel) -> (Vec<String>, Option<Vec<String>>) {
+    let entry = &table["LlamaCpp"][m.languages.as_deref().unwrap_or(&m.id)];
+    let names = |side: &str| -> Vec<String> {
+        entry[side].as_mapping().into_iter().flatten().filter_map(|(k, _)| k.as_str().map(String::from)).collect()
+    };
+    let (source, target) = (names("source"), names("target"));
+    let same = source.len() == target.len() && source.iter().all(|n| target.contains(n));
+    (source, (!same).then_some(target))
 }
 
 #[derive(Serialize)]
@@ -95,7 +121,10 @@ impl Controller {
     pub fn new(config_path: PathBuf, paths: Paths) -> Result<Arc<Self>> {
         let config = Config::load_or_create(&config_path)?;
         let log = Arc::new(Log::to_file(&paths.log()));
+        let languages = paths.resources.join("translation_settings").join("languages").join("languages.yml");
+        let translation_languages = std::fs::read(languages).ok().and_then(|b| serde_yaml::from_slice(&b).ok()).unwrap_or_default();
         Ok(Arc::new(Self {
+            translation_languages,
             config_path,
             paths,
             config: Arc::new(Mutex::new(config)),
@@ -252,8 +281,18 @@ impl Controller {
         };
         let models = [(Family::Speech, "asr"), (Family::Llama, "mt")].into_iter().flat_map(|(family, kind)| {
             served_models(family).map(move |m| (m, kind))
-        }).map(|(m, kind)| ModelInfo { id: m.id.clone(), kind, size: m.size(), languages: m.speech_languages.clone(),
-                                       license: m.license.clone(), download: self.downloads.state(m, &self.paths.data) }).collect();
+        }).map(|(m, kind)| {
+            let (languages, target_languages) = match m.family {
+                Family::Speech => (m.speech_languages.clone(), None),
+                _ => translation_languages(&self.translation_languages, m),
+            };
+            ModelInfo {
+                id: m.id.clone(), kind, size: m.size(), languages, target_languages, high_accuracy: m.high_accuracy,
+                license: m.license.clone(), commercial_use: m.commercial_use.clone(), author: m.author.clone(),
+                license_url: m.license_url.clone(), notice_url: m.notice_url.clone(), license_details: m.license_details.as_ref(),
+                download: self.downloads.state(m, &self.paths.data),
+            }
+        }).collect();
         Status {
             running: running.is_some(),
             listen: running.as_ref().map(|r| r.listen.to_string()),

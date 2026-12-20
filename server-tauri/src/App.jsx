@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
+import { PRIORITIES, filterModels } from "./models.js";
 import { ArrowLeftIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
@@ -191,13 +192,92 @@ function Progress({ value }) {
 }
 
 /// One model, as a row of VRCT's models tab: the name, the size, the state, download / cancel / delete
-function ModelRow({ model, inUse, askDelete, t }) {
+/// VRCT's language summary (modelLanguages.js createModelLanguageFormatter): the screen's language,
+/// English and Japanese first, then "A・B and N more", or every name for the details
+function formatLanguages({ source, target }, language, t, full = false) {
+    const group = (names) => {
+        if (!names.length) return "";
+        const preferred = [language, "en", "ja"].map((code) => names.find((name) => languageCodes[name] === code));
+        const ordered = [...new Set([...preferred.filter(Boolean), ...names])].map((name) => languageName(name, language));
+        const separator = t("models.languages.separator");
+        if (full) return ordered.join(separator);
+        const names2 = ordered.slice(0, 2).join(separator);
+        if (ordered.length === 1) return t("models.languages.only", { names: names2 });
+        if (ordered.length === 2) return names2;
+        return t("models.languages.more", { names: names2, count: ordered.length - 2 });
+    };
+    const input = group(source);
+    return target ? t("models.languages.directions", { input, output: group(target) }) : input;
+}
+
+/// A link of the license details, opened in the browser
+function LicenseLink({ url, children }) {
+    return <a href={url} onClick={(e) => { e.preventDefault(); invoke("open_link", { url }).catch(() => {}); }}>{children}</a>;
+}
+
+/// The languages and license of a model (VRCT's ModelLicense)
+function ModelLicense({ model, languages, t }) {
+    const details = model.license_details;
+    const hasSources = details?.sources?.length > 0;
+    const panel = useRef(null);
+    useEffect(() => {
+        panel.current?.scrollIntoView({ block: "nearest" });
+    }, []);
+    return (
+        <dl className="license_details" ref={panel}>
+            {languages && <>
+                <dt>{t("models.languages.label")}</dt>
+                <dd>{languages}</dd>
+            </>}
+            <dt>{t("models.license.commercial_use")}</dt>
+            <dd>{t(`models.license.usage.${model.commercial_use}`)}</dd>
+            <dt>{t("models.license.name")}</dt>
+            <dd>
+                {model.license}
+                <LicenseLink url={model.license_url}>{t("models.license.full_text")}</LicenseLink>
+                {model.notice_url && !hasSources && <LicenseLink url={model.notice_url}>{t("models.license.notice")}</LicenseLink>}
+            </dd>
+            <dt>{t("models.license.author")}</dt>
+            <dd>{model.author}</dd>
+            {details?.changes && <>
+                <dt>{t("models.license.changes")}</dt>
+                <dd>{t(`models.license.change_text.${details.changes}`)}</dd>
+            </>}
+            {details?.redistribution && <>
+                <dt>{t("models.license.redistribution")}</dt>
+                <dd>{t(`models.license.redistribution_text.${details.redistribution}`)}</dd>
+            </>}
+            {hasSources && <>
+                <dt>{t("models.license.sources")}</dt>
+                <dd className="source_links">
+                    {details.sources.map((source) => (
+                        <LicenseLink key={source.url} url={source.url}>{t(`models.license.source_labels.${source.label}`)}</LicenseLink>
+                    ))}
+                    {model.notice_url && <LicenseLink url={model.notice_url}>NOTICE</LicenseLink>}
+                </dd>
+            </>}
+        </dl>
+    );
+}
+
+function ModelRow({ row, inUse, askDelete, expanded, toggle, t, language }) {
+    const { model, tag } = row;
     const download = model.download;
     const state = download.state === "downloaded" ? (inUse ? "in_use" : "downloaded")
         : ["downloading", "deleting"].includes(download.state) ? download.state : "not_downloaded";
+    const languages = { source: model.languages, target: model.target_languages ?? undefined };
     return (
         <li className="model_row">
-            <span className="model_name">{model.id}</span>
+            <div className="model_name">
+                <button type="button" className="model_toggle" aria-expanded={expanded}
+                        aria-label={t("models.license.for_model", { model: model.id })} onClick={toggle}>
+                    {model.id}
+                </button>
+                {model.id.startsWith("plamo-") && <span className="license_tag">Built with PLaMo</span>}
+                {model.license === "CC-BY-NC-4.0" && <span className="license_tag">{t("models.non_commercial")}</span>}
+                <span className="languages">{formatLanguages(languages, language, t)}</span>
+                {tag && <span className="languages">{t(tag)}</span>}
+            </div>
             <span className="model_size">{mb(model.size)}</span>
             <span className={state === "in_use" ? "in_use" : "model_status"}>{t(`model_${state}`)}</span>
             <span className="download_container" role="group" aria-label={model.id}>
@@ -214,23 +294,47 @@ function ModelRow({ model, inUse, askDelete, t }) {
                     <button className="download_button primary" onClick={() => invoke("download", { id: model.id })}>{t("download")}</button>
                 )}
             </span>
+            {expanded && <ModelLicense model={model} languages={formatLanguages(languages, language, t, true)} t={t} />}
             {download.state === "failed" && <p className="model_error" role="alert">{t("dl_failed", { r: download.reason })}</p>}
         </li>
     );
 }
 
 /// The models of one feature (VRCT's models tab: a section label, then the rows). The one loaded is "in use".
-function ModelList({ kind, status, askDelete, t }) {
+function ModelList({ kind, status, priority, expandedId, setExpandedId, askDelete, t, language }) {
     const feature = status[kind];
     const loaded = ["ready", "starting"].includes(feature.state) ? feature.model : null;
+    const rows = filterModels(status.models.filter((m) => m.kind === kind), priority);
     return (
         <Section title={t(kind === "asr" ? "transcription" : "translation")}>
-            <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
-                {status.models.filter((m) => m.kind === kind).map((m) => (
-                    <ModelRow key={m.id} model={m} inUse={m.id === loaded} askDelete={askDelete} t={t} />
-                ))}
-            </ul>
+            {rows.length === 0 ? <p className="hint">{t("models.empty_results")}</p> : (
+                <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
+                    {rows.map((row) => (
+                        <ModelRow key={row.model.id} row={row} inUse={row.model.id === loaded} askDelete={askDelete} t={t} language={language}
+                                  expanded={expandedId === row.model.id}
+                                  toggle={() => setExpandedId(expandedId === row.model.id ? null : row.model.id)} />
+                    ))}
+                </ul>
+            )}
         </Section>
+    );
+}
+
+/// VRCT's "Priority" radio buttons over the lists
+function PriorityFilter({ value, onChange, t }) {
+    const label = t("models.model_priority.label");
+    return (
+        <div className="filter">
+            <span>{label}</span>
+            <div className="radios" role="radiogroup" aria-label={label}>
+                {PRIORITIES.map((p) => (
+                    <label key={p} className="radio">
+                        <input type="radio" name="model_priority" checked={value === p} onChange={() => onChange(p)} />
+                        {t(`models.model_priority.${p}`)}
+                    </label>
+                ))}
+            </div>
+        </div>
     );
 }
 
@@ -313,6 +417,8 @@ export default function App() {
     const configRef = useNavigationMotion(settingsOpen ? 1 : 0);
     const contentRef = useNavigationMotion(TABS.findIndex(([id]) => id === tab), "y");
     const [deleting, setDeleting] = useState(null);
+    const [priority, setPriority] = useState("all");
+    const [expandedId, setExpandedId] = useState(null);
     const t = translator(language);
 
     const refresh = () => invoke("status").then(setStatus).catch((e) => setError(String(e)));
@@ -350,12 +456,13 @@ export default function App() {
             <div className={`page main_page ${settingsOpen ? "is_hidden" : ""}`} inert={settingsOpen ? "" : undefined} ref={mainRef}>
                 <header className="topbar">
                     <img className="logo" src={logo} alt="VRCT Server" />
-                    <span className="grow" />
                     <span className={`state_badge ${stateClass}`}>
                         <span className="dot" />
                         <span>{t(stateWord, stateValues)}</span>
                         {status.listen && <span className="where">{status.listen}</span>}
                     </span>
+                    {/* the buttons keep together and go to a second line when the window is narrow (VRCT-TTS's header) */}
+                    <div className="topbar_right">
                     <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
                         {status.running ? t("stop") : t("start")}
                     </button>
@@ -366,6 +473,7 @@ export default function App() {
                     <button className="ghost" onClick={() => setSettingsOpen(true)}>
                         <ConfigurationIcon />{t("open_settings")}
                     </button>
+                    </div>
                 </header>
 
                 <main className="scroll">
@@ -417,8 +525,12 @@ export default function App() {
                     {tab === "models" ? (
                         <>
                             <p className="lead">{t("models_lead")}</p>
-                            <ModelList kind="asr" status={status} askDelete={(model, inUse) => setDeleting({ model, inUse })} t={t} />
-                            <ModelList kind="mt" status={status} askDelete={(model, inUse) => setDeleting({ model, inUse })} t={t} />
+                            <PriorityFilter value={priority} onChange={setPriority} t={t} />
+                            {priority !== "all" && <p className="hint">{t(`models.hint_${priority}`)}</p>}
+                            {["asr", "mt"].map((kind) => (
+                                <ModelList key={kind} kind={kind} status={status} priority={priority} expandedId={expandedId} setExpandedId={setExpandedId}
+                                           askDelete={(model, inUse) => setDeleting({ model, inUse })} t={t} language={language} />
+                            ))}
                         </>
                     ) : (
                         <Processing status={status} save={save} t={t} language={language} />

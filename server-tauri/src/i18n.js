@@ -1,4 +1,7 @@
 // The screen's words in VRCT's five languages (en, ja, ko, zh-Hans, zh-Hant)
+// model_words.json: VRCT's config_page.models words of the models tab (locales/*.yml), as "models.<key>"
+import modelWords from "./model_words.json";
+
 export const LANGUAGES = { en: "English", ja: "日本語", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
 
 const words = {
@@ -330,5 +333,5 @@ export function initialLanguage() {
 }
 
 export function translator(language) {
-    return (key, values = {}) => (words[language][key] ?? words.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
+    return (key, values = {}) => (words[language][key] ?? modelWords[language][key] ?? words.en[key] ?? modelWords.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
 }
