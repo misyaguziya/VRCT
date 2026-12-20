@@ -41,6 +41,12 @@ fn save_config(c: Ctl, config: Config) -> Result<(), String> {
     c.set_config(config).map_err(|e| format!("{e:#}"))
 }
 
+/// The first-use steps closed (false) or shown again from the settings page (true)
+#[tauri::command]
+fn set_steps_shown(c: Ctl, shown: bool) {
+    c.set_steps_shown(shown);
+}
+
 #[tauri::command]
 fn new_key(c: Ctl) -> Result<(), String> {
     c.new_key().map_err(|e| format!("{e:#}"))
@@ -135,7 +141,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, open_link, tray_labels])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, open_link, set_steps_shown, tray_labels])
         .run(tauri::generate_context!())
         .expect("VRCT Server");
 }

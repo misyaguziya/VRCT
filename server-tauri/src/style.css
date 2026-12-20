@@ -159,6 +159,15 @@ button { cursor: pointer; background: none; }
 .inline_label { display: flex; align-items: center; gap: 0.8rem; font-size: 1.3rem; color: var(--dark_400_color); }
 
 /* ① download → ② start → ③ enter the values in VRCT */
+/* the steps with a small close button at the right end (VRCT's cancel.svg, VRCT-TTS's title bar close look) */
+.steps_bar { display: flex; align-items: flex-start; gap: 1.2rem; margin-top: 1.6rem; }
+.steps_bar .steps { flex: 1; min-width: 0; margin-top: 0; }
+.close_steps { flex-shrink: 0; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 0.4rem; color: var(--dark_500_color); }
+.close_steps:hover { background: var(--error_bc_color); color: var(--dark_basic_text_color); }
+.close_steps svg { width: 1.6rem; height: 1.6rem; }
+/* a small link-like button (the steps shown again) */
+.text_button { margin-top: 1.6rem; font-size: 1.3rem; color: var(--primary_200_color); text-decoration: underline; text-align: start; }
+.text_button:hover { color: var(--dark_basic_text_color); }
 .steps { list-style: none; padding: 0; margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: 0.8rem 2.4rem; font-size: 1.4rem; color: var(--dark_400_color); }
 .steps li { display: flex; align-items: center; gap: 0.8rem; }
 .steps .num { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.3rem;

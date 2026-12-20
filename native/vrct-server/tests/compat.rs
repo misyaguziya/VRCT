@@ -611,3 +611,47 @@ fn the_screen_gets_each_model_s_languages_and_license_as_vrct_s_models_tab_shows
     assert_eq!(ids, ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_model_s_answer_is_told_and_requests_it_did_not_answer_are_not() {
+    let (qwen, _) = fake_child(SPEECH_ANSWER);
+    let have: Have = Arc::new(Mutex::new(vec!["qwen3-asr-0.6b".into()]));
+    let server = start_server_with(per_model(vec![("qwen3-asr-0.6b", qwen)], Default::default()), not_started(), have, Duration::from_secs(5));
+    let answered = Arc::new(AtomicUsize::new(0));
+    let count = answered.clone();
+    server.asr.on_answered(Arc::new(move || { count.fetch_add(1, Ordering::SeqCst); }));
+    let mut api = custom(&server.base, KEY);
+    // silence is answered by the server itself, a model not downloaded is refused: no model answered
+    api.model = "qwen3-asr-0.6b".into();
+    let _ = api.transcribe(&languages(), &silence(1.0), "Japanese", "Japan", -0.8, 0.6, true);
+    api.model = "haas-ja-v1.0".into();
+    assert!(api.transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).is_err());
+    assert_eq!(answered.load(Ordering::SeqCst), 0);
+    api.model = "qwen3-asr-0.6b".into();
+    api.transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+    assert_eq!(answered.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_steps_stay_hidden_once_closed_until_the_settings_page_shows_them_again() {
+    use vrct_server::control::Controller;
+    let dir = std::env::temp_dir().join(format!("vrct-server-steps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = || vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let saved = || vrct_server::Config::load_or_create(&dir.join("config.json")).unwrap().steps_hidden;
+    let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
+    assert!(!controller.config().steps_hidden && !saved());
+    // closed: saved, and the screen's older copy does not bring them back
+    let from_screen = controller.config();
+    controller.set_steps_shown(false);
+    assert!(saved());
+    controller.set_config(from_screen).unwrap();
+    assert!(saved());
+    // still hidden after a restart of the app
+    let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
+    assert!(controller.config().steps_hidden);
+    // shown again from the settings page
+    controller.set_steps_shown(true);
+    assert!(!saved() && !controller.config().steps_hidden);
+    let _ = std::fs::remove_dir_all(&dir);
+}

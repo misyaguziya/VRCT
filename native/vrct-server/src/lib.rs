@@ -36,6 +36,9 @@ pub struct Config {
     /// server starts if they are still downloaded
     pub last_asr_model: Option<String>,
     pub last_mt_model: Option<String>,
+    /// the first-use steps at the top of the screen are hidden: VRCT got its first answer, or they
+    /// were closed (the settings page shows them again)
+    pub steps_hidden: bool,
 }
 
 impl Default for Config {
@@ -49,6 +52,7 @@ impl Default for Config {
             hf_endpoint: "https://huggingface.co".into(),
             last_asr_model: None,
             last_mt_model: None,
+            steps_hidden: false,
         }
     }
 }

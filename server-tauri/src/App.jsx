@@ -4,7 +4,7 @@ import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
 import { PRIORITIES, filterModels } from "./models.js";
-import { ArrowLeftIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
+import { ArrowLeftIcon, CancelIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
 const LOCAL = "127.0.0.1";
@@ -113,17 +113,24 @@ function Card({ label, desc, descClass = "", children, stack = false }) {
 /// ① choose where to listen and start, ② download models, ③ enter the URLs and the API key in VRCT and
 /// choose the models there. VRCT reads the model list when the key is entered, so ② comes first;
 /// ③ cannot be seen from here: it is the step left once ① and ② are done.
-function Steps({ status, t }) {
+/// Shown until VRCT gets its first answer or they are closed (config.steps_hidden; the settings page shows them again)
+function Steps({ status, run, t }) {
     const done = [status.running, downloadedAny(status), false];
     const current = done.indexOf(false);
+    if (status.config.steps_hidden) return null;
     return (
-        <ol className="steps" aria-label={t("steps_label")}>
-            {["step_listen", "step_download", "step_enter"].map((key, i) => (
-                <li key={key} className={done[i] ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
-                    <span className="num">{done[i] ? "✓" : i + 1}</span>{t(key)}
-                </li>
-            ))}
-        </ol>
+        <div className="steps_bar">
+            <ol className="steps" aria-label={t("steps_label")}>
+                {["step_listen", "step_download", "step_enter"].map((key, i) => (
+                    <li key={key} className={done[i] ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
+                        <span className="num">{done[i] ? "✓" : i + 1}</span>{t(key)}
+                    </li>
+                ))}
+            </ol>
+            <button className="close_steps" aria-label={t("steps_close")} title={t("steps_close")} onClick={() => run("set_steps_shown", { shown: false })}>
+                <CancelIcon />
+            </button>
+        </div>
     );
 }
 
@@ -366,7 +373,7 @@ function ConfirmDelete({ target, onCancel, onDelete, t }) {
 const TABS = [["models", OpenFolderIcon], ["processing", TuneIcon]];
 
 /// What the server does with the models: the device, and the language when VRCT sends none
-function Processing({ status, save, t, language }) {
+function Processing({ status, save, run, t, language }) {
     const config = status.config;
     // the languages of the multi-language models (a one-language model always hears its own)
     const languages = [...new Set(status.models.filter((m) => m.kind === "asr" && m.languages.length > 1).flatMap((m) => m.languages))]
@@ -390,6 +397,9 @@ function Processing({ status, save, t, language }) {
                     </select>
                 </div>
             </Card>
+            {config.steps_hidden && (
+                <button className="text_button" onClick={() => run("set_steps_shown", { shown: true })}>{t("steps_show_again")}</button>
+            )}
         </>
     );
 }
@@ -477,7 +487,7 @@ export default function App() {
                 </header>
 
                 <main className="scroll">
-                    <Steps status={status} t={t} />
+                    <Steps status={status} run={run} t={t} />
                     {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
 
                     <Section title={t("section_server")}>
@@ -533,7 +543,7 @@ export default function App() {
                             ))}
                         </>
                     ) : (
-                        <Processing status={status} save={save} t={t} language={language} />
+                        <Processing status={status} save={save} run={run} t={t} language={language} />
                     )}
                 </main>
             </div>

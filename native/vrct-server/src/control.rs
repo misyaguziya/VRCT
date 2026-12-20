@@ -147,6 +147,7 @@ impl Controller {
         {
             let current = self.config.lock().unwrap();
             (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
+            config.steps_hidden = current.steps_hidden;
         }
         config.save(&self.config_path)?;
         *self.config.lock().unwrap() = config;
@@ -160,6 +161,11 @@ impl Controller {
     /// The command line's options for this run, not saved (checked by the caller)
     pub fn set_config_for_run(&self, config: Config) {
         *self.config.lock().unwrap() = config;
+    }
+
+    /// Hides the first-use steps (their close button) or shows them again (the settings page)
+    pub fn set_steps_shown(&self, shown: bool) {
+        set_steps_hidden(&self.config, &self.config_path, &self.log, !shown);
     }
 
     pub fn new_key(&self) -> Result<()> {
@@ -199,6 +205,12 @@ impl Controller {
         for (engine, family, last) in [(&asr, Family::Speech, &config.last_asr_model), (&mt, Family::Llama, &config.last_mt_model)] {
             let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
             engine.on_ready(Arc::new(move |m| remember(&settings, &path, &log, family, &m.id)));
+            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
+            engine.on_answered(Arc::new(move || {
+                if set_steps_hidden(&settings, &path, &log, true) {
+                    log.line("VRCT got its first answer: the first-use steps are hidden");
+                }
+            }));
             preload(engine, family, last.as_deref(), &downloaded);
         }
         let state = Arc::new(AppState::new(config.api_key.clone(), asr.clone(), config.asr_language.clone(), mt.clone(),
@@ -322,6 +334,19 @@ pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloa
         }
         None => false,
     }
+}
+
+/// Saves whether the first-use steps are hidden; true when it changed
+fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
+    let mut config = settings.lock().unwrap();
+    if config.steps_hidden == hidden {
+        return false;
+    }
+    config.steps_hidden = hidden;
+    if let Err(e) = config.save(path) {
+        log.line(&format!("could not save the settings: {e:#}"));
+    }
+    true
 }
 
 /// Saves `id` as the model last used for `family` (when it changed)

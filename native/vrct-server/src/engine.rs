@@ -82,9 +82,12 @@ pub struct Engine {
     log: Arc<Log>,
     /// told each model that becomes ready (the settings remember it for the next start)
     on_ready: Mutex<Option<OnReady>>,
+    /// told each request the model answered (the first one hides the screen's first-use steps)
+    on_answered: Mutex<Option<OnAnswered>>,
 }
 
 pub type OnReady = Arc<dyn Fn(&'static CatalogModel) + Send + Sync>;
+pub type OnAnswered = Arc<dyn Fn() + Send + Sync>;
 
 /// Why a request cannot be served now
 pub enum Unavailable {
@@ -115,11 +118,16 @@ impl Engine {
             turn: tokio::sync::Semaphore::new(1),
             log,
             on_ready: Mutex::new(None),
+            on_answered: Mutex::new(None),
         })
     }
 
     pub fn on_ready(&self, f: OnReady) {
         *self.on_ready.lock().unwrap() = Some(f);
+    }
+
+    pub fn on_answered(&self, f: OnAnswered) {
+        *self.on_answered.lock().unwrap() = Some(f);
     }
 
     /// Loads `model` without a request (the one used last, when the server starts)
@@ -261,7 +269,14 @@ impl Engine {
         }
         let model = g.model.expect("a ready child has its model");
         match result {
-            Ok(()) => g.restarted = false,
+            Ok(()) => {
+                g.restarted = false;
+                drop(g);
+                let f = self.on_answered.lock().unwrap().clone();
+                if let Some(f) = f {
+                    f();
+                }
+            }
             Err(lost) if lost || !child.alive() => {
                 if std::mem::replace(&mut g.restarted, true) {
                     self.log.line(&format!("{} lost again, not restarted", model.id));
