@@ -5660,6 +5660,8 @@ dependencies = [
  "tokio",
  "vrct-audio",
  "vrct-backend",
+ "vrct-ct2",
+ "vrct-whisper",
 ]
 
 [[package]]

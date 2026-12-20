@@ -1,5 +1,5 @@
-//! One child server per feature (speech.cpp for transcription, llama.cpp for translation) with the
-//! model the request names: started on its own thread when a request needs it, swapped when another
+//! One child per feature with the model the request names: a server (speech.cpp for transcription,
+//! llama.cpp for translation) or a CTranslate2 model in the app (Whisper, m2m100, NLLB, on the CPU): started on its own thread when a request needs it, swapped when another
 //! model is named, restarted once when it is lost (as VRCT's app/speech.rs does), and asked one
 //! request at a time.
 use crate::{Log, Paths};
@@ -9,26 +9,40 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vrct_backend::local_server::{start_llama_server, start_speech_server, LocalServer};
 use vrct_backend::net::Http;
+use vrct_backend::translate::ctranslate2::Ct2Translator;
 use vrct_backend::weights::{CatalogModel, Family};
+use vrct_whisper::WhisperModel;
 
 /// Requests of one feature waiting or running; more are refused with 503 (design §2.3)
 pub const MAX_QUEUED: usize = 4;
 
-/// A running child: its OpenAI-style base URL (".../v1"), and the process (none for a test's fake)
+/// A running child: its OpenAI-style base URL (".../v1"), and the process (none for a test's fake),
+/// or a model in the app (`ct2`, asked directly)
 pub struct Child {
     pub base_url: String,
     pub http: Http,
     process: Option<Mutex<LocalServer>>,
+    pub ct2: Option<Mutex<InProcess>>,
+}
+
+/// A CTranslate2 model loaded in the app (freed when its child is dropped)
+pub enum InProcess {
+    Whisper(WhisperModel),
+    Translator(Ct2Translator),
 }
 
 impl Child {
     pub fn local(server: LocalServer) -> Result<Self> {
-        Ok(Self { base_url: server.base_url(), http: Http::local()?, process: Some(Mutex::new(server)) })
+        Ok(Self { base_url: server.base_url(), http: Http::local()?, process: Some(Mutex::new(server)), ct2: None })
     }
 
     /// A server that is not a process of ours (the tests' fakes)
     pub fn remote(base_url: String) -> Result<Self> {
-        Ok(Self { base_url, http: Http::local()?, process: None })
+        Ok(Self { base_url, http: Http::local()?, process: None, ct2: None })
+    }
+
+    pub fn in_process(model: InProcess) -> Result<Self> {
+        Ok(Self { base_url: String::new(), http: Http::local()?, process: None, ct2: Some(Mutex::new(model)) })
     }
 
     fn alive(&self) -> bool {
@@ -292,11 +306,23 @@ impl Engine {
 }
 
 /// The children of VRCT's own: speech.exe / llama-server.exe from `<resources>` with the model under
-/// `<data>/weights`, `NotDownloaded` when it is not there (nothing is downloaded here: see `download`)
+/// `<data>/weights`, or the CTranslate2 model loaded in the app on the CPU (whatever `device` says:
+/// the GPU parts are not shipped); `NotDownloaded` when it is not there (nothing is downloaded here:
+/// see `download`)
 pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
     Arc::new(move |m: &'static CatalogModel| {
         if !crate::download::present(m, &paths.data) {
             return Err(NotDownloaded.into());
+        }
+        if crate::in_process(m) {
+            log.line(&format!("{} starting (CPU only)", m.id));
+            // as VRCT's "auto" compute type on the CPU (getBestComputeType)
+            let compute_type = vrct_ct2::best_compute_type("cpu", 0, "cpu");
+            let model = match m.family {
+                Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(&paths.data), "cpu", 0, compute_type)?),
+                _ => InProcess::Translator(Ct2Translator::load(&paths.data, &m.id, "cpu", 0, compute_type)?),
+            };
+            return Child::in_process(model);
         }
         let gguf = m.dir(&paths.data).join(&m.weights.files[0].path);
         let logs = paths.data.join("logs");

@@ -2,7 +2,7 @@
 //! the downloads, and the state to show.
 use crate::download::{DownloadState, Downloads};
 use crate::engine::{local_starter, Engine};
-use crate::http::{serve, AppState, Downloaded};
+use crate::http::{serve, whisper_languages, AppState, Downloaded};
 use crate::{served, served_models, Config, Log, Paths};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
@@ -38,6 +38,8 @@ pub struct Controller {
     error: Mutex<Option<String>>,
     /// translation_settings/languages/languages.yml (the translation models' languages), Null when unreadable
     translation_languages: serde_yaml::Value,
+    /// transcription_languages.json (the Whisper models' languages)
+    transcription_languages: Languages,
 }
 
 #[derive(Serialize)]
@@ -63,6 +65,8 @@ pub struct ModelInfo {
     pub target_languages: Option<Vec<String>>,
     /// VRCT's "Try higher accuracy" pick
     pub high_accuracy: bool,
+    /// a CTranslate2 model (Whisper, m2m100, NLLB): run in the app, on the CPU only
+    pub ct2: bool,
     pub license: String,
     /// "allowed", "conditional" or "non_commercial"
     pub commercial_use: String,
@@ -73,10 +77,11 @@ pub struct ModelInfo {
     pub download: DownloadState,
 }
 
-/// (input, output if different) language names of a translation model in languages.yml, as VRCT's
-/// models tab reads them (modelLanguages.js getModelLanguages)
+/// (input, output if different) language names of a translation model in languages.yml (its
+/// LlamaCpp or CTranslate2 table), as VRCT's models tab reads them (modelLanguages.js getModelLanguages)
 pub fn translation_languages(table: &serde_yaml::Value, m: &CatalogModel) -> (Vec<String>, Option<Vec<String>>) {
-    let entry = &table["LlamaCpp"][m.languages.as_deref().unwrap_or(&m.id)];
+    let (section, key) = vrct_backend::weights::offline_language_table(&m.id);
+    let entry = &table[section][key];
     let names = |side: &str| -> Vec<String> {
         entry[side].as_mapping().into_iter().flatten().filter_map(|(k, _)| k.as_str().map(String::from)).collect()
     };
@@ -125,6 +130,7 @@ impl Controller {
         let translation_languages = std::fs::read(languages).ok().and_then(|b| serde_yaml::from_slice(&b).ok()).unwrap_or_default();
         Ok(Arc::new(Self {
             translation_languages,
+            transcription_languages: transcription_languages()?,
             config_path,
             paths,
             config: Arc::new(Mutex::new(config)),
@@ -196,7 +202,7 @@ impl Controller {
         let listen = listener.local_addr()?;
         let translator = Translator::new(Http::local()?, &self.paths.resources.join("translation_settings"))
             .with_context(|| format!("translation_settings in {}", self.paths.resources.display()))?;
-        let languages = Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?);
+        let languages = transcription_languages()?;
         let starter = local_starter(self.paths.clone(), config.device.clone(), self.log.clone());
         let asr = Engine::new(starter.clone(), self.log.clone());
         let mt = Engine::new(starter, self.log.clone());
@@ -296,10 +302,11 @@ impl Controller {
         }).map(|(m, kind)| {
             let (languages, target_languages) = match m.family {
                 Family::Speech => (m.speech_languages.clone(), None),
+                Family::Whisper => (whisper_languages(&self.transcription_languages), None),
                 _ => translation_languages(&self.translation_languages, m),
             };
             ModelInfo {
-                id: m.id.clone(), kind, size: m.size(), languages, target_languages, high_accuracy: m.high_accuracy,
+                id: m.id.clone(), kind, size: m.size(), languages, target_languages, high_accuracy: m.high_accuracy, ct2: crate::in_process(m),
                 license: m.license.clone(), commercial_use: m.commercial_use.clone(), author: m.author.clone(),
                 license_url: m.license_url.clone(), notice_url: m.notice_url.clone(), license_details: m.license_details.as_ref(),
                 download: self.downloads.state(m, &self.paths.data),
@@ -317,6 +324,10 @@ impl Controller {
             log: self.log.recent(),
         }
     }
+}
+
+fn transcription_languages() -> Result<Languages> {
+    Ok(Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?))
 }
 
 /// A model of the catalog VRCT Server serves

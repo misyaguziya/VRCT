@@ -10,9 +10,23 @@ use std::sync::{Arc, Mutex};
 use vrct_backend::net::Http;
 use vrct_backend::weights::{self, CatalogModel, Outcome};
 
-/// The model's files are there and load (VRCT's gguf_model_ok)
+/// The model's files are there and load (VRCT's gguf_model_ok, or for a CTranslate2 model its
+/// whisper_loads / ct2_loads: loaded once on the CPU, then the verified marker is enough)
 pub fn present(m: &CatalogModel, data: &Path) -> bool {
-    weights::check(&m.dir(data), &|p| weights::gguf_loads(m, p))
+    weights::check(&m.dir(data), &|p| loads(m, data, p))
+}
+
+fn loads(m: &CatalogModel, data: &Path, dir: &Path) -> bool {
+    // the sizes first: a download cut short is not loaded
+    let sizes = weights::gguf_loads(m, dir);
+    if !sizes || !crate::in_process(m) {
+        return sizes;
+    }
+    let compute_type = vrct_ct2::best_compute_type("cpu", 0, "cpu");
+    match m.family {
+        weights::Family::Whisper => vrct_whisper::WhisperModel::new(dir, "cpu", 0, compute_type).is_ok(),
+        _ => vrct_backend::translate::ctranslate2::Ct2Translator::load(data, &m.id, "cpu", 0, compute_type).is_ok(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -69,7 +83,7 @@ impl Downloads {
             };
             let outcome = match Http::new() {
                 Ok(http) => weights::download_model(&http, endpoint.trim_end_matches('/'), &data, m,
-                                                    &|p| weights::gguf_loads(m, p), &cancel, &progress,
+                                                    &|p| loads(m, &data, p), &cancel, &progress,
                                                     &|message, what| log.line(&format!("{message} ({what})"))),
                 Err(_) => Outcome::Failed("network"),
             };

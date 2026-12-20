@@ -1,7 +1,7 @@
 //! The API (design §2): `GET /{asr,mt}/v1/models`, `POST /asr/v1/audio/transcriptions`,
 //! `POST /mt/v1/chat/completions`, all behind the Bearer key, private addresses only (§5.3). The
 //! lists have the downloaded models; a request's `model` is the one that answers.
-use crate::engine::{Child, Engine, Unavailable};
+use crate::engine::{Child, Engine, InProcess, Unavailable};
 use crate::Log;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Request, State};
@@ -224,19 +224,28 @@ fn wav_samples(wav: &[u8]) -> Result<&[u8], &'static str> {
     Err("the WAV has no data")
 }
 
+fn language_code(languages: &Languages, name: &str, column: &str) -> Option<String> {
+    languages.table().get(name)?.as_object()?.values().find_map(|c| c.get(column)?.as_str().map(String::from))
+}
+
+/// The VRCT languages a Whisper model recognizes: every one with a Whisper code (VRCT's models tab,
+/// modelLanguages.js)
+pub fn whisper_languages(languages: &Languages) -> Vec<String> {
+    languages.table().as_object().into_iter().flatten().map(|(name, _)| name.clone())
+        .filter(|name| language_code(languages, name, "Whisper").is_some()).collect()
+}
+
 /// The VRCT language of a request: the one whose Custom_Whisper code VRCT sent (among the model's),
-/// else the fixed one (a one-language model's own). Gives (the Whisper code speech.cpp takes, the
-/// Custom_Whisper code to answer), None when the model does not recognize it.
+/// else the fixed one (a one-language model's own). Gives (the Whisper code speech.cpp / Whisper
+/// takes, the Custom_Whisper code to answer), None when the model does not recognize it.
 pub fn resolve_language(languages: &Languages, model: &CatalogModel, requested: Option<&str>, fixed: &str) -> Option<(String, String)> {
-    let codes = |name: &str, column: &str| -> Option<String> {
-        languages.table().get(name)?.as_object()?.values().find_map(|c| c.get(column)?.as_str().map(String::from))
-    };
+    let known = if model.family == Family::Whisper { whisper_languages(languages) } else { model.speech_languages.clone() };
     let name = match requested {
-        Some(code) => model.speech_languages.iter().find(|name| codes(name, "Custom_Whisper").as_deref() == Some(code))?,
-        None if model.speech_languages.len() == 1 => &model.speech_languages[0],
-        None => model.speech_languages.iter().find(|name| *name == fixed)?,
+        Some(code) => known.iter().find(|name| language_code(languages, name, "Custom_Whisper").as_deref() == Some(code))?,
+        None if known.len() == 1 => &known[0],
+        None => known.iter().find(|name| *name == fixed)?,
     };
-    Some((codes(name, "Whisper")?, codes(name, "Custom_Whisper")?))
+    Some((language_code(languages, name, "Whisper")?, language_code(languages, name, "Custom_Whisper")?))
 }
 
 /// No 100 ms of the audio reaches this RMS: nothing to recognize. VRCT's own microphone threshold
@@ -327,6 +336,23 @@ fn ask_speech(child: &Child, model: &CatalogModel, language: Option<String>, wav
     Ok(response.error_for_status()?.json()?)
 }
 
+/// A Whisper model in the app, asked as VRCT asks its own (transcriber.rs: the language forced, no
+/// timestamps), answered in speech.cpp's verbose_json shape so `transcription` reads it the same way
+fn ask_whisper(model: &vrct_whisper::WhisperModel, language: &str, wav: &[u8]) -> anyhow::Result<Value> {
+    let pcm = wav_samples(wav).map_err(anyhow::Error::msg)?;
+    let audio: Vec<f32> = pcm.as_chunks::<2>().0.iter().map(|&b| f32::from(i16::from_le_bytes(b)) / 32768.0).collect();
+    let options = vrct_whisper::TranscribeOptions {
+        language: Some(model.language_code(language).to_owned()),
+        without_timestamps: true,
+        ..Default::default()
+    };
+    let (segments, _) = model.transcribe(&audio, &options)?;
+    let text: String = segments.iter().map(|s| s.text.as_str()).collect();
+    let segments: Vec<Value> = segments.iter().map(|s| json!({"id": s.id, "start": s.start, "end": s.end, "text": s.text,
+                                                                "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob})).collect();
+    Ok(json!({"text": text.trim(), "segments": segments}))
+}
+
 async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, mut multipart: Multipart) -> Response {
     let engine = s.asr.clone();
     let (mut file, mut language, mut format, mut model) = (None, None, None, None);
@@ -378,10 +404,14 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
         Err(u) => return unavailable(model_cat, u),
     };
     let started = Instant::now();
-    let language = model_cat.takes_language.then_some(child_language);
     let asked = child.clone();
-    let result = tokio::task::spawn_blocking(move || ask_speech(&asked, model_cat, language, wav)).await
-        .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
+    let result = tokio::task::spawn_blocking(move || match &asked.ct2 {
+        Some(model) => match &*model.lock().unwrap() {
+            InProcess::Whisper(whisper) => ask_whisper(whisper, &child_language, &wav),
+            InProcess::Translator(_) => Err(anyhow::anyhow!("not a transcription model")),
+        },
+        None => ask_speech(&asked, model_cat, model_cat.takes_language.then_some(child_language), wav),
+    }).await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     engine.done(&child, result.as_ref().map(|_| ()).map_err(lost));
     let ms = started.elapsed().as_millis();
     match result {
@@ -391,7 +421,7 @@ async fn transcribe(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<Sock
         }
         Err(e) => {
             s.log.line(&format!("asr {} {} {duration:.1}s {ms}ms failed: {}", peer.ip(), model_cat.id, error_kind(&e)));
-            error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", "speech.cpp failed")
+            error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", if child.ct2.is_some() { "Whisper failed" } else { "speech.cpp failed" })
         }
     }
 }
@@ -441,8 +471,9 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
         Ok(m) => m,
         Err(response) => return response,
     };
-    // as VRCT's own llama.cpp translation (app/llama.rs): the model's names of the languages
-    let Some((_, target_name)) = s.translator.language_code("CTranslate2", &model.id, "", &source, &target) else {
+    // as VRCT's own offline translation: the model's names (llama.cpp, app/llama.rs) or codes
+    // (CTranslate2) of the languages in languages.yml
+    let Some((source_code, target_code)) = s.translator.language_code("CTranslate2", &model.id, "", &source, &target) else {
         return error(StatusCode::BAD_REQUEST, "unsupported_language", "the model does not translate this language pair");
     };
     let answer = |content: String| {
@@ -461,11 +492,16 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
         Err(u) => return unavailable(model, u),
     };
     let started = Instant::now();
-    let style = model.prompt_style.expect("served_models has a prompt");
     let chinese = llamacpp::chinese_pair(&source, &target);
     let asked = child.clone();
-    let result = tokio::task::spawn_blocking(move || llamacpp::translate(&asked.http, &asked.base_url, style, chinese, &target_name, &text))
-        .await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
+    let result = tokio::task::spawn_blocking(move || match (&asked.ct2, model.prompt_style) {
+        (Some(in_app), _) => match &*in_app.lock().unwrap() {
+            InProcess::Translator(translator) => translator.translate(&text, &source_code, &target_code),
+            InProcess::Whisper(_) => Err(anyhow::anyhow!("not a translation model")),
+        },
+        (None, Some(style)) => llamacpp::translate(&asked.http, &asked.base_url, style, chinese, &target_code, &text),
+        (None, None) => Err(anyhow::anyhow!("{} has no prompt", model.id)),
+    }).await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     engine.done(&child, result.as_ref().map(|_| ()).map_err(lost));
     let ms = started.elapsed().as_millis();
     match result {
@@ -475,7 +511,7 @@ async fn chat(State(s): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr
         }
         Err(e) => {
             s.log.line(&format!("mt {} {} {source}->{target} {ms}ms failed: {}", peer.ip(), model.id, error_kind(&e)));
-            error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", "llama.cpp failed")
+            error(StatusCode::INTERNAL_SERVER_ERROR, "inference_failed", if child.ct2.is_some() { "CTranslate2 failed" } else { "llama.cpp failed" })
         }
     }
 }

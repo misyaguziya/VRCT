@@ -1,5 +1,5 @@
 /// VRCT's models tab (logics/configs/config_page_setter/modelFilters.js): who each recommended model is for,
-/// what "light" means, and which family counts as "higher accuracy" for translation
+/// what "light" means, and which family counts as "higher accuracy" for translation (llama.cpp's, not CTranslate2's)
 const RECOMMENDED = new Map([
     ["small", "cpu"],
     ["cohere-transcribe-2.0-nano", "gpu"],
@@ -17,8 +17,8 @@ export function filterModels(models, priority) {
         const traits = {
             recommended: Boolean(audience),
             light: model.size > 0 && model.size <= LIGHT_BYTES,
-            // translation: VRCT's offline menu puts every llama.cpp model in its "quality" group
-            quality: model.kind === "asr" ? model.high_accuracy : true,
+            // translation: VRCT's offline menu puts every llama.cpp model in its "quality" group, CTranslate2's in "light"
+            quality: model.kind === "asr" ? model.high_accuracy : !model.ct2,
         };
         const tag = priority === "recommended" && audience ? `models.recommendation_audience.${audience}`
             : traits.quality ? "models.model_priority.quality" : traits.light ? "models.model_priority.light" : null;

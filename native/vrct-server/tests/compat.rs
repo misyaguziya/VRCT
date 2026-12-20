@@ -606,9 +606,20 @@ fn the_screen_gets_each_model_s_languages_and_license_as_vrct_s_models_tab_shows
     let link = klab["license_details"]["sources"][0]["url"].as_str().unwrap();
     assert!(vrct_server::license_link(link) && vrct_server::license_link(klab["license_url"].as_str().unwrap()));
     assert!(!vrct_server::license_link("https://example.com/") && !vrct_server::license_link("file:///C:/Windows"));
-    // the catalog's order (the "all" priority keeps it)
-    let ids: Vec<_> = status["models"].as_array().unwrap().iter().filter(|m| m["kind"] == "mt").map(|m| m["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b"]);
+    // VRCT's models tab order (the "all" priority keeps it): llama.cpp then CTranslate2, Whisper then speech.cpp
+    let ids = |kind: &str| -> Vec<String> {
+        status["models"].as_array().unwrap().iter().filter(|m| m["kind"] == kind).map(|m| m["id"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(ids("mt"), ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b", "m2m100_418M-ct2-int8", "m2m100_1.2B-ct2-int8",
+                           "nllb-200-distilled-600M-ct2-int8", "nllb-200-distilled-1.3B-ct2-int8", "nllb-200-3.3B-ct2-int8"]);
+    assert_eq!(ids("asr")[..9], ["tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3", "large-v3-turbo-int8", "large-v3-turbo"]);
+    assert_eq!(ids("asr")[9], "haas-ja-v1.0");
+    // CTranslate2: run in the app on the CPU, Whisper's languages, languages.yml's CTranslate2 table, NLLB non-commercial
+    let (tiny, nllb, m2m100) = (model("tiny"), model("nllb-200-distilled-600M-ct2-int8"), model("m2m100_418M-ct2-int8"));
+    assert!(tiny["ct2"] == true && nllb["ct2"] == true && haas["ct2"] == false && plamo["ct2"] == false);
+    assert_eq!(tiny["languages"].as_array().unwrap().len(), 69);
+    assert_eq!((nllb["commercial_use"].as_str(), nllb["license"].as_str()), (Some("non_commercial"), Some("CC-BY-NC-4.0")));
+    assert!(nllb["languages"].as_array().unwrap().len() > 100 && m2m100["languages"].as_array().unwrap().iter().any(|l| l == "Japanese"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -654,4 +665,108 @@ fn the_steps_stay_hidden_once_closed_until_the_settings_page_shows_them_again() 
     controller.set_steps_shown(true);
     assert!(!saved() && !controller.config().steps_hidden);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+const NLLB: &str = "nllb-200-distilled-600M-ct2-int8";
+
+#[test]
+fn ct2_models_are_listed_in_vrct_s_order_and_the_request_s_model_swaps_to_them() {
+    let (tiny, _) = fake_child(SPEECH_ANSWER);
+    let (kanaria, _) = fake_child(SPEECH_ANSWER);
+    let started = Arc::new(Mutex::new(vec![]));
+    let have: Have = Arc::new(Mutex::new(vec!["kanaria-v1.0".into(), "tiny".into(), NLLB.into(), "hy-mt3-1.8b".into()]));
+    let server = start_server_with(per_model(vec![("tiny", tiny), ("kanaria-v1.0", kanaria)], started.clone()), not_started(), have,
+                                   Duration::from_secs(5));
+    let http = Http::new().unwrap();
+    // VRCT sorts the Custom list by name
+    assert_eq!(asr::whisper_api_models(&http, KEY, &format!("{}/asr/v1", server.base), None).unwrap(), ["kanaria-v1.0", "tiny"]);
+    let mut client = LlmClient::new(Llm::OpenAiCompatible, Http::new().unwrap(), std::path::Path::new(SETTINGS),
+                                    Some(&format!("{}/mt/v1", server.base))).unwrap();
+    assert!(client.set_auth_key(KEY).unwrap());
+    assert_eq!(client.get_model_list().unwrap(), ["hy-mt3-1.8b", NLLB]);
+    let mut api = custom(&server.base, KEY);
+    for model in ["tiny", "kanaria-v1.0", "tiny"] {
+        api.model = model.into();
+        api.transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+        assert_eq!(server.asr.state().0, Some(model), "one model at a time, CTranslate2 or not");
+    }
+    assert_eq!(*started.lock().unwrap(), ["tiny", "kanaria-v1.0", "tiny"]);
+}
+
+#[test]
+fn a_ct2_model_missing_or_unknown_is_refused_and_its_language_names_become_codes() {
+    let have: Have = Arc::new(Mutex::new(vec![NLLB.into()]));
+    let server = start_server_with(not_started(), not_started(), have, Duration::from_secs(5));
+    let response = post_raw(&server.base, "/mt/v1/chat/completions", chat("m2m100_418M-ct2-int8"));
+    assert_eq!((response.status().as_u16(), response.json::<Value>().unwrap()["error"]["code"].clone()), (400, json!("model_not_downloaded")));
+    let response = post_raw(&server.base, "/mt/v1/chat/completions", chat("nllb-200-distilled-9B-ct2-int8"));
+    assert_eq!((response.status().as_u16(), response.json::<Value>().unwrap()["error"]["code"].clone()), (404, json!("model_not_found")));
+    // a language languages.yml has no code for: 400 before the model is loaded
+    let request = json!({"model": NLLB, "messages": [
+        {"role": "system", "content": "Translate the user provided text from Japanese to Klingon."}, {"role": "user", "content": "x"}]});
+    let response = post_raw(&server.base, "/mt/v1/chat/completions", request);
+    assert_eq!((response.status().as_u16(), response.json::<Value>().unwrap()["error"]["code"].clone()), (400, json!("unsupported_language")));
+    // VRCT's English names in the prompt become the model's codes (languages.yml's CTranslate2 table)
+    let translator = Translator::new(Http::local().unwrap(), std::path::Path::new(SETTINGS)).unwrap();
+    let code = |model: &str, source: &str, target: &str| translator.language_code("CTranslate2", model, "", source, target);
+    assert_eq!(code(NLLB, "Japanese", "English"), Some(("jpn_Jpan".into(), "eng_Latn".into())));
+    assert_eq!(code(NLLB, "English", "Chinese Traditional"), Some(("eng_Latn".into(), "zho_Hant".into())));
+    assert_eq!(code("m2m100_418M-ct2-int8", "Japanese", "English"), Some(("ja".into(), "en".into())));
+    // Whisper hears every language with a Whisper code; without one asked, the fixed one
+    let tiny = weights::model("tiny").unwrap();
+    let resolve = |asked: Option<&str>| vrct_server::http::resolve_language(&languages(), tiny, asked, "Japanese");
+    assert_eq!(resolve(Some("en")), Some(("en".into(), "en".into())));
+    assert_eq!(resolve(None), Some(("ja".into(), "ja".into())));
+    assert_eq!(resolve(Some("xx")), None);
+}
+
+#[test]
+fn a_ct2_model_is_deleted_like_the_others() {
+    use vrct_server::control::Controller;
+    let dir = std::env::temp_dir().join(format!("vrct-server-ct2-delete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let controller = Controller::new(dir.join("config.json"), paths).unwrap();
+    for id in ["tiny", NLLB] {
+        let folder = weights::model(id).unwrap().dir(&dir);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("model.bin"), b"part").unwrap();
+        assert_eq!(serde_json::to_value(controller.download_state(id)).unwrap()["state"], "not_downloaded", "a cut download is not one");
+        controller.delete(id).unwrap();
+        assert!(!folder.exists(), "{id}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VRCT_SERVER_CT2_DATA: a data folder with weights/whisper/tiny and the NLLB 600M model downloaded
+#[test]
+#[ignore = "needs the real Whisper tiny and NLLB 600M models"]
+fn ct2_real_models_answer_on_the_cpu() {
+    let data = std::path::PathBuf::from(std::env::var("VRCT_SERVER_CT2_DATA").expect("VRCT_SERVER_CT2_DATA"));
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data };
+    let log = Arc::new(Log::stderr_only());
+    let starter = vrct_server::engine::local_starter(paths, "gpu".into(), log);
+    let have: Have = Arc::new(Mutex::new(vec!["tiny".into(), NLLB.into()]));
+    let server = start_server_with(starter.clone(), starter, have, Duration::from_secs(60));
+    let audio = |name: &str| std::fs::read(format!("{}/../testdata/whisper/audio/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let mut api = custom(&server.base, KEY);
+    api.model = "tiny".into();
+    for (file, language, country) in [("en00.wav", "English", "United States"), ("ja00.wav", "Japanese", "Japan")] {
+        let started = Instant::now();
+        let result = api.transcribe(&languages(), &audio(file), language, country, -0.8, 0.6, true);
+        println!("asr tiny {file}: {result:?} in {:?}", started.elapsed());
+        assert!(result.is_ok_and(|(text, _, _)| !text.is_empty()), "{file}");
+    }
+    assert_eq!(api.transcribe(&languages(), &silence(1.0), "Japanese", "Japan", -0.8, 0.6, true).map(|r| r.0), Ok(String::new()));
+    let mut client = LlmClient::new(Llm::OpenAiCompatible, Http::new().unwrap(), std::path::Path::new(SETTINGS),
+                                    Some(&format!("{}/mt/v1", server.base))).unwrap();
+    assert!(client.set_auth_key(KEY).unwrap());
+    assert!(client.set_model(NLLB).unwrap());
+    for (text, source, target) in [("こんにちは。今日はいい天気ですね。", "Japanese", "English"), ("Thank you for coming.", "English", "Japanese"),
+                                   ("Good morning.", "English", "Chinese Simplified")] {
+        let started = Instant::now();
+        let result = client.translate(text, source, target, "");
+        println!("mt nllb {source}->{target}: {result:?} in {:?}", started.elapsed());
+        assert!(result.is_ok_and(|t| !t.is_empty()));
+    }
 }

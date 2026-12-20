@@ -282,6 +282,8 @@ function ModelRow({ row, inUse, askDelete, expanded, toggle, t, language }) {
                 </button>
                 {model.id.startsWith("plamo-") && <span className="license_tag">Built with PLaMo</span>}
                 {model.license === "CC-BY-NC-4.0" && <span className="license_tag">{t("models.non_commercial")}</span>}
+                {/* CTranslate2's GPU parts are not shipped: these run on the CPU whatever the device setting */}
+                {model.ct2 && <span className="languages">{t("cpu_only")}</span>}
                 <span className="languages">{formatLanguages(languages, language, t)}</span>
                 {tag && <span className="languages">{t(tag)}</span>}
             </div>

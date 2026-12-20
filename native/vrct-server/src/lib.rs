@@ -105,10 +105,19 @@ impl Config {
     }
 }
 
-/// The catalog's models VRCT Server serves: speech.cpp ones for transcription, llama.cpp ones with
-/// a prompt for translation
-pub fn served_models(family: Family) -> impl Iterator<Item = &'static CatalogModel> {
-    weights::catalog().iter().filter(move |m| m.family == family && (family == Family::Speech || m.prompt_style.is_some()))
+/// The catalog's models VRCT Server serves for a feature (`Family::Speech`: transcription,
+/// `Family::Llama`: translation), in the order of VRCT's models tab: Whisper then speech.cpp, the
+/// llama.cpp ones with a prompt then the CTranslate2 ones (m2m100, NLLB)
+pub fn served_models(feature: Family) -> impl Iterator<Item = &'static CatalogModel> {
+    let families: &[Family] = if feature == Family::Speech { &[Family::Whisper, Family::Speech] } else { &[Family::Llama, Family::M2m100, Family::Nllb] };
+    families.iter().flat_map(|&family| {
+        weights::catalog().iter().filter(move |m| m.family == family && (family != Family::Llama || m.prompt_style.is_some()))
+    })
+}
+
+/// A model run in the app by CTranslate2 (Whisper, m2m100, NLLB), on the CPU only for now
+pub fn in_process(m: &CatalogModel) -> bool {
+    matches!(m.family, Family::Whisper | Family::M2m100 | Family::Nllb)
 }
 
 /// `id` if it is one of `served_models(family)`
