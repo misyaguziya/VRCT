@@ -1,4 +1,4 @@
-//! VRCT Server (D:\VRCT-work\PF-VRCT-server-design\design-lite.md): speech.cpp and llama.cpp as
+//! VRCT-Server (D:\VRCT-work\PF-VRCT-server-design\design-lite.md): speech.cpp and llama.cpp as
 //! child processes, behind the requests VRCT's "Custom" transcription and "OpenAI Compatible"
 //! translation send. The request's `model` says which downloaded model answers. VRCT's own code does the work: `local_server` starts the children,
 //! `weights::download_model` fetches the models, `llamacpp::translate` asks llama.cpp and
@@ -106,7 +106,7 @@ impl Config {
     }
 }
 
-/// The catalog's models VRCT Server serves for a feature (`Family::Speech`: transcription,
+/// The catalog's models VRCT-Server serves for a feature (`Family::Speech`: transcription,
 /// `Family::Llama`: translation), in the order of VRCT's models tab: Whisper then speech.cpp, the
 /// llama.cpp ones with a prompt then the CTranslate2 ones (m2m100, NLLB)
 pub fn served_models(feature: Family) -> impl Iterator<Item = &'static CatalogModel> {

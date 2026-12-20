@@ -1,6 +1,8 @@
-//! VRCT Server's window and tray (design-lite.md §3.5, §4). The server runs in this process
+//! VRCT-Server's window and tray (design-lite.md §3.5, §4). The server runs in this process
 //! (vrct-server's Controller); closing the window leaves it in the tray, Quit stops it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -80,11 +82,11 @@ fn delete_gpu_part(c: Ctl, id: String) -> Result<(), String> {
     c.delete_gpu_part(&id).map_err(|e| format!("{e:#}"))
 }
 
-/// A license page of a model in the browser (VRCT's models tab links)
+/// A license page of a model (VRCT's models tab links) or the update's release page in the browser
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
-    if !vrct_server::license_link(&url) {
-        return Err(format!("not a license link: {url}"));
+    if !vrct_server::license_link(&url) && !update::release_page(&url) {
+        return Err(format!("not a license or release link: {url}"));
     }
     std::process::Command::new("explorer").arg(&url).spawn().map(drop).map_err(text)
 }
@@ -125,7 +127,7 @@ fn main() {
             let menu = Menu::with_items(app, &[&show, &quit])?;
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("the app's icon"))
-                .tooltip("VRCT Server")
+                .tooltip("VRCT-Server")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -152,7 +154,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, download_gpu_part, delete_gpu_part, open_link, set_steps_shown, tray_labels])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, download_gpu_part, delete_gpu_part, open_link, set_steps_shown, tray_labels, update::check_update, update::install_update])
         .run(tauri::generate_context!())
-        .expect("VRCT Server");
+        .expect("VRCT-Server");
 }

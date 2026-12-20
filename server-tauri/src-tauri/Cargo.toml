@@ -1,7 +1,8 @@
 [package]
 name = "vrct-server-app"
-version = "0.0.0"
-description = "VRCT Server: the window and the tray around vrct-server"
+# the app's version, its one source: tauri.conf.json has none (Tauri takes this one), package.json is checked against it (src/update.test.js)
+version = "0.1.0-beta.1"
+description = "VRCT-Server: the window and the tray around vrct-server"
 edition = "2021"
 rust-version = "1.92"
 publish = false
@@ -12,9 +13,14 @@ path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "=2.8.0", features = [] }
-serde_json = "1"
 
 [dependencies]
 tauri = { version = "=2.13.0", features = ["tray-icon"] }
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+# the update (update.rs): the releases list, the installer and its SHA-256, the versions
+anyhow = "1"
+reqwest = "0.12"
+sha2 = "0.10"
+semver = "1"
 vrct-server = { path = "../../native/vrct-server" }

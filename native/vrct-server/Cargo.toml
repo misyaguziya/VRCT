@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "VRCT Server: speech.cpp / llama.cpp behind the API VRCT's Custom and OpenAI Compatible engines use"
+description = "VRCT-Server: speech.cpp / llama.cpp behind the API VRCT's Custom and OpenAI Compatible engines use"
 
 [[bin]]
 name = "vrct-server"
