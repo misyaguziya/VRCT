@@ -4,26 +4,33 @@
 :root {
     font-size: 62.5%;
     --primary_200_color: #8acac0;
+    --primary_300_color: #61b4a7;
     --primary_350_color: #55ac9e;
     --primary_400_color: #48a495;
     --primary_500_color: #3b9483;
     --primary_600_color: #368777;
     --primary_700_color: #317767;
     --primary_800_color: #2c6759;
+    --primary_900_color: #214b3f;
     --error_bc_color: #bb4448;
     --warning_color: #cb944f;
     --dark_basic_text_color: #f2f2f2;
+    --dark_350_color: #d8d9dd;
     --dark_400_color: #c7c8cc;
     --dark_500_color: #a9aaae;
     --dark_550_color: #949599;
+    --dark_550_color_22: #94959922;
     --dark_600_color: #7f8084;
+    --dark_650_color: #75767a;
     --dark_750_color: #5b5c5f;
     --dark_800_color: #4b4c4f;
     --dark_850_color: #3a3b3e;
     --dark_875_color: #323336;
+    --dark_888_color: #2e2f32;
     --dark_900_color: #292a2d;
     --dark_925_color: #242528;
     --dark_950_color: #1f2022;
+    --dark_975_color: #1a1b1d;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -44,21 +51,90 @@ button, select, input { font: inherit; color: inherit; border: none; outline: no
 button { cursor: pointer; background: none; }
 :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
 
-.app { height: 100%; display: flex; flex-direction: column; }
+.app { height: 100%; position: relative; overflow: hidden; }
+
+/* the main page and the settings page: VRCT-TTS's App.jsx + app.css (.app-view). One shows at a time and
+   comes in from its side (useNavigationMotion); the other stays mounted, hidden */
+.page { position: absolute; inset: 0; overflow: clip; display: flex; background: var(--dark_900_color); }
+.page.is_hidden { visibility: hidden; }
+.main_page { flex-direction: column; }
+
+/* VRCT-TTS's controls.module.css .ghost: the settings button and the way back */
+.ghost {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border: 1px solid var(--dark_850_color);
+    color: var(--dark_basic_text_color);
+    border-radius: 0.6rem;
+    padding: 0 1.2rem;
+    min-height: 3.2rem;
+    font-size: 1.2rem;
+    white-space: nowrap;
+}
+.ghost:hover:not(:disabled) { background: var(--dark_875_color); }
+.ghost svg { width: 1.4rem; height: 1.4rem; flex-shrink: 0; }
+
+/* VRCT-TTS's settings/Settings.module.css: the sidebar, the menu, the content with its heading */
+.sidebar {
+    width: clamp(13.2rem, 28vw, 13.6rem);
+    flex-shrink: 0;
+    background: var(--dark_975_color);
+    padding: 1.2rem 0.8rem;
+    display: flex; flex-direction: column; gap: 0.8rem;
+    overflow-y: auto;
+}
+.ghost.back { white-space: normal; padding: 0.6rem 0.4rem; }
+.nav { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; }
+.nav_item {
+    display: flex; align-items: center; gap: 0.6rem;
+    width: 100%;
+    text-align: left;
+    color: var(--dark_350_color);
+    font-size: 1.3rem;
+    line-height: 1.4;
+    padding: 0.8rem 0.6rem;
+    border-radius: 0.6rem;
+}
+.nav_item:hover { background: var(--dark_900_color); }
+.nav_item[aria-current="page"] { background: var(--primary_900_color); color: var(--dark_basic_text_color); font-weight: 700; }
+.nav_item svg { width: 1.6rem; height: 1.6rem; flex-shrink: 0; }
+.config_content { flex: 1; min-width: 0; padding: 2.4rem 1.6rem; overflow-y: auto; }
+.h1 { font-size: 1.8rem; font-weight: 700; }
+.lead { font-size: 1.4rem; line-height: 1.5; color: var(--dark_400_color); margin-top: 0.8rem; }
+
+/* the confirmation: others/modal_controller/ModalController.module.scss, sized to what it says */
+.modal { position: absolute; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: center; }
+.modal_bg { position: absolute; inset: 0; background-color: var(--dark_550_color_22); backdrop-filter: blur(0.2rem); }
+.modal_box { position: relative; width: min(48rem, 90%); padding: 2rem; border-radius: 0.6rem; background-color: var(--dark_900_color);
+             display: flex; flex-direction: column; gap: 1.2rem; box-shadow: 0 0.4rem 2rem #0006; }
+.modal_box h3 { font-size: 1.6rem; font-weight: 400; overflow-wrap: anywhere; }
+.modal_buttons { display: flex; justify-content: flex-end; gap: 0.8rem; margin-top: 0.4rem; }
+.button.danger { background: var(--error_bc_color); }
+.button.danger:hover:enabled { filter: brightness(1.1); }
 
 /* the top bar: logo, state, start/stop, language */
 .topbar {
-    display: flex; align-items: center; gap: 1.2rem;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem 1.2rem;
     padding: 1.2rem 2rem;
     background: var(--dark_925_color);
     border-bottom: 0.1rem solid var(--dark_800_color);
 }
 .logo { height: 3.6rem; }
 .grow { flex: 1; }
-.state_badge { display: flex; align-items: center; gap: 0.6rem; }
+.topbar_right { display: flex; align-items: center; gap: 1.2rem; margin-left: auto; }
+.statusbar {
+    padding: 0.8rem 2rem;
+    background: var(--dark_925_color);
+    border-top: 0.1rem solid var(--dark_800_color);
+}
+.state_badge { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.state_badge .dot { flex-shrink: 0; }
 .state_badge .dot { width: 1rem; height: 1rem; border-radius: 50%; background: var(--dark_750_color); }
 .state_badge.on .dot { background: var(--primary_400_color); }
-.state_badge .where { color: var(--dark_500_color); font-size: 1.2rem; }
+.state_badge.warning .dot { background: var(--warning_color); }
+.state_badge.warning { color: var(--warning_color); }
+.state_badge.error .dot { background: var(--error_bc_color); }
+.state_badge.error { color: var(--error_bc_color); }
+.state_badge .where { color: var(--dark_400_color); font-size: 1.2rem; }
 
 .scroll { flex: 1; overflow-y: scroll; padding: 0.8rem 1.4rem 4rem 2rem; }
 
@@ -74,15 +150,36 @@ button { cursor: pointer; background: none; }
     display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.6rem;
 }
 .card > .label_component { flex: 1 1 20rem; min-width: 0; }
-.card.stack { flex-direction: column; align-items: stretch; }
+.card.stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
 .card.stack > .label_component { flex: none; }
 .label_component { display: flex; flex-direction: column; gap: 0.4rem; }
 .label { font-size: 1.6rem; }
-.desc { font-size: 1.2rem; color: var(--dark_500_color); white-space: pre-wrap; }
-.desc.warning { color: var(--warning_color); }
-.desc.error { color: var(--error_bc_color); }
+.desc { font-size: 1.3rem; color: var(--dark_400_color); white-space: pre-wrap; }
+.desc.warning, .desc .warning { color: var(--warning_color); }
+.desc.error, .desc .error { color: var(--error_bc_color); }
 .desc.ready { color: var(--primary_200_color); }
 .control { flex: 1.2 1 24rem; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.8rem; flex-wrap: wrap; }
+
+/* a small label in front of a control (the port, the spoken language) */
+.inline_label { display: flex; align-items: center; gap: 0.8rem; font-size: 1.3rem; color: var(--dark_400_color); }
+
+/* a small link-like button (the guide shown again) */
+.text_button { margin-top: 1.6rem; font-size: 1.3rem; color: var(--primary_200_color); text-decoration: underline; text-align: start; }
+.text_button:hover { color: var(--dark_basic_text_color); }
+
+/* the first-use guide: the page dimmed around the step's part as VRCT's modal dims the page (.modal_bg),
+   a ring on the part, the popup as the modal's box. Under the modal (the delete confirmation) */
+.tour { position: fixed; inset: 0; z-index: 9; pointer-events: none; }
+.tour_shade { position: fixed; pointer-events: auto; background-color: var(--dark_550_color_22); backdrop-filter: blur(0.2rem); }
+.tour_ring { position: fixed; border: 0.2rem solid var(--primary_400_color); border-radius: 0.6rem; }
+.tour_box { position: fixed; pointer-events: auto; width: min(38rem, calc(100% - 1.6rem)); padding: 1.4rem 1.6rem; border-radius: 0.6rem;
+            background-color: var(--dark_900_color); border: 0.1rem solid var(--dark_800_color); box-shadow: 0 0.4rem 2rem #0006;
+            display: flex; flex-direction: column; gap: 0.6rem; }
+.tour_box .modal_buttons { margin-top: 0.2rem; }
+.tour_head { display: flex; align-items: baseline; gap: 1.2rem; }
+.tour_head h3 { flex: 1; min-width: 0; font-size: 1.6rem; font-weight: 400; overflow-wrap: anywhere; }
+.tour_count { flex-shrink: 0; font-size: 1.2rem; color: var(--primary_200_color); }
+[data-tour] { scroll-margin: 0.8rem; }
 
 /* DropdownMenu */
 select {
@@ -129,8 +226,6 @@ input.entry.host { width: 18rem; }
 .button.primary:disabled { background: var(--primary_800_color); opacity: 1; color: var(--dark_500_color); }
 .button.small { padding: 0.6rem 1rem; font-size: 1.2rem; }
 
-progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color); }
-.progress_text { font-size: 1.2rem; color: var(--dark_400_color); }
 
 /* RadioButton */
 .radios { display: flex; gap: 0.4rem; flex-wrap: wrap; }
@@ -146,7 +241,7 @@ progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color);
 /* the values to enter in VRCT */
 .values { display: flex; flex-direction: column; gap: 0.8rem; }
 .value_row { display: flex; align-items: center; gap: 0.8rem; }
-.value_row .name { font-size: 1.2rem; color: var(--dark_500_color); width: 20rem; flex-shrink: 0; }
+.value_row .name { font-size: 1.3rem; color: var(--dark_400_color); width: 20rem; flex-shrink: 0; }
 .value_row code {
     flex: 1; min-width: 0;
     background: var(--dark_950_color);
@@ -160,3 +255,81 @@ progress { width: 14rem; height: 0.6rem; accent-color: var(--primary_400_color);
 
 .log { margin-top: 1.2rem; height: 16rem; overflow: auto; padding: 1rem 1.2rem; background: var(--dark_950_color); border-radius: 0.4rem;
        font-family: Consolas, "Cascadia Mono", monospace; font-size: 1.2rem; color: var(--dark_500_color); white-space: pre-wrap; user-select: text; }
+
+/* the model lists: models/Models.module.scss (model_list, row) and _download_button of VRCT's models tab */
+.model_list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 0.4rem 1.4rem;
+    margin: 1.2rem 0 0; padding: 0; list-style: none;
+}
+.model_row {
+    display: grid; grid-template-columns: subgrid; grid-column: 1 / -1;
+    align-items: center; row-gap: 0.6rem;
+    min-height: 4.6rem;
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.4rem;
+    background: var(--dark_888_color);
+    font-size: 1.3rem;
+}
+.model_name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; font-size: 1.4rem; overflow-wrap: anywhere; min-width: 0; }
+.model_size, .model_status { color: var(--dark_400_color); font-variant-numeric: tabular-nums; }
+.model_size { text-align: end; white-space: nowrap; }
+.in_use {
+    justify-self: start; color: var(--primary_200_color);
+    font-size: 1.2rem; padding: 0.1rem 0.5rem; border: 0.1rem solid currentColor; border-radius: 0.3rem;
+}
+.model_error { grid-column: 1 / -1; font-size: 1.2rem; color: var(--warning_color); }
+
+/* the rest of VRCT's Models.module.scss: the priority filter, the name that opens the languages and license,
+   the tags under the name, the details */
+.config_content { container-type: inline-size; }
+.filter { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: center; gap: 0.6rem; font-size: 1.4rem; margin-top: 1.6rem; }
+.hint { margin-top: 0.6rem; font-size: 1.3rem; color: var(--dark_400_color); }
+.model_toggle { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.4rem; text-align: start; overflow-wrap: anywhere; }
+.model_toggle::before {
+    content: ""; width: 0.7rem; height: 0.7rem; flex: none;
+    border: solid currentColor; border-width: 0 0.15rem 0.15rem 0; transform: rotate(-45deg);
+}
+.model_toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.model_toggle:hover, .model_toggle[aria-expanded="true"] { color: var(--primary_200_color); }
+.languages { font-size: 1.2rem; color: var(--dark_400_color); }
+.license_tag { justify-self: start; font-size: 1.2rem; padding: 0.1rem 0.5rem; border: 0.1rem solid currentColor; border-radius: 0.3rem; color: var(--warning_color); }
+.license_details {
+    grid-column: 1 / -1;
+    display: grid; grid-template-columns: fit-content(38%) minmax(0, 1fr); gap: 0.4rem 1.6rem;
+    border-top: 0.1rem solid var(--dark_750_color);
+    padding: 0.8rem 0 0.2rem;
+    line-height: 1.5; overflow-wrap: anywhere;
+    user-select: text;
+}
+.license_details dt { color: var(--dark_400_color); font-weight: normal; }
+.license_details dd { margin: 0; }
+.license_details a, .desc a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; cursor: pointer; }
+.license_details .source_links { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
+.license_details .source_links a { margin-inline-start: 0; }
+@container (max-width: 48rem) {
+    .filter { grid-template-columns: minmax(0, 1fr); }
+    .model_list { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .model_name { grid-column: 1 / -1; }
+}
+
+.download_container { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; min-width: 8rem; }
+.download_container > button:only-child { min-width: 8rem; }
+.download_button {
+    background-color: var(--dark_800_color);
+    padding: 0.8rem; border-radius: 0.2rem;
+    font-size: 1.2rem; white-space: nowrap;
+}
+.download_button:hover:enabled { background-color: var(--dark_750_color); }
+.download_button.primary { background-color: var(--primary_600_color); }
+.download_button.primary:hover:enabled { background-color: var(--primary_500_color); }
+
+/* CircularProgress (3rem) with the percent inside */
+.progress_ring { position: relative; display: grid; place-items: center; width: 3rem; height: 3rem; flex-shrink: 0; }
+.progress_ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.progress_ring circle { fill: none; stroke: var(--primary_300_color); stroke-width: 2.6; transition: stroke-dasharray .3s; }
+.progress_label { font-size: 1rem; line-height: 1; }
+.progress_ring.busy svg { animation: turn 1.4s linear infinite; }
+.progress_ring.busy circle { stroke: var(--dark_600_color); }
+@keyframes turn { to { transform: rotate(270deg); } }

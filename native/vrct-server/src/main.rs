@@ -15,14 +15,12 @@ const HELP: &str = "vrct-server [options]
   --host <ip>            the address to listen on: 127.0.0.1 (default, this PC only), a LAN address
                          of this PC, or 0.0.0.0 (every interface); private addresses only either way
   --lan / --no-lan       the same as --host 0.0.0.0 / --host 127.0.0.1
-  --asr-model <id|none>  speech.cpp model of VRCT's catalog (default qwen3-asr-0.6b)
-  --asr-language <name>  VRCT language used when VRCT sends none (default Japanese)
-  --mt-model <id|none>   llama.cpp model of VRCT's catalog (default hy-mt3-1.8b)
+  --asr-language <name>  VRCT language a multi-language model hears when VRCT sends none (default Japanese)
   --device <auto|cpu>    (default auto)
   --new-key              make a new API key (saved)
   --show-key             print the API key and exit
-  --list-models          print the models that can be chosen and exit
-  --download <id>        download a model and exit
+  --list-models          print the models that can be downloaded and exit
+  --download <id>        download a model and exit (VRCT chooses among the downloaded ones)
   --save                 write the options above to the settings file";
 
 fn main() -> Result<()> {
@@ -38,7 +36,7 @@ fn main() -> Result<()> {
             "--data" => data = Some(PathBuf::from(value()?)),
             "--resources" => resources = Some(PathBuf::from(value()?)),
             "--download" => download = Some(value()?),
-            "--port" | "--host" | "--asr-model" | "--asr-language" | "--mt-model" | "--device" => {
+            "--port" | "--host" | "--asr-language" | "--device" => {
                 let v = value()?;
                 changes.push((arg, v));
             }
@@ -47,12 +45,9 @@ fn main() -> Result<()> {
             "--show-key" => show_key = true,
             "--save" => save = true,
             "--list-models" => {
-                for m in vrct_backend::weights::catalog() {
-                    let kind = match m.family {
-                        vrct_backend::weights::Family::Speech => "asr",
-                        vrct_backend::weights::Family::Llama => "mt ",
-                        _ => continue,
-                    };
+                use vrct_backend::weights::Family;
+                for (m, kind) in vrct_server::served_models(Family::Speech).map(|m| (m, "asr"))
+                    .chain(vrct_server::served_models(Family::Llama).map(|m| (m, "mt "))) {
                     println!("{kind} {:<36} {:>5} MB  {}", m.id, m.size() >> 20, m.speech_languages.join(", "));
                 }
                 return Ok(());
@@ -73,16 +68,13 @@ fn main() -> Result<()> {
     };
     let controller = Controller::new(config_path.clone(), paths)?;
     let mut config = controller.config();
-    let none = |v: String| (v != "none").then_some(v);
     for (option, v) in changes {
         match option.as_str() {
             "--port" => config.port = v.parse().context("--port")?,
             "--host" => config.host = v,
             "--lan" => config.host = "0.0.0.0".into(),
             "--no-lan" => config.host = "127.0.0.1".into(),
-            "--asr-model" => config.asr_model = none(v),
             "--asr-language" => config.asr_language = v,
-            "--mt-model" => config.mt_model = none(v),
             "--device" => config.device = v,
             _ => unreachable!(),
         }

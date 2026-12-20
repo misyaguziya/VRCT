@@ -41,6 +41,12 @@ fn save_config(c: Ctl, config: Config) -> Result<(), String> {
     c.set_config(config).map_err(|e| format!("{e:#}"))
 }
 
+/// The first-use guide closed (false: skipped or finished) or shown again from the settings page (true)
+#[tauri::command]
+fn set_steps_shown(c: Ctl, shown: bool) {
+    c.set_steps_shown(shown);
+}
+
 #[tauri::command]
 fn new_key(c: Ctl) -> Result<(), String> {
     c.new_key().map_err(|e| format!("{e:#}"))
@@ -54,6 +60,33 @@ fn download(c: Ctl, id: String) -> Result<(), String> {
 #[tauri::command]
 fn cancel_download(c: Ctl, id: String) {
     c.cancel_download(&id);
+}
+
+/// Off the window's thread: it waits for the request the model may be answering
+#[tauri::command]
+async fn delete_model(c: Ctl<'_>, id: String) -> Result<(), String> {
+    let c = c.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.delete(&id)).await.map_err(text)?.map_err(|e| format!("{e:#}"))
+}
+
+/// A GPU part of CTranslate2, "nvidia" or "amd" (cancelled with cancel_download and its id)
+#[tauri::command]
+fn download_gpu_part(c: Ctl, id: String) -> Result<(), String> {
+    c.download_gpu_part(&id).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn delete_gpu_part(c: Ctl, id: String) -> Result<(), String> {
+    c.delete_gpu_part(&id).map_err(|e| format!("{e:#}"))
+}
+
+/// A license page of a model in the browser (VRCT's models tab links)
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !vrct_server::license_link(&url) {
+        return Err(format!("not a license link: {url}"));
+    }
+    std::process::Command::new("explorer").arg(&url).spawn().map(drop).map_err(text)
 }
 
 /// The tray menu in the screen's language
@@ -119,7 +152,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, tray_labels])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, download_gpu_part, delete_gpu_part, open_link, set_steps_shown, tray_labels])
         .run(tauri::generate_context!())
         .expect("VRCT Server");
 }

@@ -14,7 +14,7 @@
             {
                 "title": "VRCT Server",
                 "width": 760,
-                "height": 820,
+                "height": 900,
                 "minWidth": 640,
                 "minHeight": 560,
                 "center": true
@@ -37,7 +37,12 @@
             "../../native/third_party/speech-cpp/": "speech/",
             "../../native/third_party/llama-cpp/": "llama/",
             "../../native/data/llama_licenses/": "llama/licenses/",
-            "../../native/data/translation_settings/": "translation_settings/"
+            "../../native/data/translation_settings/": "translation_settings/",
+            "../../native/third_party/ctranslate2/ctranslate2.dll": "ctranslate2.dll",
+            "../../native/third_party/ctranslate2/libiomp5md.dll": "libiomp5md.dll",
+            "../../native/third_party/ctranslate2/licenses/": "licenses/ctranslate2/",
+            "../../native/third_party/numpy/libopenblas64__v0.3.23-293-gc2f4bdbb-gcc_10_3_0-2bde3a66a51006b2b53eb373ff767a3f.dll": "libopenblas64__v0.3.23-293-gc2f4bdbb-gcc_10_3_0-2bde3a66a51006b2b53eb373ff767a3f.dll",
+            "../../native/third_party/numpy/licenses/": "licenses/numpy-openblas/"
         },
         "windows": {
             "bundleVCRuntime": true,

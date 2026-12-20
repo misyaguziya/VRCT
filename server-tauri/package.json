@@ -7,7 +7,7 @@
     "vite": "vite",
     "dev": "tauri dev",
     "build": "tauri build",
-    "test": "cargo test --manifest-path ../native/Cargo.toml -p vrct-server"
+    "test": "node --test src/models.test.js src/tour.test.js && cargo test --manifest-path ../native/Cargo.toml -p vrct-server"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

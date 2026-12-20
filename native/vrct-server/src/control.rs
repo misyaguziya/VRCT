@@ -2,9 +2,10 @@
 //! the downloads, and the state to show.
 use crate::download::{DownloadState, Downloads};
 use crate::engine::{local_starter, Engine};
-use crate::http::{serve, AppState};
-use crate::{Config, Log, Paths};
-use anyhow::{Context, Result};
+use crate::http::{serve, whisper_languages, AppState, Downloaded};
+use crate::gpu::{Part, AMD, NVIDIA};
+use crate::{served, served_models, Config, Log, Paths};
+use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -13,45 +14,107 @@ use std::time::Duration;
 use vrct_backend::asr::Languages;
 use vrct_backend::net::Http;
 use vrct_backend::translate::Translator;
-use vrct_backend::weights::{self, Family};
+use vrct_backend::weights::{CatalogModel, Family, LicenseDetails};
+
+/// How long a deletion waits for the request the model is answering
+const RELEASE_WAIT: Duration = Duration::from_secs(60);
 
 struct Running {
     shutdown: tokio::sync::oneshot::Sender<()>,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
     listen: SocketAddr,
-    asr: Option<Arc<Engine>>,
-    mt: Option<Arc<Engine>>,
+    asr: Arc<Engine>,
+    mt: Arc<Engine>,
 }
 
 pub struct Controller {
     config_path: PathBuf,
     pub paths: Paths,
-    config: Mutex<Config>,
+    config: Arc<Mutex<Config>>,
     pub log: Arc<Log>,
     downloads: Arc<Downloads>,
     runtime: tokio::runtime::Runtime,
-    running: Mutex<Option<Running>>,
+    /// shared with the GPU part's download, which reloads the models when it is there
+    running: Arc<Mutex<Option<Running>>>,
     /// why the last start failed
     error: Mutex<Option<String>>,
+    /// translation_settings/languages/languages.yml (the translation models' languages), Null when unreadable
+    translation_languages: serde_yaml::Value,
+    /// transcription_languages.json (the Whisper models' languages)
+    transcription_languages: Languages,
 }
 
 #[derive(Serialize)]
 pub struct Feature {
+    /// the model loaded (the last one a request named)
     pub model: Option<String>,
-    /// "off", "stopped", "starting", "missing" (not downloaded), "ready" or "failed"
+    /// "stopped" (the server), "idle" (nothing loaded yet), "starting", "missing" (deleted while it
+    /// started), "ready" or "failed"
     pub state: &'static str,
     pub detail: Option<String>,
+    /// where the ready model runs: "cuda" / "cpu" for a CTranslate2 model, "" for a server
+    pub device: Option<&'static str>,
 }
 
+/// Where the CTranslate2 models go and the GPU parts
+#[derive(Serialize)]
+pub struct Gpu {
+    /// "cuda" or "cpu": where a CTranslate2 model is loaded now
+    pub ct2_device: &'static str,
+    /// "nvidia" or "amd": the GPU "cuda" is in this run
+    pub vendor: &'static str,
+    pub parts: Vec<GpuPart>,
+}
+
+#[derive(Serialize)]
+pub struct GpuPart {
+    pub id: &'static str,
+    /// the download (bytes) and the bytes on disk once it is there
+    pub size: u64,
+    pub disk_size: u64,
+    pub download: DownloadState,
+    /// (the screen's text key, URL)
+    pub licenses: &'static [(&'static str, &'static str)],
+    /// `gpu::reason`
+    pub reason: &'static str,
+}
+
+/// A model of the catalog with what VRCT's models tab shows of it
 #[derive(Serialize)]
 pub struct ModelInfo {
     pub id: String,
     /// "asr" or "mt"
     pub kind: &'static str,
     pub size: u64,
+    /// the VRCT language names it takes (a translation model's input languages)
     pub languages: Vec<String>,
+    /// a translation model's output languages when they are not its input ones
+    pub target_languages: Option<Vec<String>>,
+    /// VRCT's "Try higher accuracy" pick
+    pub high_accuracy: bool,
+    /// a CTranslate2 model (Whisper, m2m100, NLLB): run in the app, on the CPU only
+    pub ct2: bool,
     pub license: String,
+    /// "allowed", "conditional" or "non_commercial"
+    pub commercial_use: String,
+    pub author: String,
+    pub license_url: String,
+    pub notice_url: Option<String>,
+    pub license_details: Option<&'static LicenseDetails>,
     pub download: DownloadState,
+}
+
+/// (input, output if different) language names of a translation model in languages.yml (its
+/// LlamaCpp or CTranslate2 table), as VRCT's models tab reads them (modelLanguages.js getModelLanguages)
+pub fn translation_languages(table: &serde_yaml::Value, m: &CatalogModel) -> (Vec<String>, Option<Vec<String>>) {
+    let (section, key) = vrct_backend::weights::offline_language_table(&m.id);
+    let entry = &table[section][key];
+    let names = |side: &str| -> Vec<String> {
+        entry[side].as_mapping().into_iter().flatten().filter_map(|(k, _)| k.as_str().map(String::from)).collect()
+    };
+    let (source, target) = (names("source"), names("target"));
+    let same = source.len() == target.len() && source.iter().all(|n| target.contains(n));
+    (source, (!same).then_some(target))
 }
 
 #[derive(Serialize)]
@@ -65,6 +128,7 @@ pub struct Status {
     pub asr: Feature,
     pub mt: Feature,
     pub models: Vec<ModelInfo>,
+    pub gpu: Gpu,
     pub log: Vec<String>,
 }
 
@@ -89,15 +153,22 @@ fn addresses() -> Vec<String> {
 impl Controller {
     pub fn new(config_path: PathBuf, paths: Paths) -> Result<Arc<Self>> {
         let config = Config::load_or_create(&config_path)?;
+        crate::gpu::clean(&paths.data);
         let log = Arc::new(Log::to_file(&paths.log()));
+        // before anything calls CTranslate2
+        crate::gpu::preload_amd(&config.device, &paths.data, &|line| log.line(line));
+        let languages = paths.resources.join("translation_settings").join("languages").join("languages.yml");
+        let translation_languages = std::fs::read(languages).ok().and_then(|b| serde_yaml::from_slice(&b).ok()).unwrap_or_default();
         Ok(Arc::new(Self {
+            translation_languages,
+            transcription_languages: transcription_languages()?,
             config_path,
             paths,
-            config: Mutex::new(config),
+            config: Arc::new(Mutex::new(config)),
             log,
             downloads: Arc::default(),
             runtime: tokio::runtime::Runtime::new()?,
-            running: Mutex::new(None),
+            running: Arc::default(),
             error: Mutex::new(None),
         }))
     }
@@ -106,15 +177,15 @@ impl Controller {
         self.config.lock().unwrap().clone()
     }
 
-    /// Checks and saves `config`; a running server is restarted with it. A multi-language model
-    /// whose languages do not have the chosen one gets its first.
+    /// Checks and saves `config`; a running server is restarted with it
     pub fn set_config(&self, mut config: Config) -> Result<()> {
-        if let Some(m) = config.asr_model.as_deref().and_then(weights::speech_model) {
-            if !m.speech_languages.contains(&config.asr_language) {
-                config.asr_language = m.speech_languages[0].clone();
-            }
-        }
         config.check()?;
+        // the server's own memory, not the screen's (its copy may be a second old)
+        {
+            let current = self.config.lock().unwrap();
+            (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
+            config.steps_hidden = current.steps_hidden;
+        }
         config.save(&self.config_path)?;
         *self.config.lock().unwrap() = config;
         if self.running.lock().unwrap().is_some() {
@@ -127,6 +198,11 @@ impl Controller {
     /// The command line's options for this run, not saved (checked by the caller)
     pub fn set_config_for_run(&self, config: Config) {
         *self.config.lock().unwrap() = config;
+    }
+
+    /// Hides the first-use guide (skipped or finished) or shows it again (the settings page)
+    pub fn set_steps_shown(&self, shown: bool) {
+        set_steps_hidden(&self.config, &self.config_path, &self.log, !shown);
     }
 
     pub fn new_key(&self) -> Result<()> {
@@ -157,20 +233,32 @@ impl Controller {
         let listen = listener.local_addr()?;
         let translator = Translator::new(Http::local()?, &self.paths.resources.join("translation_settings"))
             .with_context(|| format!("translation_settings in {}", self.paths.resources.display()))?;
-        let languages = Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?);
+        let languages = transcription_languages()?;
         let starter = local_starter(self.paths.clone(), config.device.clone(), self.log.clone());
-        let asr = config.asr()?.map(|m| Engine::new(m, starter.clone(), self.log.clone()));
-        let mt = config.mt()?.map(|m| Engine::new(m, starter.clone(), self.log.clone()));
+        let asr = Engine::new(starter.clone(), self.log.clone());
+        let mt = Engine::new(starter, self.log.clone());
+        let (downloads, data) = (self.downloads.clone(), self.paths.data.clone());
+        let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &data) == DownloadState::Downloaded);
+        for (engine, family, last) in [(&asr, Family::Speech, &config.last_asr_model), (&mt, Family::Llama, &config.last_mt_model)] {
+            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
+            engine.on_ready(Arc::new(move |m| remember(&settings, &path, &log, family, &m.id)));
+            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
+            engine.on_answered(Arc::new(move || {
+                if set_steps_hidden(&settings, &path, &log, true) {
+                    log.line("VRCT got its first answer: the first-use guide is hidden");
+                }
+            }));
+            preload(engine, family, last.as_deref(), &downloaded);
+        }
         let state = Arc::new(AppState::new(config.api_key.clone(), asr.clone(), config.asr_language.clone(), mt.clone(),
-                                           translator, languages, self.log.clone()));
+                                           downloaded, translator, languages, self.log.clone()));
         let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
         let task = {
             let _runtime = self.runtime.enter();
             let listener = tokio::net::TcpListener::from_std(listener)?;
             self.runtime.spawn(serve(listener, state, async { let _ = stopped.await; }))
         };
-        self.log.line(&format!("started on {listen} (asr {}, mt {}, device {})", config.asr_model.as_deref().unwrap_or("off"),
-                               config.mt_model.as_deref().unwrap_or("off"), config.device));
+        self.log.line(&format!("started on {listen} (device {})", config.device));
         *running = Some(Running { shutdown, task, listen, asr, mt });
         Ok(())
     }
@@ -192,21 +280,66 @@ impl Controller {
         self.log.line(if finished { "stopped" } else { "stopped (requests under way were cut)" });
     }
 
-    /// Downloads the catalog's model `id`; a running server starts its child once it is there
-    pub fn download(self: &Arc<Self>, id: &str) -> Result<()> {
-        let m = weights::model(id).filter(|m| matches!(m.family, Family::Speech | Family::Llama))
-            .with_context(|| format!("{id} is not a model VRCT Server can use"))?;
-        let me = self.clone();
-        self.downloads.start(m, self.paths.data.clone(), self.config().hf_endpoint, self.log.clone(), move |ok| {
-            if !ok {
+    /// Downloads the catalog's model `id` (VRCT lists it once it is there)
+    pub fn download(&self, id: &str) -> Result<()> {
+        let m = model(id)?;
+        self.downloads.start(m, self.paths.data.clone(), self.config().hf_endpoint, self.log.clone());
+        Ok(())
+    }
+
+    /// Deletes a downloaded model. One loaded is unloaded first, once the request it is answering
+    /// (if any) has its answer; requests that name it meanwhile get model_not_downloaded. A download
+    /// under way is cancelled instead (`cancel_download`).
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let m = model(id)?;
+        self.downloads.begin_delete(id)?;
+        let engines: Vec<Arc<Engine>> = self.running.lock().unwrap().iter().flat_map(|r| [r.asr.clone(), r.mt.clone()]).collect();
+        let released = self.runtime.block_on(async {
+            tokio::time::timeout(RELEASE_WAIT, async {
+                for engine in &engines {
+                    engine.release(id).await;
+                }
+            }).await.is_ok()
+        });
+        if !released {
+            self.downloads.finish_delete(m, &self.paths.data, false)?;
+            bail!("{id} is still answering a request; try again");
+        }
+        self.downloads.finish_delete(m, &self.paths.data, true).with_context(|| format!("delete {}", m.dir(&self.paths.data).display()))?;
+        self.log.line(&format!("{id} deleted"));
+        Ok(())
+    }
+
+    /// Downloads a GPU part; once it is there, the CTranslate2 models running on the CPU are
+    /// loaded again on the GPU when it can be used without a restart (`gpu::ct2_device`)
+    pub fn download_gpu_part(&self, id: &str) -> Result<()> {
+        let part = gpu_part(id)?;
+        let (running, settings, data) = (self.running.clone(), self.config.clone(), self.paths.data.clone());
+        self.downloads.start_part(part, self.paths.data.clone(), self.log.clone(), move || {
+            if crate::gpu::ct2_device(&settings.lock().unwrap().device, &data) != "cuda" {
                 return;
             }
-            if let Some(running) = me.running.lock().unwrap().as_ref() {
-                for engine in running.asr.iter().chain(&running.mt).filter(|e| e.model.id == m.id) {
-                    engine.downloaded();
-                }
+            for engine in running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
+                engine.reload_ct2("cpu");
             }
         });
+        Ok(())
+    }
+
+    /// Deletes a GPU part; the CTranslate2 models on its GPU are loaded again on the CPU. The DLLs
+    /// loaded in this run are removed at the next start (see `gpu::remove`).
+    pub fn delete_gpu_part(&self, id: &str) -> Result<()> {
+        let part = gpu_part(id)?;
+        self.downloads.begin_delete(part.id)?;
+        let result = crate::gpu::remove(part, &self.paths.data);
+        self.downloads.end_delete(part.id);
+        result.with_context(|| format!("delete {}", part.dir(&self.paths.data).display()))?;
+        if crate::gpu::ct2_device(&self.config.lock().unwrap().device, &self.paths.data) != "cuda" {
+            for engine in self.running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
+                engine.reload_ct2("cuda");
+            }
+        }
+        self.log.line(&format!("the {id} GPU part deleted"));
         Ok(())
     }
 
@@ -215,39 +348,109 @@ impl Controller {
     }
 
     pub fn download_state(&self, id: &str) -> Option<DownloadState> {
-        weights::model(id).map(|m| self.downloads.state(m, &self.paths.data))
+        model(id).ok().map(|m| self.downloads.state(m, &self.paths.data))
     }
 
     pub fn status(&self) -> Status {
         let config = self.config();
         let running = self.running.lock().unwrap();
-        let feature = |model: &Option<String>, engine: Option<&Arc<Engine>>| {
-            let (state, detail) = match (model, engine) {
-                (None, _) => ("off", None),
-                (Some(_), None) => ("stopped", None),
-                (Some(_), Some(e)) => e.state(),
-            };
-            Feature { model: model.clone(), state, detail }
+        let feature = |engine: Option<&Arc<Engine>>| match engine {
+            None => Feature { model: None, state: "stopped", detail: None, device: None },
+            Some(e) => {
+                let (model, state, detail) = e.state();
+                Feature { model: model.map(String::from), state, detail, device: e.device() }
+            }
         };
-        let models = weights::catalog().iter().filter_map(|m| {
-            let kind = match m.family {
-                Family::Speech => "asr",
-                Family::Llama => "mt",
-                _ => return None,
+        let models = [(Family::Speech, "asr"), (Family::Llama, "mt")].into_iter().flat_map(|(family, kind)| {
+            served_models(family).map(move |m| (m, kind))
+        }).map(|(m, kind)| {
+            let (languages, target_languages) = match m.family {
+                Family::Speech => (m.speech_languages.clone(), None),
+                Family::Whisper => (whisper_languages(&self.transcription_languages), None),
+                _ => translation_languages(&self.translation_languages, m),
             };
-            Some(ModelInfo { id: m.id.clone(), kind, size: m.size(), languages: m.speech_languages.clone(), license: m.license.clone(),
-                             download: self.downloads.state(m, &self.paths.data) })
+            ModelInfo {
+                id: m.id.clone(), kind, size: m.size(), languages, target_languages, high_accuracy: m.high_accuracy, ct2: crate::in_process(m),
+                license: m.license.clone(), commercial_use: m.commercial_use.clone(), author: m.author.clone(),
+                license_url: m.license_url.clone(), notice_url: m.notice_url.clone(), license_details: m.license_details.as_ref(),
+                download: self.downloads.state(m, &self.paths.data),
+            }
         }).collect();
         Status {
             running: running.is_some(),
             listen: running.as_ref().map(|r| r.listen.to_string()),
             error: self.error.lock().unwrap().clone(),
             addresses: addresses(),
-            asr: feature(&config.asr_model, running.as_ref().and_then(|r| r.asr.as_ref())),
-            mt: feature(&config.mt_model, running.as_ref().and_then(|r| r.mt.as_ref())),
+            asr: feature(running.as_ref().map(|r| &r.asr)),
+            mt: feature(running.as_ref().map(|r| &r.mt)),
+            gpu: self.gpu(&config.device),
             config,
             models,
             log: self.log.recent(),
         }
+    }
+}
+
+impl Controller {
+    fn gpu(&self, device: &str) -> Gpu {
+        let data = &self.paths.data;
+        let nvidia_part = NVIDIA.present(data);
+        let parts = [&NVIDIA, &AMD].into_iter().map(|part| GpuPart {
+            id: part.id, size: part.size(), disk_size: part.disk_size, download: self.downloads.part_state(part, data),
+            licenses: part.licenses,
+            reason: crate::gpu::reason(part, device, part.present(data), crate::gpu::amd(), nvidia_part, crate::gpu::nvidia_gpus()),
+        }).collect();
+        Gpu { ct2_device: crate::gpu::ct2_device(device, data), vendor: crate::gpu::ct2_vendor(), parts }
+    }
+}
+
+fn gpu_part(id: &str) -> Result<&'static Part> {
+    [&NVIDIA, &AMD].into_iter().find(|p| p.id == id).with_context(|| format!("{id} is not a GPU part"))
+}
+
+fn transcription_languages() -> Result<Languages> {
+    Ok(Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?))
+}
+
+/// A model of the catalog VRCT Server serves
+fn model(id: &str) -> Result<&'static vrct_backend::weights::CatalogModel> {
+    served(Family::Speech, id).or_else(|| served(Family::Llama, id)).with_context(|| format!("{id} is not a model VRCT Server can use"))
+}
+
+/// Loads the model used last when the server starts: only one still downloaded (one deleted is left
+/// alone); a failure shows on the screen as the feature's state, the server runs on. True when started.
+pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloaded: &Downloaded) -> bool {
+    match last.and_then(|id| served(family, id)).filter(|m| downloaded(m)) {
+        Some(m) => {
+            engine.preload(m);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Saves whether the first-use guide is hidden; true when it changed
+fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
+    let mut config = settings.lock().unwrap();
+    if config.steps_hidden == hidden {
+        return false;
+    }
+    config.steps_hidden = hidden;
+    if let Err(e) = config.save(path) {
+        log.line(&format!("could not save the settings: {e:#}"));
+    }
+    true
+}
+
+/// Saves `id` as the model last used for `family` (when it changed)
+fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family: Family, id: &str) {
+    let mut config = settings.lock().unwrap();
+    let last = if family == Family::Speech { &mut config.last_asr_model } else { &mut config.last_mt_model };
+    if last.as_deref() == Some(id) {
+        return;
+    }
+    *last = Some(id.to_string());
+    if let Err(e) = config.save(path) {
+        log.line(&format!("could not save the settings: {e:#}"));
     }
 }

@@ -5656,9 +5656,15 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
  "tokio",
  "vrct-audio",
  "vrct-backend",
+ "vrct-ct2",
+ "vrct-whisper",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
