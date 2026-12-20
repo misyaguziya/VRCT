@@ -1,0 +1,98 @@
+name: Release VRCT-Server
+
+# VRCT-Server's releases share this repository with VRCT's. VRCT's release.yml runs for `v*` tags,
+# this one for `server-v*` tags (a tag filter matches from the first character: `v*` is not
+# `server-v0.1.0`, `server-v*` is not `v4.0.0`). How to release: server-tauri/RELEASE.md.
+on:
+  push:
+    tags:
+      - 'server-v*'
+
+jobs:
+  release:
+    name: Build VRCT-Server
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+
+      # server-tauri/src-tauri/Cargo.toml holds the version (tauri.conf.json has none); package.json is the same
+      - name: Verify the version matches the tag
+        id: version
+        run: |
+          $expected = "${{ github.ref_name }}" -replace '^server-v', ''
+          $versions = @{
+            'server-tauri/src-tauri/Cargo.toml' = if ((Get-Content server-tauri/src-tauri/Cargo.toml -Raw) -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { '(not found)' }
+            'server-tauri/package.json'         = (Get-Content server-tauri/package.json -Raw | ConvertFrom-Json).version
+          }
+          $failed = $false
+          foreach ($file in $versions.Keys) {
+            if ($versions[$file] -ne $expected) {
+              Write-Host "::error::$file version ($($versions[$file])) does not match tag version ($expected)"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+          echo "version=$expected" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          # a beta (0.1.0-beta.1): a prerelease
+          $pre = if ($expected -match '-') { 'true' } else { 'false' }
+          echo "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.15.0'
+          cache: npm
+          cache-dependency-path: server-tauri/package-lock.json
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            server-tauri/src-tauri -> target
+            native -> target
+
+      # speech.cpp, llama.cpp, CTranslate2 (CPU) and OpenBLAS: the installer's DLLs (tauri.conf.json's
+      # resources), SHA-256 checked against native/third_party.toml
+      - name: Fetch the DLLs
+        working-directory: native
+        run: cargo xtask fetch-native
+
+      - name: Install dependencies
+        working-directory: server-tauri
+        run: npm ci
+
+      - name: Test
+        working-directory: server-tauri
+        run: npm test
+
+      - name: Build installer
+        working-directory: server-tauri
+        run: npm run build
+
+      # The update (update.rs) reads the releases list and checks the installer with the SHA-256 GitHub gives
+      # the asset, as VRCT-TTS's. Never "Latest": VRCT's update reads /releases/latest. The title is not a bare
+      # version: VRCT's beta channel and version list take the releases whose title parses as a version.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $installer = "server-tauri/src-tauri/target/release/bundle/nsis/VRCT-Server_${version}_x64-setup.exe"
+          if (-not (Test-Path $installer)) { Write-Host "::error::$installer was not built"; exit 1 }
+          $ghArgs = @("release", "create", "${{ github.ref_name }}", "--verify-tag", "--title", "VRCT-Server $version",
+                      "--notes", "VRCT-Server $version", "--latest=false")
+          if ("${{ steps.version.outputs.prerelease }}" -eq "true") { $ghArgs += "--prerelease" }
+          $ghArgs += $installer
+          gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

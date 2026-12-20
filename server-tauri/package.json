@@ -1,13 +1,13 @@
 {
   "name": "vrct-server-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "type": "module",
   "scripts": {
     "vite": "vite",
     "dev": "tauri dev",
     "build": "tauri build",
-    "test": "node --test src/models.test.js src/tour.test.js && cargo test --manifest-path ../native/Cargo.toml -p vrct-server"
+    "test": "node --test src/models.test.js src/tour.test.js src/update.test.js && cargo test --manifest-path src-tauri/Cargo.toml --bin VRCT-Server && cargo test --manifest-path ../native/Cargo.toml -p vrct-server"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

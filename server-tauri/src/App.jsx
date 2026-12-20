@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
 import { PRIORITIES, ct2Label, filterModels } from "./models.js";
 import { TOUR, placePopup, tourMove } from "./tour.js";
+import { updateBanner } from "./update.js";
 import { ArrowLeftIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
@@ -483,6 +486,60 @@ function Processing({ status, save, run, askDeletePart, t, language }) {
     );
 }
 
+// the update is checked once a start; "later" holds until the next start
+let updateCheck;
+let updateLater = false;
+
+/// VRCT-TTS's UpdateBanner: a newer version, and on "update now" the download, the SHA-256 check, the
+/// installer and the restart (update.rs)
+function UpdateBanner({ t }) {
+    const [info, setInfo] = useState(null);
+    const [hidden, setHidden] = useState(updateLater);
+    const [installing, setInstalling] = useState(false);
+    const [progress, setProgress] = useState(null);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        // a failed check (offline, GitHub's limit) is not shown
+        (updateCheck ??= invoke("check_update").catch((e) => (console.warn("update check:", e), null))).then(setInfo);
+        const off = listen("update_progress", (e) => setProgress(e.payload));
+        return () => { off.then((f) => f()); };
+    }, []);
+    const banner = updateBanner({ info, hidden, installing, progress, error });
+    if (!banner) return null;
+    const install = async () => {
+        setError(null);
+        setProgress(null);
+        setInstalling(true);
+        try {
+            await invoke("install_update");
+        } catch (e) {
+            setError(e);
+            setInstalling(false);
+        }
+    };
+    return (
+        <div className="banner update" role="status">
+            <div className="update_head">
+                <span className="update_text">{t(...banner.text)}</span>
+                {banner.actions && (
+                    <span className="update_actions">
+                        <button className="text_button" onClick={() => invoke("open_link", { url: info.url })}>{t("update_notes")}</button>
+                        <button className="button small" onClick={() => { updateLater = true; setHidden(true); }}>{t("update_later")}</button>
+                        <button className="button small primary" onClick={install}>{t("update_now")}</button>
+                    </span>
+                )}
+            </div>
+            {banner.progress && (
+                <div className="update_progress">
+                    <progress max={banner.progress.total} value={banner.progress.done} aria-label={t("update_installing")} />
+                    <span>{mb(banner.progress.done)} / {mb(banner.progress.total)}</span>
+                </div>
+            )}
+            {banner.error && <p className="model_error" role="alert">{t("update_failed", { r: banner.error })}</p>}
+        </div>
+    );
+}
+
 function Urls({ host, config, t }) {
     const base = `http://${urlHost(host)}:${config.port}`;
     return (
@@ -509,12 +566,14 @@ export default function App() {
     const [priority, setPriority] = useState("all");
     const [expandedId, setExpandedId] = useState(null);
     const [tourIndex, setTourIndex] = useState(0);
+    const [version, setVersion] = useState("");
     const t = translator(language);
 
     const refresh = () => invoke("status").then(setStatus).catch((e) => setError(String(e)));
     useEffect(() => {
         refresh();
         const timer = setInterval(refresh, 1000);
+        getVersion().then(setVersion).catch(() => {});
         return () => clearInterval(timer);
     }, []);
     useEffect(() => {
@@ -558,7 +617,7 @@ export default function App() {
         <div className="app">
             <div className={`page main_page ${settingsOpen ? "is_hidden" : ""}`} inert={settingsOpen ? "" : undefined} ref={mainRef}>
                 <header className="topbar">
-                    <img className="logo" src={logo} alt="VRCT Server" />
+                    <img className="logo" src={logo} alt="VRCT-Server" />
                     {/* the buttons keep together and go to a second line when the window is narrow (VRCT-TTS's header) */}
                     <div className="topbar_right">
                     <button className={`button ${status.running ? "" : "primary"}`} data-tour="start" onClick={() => run(status.running ? "stop" : "start")}>
@@ -575,6 +634,7 @@ export default function App() {
                 </header>
 
                 <main className="scroll">
+                    <UpdateBanner t={t} />
                     {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
 
                     <Section title={t("section_server")}>
@@ -607,6 +667,8 @@ export default function App() {
                         <span>{t(stateWord, stateValues)}</span>
                         {status.listen && <span className="where">{status.listen}</span>}
                     </span>
+                    {/* the version running, for the owner to check */}
+                    <span className="version">VRCT-Server {version}</span>
                 </footer>
             </div>
 

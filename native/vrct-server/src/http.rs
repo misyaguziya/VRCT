@@ -152,10 +152,10 @@ async fn mt_models(State(s): State<Shared>) -> Json<Value> {
 /// it will not come back by itself (a 5xx would make VRCT skip the utterance and send again)
 fn not_downloaded(id: &str) -> Response {
     error(StatusCode::BAD_REQUEST, "model_not_downloaded", &format!(
-        "The model {id} is not downloaded on VRCT Server. Download it on VRCT Server's model page, or choose another model in VRCT."))
+        "The model {id} is not downloaded on VRCT-Server. Download it on VRCT-Server's model page, or choose another model in VRCT."))
 }
 
-/// The model a request names: 404 when VRCT Server has no such model, 400 when it is not downloaded
+/// The model a request names: 404 when VRCT-Server has no such model, 400 when it is not downloaded
 // the response is what the handler returns at once
 #[allow(clippy::result_large_err)]
 fn requested(s: &AppState, family: Family, name: Option<&str>) -> Result<&'static CatalogModel, Response> {
@@ -164,7 +164,7 @@ fn requested(s: &AppState, family: Family, name: Option<&str>) -> Result<&'stati
         return Err(error(StatusCode::BAD_REQUEST, "model_required", "model is required (one of GET /models)"));
     }
     let Some(model) = crate::served(family, name) else {
-        return Err(error(StatusCode::NOT_FOUND, "model_not_found", &format!("VRCT Server has no model {name}. Choose one of GET /models.")));
+        return Err(error(StatusCode::NOT_FOUND, "model_not_found", &format!("VRCT-Server has no model {name}. Choose one of GET /models.")));
     };
     if !(s.downloaded)(model) {
         return Err(not_downloaded(name));

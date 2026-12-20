@@ -5669,9 +5669,14 @@ dependencies = [
 
 [[package]]
 name = "vrct-server-app"
-version = "0.0.0"
+version = "0.1.0-beta.1"
 dependencies = [
+ "anyhow",
+ "reqwest 0.12.28",
+ "semver",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "vrct-server",

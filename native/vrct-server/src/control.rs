@@ -412,9 +412,9 @@ fn transcription_languages() -> Result<Languages> {
     Ok(Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json"))?))
 }
 
-/// A model of the catalog VRCT Server serves
+/// A model of the catalog VRCT-Server serves
 fn model(id: &str) -> Result<&'static vrct_backend::weights::CatalogModel> {
-    served(Family::Speech, id).or_else(|| served(Family::Llama, id)).with_context(|| format!("{id} is not a model VRCT Server can use"))
+    served(Family::Speech, id).or_else(|| served(Family::Llama, id)).with_context(|| format!("{id} is not a model VRCT-Server can use"))
 }
 
 /// Loads the model used last when the server starts: only one still downloaded (one deleted is left
