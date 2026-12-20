@@ -355,6 +355,10 @@ fn the_controller_starts_without_downloading_and_tells_the_state() {
     let mut config = controller.config();
     config.port = 0;
     controller.set_config(config).unwrap();
+    // the model used last was deleted meanwhile: nothing is loaded, and no error
+    let mut config = controller.config();
+    config.last_asr_model = Some("kanaria-v1.0".into());
+    controller.set_config_for_run(config);
     controller.start().unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let status = controller.status();
@@ -508,3 +512,73 @@ fn deleting_a_model_in_use_waits_for_its_request_then_unloads_it() {
     // a model not loaded: nothing to release
     assert!(!tokio::runtime::Runtime::new().unwrap().block_on(server.asr.release("haas-ja-v1.0")));
 }
+
+#[test]
+fn the_model_used_last_is_loaded_at_start_unless_it_was_deleted() {
+    use vrct_server::control::preload;
+    use vrct_backend::weights::Family;
+    let (child, _) = fake_child(SPEECH_ANSWER);
+    let started = Arc::new(Mutex::new(vec![]));
+    let engine = Engine::new(per_model(vec![("kanaria-v1.0", child)], started.clone()), Arc::new(Log::stderr_only()));
+    let remembered = Arc::new(Mutex::new(vec![]));
+    let seen = remembered.clone();
+    engine.on_ready(Arc::new(move |m| seen.lock().unwrap().push(m.id.clone())));
+    let nothing: vrct_server::http::Downloaded = Arc::new(|_| false);
+    let all: vrct_server::http::Downloaded = Arc::new(|_| true);
+    // deleted, unknown, or none: left alone
+    assert!(!preload(&engine, Family::Speech, Some("kanaria-v1.0"), &nothing));
+    assert!(!preload(&engine, Family::Speech, Some("no-such-model"), &all));
+    assert!(!preload(&engine, Family::Speech, Some("hy-mt3-1.8b"), &all), "a translation model is not a transcription one");
+    assert!(!preload(&engine, Family::Speech, None, &all));
+    assert_eq!(engine.state(), (None, "idle", None));
+    // still downloaded: loaded at once, before any request
+    assert!(preload(&engine, Family::Speech, Some("kanaria-v1.0"), &all));
+    assert_eq!(engine.state().1, "starting");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while engine.state().1 != "ready" && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(engine.state(), (Some("kanaria-v1.0"), "ready", None));
+    assert_eq!(*started.lock().unwrap(), ["kanaria-v1.0"]);
+    assert_eq!(*remembered.lock().unwrap(), ["kanaria-v1.0"]);
+}
+
+#[test]
+fn the_model_a_request_loads_is_remembered() {
+    let (qwen, _) = fake_child(SPEECH_ANSWER);
+    let (haas, _) = fake_child(SPEECH_ANSWER);
+    let have: Have = Arc::new(Mutex::new(vec!["qwen3-asr-0.6b".into(), "haas-ja-v1.0".into()]));
+    let server = start_server_with(per_model(vec![("qwen3-asr-0.6b", qwen), ("haas-ja-v1.0", haas)], Default::default()), not_started(),
+                                   have, Duration::from_secs(5));
+    let remembered = Arc::new(Mutex::new(vec![]));
+    let seen = remembered.clone();
+    server.asr.on_ready(Arc::new(move |m| seen.lock().unwrap().push(m.id.clone())));
+    let mut api = custom(&server.base, KEY);
+    for model in ["qwen3-asr-0.6b", "haas-ja-v1.0"] {
+        api.model = model.into();
+        api.transcribe(&languages(), &wav(1.0), "Japanese", "Japan", -0.8, 0.6, true).unwrap();
+    }
+    assert_eq!(*remembered.lock().unwrap(), ["qwen3-asr-0.6b", "haas-ja-v1.0"]);
+}
+
+#[test]
+fn the_controller_saves_the_model_used_last_and_keeps_it_over_the_screen_s_settings() {
+    use vrct_server::control::Controller;
+    let dir = std::env::temp_dir().join(format!("vrct-server-last-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let controller = Controller::new(dir.join("config.json"), paths).unwrap();
+    let mut config = controller.config();
+    config.last_mt_model = Some("hy-mt3-1.8b".into());
+    config.save(&dir.join("config.json")).unwrap();
+    let controller = Controller::new(dir.join("config.json"), vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() }).unwrap();
+    // the screen sends its copy without the memory: it is kept
+    let mut from_screen = controller.config();
+    from_screen.last_mt_model = None;
+    from_screen.device = "cpu".into();
+    controller.set_config(from_screen).unwrap();
+    let saved = vrct_server::Config::load_or_create(&dir.join("config.json")).unwrap();
+    assert_eq!((saved.device.as_str(), saved.last_mt_model.as_deref()), ("cpu", Some("hy-mt3-1.8b")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

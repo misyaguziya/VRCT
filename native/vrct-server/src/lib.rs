@@ -32,6 +32,10 @@ pub struct Config {
     /// sends no `language` (VRCT sends one only when it has one candidate)
     pub asr_language: String,
     pub hf_endpoint: String,
+    /// the models the last requests loaded (written as they become ready), loaded again when the
+    /// server starts if they are still downloaded
+    pub last_asr_model: Option<String>,
+    pub last_mt_model: Option<String>,
 }
 
 impl Default for Config {
@@ -43,6 +47,8 @@ impl Default for Config {
             device: "auto".into(),
             asr_language: "Japanese".into(),
             hf_endpoint: "https://huggingface.co".into(),
+            last_asr_model: None,
+            last_mt_model: None,
         }
     }
 }

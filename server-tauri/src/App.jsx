@@ -48,7 +48,8 @@ function serverState(status) {
     if (!downloadedAny(status)) return ["running_no_models", "warning"];
     const states = [status.asr.state, status.mt.state];
     if (states.includes("failed")) return ["running_failed", "error"];
-    if (states.includes("starting")) return ["running_starting", "warning"];
+    const loading = [status.asr, status.mt].filter((f) => f.state === "starting").map((f) => f.model);
+    if (loading.length) return ["running_loading", "warning", { model: loading.join(", ") }];
     return ["running", "on"];
 }
 
@@ -309,7 +310,7 @@ export default function App() {
     const others = config.host === ALL ? status.addresses.slice(1) : [];
     const urlNote = others.length ? t("other_ips", { ips: others.join(", ") }) : null;
     const problem = error || status.error;
-    const [stateWord, stateClass] = serverState(status);
+    const [stateWord, stateClass, stateValues] = serverState(status);
 
     const remove = () => {
         const id = deleting.model.id;
@@ -325,7 +326,7 @@ export default function App() {
                     <span className="grow" />
                     <span className={`state_badge ${stateClass}`}>
                         <span className="dot" />
-                        <span>{t(stateWord)}</span>
+                        <span>{t(stateWord, stateValues)}</span>
                         {status.listen && <span className="where">{status.listen}</span>}
                     </span>
                     <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
@@ -334,9 +335,6 @@ export default function App() {
                     <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>
                         {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
-                    <button className="open_settings" aria-label={t("open_settings")} title={t("open_settings")} onClick={() => setSettingsOpen(true)}>
-                        <ConfigurationIcon />
-                    </button>
                 </header>
 
                 <main className="scroll">
@@ -365,6 +363,13 @@ export default function App() {
                         <pre className="log">{status.log.slice().reverse().join("\n")}</pre>
                     </Section>
                 </main>
+
+                {/* VRCT's settings button sits at the bottom of the main page, which slides up to show the settings */}
+                <footer className="main_footer">
+                    <button className="open_settings" aria-label={t("open_settings")} title={t("open_settings")} onClick={() => setSettingsOpen(true)}>
+                        <ConfigurationIcon />
+                    </button>
+                </footer>
             </div>
 
             <div className={`page config_page ${settingsOpen ? "" : "is_closed"}`} inert={settingsOpen ? undefined : ""}>

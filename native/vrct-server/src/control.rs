@@ -29,7 +29,7 @@ struct Running {
 pub struct Controller {
     config_path: PathBuf,
     pub paths: Paths,
-    config: Mutex<Config>,
+    config: Arc<Mutex<Config>>,
     pub log: Arc<Log>,
     downloads: Arc<Downloads>,
     runtime: tokio::runtime::Runtime,
@@ -98,7 +98,7 @@ impl Controller {
         Ok(Arc::new(Self {
             config_path,
             paths,
-            config: Mutex::new(config),
+            config: Arc::new(Mutex::new(config)),
             log,
             downloads: Arc::default(),
             runtime: tokio::runtime::Runtime::new()?,
@@ -112,8 +112,13 @@ impl Controller {
     }
 
     /// Checks and saves `config`; a running server is restarted with it
-    pub fn set_config(&self, config: Config) -> Result<()> {
+    pub fn set_config(&self, mut config: Config) -> Result<()> {
         config.check()?;
+        // the server's own memory, not the screen's (its copy may be a second old)
+        {
+            let current = self.config.lock().unwrap();
+            (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
+        }
         config.save(&self.config_path)?;
         *self.config.lock().unwrap() = config;
         if self.running.lock().unwrap().is_some() {
@@ -162,6 +167,11 @@ impl Controller {
         let mt = Engine::new(starter, self.log.clone());
         let (downloads, data) = (self.downloads.clone(), self.paths.data.clone());
         let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &data) == DownloadState::Downloaded);
+        for (engine, family, last) in [(&asr, Family::Speech, &config.last_asr_model), (&mt, Family::Llama, &config.last_mt_model)] {
+            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
+            engine.on_ready(Arc::new(move |m| remember(&settings, &path, &log, family, &m.id)));
+            preload(engine, family, last.as_deref(), &downloaded);
+        }
         let state = Arc::new(AppState::new(config.api_key.clone(), asr.clone(), config.asr_language.clone(), mt.clone(),
                                            downloaded, translator, languages, self.log.clone()));
         let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -261,4 +271,29 @@ impl Controller {
 /// A model of the catalog VRCT Server serves
 fn model(id: &str) -> Result<&'static vrct_backend::weights::CatalogModel> {
     served(Family::Speech, id).or_else(|| served(Family::Llama, id)).with_context(|| format!("{id} is not a model VRCT Server can use"))
+}
+
+/// Loads the model used last when the server starts: only one still downloaded (one deleted is left
+/// alone); a failure shows on the screen as the feature's state, the server runs on. True when started.
+pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloaded: &Downloaded) -> bool {
+    match last.and_then(|id| served(family, id)).filter(|m| downloaded(m)) {
+        Some(m) => {
+            engine.preload(m);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Saves `id` as the model last used for `family` (when it changed)
+fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family: Family, id: &str) {
+    let mut config = settings.lock().unwrap();
+    let last = if family == Family::Speech { &mut config.last_asr_model } else { &mut config.last_mt_model };
+    if last.as_deref() == Some(id) {
+        return;
+    }
+    *last = Some(id.to_string());
+    if let Err(e) = config.save(path) {
+        log.line(&format!("could not save the settings: {e:#}"));
+    }
 }

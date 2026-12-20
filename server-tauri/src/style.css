@@ -58,7 +58,8 @@ button { cursor: pointer; background: none; }
 .config_page { display: flex; background: var(--dark_900_color); visibility: visible; transition: visibility 0s linear 0s; }
 .config_page.is_closed { pointer-events: none; visibility: hidden; transition: visibility 0s linear 0.5s; }
 
-/* open_settings/OpenSettings.module.scss */
+/* open_settings/OpenSettings.module.scss: a bar along the bottom with the button */
+.main_footer { display: flex; padding: 0.4rem 1rem; background-color: var(--dark_850_color); }
 .open_settings { display: flex; padding: 0.8rem; border-radius: 0.6rem; color: var(--dark_500_color); }
 .open_settings:hover { background-color: var(--dark_800_color); }
 .open_settings:active { background-color: var(--dark_875_color); }
