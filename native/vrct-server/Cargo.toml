@@ -25,6 +25,10 @@ vrct-audio = { path = "../vrct-audio" }
 vrct-backend = { path = "../vrct-backend" }
 vrct-ct2 = { path = "../vrct-ct2" }
 vrct-whisper = { path = "../vrct-whisper" }
+# cuBLAS from the downloaded NVIDIA part (LoadLibraryExW)
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
 
 [dev-dependencies]
 tiny_http = "0.12"

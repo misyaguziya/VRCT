@@ -1,6 +1,7 @@
 //! The models' downloads, only when the user asks (the screen's Download, or `--download`): VRCT's
 //! own `weights::download_model` (each file's SHA-256 checked, `.part` files resumed, cancellable),
 //! then the same check as VRCT's model tab (`gguf_model_ok`).
+use crate::gpu::Part;
 use crate::Log;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -54,56 +55,89 @@ pub struct Downloads {
 
 impl Downloads {
     pub fn state(&self, m: &CatalogModel, data: &Path) -> DownloadState {
-        match self.jobs.lock().unwrap().get(&m.id) {
+        self.state_of(&m.id, || present(m, data))
+    }
+
+    /// The NVIDIA part's state (the screen's GPU part item)
+    pub fn part_state(&self, part: &Part, data: &Path) -> DownloadState {
+        self.state_of(part.id, || part.present(data))
+    }
+
+    fn state_of(&self, id: &str, present: impl Fn() -> bool) -> DownloadState {
+        match self.jobs.lock().unwrap().get(id) {
             Some(Job::Running { progress, .. }) => return DownloadState::Downloading { progress: *progress },
             Some(Job::Failed(reason)) => return DownloadState::Failed { reason: reason.clone() },
             Some(Job::Deleting) => return DownloadState::Deleting,
             None => {}
         }
-        if present(m, data) { DownloadState::Downloaded } else { DownloadState::NotDownloaded }
+        if present() { DownloadState::Downloaded } else { DownloadState::NotDownloaded }
     }
 
     /// Downloads `m` on its own thread (nothing when it is already downloading or being deleted)
     pub fn start(self: &Arc<Self>, m: &'static CatalogModel, data: PathBuf, endpoint: String, log: Arc<Log>) {
+        let what = format!("{} download", m.id);
+        log.line(&format!("{what} started ({endpoint})"));
+        let check = data.clone();
+        self.run(m.id.clone(), what, log.clone(), move || present(m, &check), move |cancel, progress| match Http::new() {
+            Ok(http) => weights::download_model(&http, endpoint.trim_end_matches('/'), &data, m, &|p| loads(m, &data, p), cancel, progress,
+                                                &|message, what| log.line(&format!("{message} ({what})"))),
+            Err(_) => Outcome::Failed("network"),
+        }, || {});
+    }
+
+    /// Downloads the GPU part on its own thread; `done` is told when it is there
+    pub fn start_part(self: &Arc<Self>, part: &'static Part, data: PathBuf, log: Arc<Log>, done: impl FnOnce() + Send + 'static) {
+        let what = format!("{} GPU part download", part.id);
+        log.line(&format!("{what} started ({})", part.url));
+        let check = data.clone();
+        self.run(part.id.into(), what, log, move || part.present(&check), move |cancel, progress| match Http::new() {
+            Ok(http) => crate::gpu::fetch(part, &http, &data, cancel, progress),
+            Err(_) => Outcome::Failed("network"),
+        }, done);
+    }
+
+    /// `work` on its own thread as the job `id`, then "invalid" when it is done but not `present`
+    fn run(self: &Arc<Self>, id: String, what: String, log: Arc<Log>, present: impl FnOnce() -> bool + Send + 'static,
+           work: impl FnOnce(&AtomicBool, &dyn Fn(f64)) -> Outcome + Send + 'static, done: impl FnOnce() + Send + 'static) {
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut jobs = self.jobs.lock().unwrap();
-            if matches!(jobs.get(&m.id), Some(Job::Running { .. } | Job::Deleting)) {
+            if matches!(jobs.get(&id), Some(Job::Running { .. } | Job::Deleting)) {
                 return;
             }
-            jobs.insert(m.id.clone(), Job::Running { progress: 0.0, cancel: cancel.clone() });
+            jobs.insert(id.clone(), Job::Running { progress: 0.0, cancel: cancel.clone() });
         }
         let me = self.clone();
         std::thread::spawn(move || {
-            log.line(&format!("{} download started ({endpoint})", m.id));
             let progress = |p: f64| {
-                if let Some(Job::Running { progress, .. }) = me.jobs.lock().unwrap().get_mut(&m.id) {
+                if let Some(Job::Running { progress, .. }) = me.jobs.lock().unwrap().get_mut(&id) {
                     *progress = p;
                 }
             };
-            let outcome = match Http::new() {
-                Ok(http) => weights::download_model(&http, endpoint.trim_end_matches('/'), &data, m,
-                                                    &|p| loads(m, &data, p), &cancel, &progress,
-                                                    &|message, what| log.line(&format!("{message} ({what})"))),
-                Err(_) => Outcome::Failed("network"),
-            };
+            let outcome = work(&cancel, &progress);
             let result = match outcome {
-                Outcome::Done if present(m, &data) => None,
+                Outcome::Done if present() => None,
                 Outcome::Done => Some(Job::Failed("invalid".into())),
                 Outcome::Failed(reason) => Some(Job::Failed(reason.into())),
                 Outcome::Cancelled => None,
             };
-            log.line(&format!("{} download {}", m.id, match (&outcome, &result) {
+            log.line(&format!("{what} {}", match (&outcome, &result) {
                 (Outcome::Cancelled, _) => "cancelled".to_string(),
                 (_, None) => "finished".to_string(),
                 (_, Some(Job::Failed(reason))) => format!("failed ({reason})"),
                 _ => unreachable!(),
             }));
-            let mut jobs = me.jobs.lock().unwrap();
-            match result {
-                Some(failed) => jobs.insert(m.id.clone(), failed),
-                None => jobs.remove(&m.id),
-            };
+            let finished = matches!((&outcome, &result), (Outcome::Done, None));
+            {
+                let mut jobs = me.jobs.lock().unwrap();
+                match result {
+                    Some(failed) => jobs.insert(id, failed),
+                    None => jobs.remove(&id),
+                };
+            }
+            if finished {
+                done();
+            }
         });
     }
 
@@ -126,6 +160,11 @@ impl Downloads {
         let result = if remove && dir.exists() { std::fs::remove_dir_all(&dir) } else { Ok(()) };
         self.jobs.lock().unwrap().remove(&m.id);
         result
+    }
+
+    /// Ends `begin_delete` of something that is not a model (the GPU part)
+    pub fn end_delete(&self, id: &str) {
+        self.jobs.lock().unwrap().remove(id);
     }
 
     /// Stops a download; its `.part` files are kept for the next time (as VRCT's model tab)

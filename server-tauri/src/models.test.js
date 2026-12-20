@@ -1,7 +1,7 @@
 // npm test: the models tab's priorities, as VRCT's modelFilters.test.js checks them
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterModels } from "./models.js";
+import { ct2Label, filterModels } from "./models.js";
 
 const MB = 1024 ** 2;
 const asr = [
@@ -41,4 +41,14 @@ test("quality is the catalog's pick for transcription and every llama.cpp model 
     assert.deepEqual(ids(filterModels(mt, "quality")), ["hy-mt3-1.8b", "plamo-3-translate-0.8b"]);
     assert.equal(filterModels(asr, "all").find((r) => r.model.id === "kanaria-v1.0").tag, "models.model_priority.light");
     assert.equal(filterModels(asr, "all").find((r) => r.model.id === "haas-ja-v1.0").tag, "models.model_priority.quality");
+});
+
+test("a CT2 row says CPU only without the GPU, else where the loaded one runs (the CPU after a GPU failure)", () => {
+    const nllb = { id: "nllb", ct2: true }, hy = { id: "hy", ct2: false };
+    const status = (ct2_device, model, device) => ({ gpu: { ct2_device }, mt: { model, device } });
+    assert.equal(ct2Label(nllb, status("cpu", "nllb", "cpu"), "mt"), "cpu_only");
+    assert.equal(ct2Label(hy, status("cpu", null, null), "mt"), null);
+    assert.equal(ct2Label(nllb, status("cuda", null, null), "mt"), null);
+    assert.equal(ct2Label(nllb, status("cuda", "nllb", "cuda"), "mt"), "running_gpu");
+    assert.equal(ct2Label(nllb, status("cuda", "nllb", "cpu"), "mt"), "running_cpu");
 });

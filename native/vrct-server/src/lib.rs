@@ -6,6 +6,7 @@
 pub mod control;
 pub mod download;
 pub mod engine;
+pub mod gpu;
 pub mod http;
 
 use anyhow::{bail, Context, Result};
@@ -125,9 +126,10 @@ pub fn served(family: Family, id: &str) -> Option<&'static CatalogModel> {
     served_models(family).find(|m| m.id == id)
 }
 
-/// A link of the models' license details (license, notice or source): the only pages the screen opens
+/// A link of the models' license details (license, notice or source) or the GPU part's license:
+/// the only pages the screen opens
 pub fn license_link(url: &str) -> bool {
-    url.starts_with("https://") && weights::catalog().iter().any(|m| {
+    url == gpu::NVIDIA.license_url || url.starts_with("https://") && weights::catalog().iter().any(|m| {
         m.license_url == url || m.notice_url.as_deref() == Some(url)
             || serde_json::to_value(&m.license_details).is_ok_and(|v| v.to_string().contains(&format!("\"url\":{}", serde_json::Value::from(url))))
     })

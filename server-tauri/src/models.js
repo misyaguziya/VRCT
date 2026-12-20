@@ -27,3 +27,13 @@ export function filterModels(models, priority) {
     if (priority === "light") rows.sort((a, b) => a.model.size - b.model.size);
     return rows;
 }
+
+/// Where a CTranslate2 model runs, for its row: "CPU only" while the GPU cannot be used, else the
+/// device of the loaded one (it falls back to the CPU when the GPU fails)
+export function ct2Label(model, status, kind) {
+    if (!model.ct2) return null;
+    if (status.gpu.ct2_device === "cpu") return "cpu_only";
+    const feature = status[kind];
+    if (feature.model !== model.id || !feature.device) return null;
+    return feature.device === "cuda" ? "running_gpu" : "running_cpu";
+}

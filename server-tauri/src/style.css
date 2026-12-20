@@ -305,7 +305,7 @@ input.entry.host { width: 18rem; }
 }
 .license_details dt { color: var(--dark_400_color); font-weight: normal; }
 .license_details dd { margin: 0; }
-.license_details a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; cursor: pointer; }
+.license_details a, .desc a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; cursor: pointer; }
 .license_details .source_links { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
 .license_details .source_links a { margin-inline-start: 0; }
 @container (max-width: 48rem) {

@@ -770,3 +770,149 @@ fn ct2_real_models_answer_on_the_cpu() {
         assert!(result.is_ok_and(|t| !t.is_empty()));
     }
 }
+
+// ---- the NVIDIA part ------------------------------------------------------------------------
+
+use vrct_server::gpu::{self, Part};
+
+/// A wheel with the part's DLLs among other files (headers, a DLL not needed)
+fn fake_wheel(path: &std::path::Path) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, body) in [("p/bin/a.dll", &b"aaaa"[..]), ("p/bin/b.dll", b"bb"), ("p/bin/nvblas.dll", b"x"), ("p/include/a.h", b"h"), ("p.dist-info/License.txt", b"EULA")] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(body).unwrap();
+    }
+    zip.finish().unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn fake_part(url: String, sha256: String, size: u64) -> &'static Part {
+    Box::leak(Box::new(Part { id: "nvidia", url: Box::leak(url.into_boxed_str()), sha256: Box::leak(sha256.into_boxed_str()), size,
+                              files: &[("p/bin/a.dll", 4), ("p/bin/b.dll", 2)], license: "p.dist-info/License.txt", license_url: gpu::NVIDIA.license_url }))
+}
+
+fn serve_bytes(body: Vec<u8>) -> String {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/part.whl", server.server_addr().to_ip().unwrap());
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let _ = request.respond(tiny_http::Response::from_data(body.clone()));
+        }
+    });
+    url
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("vrct-server-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_part_takes_only_its_dlls_and_license_out_of_the_wheel_once_its_sha256_is_nvidia_s() {
+    let dir = temp("gpu-fetch");
+    let wheel = fake_wheel(&dir.join("source.whl"));
+    let url = serve_bytes(wheel.clone());
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    // another file than the pinned one: refused, nothing kept
+    let wrong = fake_part(url.clone(), "0".repeat(64), wheel.len() as u64);
+    let data = dir.join("data");
+    assert!(matches!(gpu::fetch(wrong, &Http::local().unwrap(), &data, &cancel, &|_| {}), weights::Outcome::Failed("sha256")));
+    assert!(!wrong.present(&data) && !data.join("gpu").join("nvidia.whl.part").exists());
+    // the pinned one: the two DLLs and the license, flat; the wheel removed
+    let part = fake_part(url, sha256_hex(&wheel), wheel.len() as u64);
+    assert!(matches!(gpu::fetch(part, &Http::local().unwrap(), &data, &cancel, &|_| {}), weights::Outcome::Done));
+    assert!(part.present(&data));
+    let mut names: Vec<_> = std::fs::read_dir(part.dir(&data)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["License.txt", "a.dll", "b.dll"]);
+    assert!(!data.join("gpu").join("nvidia.whl.part").exists());
+    // a DLL of another size than the pinned one is not taken
+    let odd = Box::leak(Box::new(Part { files: &[("p/bin/a.dll", 5)], ..*part }));
+    assert!(gpu::extract(&dir.join("source.whl"), odd, &dir.join("odd")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn without_the_part_or_with_the_cpu_setting_the_ct2_models_go_to_the_cpu_and_the_part_is_deleted_like_a_model() {
+    use vrct_server::control::Controller;
+    let dir = temp("gpu-state");
+    assert_eq!(gpu::ct2_device("auto", &dir), "cpu", "no part");
+    // the part there (files of its sizes, sparse)
+    let part = gpu::NVIDIA.dir(&dir);
+    std::fs::create_dir_all(&part).unwrap();
+    for (path, size) in gpu::NVIDIA.files {
+        std::fs::File::create(part.join(path.rsplit('/').next().unwrap())).unwrap().set_len(*size).unwrap();
+    }
+    std::fs::write(part.join("License.txt"), "EULA").unwrap();
+    assert!(gpu::NVIDIA.present(&dir));
+    assert_eq!(gpu::ct2_device("cpu", &dir), "cpu", "the device setting is CPU");
+    assert_eq!(gpu::ct2_device("auto", &dir), if gpu::nvidia_gpus() > 0 { "cuda" } else { "cpu" });
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+    let controller = Controller::new(dir.join("config.json"), paths.clone()).unwrap();
+    let status = serde_json::to_value(controller.status()).unwrap();
+    assert_eq!(status["gpu"]["download"]["state"], "downloaded");
+    assert_eq!(status["gpu"]["size"], gpu::NVIDIA.size);
+    controller.delete_gpu_part().unwrap();
+    let status = serde_json::to_value(controller.status()).unwrap();
+    assert_eq!((status["gpu"]["download"]["state"].as_str(), status["gpu"]["ct2_device"].as_str()), (Some("not_downloaded"), Some("cpu")));
+    // a folder a previous run could not remove (its DLLs were loaded) goes at the next start
+    std::fs::create_dir_all(dir.join("gpu").join("nvidia.deleted-1")).unwrap();
+    let _ = Controller::new(dir.join("config.json"), paths).unwrap();
+    assert!(!dir.join("gpu").join("nvidia.deleted-1").exists());
+    assert!(vrct_server::license_link(gpu::NVIDIA.license_url));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VRCT_SERVER_CT2_DATA as for ct2_real_models_answer_on_the_cpu; the NVIDIA part is downloaded
+/// there from PyPI when it is not (567 MB)
+#[test]
+#[ignore = "needs the network (or the part downloaded), an NVIDIA GPU and the real models"]
+fn ct2_real_models_answer_on_the_nvidia_gpu_with_the_downloaded_part() {
+    let data = std::path::PathBuf::from(std::env::var("VRCT_SERVER_CT2_DATA").expect("VRCT_SERVER_CT2_DATA"));
+    if !gpu::NVIDIA.present(&data) {
+        let started = Instant::now();
+        let outcome = gpu::fetch(&gpu::NVIDIA, &Http::new().unwrap(), &data, &std::sync::atomic::AtomicBool::new(false), &|_| {});
+        println!("part fetched: {} in {:?}", matches!(outcome, weights::Outcome::Done), started.elapsed());
+    }
+    assert!(gpu::NVIDIA.present(&data));
+    let audio = std::fs::read(format!("{}/../testdata/whisper/audio/ja00.wav", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for device in ["auto", "cpu"] {
+        let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: data.clone() };
+        let starter = vrct_server::engine::local_starter(paths, device.into(), Arc::new(Log::stderr_only()));
+        let have: Have = Arc::new(Mutex::new(vec!["tiny".into(), NLLB.into()]));
+        let server = start_server_with(starter.clone(), starter, have, Duration::from_secs(60));
+        let mut api = custom(&server.base, KEY);
+        api.model = "tiny".into();
+        for n in 0..3 {
+            let started = Instant::now();
+            let result = api.transcribe(&languages(), &audio, "Japanese", "Japan", -0.8, 0.6, true);
+            println!("{device} asr tiny ja00 #{n}: {result:?} in {:?} on {:?}", started.elapsed(), server.asr.device());
+            assert!(result.is_ok_and(|(text, _, _)| !text.is_empty()));
+        }
+        assert_eq!(server.asr.device(), Some(if device == "auto" { "cuda" } else { "cpu" }));
+        let mut client = LlmClient::new(Llm::OpenAiCompatible, Http::new().unwrap(), std::path::Path::new(SETTINGS),
+                                        Some(&format!("{}/mt/v1", server.base))).unwrap();
+        assert!(client.set_auth_key(KEY).unwrap());
+        assert!(client.set_model(NLLB).unwrap());
+        for n in 0..3 {
+            let started = Instant::now();
+            let result = client.translate("こんにちは。今日はいい天気ですね。明日は友達と映画を見に行く予定です。", "Japanese", "English", "");
+            println!("{device} mt nllb #{n}: {result:?} in {:?}", started.elapsed());
+            assert!(result.is_ok());
+        }
+    }
+    for m in ["cublas64_12.dll", "cudnn64_9.dll"] {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = std::ffi::OsStr::new(m).encode_wide().chain([0]).collect();
+        let loaded = !unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide.as_ptr()) }.is_null();
+        println!("{m} loaded: {loaded}");
+    }
+}

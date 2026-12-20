@@ -23,6 +23,8 @@ pub struct Child {
     pub http: Http,
     process: Option<Mutex<LocalServer>>,
     pub ct2: Option<Mutex<InProcess>>,
+    /// where a CTranslate2 model runs: "cuda" or "cpu" ("" for a server)
+    pub device: &'static str,
 }
 
 /// A CTranslate2 model loaded in the app (freed when its child is dropped)
@@ -33,16 +35,16 @@ pub enum InProcess {
 
 impl Child {
     pub fn local(server: LocalServer) -> Result<Self> {
-        Ok(Self { base_url: server.base_url(), http: Http::local()?, process: Some(Mutex::new(server)), ct2: None })
+        Ok(Self { base_url: server.base_url(), http: Http::local()?, process: Some(Mutex::new(server)), ct2: None, device: "" })
     }
 
     /// A server that is not a process of ours (the tests' fakes)
     pub fn remote(base_url: String) -> Result<Self> {
-        Ok(Self { base_url, http: Http::local()?, process: None, ct2: None })
+        Ok(Self { base_url, http: Http::local()?, process: None, ct2: None, device: "" })
     }
 
-    pub fn in_process(model: InProcess) -> Result<Self> {
-        Ok(Self { base_url: String::new(), http: Http::local()?, process: None, ct2: Some(Mutex::new(model)) })
+    pub fn in_process(model: InProcess, device: &'static str) -> Result<Self> {
+        Ok(Self { base_url: String::new(), http: Http::local()?, process: None, ct2: Some(Mutex::new(model)), device })
     }
 
     fn alive(&self) -> bool {
@@ -207,6 +209,25 @@ impl Engine {
         }
     }
 
+    /// Where the loaded model runs ("cuda", "cpu"; "" for a server), once it is ready
+    pub fn device(&self) -> Option<&'static str> {
+        match &self.inner.lock().unwrap().state {
+            State::Ready(child) => Some(child.device),
+            _ => None,
+        }
+    }
+
+    /// Loads the CTranslate2 model running on `device` again, so it goes where it now can (the GPU
+    /// part came, or went); requests under way keep the child they have
+    pub fn reload_ct2(self: &Arc<Self>, device: &str) {
+        let mut g = self.inner.lock().unwrap();
+        let (Some(model), State::Ready(child)) = (g.model, &g.state) else { return };
+        if child.ct2.is_some() && child.device == device {
+            self.log.line(&format!("{} loading again (the GPU part changed)", model.id));
+            self.load(&mut g, model);
+        }
+    }
+
     /// A place in the queue, None when it is full
     pub fn enter(&self) -> Option<Slot<'_>> {
         if self.queued.fetch_add(1, Ordering::SeqCst) >= MAX_QUEUED {
@@ -306,23 +327,28 @@ impl Engine {
 }
 
 /// The children of VRCT's own: speech.exe / llama-server.exe from `<resources>` with the model under
-/// `<data>/weights`, or the CTranslate2 model loaded in the app on the CPU (whatever `device` says:
-/// the GPU parts are not shipped); `NotDownloaded` when it is not there (nothing is downloaded here:
-/// see `download`)
+/// `<data>/weights`, or the CTranslate2 model loaded in the app: on the NVIDIA GPU when the
+/// downloaded part allows it (`gpu::ct2_device`), else (or when that fails) on the CPU;
+/// `NotDownloaded` when it is not there (nothing is downloaded here: see `download`)
 pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
     Arc::new(move |m: &'static CatalogModel| {
         if !crate::download::present(m, &paths.data) {
             return Err(NotDownloaded.into());
         }
         if crate::in_process(m) {
-            log.line(&format!("{} starting (CPU only)", m.id));
-            // as VRCT's "auto" compute type on the CPU (getBestComputeType)
-            let compute_type = vrct_ct2::best_compute_type("cpu", 0, "cpu");
-            let model = match m.family {
-                Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(&paths.data), "cpu", 0, compute_type)?),
-                _ => InProcess::Translator(Ct2Translator::load(&paths.data, &m.id, "cpu", 0, compute_type)?),
-            };
-            return Child::in_process(model);
+            if crate::gpu::ct2_device(&device, &paths.data) == "cuda" {
+                if crate::gpu::load(&crate::gpu::NVIDIA, &paths.data) {
+                    log.line(&format!("{} starting on the NVIDIA GPU", m.id));
+                    match load_ct2(m, &paths.data, "cuda") {
+                        Ok(model) => return Child::in_process(model, "cuda"),
+                        Err(e) => log.line(&format!("{} failed on the GPU, on the CPU instead: {e:#}", m.id)),
+                    }
+                } else {
+                    log.line("the NVIDIA part's DLLs did not load: the CPU instead");
+                }
+            }
+            log.line(&format!("{} starting on the CPU", m.id));
+            return Child::in_process(load_ct2(m, &paths.data, "cpu")?, "cpu");
         }
         let gguf = m.dir(&paths.data).join(&m.weights.files[0].path);
         let logs = paths.data.join("logs");
@@ -335,6 +361,21 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
             other => bail!("{other:?} is not served"),
         };
         Child::local(server)
+    })
+}
+
+/// A CTranslate2 model on `device` (the first NVIDIA GPU for "cuda") with VRCT's "auto" compute
+/// type (getBestComputeType, which knows the GTX cards by their name)
+fn load_ct2(m: &CatalogModel, data: &std::path::Path, device: &str) -> Result<InProcess> {
+    let compute_type = if device == "cpu" {
+        vrct_ct2::best_compute_type("cpu", 0, "cpu")
+    } else {
+        let devices = vrct_backend::compute::device_list(false, data);
+        devices.iter().find(|d| d["device"] == "cuda").map_or("float32", vrct_backend::compute::best_compute_type)
+    };
+    Ok(match m.family {
+        Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(data), device, 0, compute_type)?),
+        _ => InProcess::Translator(Ct2Translator::load(data, &m.id, device, 0, compute_type)?),
     })
 }
 

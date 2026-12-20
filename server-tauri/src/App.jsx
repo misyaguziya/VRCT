@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
-import { PRIORITIES, filterModels } from "./models.js";
+import { PRIORITIES, ct2Label, filterModels } from "./models.js";
 import { ArrowLeftIcon, CancelIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
@@ -267,7 +267,7 @@ function ModelLicense({ model, languages, t }) {
     );
 }
 
-function ModelRow({ row, inUse, askDelete, expanded, toggle, t, language }) {
+function ModelRow({ row, inUse, device, askDelete, expanded, toggle, t, language }) {
     const { model, tag } = row;
     const download = model.download;
     const state = download.state === "downloaded" ? (inUse ? "in_use" : "downloaded")
@@ -282,8 +282,7 @@ function ModelRow({ row, inUse, askDelete, expanded, toggle, t, language }) {
                 </button>
                 {model.id.startsWith("plamo-") && <span className="license_tag">Built with PLaMo</span>}
                 {model.license === "CC-BY-NC-4.0" && <span className="license_tag">{t("models.non_commercial")}</span>}
-                {/* CTranslate2's GPU parts are not shipped: these run on the CPU whatever the device setting */}
-                {model.ct2 && <span className="languages">{t("cpu_only")}</span>}
+                {device && <span className="languages">{t(device)}</span>}
                 <span className="languages">{formatLanguages(languages, language, t)}</span>
                 {tag && <span className="languages">{t(tag)}</span>}
             </div>
@@ -319,7 +318,8 @@ function ModelList({ kind, status, priority, expandedId, setExpandedId, askDelet
             {rows.length === 0 ? <p className="hint">{t("models.empty_results")}</p> : (
                 <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
                     {rows.map((row) => (
-                        <ModelRow key={row.model.id} row={row} inUse={row.model.id === loaded} askDelete={askDelete} t={t} language={language}
+                        <ModelRow key={row.model.id} row={row} inUse={row.model.id === loaded} device={ct2Label(row.model, status, kind)}
+                                  askDelete={askDelete} t={t} language={language}
                                   expanded={expandedId === row.model.id}
                                   toggle={() => setExpandedId(expandedId === row.model.id ? null : row.model.id)} />
                     ))}
@@ -361,7 +361,7 @@ function ConfirmDelete({ target, onCancel, onDelete, t }) {
             <div className="modal_box">
                 <h3 id="delete_title">{t("delete_title", { model: model.id })}</h3>
                 <p className="desc">{t("delete_body", { size: mb(model.size) })}</p>
-                {inUse && <p className="desc warning">{t("delete_in_use")}</p>}
+                {inUse && <p className="desc warning">{t(target.part ? "gpu_part_delete_in_use" : "delete_in_use")}</p>}
                 <div className="modal_buttons">
                     <button className="button" autoFocus onClick={onCancel}>{t("keep")}</button>
                     <button className="button danger" onClick={onDelete}>{t("delete")}</button>
@@ -374,8 +374,41 @@ function ConfirmDelete({ target, onCancel, onDelete, t }) {
 /// The settings page's tabs (VRCT's config page side menu)
 const TABS = [["models", OpenFolderIcon], ["processing", TuneIcon]];
 
+/// The NVIDIA part of CTranslate2: downloaded here when wanted (not in the installer), as a model row
+function GpuPart({ status, askDelete, t }) {
+    const gpu = status.gpu;
+    const download = gpu.download;
+    const reason = gpu.ct2_device === "cuda" ? "ct2_on_gpu" : status.config.device === "cpu" ? "ct2_cpu_setting"
+        : gpu.nvidia_gpus === 0 ? "ct2_no_nvidia" : "ct2_no_part";
+    const desc = <>{t("gpu_part_desc")}{"\n"}<span className={gpu.ct2_device === "cuda" ? "" : "warning"}>{t(reason)}</span>{" "}
+        <LicenseLink url={gpu.license_url}>{t("gpu_part_license")}</LicenseLink></>;
+    return (
+        <Card label={t("gpu_part")} desc={desc}>
+            <div className="control">
+                <span className="model_size">{t("gpu_part_size", { download: mb(gpu.size), disk: mb(gpu.disk_size) })}</span>
+                <span className="model_status">{t(`model_${download.state === "downloaded" ? "downloaded" : ["downloading", "deleting"].includes(download.state) ? download.state : "not_downloaded"}`)}</span>
+                <span className="download_container" role="group" aria-label={t("gpu_part")}>
+                    {download.state === "downloading" ? (
+                        <>
+                            <Progress value={download.progress} />
+                            <button className="download_button" onClick={() => invoke("cancel_download", { id: "nvidia" })}>{t("cancel")}</button>
+                        </>
+                    ) : download.state === "deleting" ? (
+                        <Progress value={null} />
+                    ) : download.state === "downloaded" ? (
+                        <button className="download_button" onClick={askDelete}>{t("delete")}</button>
+                    ) : (
+                        <button className="download_button primary" onClick={() => invoke("download_gpu_part")}>{t("download")}</button>
+                    )}
+                </span>
+                {download.state === "failed" && <p className="model_error" role="alert">{t("dl_failed", { r: download.reason })}</p>}
+            </div>
+        </Card>
+    );
+}
+
 /// What the server does with the models: the device, and the language when VRCT sends none
-function Processing({ status, save, run, t, language }) {
+function Processing({ status, save, run, askDeletePart, t, language }) {
     const config = status.config;
     // the languages of the multi-language models (a one-language model always hears its own)
     const languages = [...new Set(status.models.filter((m) => m.kind === "asr" && m.languages.length > 1).flatMap((m) => m.languages))]
@@ -392,6 +425,7 @@ function Processing({ status, save, run, t, language }) {
                     ))}
                 </div>
             </Card>
+            <GpuPart status={status} askDelete={askDeletePart} t={t} />
             <Card label={t("asr_language")} desc={t("asr_language_desc")}>
                 <div className="control">
                     <select value={config.asr_language} aria-label={t("asr_language")} onChange={(e) => save({ ...config, asr_language: e.target.value })}>
@@ -458,8 +492,9 @@ export default function App() {
     const [stateWord, stateClass, stateValues] = serverState(status);
 
     const remove = () => {
-        const id = deleting.model.id;
+        const { model: { id }, part } = deleting;
         setDeleting(null);
+        if (part) return run("delete_gpu_part");
         run("delete_model", { id });
     };
 
@@ -548,7 +583,9 @@ export default function App() {
                             ))}
                         </>
                     ) : (
-                        <Processing status={status} save={save} run={run} t={t} language={language} />
+                        <Processing status={status} save={save} run={run} t={t} language={language}
+                                    askDeletePart={() => setDeleting({ model: { id: t("gpu_part"), size: status.gpu.disk_size }, part: true,
+                                                                       inUse: [status.asr, status.mt].some((f) => f.device === "cuda") })} />
                     )}
                 </main>
             </div>
