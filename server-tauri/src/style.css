@@ -11,9 +11,11 @@
     --primary_600_color: #368777;
     --primary_700_color: #317767;
     --primary_800_color: #2c6759;
+    --primary_900_color: #214b3f;
     --error_bc_color: #bb4448;
     --warning_color: #cb944f;
     --dark_basic_text_color: #f2f2f2;
+    --dark_350_color: #d8d9dd;
     --dark_400_color: #c7c8cc;
     --dark_500_color: #a9aaae;
     --dark_550_color: #949599;
@@ -28,6 +30,7 @@
     --dark_900_color: #292a2d;
     --dark_925_color: #242528;
     --dark_950_color: #1f2022;
+    --dark_975_color: #1a1b1d;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -50,54 +53,53 @@ button { cursor: pointer; background: none; }
 
 .app { height: 100%; position: relative; overflow: hidden; }
 
-/* the main page and the settings page: config_page/ConfigPage.module.scss and main_page/MainPage.module.scss
-   (the main page slides up to show the settings page behind it, and back down) */
-.page { position: absolute; inset: 0; overflow: hidden; }
-.main_page { display: flex; flex-direction: column; background: var(--dark_900_color); z-index: 1; transition: transform 0.5s ease; }
-.main_page.show_config { transform: translateY(-100%); }
-.config_page { display: flex; background: var(--dark_900_color); visibility: visible; transition: visibility 0s linear 0s; }
-.config_page.is_closed { pointer-events: none; visibility: hidden; transition: visibility 0s linear 0.5s; }
+/* the main page and the settings page: VRCT-TTS's App.jsx + app.css (.app-view). One shows at a time and
+   comes in from its side (useNavigationMotion); the other stays mounted, hidden */
+.page { position: absolute; inset: 0; overflow: clip; display: flex; background: var(--dark_900_color); }
+.page.is_hidden { visibility: hidden; }
+.main_page { flex-direction: column; }
 
-/* open_settings/OpenSettings.module.scss: a bar along the bottom with the button */
-.main_footer { display: flex; padding: 0.4rem 1rem; background-color: var(--dark_850_color); }
-.open_settings { display: flex; padding: 0.8rem; border-radius: 0.6rem; color: var(--dark_500_color); }
-.open_settings:hover { background-color: var(--dark_800_color); }
-.open_settings:active { background-color: var(--dark_875_color); }
-.open_settings svg { width: 2rem; height: 2rem; }
-
-/* sidebar_section/SidebarSection.module.scss */
-.side_menu { width: 12.8rem; flex-shrink: 0; padding-top: 8rem; display: flex; flex-direction: column; gap: 0.1rem; background: var(--dark_900_color); }
-.side_menu .tab { position: relative; display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.8rem; text-align: start; }
-.side_menu .tab:hover { background-color: var(--dark_800_color); }
-.side_menu .tab:active { background-color: var(--dark_900_color); }
-.side_menu .tab.is_selected { color: var(--primary_200_color); cursor: default; pointer-events: none; }
-.side_menu .tab.is_selected::before {
-    content: ""; position: absolute; top: 50%; left: 0.4rem; transform: translate(-50%, -50%);
-    width: 0.2rem; height: 2rem; border-radius: 0.1rem; background-color: var(--primary_300_color);
+/* VRCT-TTS's controls.module.css .ghost: the settings button and the way back */
+.ghost {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border: 1px solid var(--dark_850_color);
+    color: var(--dark_basic_text_color);
+    border-radius: 0.6rem;
+    padding: 0 1.2rem;
+    min-height: 3.2rem;
+    font-size: 1.2rem;
+    white-space: nowrap;
 }
-.tab_icon { width: 2.4rem; aspect-ratio: 1 / 1; display: flex; justify-content: center; align-items: center; flex-shrink: 0; color: var(--dark_400_color); }
-.tab_icon svg { width: 1.6rem; height: 1.6rem; }
-.tab.is_selected .tab_icon { color: var(--primary_200_color); }
-.tab_text { font-size: 1.2rem; white-space: nowrap; }
-.config_content { flex: 1; min-width: 0; padding-top: 8rem; display: flex; flex-direction: column; }
-.config_content > .scroll { padding-top: 0; }
+.ghost:hover:not(:disabled) { background: var(--dark_875_color); }
+.ghost svg { width: 1.4rem; height: 1.4rem; flex-shrink: 0; }
+
+/* VRCT-TTS's settings/Settings.module.css: the sidebar, the menu, the content with its heading */
+.sidebar {
+    width: clamp(13.2rem, 28vw, 13.6rem);
+    flex-shrink: 0;
+    background: var(--dark_975_color);
+    padding: 1.2rem 0.8rem;
+    display: flex; flex-direction: column; gap: 0.8rem;
+    overflow-y: auto;
+}
+.ghost.back { white-space: normal; padding: 0.6rem 0.4rem; }
+.nav { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; }
+.nav_item {
+    display: flex; align-items: center; gap: 0.6rem;
+    width: 100%;
+    text-align: left;
+    color: var(--dark_350_color);
+    font-size: 1.3rem;
+    line-height: 1.4;
+    padding: 0.8rem 0.6rem;
+    border-radius: 0.6rem;
+}
+.nav_item:hover { background: var(--dark_900_color); }
+.nav_item[aria-current="page"] { background: var(--primary_900_color); color: var(--dark_basic_text_color); font-weight: 700; }
+.nav_item svg { width: 1.6rem; height: 1.6rem; flex-shrink: 0; }
+.config_content { flex: 1; min-width: 0; padding: 2.4rem 1.6rem; overflow-y: auto; }
+.h1 { font-size: 1.8rem; font-weight: 700; }
 .lead { font-size: 1.4rem; line-height: 1.5; color: var(--dark_400_color); margin-top: 0.8rem; }
-
-/* topbar/Topbar.module.scss: the bar at the top that takes the settings page away */
-.back_bar { position: absolute; top: 0; left: 0; width: 100%; height: 0; }
-.back_wrapper { display: block; position: relative; width: 100%; height: 1rem; background-color: var(--dark_850_color); transition: all 0.3s ease; }
-.back_button {
-    position: absolute; top: -13.2rem; right: 10rem; width: 16rem; height: 16rem;
-    border-radius: 1.2rem; background-color: var(--dark_850_color); transform: rotate(30deg); transition: all 0.3s ease;
-}
-.back_button svg { position: absolute; right: 1rem; bottom: 0.4rem; height: 2.8rem; width: 2.8rem; color: var(--dark_600_color); transform: rotate(-100deg); }
-.back_text_wrapper { position: absolute; top: -4.6rem; right: 0; width: 15.2rem; padding: 7.2rem 0 1rem; text-align: start; transition: all 0.3s ease; }
-.back_text { color: var(--dark_650_color); font-size: 1.6rem; padding-left: 4rem; transition: all 0.3s ease; }
-.back_wrapper:hover, .back_wrapper:focus-visible { height: 2rem; }
-.back_wrapper:hover .back_button, .back_wrapper:focus-visible .back_button { top: -12rem; transform: rotate(35deg); }
-.back_wrapper:hover svg, .back_wrapper:hover .back_text,
-.back_wrapper:focus-visible svg, .back_wrapper:focus-visible .back_text { color: var(--dark_400_color); }
-.back_wrapper:hover .back_text_wrapper, .back_wrapper:focus-visible .back_text_wrapper { padding-top: 8.2rem; }
 
 /* the confirmation: others/modal_controller/ModalController.module.scss, sized to what it says */
 .modal { position: absolute; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: center; }

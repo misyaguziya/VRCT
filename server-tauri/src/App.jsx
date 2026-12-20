@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
@@ -10,6 +10,29 @@ const LOCAL = "127.0.0.1";
 const ALL = "0.0.0.0";
 const loopback = (host) => host.startsWith("127.") || host === "::1";
 const urlHost = (host) => (host.includes(":") ? `[${host}]` : host);
+
+/// VRCT-TTS's useNavigationMotion: only the panel that comes in moves (from the side it lies on), and
+/// moving again cancels the last animation
+const useNavigationMotion = (position, axis = "x") => {
+    const panel = useRef(null);
+    const previous = useRef(position);
+
+    useLayoutEffect(() => {
+        const from = previous.current;
+        previous.current = position;
+        if (from === position || !panel.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+        const vertical = axis === "y";
+        const offset = Math.sign(position - from) * (vertical ? 8 : 16);
+        const animation = panel.current.animate([
+            { opacity: 0.55, transform: vertical ? `translateY(${offset}px)` : `translateX(${offset}px)` },
+            { opacity: 1, transform: "none" },
+        ], { duration: vertical ? 150 : 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+        return () => animation.cancel();
+    }, [position, axis]);
+
+    return panel;
+};
 const portOk = (port) => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
 
 /// A transcription language ("Japanese") in the screen's language
@@ -282,9 +305,13 @@ export default function App() {
     const [status, setStatus] = useState(null);
     const [error, setError] = useState(null);
     const [showKey, setShowKey] = useState(false);
-    // VRCT's config page: opened over the main page, which slides up
+    // VRCT-TTS's settings: the main page (0) and the settings page (1) swap, each coming in from its own side;
+    // both stay mounted so the main page keeps its scroll
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [tab, setTab] = useState("models");
+    const mainRef = useNavigationMotion(settingsOpen ? 1 : 0);
+    const configRef = useNavigationMotion(settingsOpen ? 1 : 0);
+    const contentRef = useNavigationMotion(TABS.findIndex(([id]) => id === tab), "y");
     const [deleting, setDeleting] = useState(null);
     const t = translator(language);
 
@@ -320,7 +347,7 @@ export default function App() {
 
     return (
         <div className="app">
-            <div className={`page main_page ${settingsOpen ? "show_config" : ""}`} inert={settingsOpen ? "" : undefined}>
+            <div className={`page main_page ${settingsOpen ? "is_hidden" : ""}`} inert={settingsOpen ? "" : undefined} ref={mainRef}>
                 <header className="topbar">
                     <img className="logo" src={logo} alt="VRCT Server" />
                     <span className="grow" />
@@ -335,6 +362,10 @@ export default function App() {
                     <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>
                         {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
+                    {/* VRCT-TTS's settings button: the last one at the right of the header */}
+                    <button className="ghost" onClick={() => setSettingsOpen(true)}>
+                        <ConfigurationIcon />{t("open_settings")}
+                    </button>
                 </header>
 
                 <main className="scroll">
@@ -364,25 +395,24 @@ export default function App() {
                     </Section>
                 </main>
 
-                {/* VRCT's settings button sits at the bottom of the main page, which slides up to show the settings */}
-                <footer className="main_footer">
-                    <button className="open_settings" aria-label={t("open_settings")} title={t("open_settings")} onClick={() => setSettingsOpen(true)}>
-                        <ConfigurationIcon />
-                    </button>
-                </footer>
             </div>
 
-            <div className={`page config_page ${settingsOpen ? "" : "is_closed"}`} inert={settingsOpen ? undefined : ""}>
-                <nav className="side_menu" aria-label={t("open_settings")}>
-                    {TABS.map(([id, Icon]) => (
-                        <button key={id} className={`tab ${tab === id ? "is_selected" : ""}`} aria-current={tab === id ? "page" : undefined}
-                                onClick={() => setTab(id)}>
-                            <span className="tab_icon"><Icon /></span>
-                            <span className="tab_text">{t(`tab_${id}`)}</span>
-                        </button>
-                    ))}
-                </nav>
-                <div className="config_content"><div className="scroll">
+            <div className={`page config_page ${settingsOpen ? "" : "is_hidden"}`} inert={settingsOpen ? undefined : ""} ref={configRef}>
+                {/* VRCT-TTS's Settings: a sidebar with the way back on top, the page's heading over its content */}
+                <aside className="sidebar">
+                    <button className="ghost back" onClick={() => setSettingsOpen(false)}>
+                        <ArrowLeftIcon />{t("go_back")}
+                    </button>
+                    <nav className="nav" aria-label={t("open_settings")}>
+                        {TABS.map(([id, Icon]) => (
+                            <button key={id} className="nav_item" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+                                <Icon /><span>{t(`tab_${id}`)}</span>
+                            </button>
+                        ))}
+                    </nav>
+                </aside>
+                <main className="config_content" ref={contentRef}>
+                    <h1 className="h1">{t(`tab_${tab}`)}</h1>
                     {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
                     {tab === "models" ? (
                         <>
@@ -393,13 +423,7 @@ export default function App() {
                     ) : (
                         <Processing status={status} save={save} t={t} language={language} />
                     )}
-                </div></div>
-                <div className="back_bar">
-                    <button className="back_wrapper" onClick={() => setSettingsOpen(false)}>
-                        <span className="back_button"><ArrowLeftIcon /></span>
-                        <span className="back_text_wrapper"><span className="back_text">{t("go_back")}</span></span>
-                    </button>
-                </div>
+                </main>
             </div>
 
             {deleting && <ConfirmDelete target={deleting} onCancel={() => setDeleting(null)} onDelete={remove} t={t} />}
