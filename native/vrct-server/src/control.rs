@@ -200,7 +200,7 @@ impl Controller {
         *self.config.lock().unwrap() = config;
     }
 
-    /// Hides the first-use steps (their close button) or shows them again (the settings page)
+    /// Hides the first-use guide (skipped or finished) or shows it again (the settings page)
     pub fn set_steps_shown(&self, shown: bool) {
         set_steps_hidden(&self.config, &self.config_path, &self.log, !shown);
     }
@@ -245,7 +245,7 @@ impl Controller {
             let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
             engine.on_answered(Arc::new(move || {
                 if set_steps_hidden(&settings, &path, &log, true) {
-                    log.line("VRCT got its first answer: the first-use steps are hidden");
+                    log.line("VRCT got its first answer: the first-use guide is hidden");
                 }
             }));
             preload(engine, family, last.as_deref(), &downloaded);
@@ -429,7 +429,7 @@ pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloa
     }
 }
 
-/// Saves whether the first-use steps are hidden; true when it changed
+/// Saves whether the first-use guide is hidden; true when it changed
 fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
     let mut config = settings.lock().unwrap();
     if config.steps_hidden == hidden {

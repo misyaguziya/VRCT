@@ -37,8 +37,8 @@ pub struct Config {
     /// server starts if they are still downloaded
     pub last_asr_model: Option<String>,
     pub last_mt_model: Option<String>,
-    /// the first-use steps at the top of the screen are hidden: VRCT got its first answer, or they
-    /// were closed (the settings page shows them again)
+    /// the first-use guide (a popup per step) is hidden: VRCT got its first answer, or it was skipped
+    /// or finished (the settings page shows it again)
     pub steps_hidden: bool,
 }
 

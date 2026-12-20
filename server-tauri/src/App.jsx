@@ -4,7 +4,8 @@ import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
 import logo from "./assets/logo.svg";
 import { PRIORITIES, ct2Label, filterModels } from "./models.js";
-import { ArrowLeftIcon, CancelIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
+import { TOUR, placePopup, tourMove } from "./tour.js";
+import { ArrowLeftIcon, ConfigurationIcon, OpenFolderIcon, TuneIcon } from "./icons.jsx";
 
 const mb = (bytes) => `${Math.round(bytes / 1048576).toLocaleString()} MB`;
 const LOCAL = "127.0.0.1";
@@ -96,9 +97,9 @@ function Section({ title, children }) {
     );
 }
 
-function Card({ label, desc, descClass = "", children, stack = false }) {
+function Card({ label, desc, descClass = "", children, stack = false, tour }) {
     return (
-        <div className={`card ${stack ? "stack" : ""}`}>
+        <div className={`card ${stack ? "stack" : ""}`} data-tour={tour}>
             {(label || desc) && (
                 <div className="label_component">
                     {label && <span className="label">{label}</span>}
@@ -110,26 +111,69 @@ function Card({ label, desc, descClass = "", children, stack = false }) {
     );
 }
 
-/// ① choose where to listen and start, ② download models, ③ enter the URLs and the API key in VRCT and
-/// choose the models there. VRCT reads the model list when the key is entered, so ② comes first;
-/// ③ cannot be seen from here: it is the step left once ① and ② are done.
-/// Shown until VRCT gets its first answer or they are closed (config.steps_hidden; the settings page shows them again)
-function Steps({ status, run, t }) {
-    const done = [status.running, downloadedAny(status), false];
-    const current = done.indexOf(false);
-    if (status.config.steps_hidden) return null;
+/// The first-use guide (tour.js): the page dimmed around the step's part (as VRCT's modal dims the page), a ring
+/// on it and a popup beside it with skip and next / done. The dimmed parts take the clicks, the part itself
+/// stays usable (the start button, a model's download). Placed again every frame: the part moves with the
+/// page's motion, scrolling and the window's size.
+function Tour({ index, onNext, onSkip, t }) {
+    const { key } = TOUR[index];
+    const popup = useRef(null);
+    const next = useRef(null);
+    const [place, setPlace] = useState(null);
+    useEffect(() => {
+        document.querySelector(`[data-tour="${key}"]`)?.scrollIntoView({ block: "nearest" });
+        next.current?.focus();
+    }, [key]);
+    useEffect(() => {
+        let frame, scrolled = 0;
+        const measure = () => {
+            // CSS zoom on the page (the text size) scales the rects but not the px set here
+            const z = document.documentElement.currentCSSZoom || 1;
+            const scale = (r) => r && { left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z };
+            const view = { width: document.documentElement.clientWidth / z, height: document.documentElement.clientHeight / z };
+            const element = document.querySelector(`[data-tour="${key}"]`);
+            const pad = 4;
+            const r = scale(element?.getBoundingClientRect());
+            const ring = r && { left: r.left - pad, top: r.top - pad, right: r.right + pad, bottom: r.bottom + pad };
+            const b = popup.current?.getBoundingClientRect();
+            const p = placePopup(ring, { width: (b?.width ?? 0) / z, height: (b?.height ?? 0) / z }, view);
+            // no room beside the part where it is: bring it to the top of its page for the room under it, then
+            // to the bottom for the room over it (once each)
+            if (p.side === "over" && b && scrolled < 2) {
+                element.scrollIntoView({ block: scrolled++ ? "end" : "start" });
+            }
+            const value = JSON.stringify({ ring, p, view });
+            setPlace((old) => (old?.value === value ? old : { value, ring, p, view }));
+            frame = requestAnimationFrame(measure);
+        };
+        measure();
+        return () => cancelAnimationFrame(frame);
+    }, [key]);
+    const ring = place?.ring;
+    const view = place?.view ?? { width: 0, height: 0 };
+    const shade = ring ? [
+        { left: 0, top: 0, width: view.width, height: Math.max(0, ring.top) },
+        { left: 0, top: ring.bottom, width: view.width, height: Math.max(0, view.height - ring.bottom) },
+        { left: 0, top: ring.top, width: Math.max(0, ring.left), height: ring.bottom - ring.top },
+        { left: ring.right, top: ring.top, width: Math.max(0, view.width - ring.right), height: ring.bottom - ring.top },
+    ] : [{ left: 0, top: 0, width: view.width, height: view.height }];
+    const last = index === TOUR.length - 1;
     return (
-        <div className="steps_bar">
-            <ol className="steps" aria-label={t("steps_label")}>
-                {["step_listen", "step_download", "step_enter"].map((key, i) => (
-                    <li key={key} className={done[i] ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
-                        <span className="num">{done[i] ? "✓" : i + 1}</span>{t(key)}
-                    </li>
-                ))}
-            </ol>
-            <button className="close_steps" aria-label={t("steps_close")} title={t("steps_close")} onClick={() => run("set_steps_shown", { shown: false })}>
-                <CancelIcon />
-            </button>
+        <div className="tour">
+            {shade.map((s, i) => <div key={i} className="tour_shade" style={s} />)}
+            {ring && <div className="tour_ring" style={{ left: ring.left, top: ring.top, width: ring.right - ring.left, height: ring.bottom - ring.top }} />}
+            <div className="tour_box" ref={popup} role="dialog" aria-labelledby="tour_title" aria-describedby="tour_body"
+                 style={{ left: place?.p.left ?? 0, top: place?.p.top ?? 0, visibility: place ? "visible" : "hidden" }}>
+                <div className="tour_head">
+                    <h3 id="tour_title">{t(`tour_${key}_title`)}</h3>
+                    <span className="tour_count">{t("tour_count", { n: index + 1, total: TOUR.length })}</span>
+                </div>
+                <p id="tour_body" className="desc">{t(`tour_${key}`)}</p>
+                <div className="modal_buttons">
+                    <button className="button" onClick={onSkip}>{t("tour_skip")}</button>
+                    <button className="button primary" ref={next} onClick={onNext}>{t(last ? "tour_done" : "tour_next")}</button>
+                </div>
+            </div>
         </div>
     );
 }
@@ -158,7 +202,7 @@ function ListenCard({ status, save, t }) {
     );
     return (
         <Card label={t("listen")} desc={desc}>
-            <div className="control">
+            <div className="control" data-tour="listen">
                 <select className="wide" aria-label={t("host")} value={manual ? "manual" : host} onChange={(e) => choose(e.target.value)}>
                     {listed.map((h, i) => <option key={h} value={h}>{label(h, i)}</option>)}
                     <option value="manual">{t("host_manual")}</option>
@@ -267,14 +311,14 @@ function ModelLicense({ model, languages, t }) {
     );
 }
 
-function ModelRow({ row, inUse, device, askDelete, expanded, toggle, t, language }) {
+function ModelRow({ row, inUse, device, askDelete, expanded, toggle, t, language, tour }) {
     const { model, tag } = row;
     const download = model.download;
     const state = download.state === "downloaded" ? (inUse ? "in_use" : "downloaded")
         : ["downloading", "deleting"].includes(download.state) ? download.state : "not_downloaded";
     const languages = { source: model.languages, target: model.target_languages ?? undefined };
     return (
-        <li className="model_row">
+        <li className="model_row" data-tour={tour}>
             <div className="model_name">
                 <button type="button" className="model_toggle" aria-expanded={expanded}
                         aria-label={t("models.license.for_model", { model: model.id })} onClick={toggle}>
@@ -317,8 +361,8 @@ function ModelList({ kind, status, priority, expandedId, setExpandedId, askDelet
         <Section title={t(kind === "asr" ? "transcription" : "translation")}>
             {rows.length === 0 ? <p className="hint">{t("models.empty_results")}</p> : (
                 <ul className="model_list" aria-label={t(kind === "asr" ? "transcription" : "translation")}>
-                    {rows.map((row) => (
-                        <ModelRow key={row.model.id} row={row} inUse={row.model.id === loaded} device={ct2Label(row.model, status, kind)}
+                    {rows.map((row, i) => (
+                        <ModelRow key={row.model.id} tour={kind === "asr" && i === 0 ? "download" : undefined} row={row} inUse={row.model.id === loaded} device={ct2Label(row.model, status, kind)}
                                   askDelete={askDelete} t={t} language={language}
                                   expanded={expandedId === row.model.id}
                                   toggle={() => setExpandedId(expandedId === row.model.id ? null : row.model.id)} />
@@ -442,7 +486,7 @@ function Processing({ status, save, run, askDeletePart, t, language }) {
 function Urls({ host, config, t }) {
     const base = `http://${urlHost(host)}:${config.port}`;
     return (
-        <div className="values">
+        <div className="values" data-tour="urls">
             <div className="value_row"><span className="name">{t("asr_url")}</span><code>{base}/asr/v1</code><CopyButton value={`${base}/asr/v1`} t={t} /></div>
             <div className="value_row"><span className="name">{t("mt_url")}</span><code>{base}/mt/v1</code><CopyButton value={`${base}/mt/v1`} t={t} /></div>
         </div>
@@ -464,6 +508,7 @@ export default function App() {
     const [deleting, setDeleting] = useState(null);
     const [priority, setPriority] = useState("all");
     const [expandedId, setExpandedId] = useState(null);
+    const [tourIndex, setTourIndex] = useState(0);
     const t = translator(language);
 
     const refresh = () => invoke("status").then(setStatus).catch((e) => setError(String(e)));
@@ -480,6 +525,18 @@ export default function App() {
 
     const run = (command, args) => invoke(command, args).then(() => setError(null)).catch((e) => setError(String(e))).finally(refresh);
     const save = (config) => run("save_config", { config });
+    // the guide: on the step's screen; closing it (skip / done) keeps it closed (shown again from the settings page)
+    const tour = (action) => {
+        const move = tourMove(tourIndex, action);
+        if (move.hide) return run("set_steps_shown", { shown: false });
+        setTourIndex(move.index);
+        setSettingsOpen(move.settings);
+        if (move.tab) setTab(move.tab);
+    };
+    const tourShown = status && !status.config.steps_hidden;
+    useEffect(() => {
+        if (tourShown) tour("restart");
+    }, [tourShown]);
     if (!status) return <div className="app">{error && explain(error, t)}</div>;
 
     const config = status.config;
@@ -504,7 +561,7 @@ export default function App() {
                     <img className="logo" src={logo} alt="VRCT Server" />
                     {/* the buttons keep together and go to a second line when the window is narrow (VRCT-TTS's header) */}
                     <div className="topbar_right">
-                    <button className={`button ${status.running ? "" : "primary"}`} onClick={() => run(status.running ? "stop" : "start")}>
+                    <button className={`button ${status.running ? "" : "primary"}`} data-tour="start" onClick={() => run(status.running ? "stop" : "start")}>
                         {status.running ? t("stop") : t("start")}
                     </button>
                     <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>
@@ -518,7 +575,6 @@ export default function App() {
                 </header>
 
                 <main className="scroll">
-                    <Steps status={status} run={run} t={t} />
                     {problem && <div className="banner" role="alert">{explain(problem, t)}</div>}
 
                     <Section title={t("section_server")}>
@@ -529,7 +585,7 @@ export default function App() {
                         <Card desc={urlNote} stack>
                             <Urls host={urlAddress} config={config} t={t} />
                         </Card>
-                        <Card label={t("api_key")} desc={t("api_key_desc")}>
+                        <Card label={t("api_key")} desc={t("api_key_desc")} tour="key">
                             <div className="control">
                                 <div className="value_row grow"><code>{showKey ? config.api_key : "●".repeat(16)}</code></div>
                                 <button className="button small" onClick={() => setShowKey(!showKey)}>{showKey ? t("hide") : t("show")}</button>
@@ -589,6 +645,7 @@ export default function App() {
                 </main>
             </div>
 
+            {tourShown && <Tour index={tourIndex} onNext={() => tour("next")} onSkip={() => tour("skip")} t={t} />}
             {deleting && <ConfirmDelete target={deleting} onCancel={() => setDeleting(null)} onDelete={remove} t={t} />}
         </div>
     );

@@ -41,7 +41,7 @@ fn save_config(c: Ctl, config: Config) -> Result<(), String> {
     c.set_config(config).map_err(|e| format!("{e:#}"))
 }
 
-/// The first-use steps closed (false) or shown again from the settings page (true)
+/// The first-use guide closed (false: skipped or finished) or shown again from the settings page (true)
 #[tauri::command]
 fn set_steps_shown(c: Ctl, shown: bool) {
     c.set_steps_shown(shown);

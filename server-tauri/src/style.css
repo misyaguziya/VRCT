@@ -163,23 +163,23 @@ button { cursor: pointer; background: none; }
 /* a small label in front of a control (the port, the spoken language) */
 .inline_label { display: flex; align-items: center; gap: 0.8rem; font-size: 1.3rem; color: var(--dark_400_color); }
 
-/* ① download → ② start → ③ enter the values in VRCT */
-/* the steps with a small close button at the right end (VRCT's cancel.svg, VRCT-TTS's title bar close look) */
-.steps_bar { display: flex; align-items: flex-start; gap: 1.2rem; margin-top: 1.6rem; }
-.steps_bar .steps { flex: 1; min-width: 0; margin-top: 0; }
-.close_steps { flex-shrink: 0; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 0.4rem; color: var(--dark_500_color); }
-.close_steps:hover { background: var(--error_bc_color); color: var(--dark_basic_text_color); }
-.close_steps svg { width: 1.6rem; height: 1.6rem; }
-/* a small link-like button (the steps shown again) */
+/* a small link-like button (the guide shown again) */
 .text_button { margin-top: 1.6rem; font-size: 1.3rem; color: var(--primary_200_color); text-decoration: underline; text-align: start; }
 .text_button:hover { color: var(--dark_basic_text_color); }
-.steps { list-style: none; padding: 0; margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: 0.8rem 2.4rem; font-size: 1.4rem; color: var(--dark_400_color); }
-.steps li { display: flex; align-items: center; gap: 0.8rem; }
-.steps .num { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.3rem;
-              border: 0.2rem solid var(--dark_600_color); }
-.steps li.done .num { border-color: var(--primary_400_color); color: var(--primary_200_color); }
-.steps li.current { color: var(--dark_basic_text_color); }
-.steps li.current .num { background: var(--primary_600_color); border-color: var(--primary_600_color); }
+
+/* the first-use guide: the page dimmed around the step's part as VRCT's modal dims the page (.modal_bg),
+   a ring on the part, the popup as the modal's box. Under the modal (the delete confirmation) */
+.tour { position: fixed; inset: 0; z-index: 9; pointer-events: none; }
+.tour_shade { position: fixed; pointer-events: auto; background-color: var(--dark_550_color_22); backdrop-filter: blur(0.2rem); }
+.tour_ring { position: fixed; border: 0.2rem solid var(--primary_400_color); border-radius: 0.6rem; }
+.tour_box { position: fixed; pointer-events: auto; width: min(38rem, calc(100% - 1.6rem)); padding: 1.4rem 1.6rem; border-radius: 0.6rem;
+            background-color: var(--dark_900_color); border: 0.1rem solid var(--dark_800_color); box-shadow: 0 0.4rem 2rem #0006;
+            display: flex; flex-direction: column; gap: 0.6rem; }
+.tour_box .modal_buttons { margin-top: 0.2rem; }
+.tour_head { display: flex; align-items: baseline; gap: 1.2rem; }
+.tour_head h3 { flex: 1; min-width: 0; font-size: 1.6rem; font-weight: 400; overflow-wrap: anywhere; }
+.tour_count { flex-shrink: 0; font-size: 1.2rem; color: var(--primary_200_color); }
+[data-tour] { scroll-margin: 0.8rem; }
 
 /* DropdownMenu */
 select {

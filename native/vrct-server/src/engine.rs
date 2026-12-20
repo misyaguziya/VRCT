@@ -98,7 +98,7 @@ pub struct Engine {
     log: Arc<Log>,
     /// told each model that becomes ready (the settings remember it for the next start)
     on_ready: Mutex<Option<OnReady>>,
-    /// told each request the model answered (the first one hides the screen's first-use steps)
+    /// told each request the model answered (the first one hides the screen's first-use guide)
     on_answered: Mutex<Option<OnAnswered>>,
 }
 
