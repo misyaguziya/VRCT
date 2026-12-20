@@ -129,7 +129,7 @@ pub fn served(family: Family, id: &str) -> Option<&'static CatalogModel> {
 /// A link of the models' license details (license, notice or source) or the GPU part's license:
 /// the only pages the screen opens
 pub fn license_link(url: &str) -> bool {
-    url == gpu::NVIDIA.license_url || url.starts_with("https://") && weights::catalog().iter().any(|m| {
+    [gpu::NVIDIA, gpu::AMD].iter().any(|p| p.licenses.iter().any(|(_, u)| *u == url)) || url.starts_with("https://") && weights::catalog().iter().any(|m| {
         m.license_url == url || m.notice_url.as_deref() == Some(url)
             || serde_json::to_value(&m.license_details).is_ok_and(|v| v.to_string().contains(&format!("\"url\":{}", serde_json::Value::from(url))))
     })

@@ -3,7 +3,7 @@
 use crate::download::{DownloadState, Downloads};
 use crate::engine::{local_starter, Engine};
 use crate::http::{serve, whisper_languages, AppState, Downloaded};
-use crate::gpu::NVIDIA;
+use crate::gpu::{Part, AMD, NVIDIA};
 use crate::{served, served_models, Config, Log, Paths};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
@@ -56,18 +56,27 @@ pub struct Feature {
     pub device: Option<&'static str>,
 }
 
-/// The NVIDIA part of CTranslate2 and where the CTranslate2 models go
+/// Where the CTranslate2 models go and the GPU parts
 #[derive(Serialize)]
 pub struct Gpu {
+    /// "cuda" or "cpu": where a CTranslate2 model is loaded now
+    pub ct2_device: &'static str,
+    /// "nvidia" or "amd": the GPU "cuda" is in this run
+    pub vendor: &'static str,
+    pub parts: Vec<GpuPart>,
+}
+
+#[derive(Serialize)]
+pub struct GpuPart {
+    pub id: &'static str,
     /// the download (bytes) and the bytes on disk once it is there
     pub size: u64,
     pub disk_size: u64,
     pub download: DownloadState,
-    pub license_url: &'static str,
-    /// NVIDIA GPUs CUDA sees
-    pub nvidia_gpus: usize,
-    /// "cuda" or "cpu": where a CTranslate2 model is loaded now
-    pub ct2_device: &'static str,
+    /// (the screen's text key, URL)
+    pub licenses: &'static [(&'static str, &'static str)],
+    /// `gpu::reason`
+    pub reason: &'static str,
 }
 
 /// A model of the catalog with what VRCT's models tab shows of it
@@ -146,6 +155,8 @@ impl Controller {
         let config = Config::load_or_create(&config_path)?;
         crate::gpu::clean(&paths.data);
         let log = Arc::new(Log::to_file(&paths.log()));
+        // before anything calls CTranslate2
+        crate::gpu::preload_amd(&config.device, &paths.data, &|line| log.line(line));
         let languages = paths.resources.join("translation_settings").join("languages").join("languages.yml");
         let translation_languages = std::fs::read(languages).ok().and_then(|b| serde_yaml::from_slice(&b).ok()).unwrap_or_default();
         Ok(Arc::new(Self {
@@ -299,11 +310,12 @@ impl Controller {
         Ok(())
     }
 
-    /// Downloads the NVIDIA part; once it is there, the CTranslate2 models running on the CPU are
-    /// loaded again (on the GPU), without a restart
-    pub fn download_gpu_part(&self) {
+    /// Downloads a GPU part; once it is there, the CTranslate2 models running on the CPU are
+    /// loaded again on the GPU when it can be used without a restart (`gpu::ct2_device`)
+    pub fn download_gpu_part(&self, id: &str) -> Result<()> {
+        let part = gpu_part(id)?;
         let (running, settings, data) = (self.running.clone(), self.config.clone(), self.paths.data.clone());
-        self.downloads.start_part(&NVIDIA, self.paths.data.clone(), self.log.clone(), move || {
+        self.downloads.start_part(part, self.paths.data.clone(), self.log.clone(), move || {
             if crate::gpu::ct2_device(&settings.lock().unwrap().device, &data) != "cuda" {
                 return;
             }
@@ -311,19 +323,23 @@ impl Controller {
                 engine.reload_ct2("cpu");
             }
         });
+        Ok(())
     }
 
-    /// Deletes the NVIDIA part; the CTranslate2 models on the GPU are loaded again on the CPU. The
-    /// DLLs loaded in this run are removed at the next start (see `gpu::remove`).
-    pub fn delete_gpu_part(&self) -> Result<()> {
-        self.downloads.begin_delete(NVIDIA.id)?;
-        let result = crate::gpu::remove(&NVIDIA, &self.paths.data);
-        self.downloads.end_delete(NVIDIA.id);
-        result.with_context(|| format!("delete {}", NVIDIA.dir(&self.paths.data).display()))?;
-        for engine in self.running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
-            engine.reload_ct2("cuda");
+    /// Deletes a GPU part; the CTranslate2 models on its GPU are loaded again on the CPU. The DLLs
+    /// loaded in this run are removed at the next start (see `gpu::remove`).
+    pub fn delete_gpu_part(&self, id: &str) -> Result<()> {
+        let part = gpu_part(id)?;
+        self.downloads.begin_delete(part.id)?;
+        let result = crate::gpu::remove(part, &self.paths.data);
+        self.downloads.end_delete(part.id);
+        result.with_context(|| format!("delete {}", part.dir(&self.paths.data).display()))?;
+        if crate::gpu::ct2_device(&self.config.lock().unwrap().device, &self.paths.data) != "cuda" {
+            for engine in self.running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
+                engine.reload_ct2("cuda");
+            }
         }
-        self.log.line("the NVIDIA GPU part deleted");
+        self.log.line(&format!("the {id} GPU part deleted"));
         Ok(())
     }
 
@@ -367,16 +383,29 @@ impl Controller {
             addresses: addresses(),
             asr: feature(running.as_ref().map(|r| &r.asr)),
             mt: feature(running.as_ref().map(|r| &r.mt)),
-            gpu: Gpu {
-                size: NVIDIA.size, disk_size: NVIDIA.disk_size(), download: self.downloads.part_state(&NVIDIA, &self.paths.data),
-                license_url: NVIDIA.license_url, nvidia_gpus: crate::gpu::nvidia_gpus(),
-                ct2_device: crate::gpu::ct2_device(&config.device, &self.paths.data),
-            },
+            gpu: self.gpu(&config.device),
             config,
             models,
             log: self.log.recent(),
         }
     }
+}
+
+impl Controller {
+    fn gpu(&self, device: &str) -> Gpu {
+        let data = &self.paths.data;
+        let nvidia_part = NVIDIA.present(data);
+        let parts = [&NVIDIA, &AMD].into_iter().map(|part| GpuPart {
+            id: part.id, size: part.size(), disk_size: part.disk_size, download: self.downloads.part_state(part, data),
+            licenses: part.licenses,
+            reason: crate::gpu::reason(part, device, part.present(data), crate::gpu::amd(), nvidia_part, crate::gpu::nvidia_gpus()),
+        }).collect();
+        Gpu { ct2_device: crate::gpu::ct2_device(device, data), vendor: crate::gpu::ct2_vendor(), parts }
+    }
+}
+
+fn gpu_part(id: &str) -> Result<&'static Part> {
+    [&NVIDIA, &AMD].into_iter().find(|p| p.id == id).with_context(|| format!("{id} is not a GPU part"))
 }
 
 fn transcription_languages() -> Result<Languages> {

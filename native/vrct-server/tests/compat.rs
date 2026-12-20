@@ -771,36 +771,44 @@ fn ct2_real_models_answer_on_the_cpu() {
     }
 }
 
-// ---- the NVIDIA part ------------------------------------------------------------------------
+// ---- the GPU parts (NVIDIA / AMD) ---------------------------------------------------------------
 
-use vrct_server::gpu::{self, Part};
+use vrct_server::gpu::{self, Amd, Notice, Part, Source};
 
-/// A wheel with the part's DLLs among other files (headers, a DLL not needed)
-fn fake_wheel(path: &std::path::Path) -> Vec<u8> {
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     use std::io::Write;
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    for (name, body) in [("p/bin/a.dll", &b"aaaa"[..]), ("p/bin/b.dll", b"bb"), ("p/bin/nvblas.dll", b"x"), ("p/include/a.h", b"h"), ("p.dist-info/License.txt", b"EULA")] {
-        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    for (name, body) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(body).unwrap();
     }
-    zip.finish().unwrap();
-    std::fs::read(path).unwrap()
+    zip.finish().unwrap().into_inner()
 }
 
-fn fake_part(url: String, sha256: String, size: u64) -> &'static Part {
-    Box::leak(Box::new(Part { id: "nvidia", url: Box::leak(url.into_boxed_str()), sha256: Box::leak(sha256.into_boxed_str()), size,
-                              files: &[("p/bin/a.dll", 4), ("p/bin/b.dll", 2)], license: "p.dist-info/License.txt", license_url: gpu::NVIDIA.license_url }))
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
 }
 
-fn serve_bytes(body: Vec<u8>) -> String {
+/// Serves `files` by path, with Range ("bytes=N-") as GitHub and PyPI do
+fn serve_files(files: Vec<(&'static str, Vec<u8>)>) -> String {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/part.whl", server.server_addr().to_ip().unwrap());
+    let base = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
         for request in server.incoming_requests() {
-            let _ = request.respond(tiny_http::Response::from_data(body.clone()));
+            let Some((_, body)) = files.iter().find(|(path, _)| request.url() == *path) else {
+                let _ = request.respond(tiny_http::Response::empty(404));
+                continue;
+            };
+            let from = request.headers().iter().find(|h| h.field.equiv("Range"))
+                .and_then(|h| h.value.as_str().strip_prefix("bytes=")?.trim_end_matches('-').parse::<usize>().ok());
+            let _ = match from {
+                Some(from) => request.respond(tiny_http::Response::from_data(body[from..].to_vec()).with_status_code(206)
+                    .with_header(format!("Content-Range: bytes {from}-{}/{}", body.len() - 1, body.len()).parse::<tiny_http::Header>().unwrap())),
+                None => request.respond(tiny_http::Response::from_data(body.clone())),
+            };
         }
     });
-    url
+    base
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -815,28 +823,142 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// An AMD-like part: a zip with the wheel inside (its DLL among others) and a wheel with DLLs and
+/// kernel folders, plus a license text; `wrong` breaks one SHA-256 ("zip" / "notice")
+fn fake_amd(base: &str, zip: &[u8], wheel: &[u8], notice: &[u8], wrong: &str) -> &'static Part {
+    let sha = |bytes: &[u8], what: &str| leak(if wrong == what { "0".repeat(64) } else { sha256_hex(bytes) });
+    let sources = vec![
+        Source { url: leak(format!("{base}/rocm.zip")), sha256: sha(zip, "zip"), size: zip.len() as u64, nested: Some("w/ct2-cp311.whl"),
+                 base: "ct2/", files: &[("ctranslate2.dll", 5)], dirs: &[], license: None },
+        Source { url: leak(format!("{base}/libs.whl")), sha256: sha(wheel, "wheel"), size: wheel.len() as u64, nested: None,
+                 base: "r/bin/", files: &[("hipblas.dll", 3), ("rocblas.dll", 2)], dirs: &["rocblas/library/"], license: None },
+    ];
+    let notices = vec![Notice { name: "LICENSE", url: leak(format!("{base}/LICENSE")), sha256: sha(notice, "notice") }];
+    Box::leak(Box::new(Part { id: "amd", sources: Box::leak(sources.into_boxed_slice()), notices: Box::leak(notices.into_boxed_slice()),
+                              disk_size: 0, licenses: gpu::AMD.licenses }))
+}
+
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
 #[test]
 fn the_part_takes_only_its_dlls_and_license_out_of_the_wheel_once_its_sha256_is_nvidia_s() {
     let dir = temp("gpu-fetch");
-    let wheel = fake_wheel(&dir.join("source.whl"));
-    let url = serve_bytes(wheel.clone());
+    let wheel = zip_of(&[("p/bin/a.dll", b"aaaa"), ("p/bin/b.dll", b"bb"), ("p/bin/nvblas.dll", b"x"), ("p/include/a.h", b"h"),
+                         ("p.dist-info/License.txt", b"EULA")]);
+    let base = serve_files(vec![("/part.whl", wheel.clone())]);
+    let nvidia = |sha256: String, size: u64| -> &'static Part {
+        let source = Source { url: leak(format!("{base}/part.whl")), sha256: leak(sha256), size, nested: None, base: "p/bin/",
+                              files: &[("a.dll", 4), ("b.dll", 2)], dirs: &[], license: Some("p.dist-info/License.txt") };
+        Box::leak(Box::new(Part { id: "nvidia", sources: Box::leak(Box::new([source])), notices: &[], disk_size: 6, licenses: gpu::NVIDIA.licenses }))
+    };
     let cancel = std::sync::atomic::AtomicBool::new(false);
     // another file than the pinned one: refused, nothing kept
-    let wrong = fake_part(url.clone(), "0".repeat(64), wheel.len() as u64);
+    let wrong = nvidia("0".repeat(64), wheel.len() as u64);
     let data = dir.join("data");
     assert!(matches!(gpu::fetch(wrong, &Http::local().unwrap(), &data, &cancel, &|_| {}), weights::Outcome::Failed("sha256")));
-    assert!(!wrong.present(&data) && !data.join("gpu").join("nvidia.whl.part").exists());
+    assert!(!wrong.present(&data));
+    assert!(names(&data.join("gpu")).is_empty());
     // the pinned one: the two DLLs and the license, flat; the wheel removed
-    let part = fake_part(url, sha256_hex(&wheel), wheel.len() as u64);
+    let part = nvidia(sha256_hex(&wheel), wheel.len() as u64);
     assert!(matches!(gpu::fetch(part, &Http::local().unwrap(), &data, &cancel, &|_| {}), weights::Outcome::Done));
     assert!(part.present(&data));
-    let mut names: Vec<_> = std::fs::read_dir(part.dir(&data)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-    names.sort();
-    assert_eq!(names, ["License.txt", "a.dll", "b.dll"]);
-    assert!(!data.join("gpu").join("nvidia.whl.part").exists());
+    assert_eq!(names(&part.dir(&data)), ["License.txt", "a.dll", "b.dll"]);
+    assert_eq!(names(&data.join("gpu")), ["nvidia"]);
     // a DLL of another size than the pinned one is not taken
-    let odd = Box::leak(Box::new(Part { files: &[("p/bin/a.dll", 5)], ..*part }));
-    assert!(gpu::extract(&dir.join("source.whl"), odd, &dir.join("odd")).is_err());
+    std::fs::write(dir.join("source.whl"), &wheel).unwrap();
+    let odd = Source { files: &[("a.dll", 5)], ..part.sources[0] };
+    assert!(gpu::extract(&dir.join("source.whl"), &odd, &dir.join("odd")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_amd_part_takes_the_wheel_in_the_zip_the_rocm_dlls_their_kernels_and_the_license_texts_and_resumes() {
+    let dir = temp("gpu-amd");
+    let inner = zip_of(&[("ct2/ctranslate2.dll", b"ROCM!"), ("ct2/libiomp5md.dll", b"omp"), ("ct2/_ext.pyd", b"py")]);
+    let zip = zip_of(&[("w/ct2-cp310.whl", b"other"), ("w/ct2-cp311.whl", &inner)]);
+    let wheel = zip_of(&[("r/bin/hipblas.dll", b"hip"), ("r/bin/rocblas.dll", b"rb"), ("r/bin/MIOpen.dll", b"big"),
+                         ("r/bin/rocblas/library/TensileLibrary_gfx1100.dat", b"k1"), ("r/bin/rocblas/library/Kernels.so-000-gfx1100.hsaco", b"k2"),
+                         ("r/bin/hipblaslt/library/x.dat", b"lt")]);
+    let notice = b"MIT License".to_vec();
+    let base = serve_files(vec![("/rocm.zip", zip.clone()), ("/libs.whl", wheel.clone()), ("/LICENSE", notice.clone())]);
+    let (http, data) = (Http::local().unwrap(), dir.join("data"));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    // a license text that is not the pinned one: refused, the checked downloads are kept for the next try
+    let part = fake_amd(&base, &zip, &wheel, &notice, "notice");
+    assert!(matches!(gpu::fetch(part, &http, &data, &cancel, &|_| {}), weights::Outcome::Failed("sha256")));
+    assert!(!part.present(&data));
+    assert_eq!(names(&data.join("gpu")), ["amd-0.dl", "amd-1.dl"]);
+    std::fs::remove_file(data.join("gpu").join("amd-1.dl")).unwrap();
+    // a download of another SHA-256: refused and removed
+    let part = fake_amd(&base, &zip, &wheel, &notice, "wheel");
+    assert!(matches!(gpu::fetch(part, &http, &data, &cancel, &|_| {}), weights::Outcome::Failed("sha256")));
+    assert_eq!(names(&data.join("gpu")), ["amd-0.dl"]);
+    // cancelled: nothing more is written
+    let part = fake_amd(&base, &zip, &wheel, &notice, "");
+    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(matches!(gpu::fetch(part, &http, &data, &cancel, &|_| {}), weights::Outcome::Cancelled));
+    cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+    // a cut download (the first half there) resumes from where it stopped
+    std::fs::write(data.join("gpu").join("amd-1.part"), &wheel[..wheel.len() / 2]).unwrap();
+    let progress = Mutex::new(vec![]);
+    assert!(matches!(gpu::fetch(part, &http, &data, &cancel, &|p| progress.lock().unwrap().push(p)), weights::Outcome::Done));
+    assert!(part.present(&data));
+    let first = progress.lock().unwrap()[0];
+    assert!(first > (zip.len() + wheel.len() / 2) as f64 / (zip.len() + wheel.len()) as f64 - 1e-9, "resumed: {first}");
+    let amd = part.dir(&data);
+    assert_eq!(names(&amd), ["LICENSE", "ctranslate2.dll", "hipblas.dll", "rocblas", "rocblas.dll"]);
+    assert_eq!(names(&amd.join("rocblas").join("library")), ["Kernels.so-000-gfx1100.hsaco", "TensileLibrary_gfx1100.dat"]);
+    assert_eq!(std::fs::read(amd.join("ctranslate2.dll")).unwrap(), b"ROCM!");
+    assert_eq!(names(&data.join("gpu")), ["amd"]);
+    // deleted like the NVIDIA part
+    gpu::remove(part, &data).unwrap();
+    assert!(!part.present(&data) && names(&data.join("gpu")).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nvidia_first_when_both_parts_can_run_and_each_part_says_why_it_is_used_or_not() {
+    use gpu::{reason, try_amd, AMD, NVIDIA};
+    // the ROCm ctranslate2.dll is tried only with its part, a GPU setting and NVIDIA's unusable
+    assert!(try_amd("auto", true, false, 0));
+    assert!(try_amd("auto", true, false, 1), "an NVIDIA GPU without its part");
+    assert!(try_amd("auto", true, true, 0), "NVIDIA's part without an NVIDIA GPU");
+    assert!(!try_amd("auto", true, true, 1), "both: NVIDIA");
+    assert!(!try_amd("cpu", true, false, 0));
+    assert!(!try_amd("auto", false, false, 0));
+    // NVIDIA's line
+    assert_eq!(reason(&NVIDIA, "auto", false, Amd::NotTried, false, 1), "absent");
+    assert_eq!(reason(&NVIDIA, "cpu", true, Amd::NotTried, true, 1), "cpu_setting");
+    assert_eq!(reason(&NVIDIA, "auto", true, Amd::NotTried, true, 1), "on_gpu");
+    assert_eq!(reason(&NVIDIA, "auto", true, Amd::NotTried, true, 0), "no_gpu");
+    assert_eq!(reason(&NVIDIA, "auto", true, Amd::Active(0), true, 1), "restart", "AMD loaded at the start");
+    // AMD's line
+    assert_eq!(reason(&AMD, "auto", false, Amd::NotTried, false, 0), "absent");
+    assert_eq!(reason(&AMD, "cpu", true, Amd::NotTried, false, 0), "cpu_setting");
+    assert_eq!(reason(&AMD, "auto", true, Amd::Active(1), false, 0), "on_gpu");
+    assert_eq!(reason(&AMD, "auto", true, Amd::NotTried, true, 1), "other_gpu");
+    assert_eq!(reason(&AMD, "auto", true, Amd::NoDriver, false, 0), "no_driver");
+    assert_eq!(reason(&AMD, "auto", true, Amd::NoGpu, false, 0), "no_gpu");
+    assert_eq!(reason(&AMD, "auto", true, Amd::Failed, false, 0), "failed");
+    assert_eq!(reason(&AMD, "auto", true, Amd::NotTried, false, 0), "restart", "downloaded in this run");
+    assert_eq!(gpu::amd(), Amd::NotTried, "nothing tried in this test binary");
+}
+
+/// Without amdhip64_7.dll (no AMD driver, as on this PC) the ROCm ctranslate2.dll is not loaded:
+/// the CPU one stays
+#[test]
+fn without_the_amd_driver_the_rocm_dll_is_not_loaded() {
+    if std::path::Path::new(r"C:\Windows\System32\amdhip64_7.dll").exists() {
+        eprintln!("skipped: this PC has the AMD driver");
+        return;
+    }
+    let dir = temp("gpu-no-driver");
+    std::fs::write(dir.join("ctranslate2.dll"), b"not a dll").unwrap();
+    assert_eq!(gpu::load_rocm(&dir), Amd::NoDriver);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -845,30 +967,73 @@ fn without_the_part_or_with_the_cpu_setting_the_ct2_models_go_to_the_cpu_and_the
     use vrct_server::control::Controller;
     let dir = temp("gpu-state");
     assert_eq!(gpu::ct2_device("auto", &dir), "cpu", "no part");
-    // the part there (files of its sizes, sparse)
-    let part = gpu::NVIDIA.dir(&dir);
-    std::fs::create_dir_all(&part).unwrap();
-    for (path, size) in gpu::NVIDIA.files {
-        std::fs::File::create(part.join(path.rsplit('/').next().unwrap())).unwrap().set_len(*size).unwrap();
+    // the parts there (files of their sizes, sparse)
+    for part in [&gpu::NVIDIA, &gpu::AMD] {
+        let folder = part.dir(&dir);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, size) in part.sources.iter().flat_map(|s| s.files) {
+            std::fs::File::create(folder.join(name)).unwrap().set_len(*size).unwrap();
+        }
+        for name in part.notices.iter().map(|n| n.name).chain(["License.txt"]) {
+            std::fs::write(folder.join(name), "license").unwrap();
+        }
+        assert!(part.present(&dir));
     }
-    std::fs::write(part.join("License.txt"), "EULA").unwrap();
-    assert!(gpu::NVIDIA.present(&dir));
     assert_eq!(gpu::ct2_device("cpu", &dir), "cpu", "the device setting is CPU");
     assert_eq!(gpu::ct2_device("auto", &dir), if gpu::nvidia_gpus() > 0 { "cuda" } else { "cpu" });
     let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
     let controller = Controller::new(dir.join("config.json"), paths.clone()).unwrap();
     let status = serde_json::to_value(controller.status()).unwrap();
-    assert_eq!(status["gpu"]["download"]["state"], "downloaded");
-    assert_eq!(status["gpu"]["size"], gpu::NVIDIA.size);
-    controller.delete_gpu_part().unwrap();
+    let parts = &status["gpu"]["parts"];
+    assert_eq!((parts[0]["id"].as_str(), parts[1]["id"].as_str()), (Some("nvidia"), Some("amd")));
+    assert_eq!((parts[0]["download"]["state"].as_str(), parts[1]["download"]["state"].as_str()), (Some("downloaded"), Some("downloaded")));
+    assert_eq!(parts[0]["size"], gpu::NVIDIA.size());
+    assert_eq!(parts[1]["size"], 194_022_876 + 492_439_790);
+    // the test binary links ctranslate2.dll (no delay-load): AMD is never loaded here
+    assert_eq!(parts[1]["reason"], if gpu::nvidia_gpus() > 0 { "other_gpu" } else { "restart" });
+    assert!(controller.delete_gpu_part("other").is_err());
+    controller.delete_gpu_part("amd").unwrap();
+    controller.delete_gpu_part("nvidia").unwrap();
     let status = serde_json::to_value(controller.status()).unwrap();
-    assert_eq!((status["gpu"]["download"]["state"].as_str(), status["gpu"]["ct2_device"].as_str()), (Some("not_downloaded"), Some("cpu")));
+    let parts = &status["gpu"]["parts"];
+    assert_eq!((parts[0]["download"]["state"].as_str(), parts[1]["download"]["state"].as_str(), status["gpu"]["ct2_device"].as_str()),
+               (Some("not_downloaded"), Some("not_downloaded"), Some("cpu")));
+    assert_eq!((parts[0]["reason"].as_str(), parts[1]["reason"].as_str()), (Some("absent"), Some("absent")));
     // a folder a previous run could not remove (its DLLs were loaded) goes at the next start
-    std::fs::create_dir_all(dir.join("gpu").join("nvidia.deleted-1")).unwrap();
+    std::fs::create_dir_all(dir.join("gpu").join("amd.deleted-1")).unwrap();
     let _ = Controller::new(dir.join("config.json"), paths).unwrap();
-    assert!(!dir.join("gpu").join("nvidia.deleted-1").exists());
-    assert!(vrct_server::license_link(gpu::NVIDIA.license_url));
+    assert!(!dir.join("gpu").join("amd.deleted-1").exists());
+    for (_, url) in gpu::NVIDIA.licenses.iter().chain(gpu::AMD.licenses) {
+        assert!(vrct_server::license_link(url));
+    }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The real AMD part from GitHub and repo.radeon.com (686 MB) into VRCT_SERVER_GPU_DATA: the pinned
+/// SHA-256, the files of VRCT's ct2-rocm, and (without the AMD driver) the CPU kept
+#[test]
+#[ignore = "needs the network (686 MB)"]
+fn the_real_amd_part_downloads_and_without_the_driver_is_not_loaded() {
+    let data = std::path::PathBuf::from(std::env::var("VRCT_SERVER_GPU_DATA").expect("VRCT_SERVER_GPU_DATA"));
+    let started = Instant::now();
+    let outcome = gpu::fetch(&gpu::AMD, &Http::new().unwrap(), &data, &std::sync::atomic::AtomicBool::new(false), &|_| {});
+    println!("AMD part fetched: {outcome:?} in {:?}", started.elapsed());
+    assert!(matches!(outcome, weights::Outcome::Done));
+    assert!(gpu::AMD.present(&data));
+    let dir = gpu::AMD.dir(&data);
+    let mut total = 0;
+    let mut stack = vec![dir.clone()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() { stack.push(e.path()) } else if !e.file_name().to_string_lossy().contains("LICENSE") { total += e.metadata().unwrap().len() }
+        }
+    }
+    println!("{} on disk (without the licenses)", total);
+    assert_eq!(total, gpu::AMD.disk_size);
+    println!("{:?}", names(&dir));
+    if !std::path::Path::new(r"C:\Windows\System32\amdhip64_7.dll").exists() {
+        assert_eq!(gpu::load_rocm(&dir), Amd::NoDriver);
+    }
 }
 
 /// VRCT_SERVER_CT2_DATA as for ct2_real_models_answer_on_the_cpu; the NVIDIA part is downloaded

@@ -69,15 +69,15 @@ async fn delete_model(c: Ctl<'_>, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || c.delete(&id)).await.map_err(text)?.map_err(|e| format!("{e:#}"))
 }
 
-/// The NVIDIA part of CTranslate2 (cancelled with cancel_download "nvidia")
+/// A GPU part of CTranslate2, "nvidia" or "amd" (cancelled with cancel_download and its id)
 #[tauri::command]
-fn download_gpu_part(c: Ctl) {
-    c.download_gpu_part();
+fn download_gpu_part(c: Ctl, id: String) -> Result<(), String> {
+    c.download_gpu_part(&id).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-fn delete_gpu_part(c: Ctl) -> Result<(), String> {
-    c.delete_gpu_part().map_err(|e| format!("{e:#}"))
+fn delete_gpu_part(c: Ctl, id: String) -> Result<(), String> {
+    c.delete_gpu_part(&id).map_err(|e| format!("{e:#}"))
 }
 
 /// A license page of a model in the browser (VRCT's models tab links)

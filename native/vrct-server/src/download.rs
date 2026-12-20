@@ -58,7 +58,7 @@ impl Downloads {
         self.state_of(&m.id, || present(m, data))
     }
 
-    /// The NVIDIA part's state (the screen's GPU part item)
+    /// A GPU part's state (the screen's GPU part items)
     pub fn part_state(&self, part: &Part, data: &Path) -> DownloadState {
         self.state_of(part.id, || part.present(data))
     }
@@ -88,7 +88,8 @@ impl Downloads {
     /// Downloads the GPU part on its own thread; `done` is told when it is there
     pub fn start_part(self: &Arc<Self>, part: &'static Part, data: PathBuf, log: Arc<Log>, done: impl FnOnce() + Send + 'static) {
         let what = format!("{} GPU part download", part.id);
-        log.line(&format!("{what} started ({})", part.url));
+        let urls: Vec<&str> = part.sources.iter().map(|s| s.url).collect();
+        log.line(&format!("{what} started ({})", urls.join(", ")));
         let check = data.clone();
         self.run(part.id.into(), what, log, move || part.present(&check), move |cancel, progress| match Http::new() {
             Ok(http) => crate::gpu::fetch(part, &http, &data, cancel, progress),

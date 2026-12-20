@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LANGUAGES, initialLanguage, translator } from "./i18n.js";
 import languageCodes from "../../native/data/language_names.json";
@@ -374,31 +374,30 @@ function ConfirmDelete({ target, onCancel, onDelete, t }) {
 /// The settings page's tabs (VRCT's config page side menu)
 const TABS = [["models", OpenFolderIcon], ["processing", TuneIcon]];
 
-/// The NVIDIA part of CTranslate2: downloaded here when wanted (not in the installer), as a model row
-function GpuPart({ status, askDelete, t }) {
-    const gpu = status.gpu;
-    const download = gpu.download;
-    const reason = gpu.ct2_device === "cuda" ? "ct2_on_gpu" : status.config.device === "cpu" ? "ct2_cpu_setting"
-        : gpu.nvidia_gpus === 0 ? "ct2_no_nvidia" : "ct2_no_part";
-    const desc = <>{t("gpu_part_desc")}{"\n"}<span className={gpu.ct2_device === "cuda" ? "" : "warning"}>{t(reason)}</span>{" "}
-        <LicenseLink url={gpu.license_url}>{t("gpu_part_license")}</LicenseLink></>;
+/// A GPU part of CTranslate2 (NVIDIA / AMD): downloaded here when wanted (not in the installer), as a model row
+function GpuPart({ part, askDelete, t }) {
+    const download = part.download;
+    const vendor = part.id === "amd" ? "AMD" : "NVIDIA";
+    const label = t(`gpu_part_${part.id}`);
+    const desc = <>{t(`gpu_part_desc_${part.id}`)}{"\n"}<span className={part.reason === "on_gpu" ? "" : "warning"}>{t(`ct2_${part.reason}`, { gpu: vendor })}</span>
+        {part.licenses.map(([key, url]) => <Fragment key={key}>{" "}<LicenseLink url={url}>{t(key)}</LicenseLink></Fragment>)}</>;
     return (
-        <Card label={t("gpu_part")} desc={desc}>
+        <Card label={label} desc={desc}>
             <div className="control">
-                <span className="model_size">{t("gpu_part_size", { download: mb(gpu.size), disk: mb(gpu.disk_size) })}</span>
+                <span className="model_size">{t("gpu_part_size", { download: mb(part.size), disk: mb(part.disk_size) })}</span>
                 <span className="model_status">{t(`model_${download.state === "downloaded" ? "downloaded" : ["downloading", "deleting"].includes(download.state) ? download.state : "not_downloaded"}`)}</span>
-                <span className="download_container" role="group" aria-label={t("gpu_part")}>
+                <span className="download_container" role="group" aria-label={label}>
                     {download.state === "downloading" ? (
                         <>
                             <Progress value={download.progress} />
-                            <button className="download_button" onClick={() => invoke("cancel_download", { id: "nvidia" })}>{t("cancel")}</button>
+                            <button className="download_button" onClick={() => invoke("cancel_download", { id: part.id })}>{t("cancel")}</button>
                         </>
                     ) : download.state === "deleting" ? (
                         <Progress value={null} />
                     ) : download.state === "downloaded" ? (
-                        <button className="download_button" onClick={askDelete}>{t("delete")}</button>
+                        <button className="download_button" onClick={() => askDelete(part)}>{t("delete")}</button>
                     ) : (
-                        <button className="download_button primary" onClick={() => invoke("download_gpu_part")}>{t("download")}</button>
+                        <button className="download_button primary" onClick={() => invoke("download_gpu_part", { id: part.id })}>{t("download")}</button>
                     )}
                 </span>
                 {download.state === "failed" && <p className="model_error" role="alert">{t("dl_failed", { r: download.reason })}</p>}
@@ -425,7 +424,7 @@ function Processing({ status, save, run, askDeletePart, t, language }) {
                     ))}
                 </div>
             </Card>
-            <GpuPart status={status} askDelete={askDeletePart} t={t} />
+            {status.gpu.parts.map((part) => <GpuPart key={part.id} part={part} askDelete={askDeletePart} t={t} />)}
             <Card label={t("asr_language")} desc={t("asr_language_desc")}>
                 <div className="control">
                     <select value={config.asr_language} aria-label={t("asr_language")} onChange={(e) => save({ ...config, asr_language: e.target.value })}>
@@ -494,7 +493,7 @@ export default function App() {
     const remove = () => {
         const { model: { id }, part } = deleting;
         setDeleting(null);
-        if (part) return run("delete_gpu_part");
+        if (part) return run("delete_gpu_part", { id: part });
         run("delete_model", { id });
     };
 
@@ -584,8 +583,8 @@ export default function App() {
                         </>
                     ) : (
                         <Processing status={status} save={save} run={run} t={t} language={language}
-                                    askDeletePart={() => setDeleting({ model: { id: t("gpu_part"), size: status.gpu.disk_size }, part: true,
-                                                                       inUse: [status.asr, status.mt].some((f) => f.device === "cuda") })} />
+                                    askDeletePart={(part) => setDeleting({ model: { id: t(`gpu_part_${part.id}`), size: part.disk_size }, part: part.id,
+                                                                           inUse: part.reason === "on_gpu" && [status.asr, status.mt].some((f) => f.device === "cuda") })} />
                     )}
                 </main>
             </div>

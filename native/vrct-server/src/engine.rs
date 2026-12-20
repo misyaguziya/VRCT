@@ -327,7 +327,7 @@ impl Engine {
 }
 
 /// The children of VRCT's own: speech.exe / llama-server.exe from `<resources>` with the model under
-/// `<data>/weights`, or the CTranslate2 model loaded in the app: on the NVIDIA GPU when the
+/// `<data>/weights`, or the CTranslate2 model loaded in the app: on the GPU (NVIDIA / AMD) when the
 /// downloaded part allows it (`gpu::ct2_device`), else (or when that fails) on the CPU;
 /// `NotDownloaded` when it is not there (nothing is downloaded here: see `download`)
 pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
@@ -337,8 +337,9 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
         }
         if crate::in_process(m) {
             if crate::gpu::ct2_device(&device, &paths.data) == "cuda" {
-                if crate::gpu::load(&crate::gpu::NVIDIA, &paths.data) {
-                    log.line(&format!("{} starting on the NVIDIA GPU", m.id));
+                if crate::gpu::load_gpu(&paths.data) {
+                    let vendor = if crate::gpu::ct2_vendor() == "amd" { "AMD" } else { "NVIDIA" };
+                    log.line(&format!("{} starting on the {vendor} GPU", m.id));
                     match load_ct2(m, &paths.data, "cuda") {
                         Ok(model) => return Child::in_process(model, "cuda"),
                         Err(e) => log.line(&format!("{} failed on the GPU, on the CPU instead: {e:#}", m.id)),
@@ -364,18 +365,13 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
     })
 }
 
-/// A CTranslate2 model on `device` (the first NVIDIA GPU for "cuda") with VRCT's "auto" compute
-/// type (getBestComputeType, which knows the GTX cards by their name)
+/// A CTranslate2 model on `device` ("cuda": the first NVIDIA GPU, or the Radeon the AMD part
+/// found) with VRCT's "auto" compute type (getBestComputeType, which knows the GTX cards by their name)
 fn load_ct2(m: &CatalogModel, data: &std::path::Path, device: &str) -> Result<InProcess> {
-    let compute_type = if device == "cpu" {
-        vrct_ct2::best_compute_type("cpu", 0, "cpu")
-    } else {
-        let devices = vrct_backend::compute::device_list(false, data);
-        devices.iter().find(|d| d["device"] == "cuda").map_or("float32", vrct_backend::compute::best_compute_type)
-    };
+    let (index, compute_type) = if device == "cpu" { (0, vrct_ct2::best_compute_type("cpu", 0, "cpu")) } else { crate::gpu::gpu_compute(data) };
     Ok(match m.family {
-        Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(data), device, 0, compute_type)?),
-        _ => InProcess::Translator(Ct2Translator::load(data, &m.id, device, 0, compute_type)?),
+        Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(data), device, index, compute_type)?),
+        _ => InProcess::Translator(Ct2Translator::load(data, &m.id, device, index, compute_type)?),
     })
 }
 
