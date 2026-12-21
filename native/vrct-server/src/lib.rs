@@ -112,7 +112,7 @@ impl Config {
 pub fn served_models(feature: Family) -> impl Iterator<Item = &'static CatalogModel> {
     let families: &[Family] = if feature == Family::Speech { &[Family::Whisper, Family::Speech] } else { &[Family::Llama, Family::M2m100, Family::Nllb] };
     families.iter().flat_map(|&family| {
-        weights::catalog().iter().filter(move |m| m.family == family && (family != Family::Llama || m.prompt_style.is_some()))
+        (if family == Family::Whisper { weights::ct2_whisper_catalog() } else { weights::catalog() }).iter().filter(move |m| m.family == family && (family != Family::Llama || m.prompt_style.is_some()))
     })
 }
 
@@ -129,7 +129,7 @@ pub fn served(family: Family, id: &str) -> Option<&'static CatalogModel> {
 /// A link of the models' license details (license, notice or source) or the GPU part's license:
 /// the only pages the screen opens
 pub fn license_link(url: &str) -> bool {
-    [gpu::NVIDIA, gpu::AMD].iter().any(|p| p.licenses.iter().any(|(_, u)| *u == url)) || url.starts_with("https://") && weights::catalog().iter().any(|m| {
+    [gpu::NVIDIA, gpu::AMD].iter().any(|p| p.licenses.iter().any(|(_, u)| *u == url)) || url.starts_with("https://") && weights::catalog().iter().chain(weights::ct2_whisper_catalog()).any(|m| {
         m.license_url == url || m.notice_url.as_deref() == Some(url)
             || serde_json::to_value(&m.license_details).is_ok_and(|v| v.to_string().contains(&format!("\"url\":{}", serde_json::Value::from(url))))
     })

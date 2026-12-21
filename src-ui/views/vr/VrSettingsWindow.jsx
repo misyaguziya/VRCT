@@ -243,7 +243,7 @@ const AppearanceSettings = ({ t, openPicker }) => {
 };
 
 // デバイス/精度のどちらかが切替中なら両方ロックする。デバイス変更後の精度はバックエンドが更新する。
-const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, compute_type, setComputeType, is_pending: is_parent_pending = false }) => {
+const ComputeSettings = ({ t, openPicker, showType = true, device_list, device, setDevice, compute_type, setComputeType, is_pending: is_parent_pending = false }) => {
     const { device_labels, selected_device_id, compute_type_labels } = buildComputeDeviceOptions(device_list.data, device.data, t);
     const devices = toOptions(device_labels);
     const types = toOptions(compute_type_labels);
@@ -253,16 +253,16 @@ const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, comput
     const selected_device_label = device_labels[selected_device_id] ?? device.data?.device_name;
     const selected_type_label = compute_type_labels[compute_type.data] ?? compute_type.data;
     return (
-        <Disclosure label={t("vr_panel.settings.processing")} summary={[selected_device_label, selected_type_label].filter(Boolean).join(" · ")} is_pending={is_pending}>
+        <Disclosure label={t("vr_panel.settings.processing")} summary={[selected_device_label, showType && selected_type_label].filter(Boolean).join(" · ")} is_pending={is_pending}>
             <SelectRow label={device_label} value={selected_device_label}
                 is_pending={is_pending} is_disabled={devices.length === 0} disabled_reason={t("vr_panel.settings.devices_unavailable")}
                 onOpen={() => openPicker(device_label, devices, String(selected_device_id), (id) => {
                     const selected = device_list.data?.[id];
                     if (selected) setDevice(selected);
                 })} />
-            <SelectRow label={type_label} value={selected_type_label}
+            {showType && <SelectRow label={type_label} value={selected_type_label}
                 is_pending={is_pending} is_disabled={types.length === 0} disabled_reason={t("vr_panel.settings.types_unavailable")}
-                onOpen={() => openPicker(type_label, types, compute_type.data, setComputeType)} />
+                onOpen={() => openPicker(type_label, types, compute_type.data, setComputeType)} />}
         </Disclosure>
     );
 };
@@ -351,7 +351,7 @@ const TranscriptionSettings = ({ t, openPicker }) => {
                 <ComputeSettings t={t} openPicker={openPicker}
                     device_list={tr.currentSelectableTranscriptionComputeDeviceList}
                     device={tr.currentSelectedTranscriptionComputeDevice} setDevice={tr.setSelectedTranscriptionComputeDevice}
-                    compute_type={tr.currentSelectedTranscriptionComputeType} setComputeType={tr.setSelectedTranscriptionComputeType}
+                    showType={false} compute_type={tr.currentSelectedTranscriptionComputeType} setComputeType={tr.setSelectedTranscriptionComputeType}
                     is_pending={mic.state === "pending" || speaker.state === "pending"} />
             )}
             <Disclosure label={t("config_page.transcription.section_label_speaker")} summary={t("vr_panel.settings.speaker_adjustments")}>

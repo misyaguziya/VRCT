@@ -29,9 +29,10 @@ common_error:
     llama_unavailable_model_missing: "尚未下载离线翻译模型。请在设置的“模型”中下载。"
     llama_unavailable_start_failed: "无法启动离线翻译（llama.cpp）。将 AI 翻译的处理设备改为 CPU 可能会解决。"
     llama_unavailable_crashed: "离线翻译（llama.cpp）已停止，且无法重新启动。"
+    whisper_ggml_missing: "请在模型标签页下载 Whisper {{model}} 的 GGML 版本。原有的 CT2 权重会保留在磁盘上。"
     speech_unavailable_model_missing: "尚未下载 speech.cpp 模型，因此已停止该侧的语音识别。"
-    speech_unavailable_start_failed: "无法启动 speech.cpp，因此已停止该侧的语音识别。"
-    speech_unavailable_crashed: "speech.cpp 已停止，因此已停止该侧的语音识别。"
+    speech_unavailable_start_failed: "无法启动 {{engine}}，因此已停止该侧的语音识别。"
+    speech_unavailable_crashed: "{{engine}} 已停止，因此已停止该侧的语音识别。"
     speech_fallback: "{{side}}的模型（{{model}}）不支持“{{language}}”，因此使用备用引擎“{{engine}}”识别。可在设置的语音识别标签页中更改模型。"
     speech_off: "{{side}}的模型（{{model}}）不支持“{{language}}”，且没有备用引擎，因此{{side}}不进行识别。请在设置的语音识别标签页中更改模型或备用引擎。"
     failed_update_software: "安装程序下载失败。请稍后再试。"
@@ -404,7 +405,7 @@ config_page:
                 speaker: "扬声器"
         transcription_compute_device:
             label: "AI 语音识别使用的处理设备"
-            note: "Whisper 和 speech.cpp 在本地转写时都使用此设备。"
+            note: "Vulkan 使用兼容的 GPU，无法使用时会回退到 CPU。选择 CPU 将始终使用 CPU。较大的 Whisper 模型在 CPU 上的处理时间可能超过录音时长。"
         transcription_routes:
             label: "当前识别"
             line: "{{side}}：{{target}}"

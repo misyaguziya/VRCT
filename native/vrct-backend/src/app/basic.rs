@@ -207,7 +207,13 @@ pub fn set_selected_release_channel(app: &App, data: Data) -> Result<Reply> {
 
 /// The Whisper weight (local transcription's model of the sides on "") and the routes that name it
 pub fn set_whisper_weight_type(app: &App, data: Data) -> Result<Reply> {
+    let before = app.config.get("WHISPER_WEIGHT_TYPE");
     let reply = validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))?;
+    if before != app.config.get("WHISPER_WEIGHT_TYPE") {
+        let installed = super::features::whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
+        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(installed));
+        app.speech.follow_sides(app);
+    }
     super::speech::publish_routes(app);
     Ok(reply)
 }

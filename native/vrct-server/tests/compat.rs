@@ -713,7 +713,8 @@ fn a_ct2_model_missing_or_unknown_is_refused_and_its_language_names_become_codes
     assert_eq!(code(NLLB, "English", "Chinese Traditional"), Some(("eng_Latn".into(), "zho_Hant".into())));
     assert_eq!(code("m2m100_418M-ct2-int8", "Japanese", "English"), Some(("ja".into(), "en".into())));
     // Whisper hears every language with a Whisper code; without one asked, the fixed one
-    let tiny = weights::model("tiny").unwrap();
+    let tiny = vrct_server::served(vrct_backend::weights::Family::Speech, "tiny").unwrap();
+    assert!(tiny.weights.files.iter().any(|f| f.path == "model.bin"));
     let resolve = |asked: Option<&str>| vrct_server::http::resolve_language(&languages(), tiny, asked, "Japanese");
     assert_eq!(resolve(Some("en")), Some(("en".into(), "en".into())));
     assert_eq!(resolve(None), Some(("ja".into(), "ja".into())));
@@ -728,7 +729,8 @@ fn a_ct2_model_is_deleted_like_the_others() {
     let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
     let controller = Controller::new(dir.join("config.json"), paths).unwrap();
     for id in ["tiny", NLLB] {
-        let folder = weights::model(id).unwrap().dir(&dir);
+        let family = if id == "tiny" { vrct_backend::weights::Family::Speech } else { vrct_backend::weights::Family::Llama };
+        let folder = vrct_server::served(family, id).unwrap().dir(&dir);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("model.bin"), b"part").unwrap();
         assert_eq!(serde_json::to_value(controller.download_state(id)).unwrap()["state"], "not_downloaded", "a cut download is not one");

@@ -5349,101 +5349,101 @@
       {
         "id": "tiny",
         "family": "whisper",
-        "size": 78203619,
+        "size": 77691713,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-tiny"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "base",
         "family": "whisper",
-        "size": 147882941,
+        "size": 147951465,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-base"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "small",
         "family": "whisper",
-        "size": 486212372,
+        "size": 487601967,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-small"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "medium",
         "family": "whisper",
-        "size": 1530571735,
+        "size": 1533763059,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-medium"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "large-v1",
         "family": "whisper",
-        "size": 3089578414,
+        "size": 3094623691,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-large-v1"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "large-v2",
         "family": "whisper",
-        "size": 3089578858,
+        "size": 3094623691,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-large-v2"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "large-v3",
         "family": "whisper",
-        "size": 3090835702,
+        "size": 3095033483,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Systran/faster-whisper-large-v3"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "large-v3-turbo-int8",
         "family": "whisper",
-        "size": 817887676,
+        "size": 874188075,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "large-v3-turbo",
         "family": "whisper",
-        "size": 1621665983,
+        "size": 1624555275,
         "license": "MIT",
         "commercial_use": "allowed",
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "deepdml/faster-whisper-large-v3-turbo-ct2"
+        "repo": "ggerganov/whisper.cpp"
       },
       {
         "id": "m2m100_418M-ct2-int8",
@@ -10176,8 +10176,15 @@
     {
       "name": "set selected_transcription_compute_type",
       "endpoint": "/set/data/selected_transcription_compute_type",
-      "status": 200,
-      "result": "float32",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": "float32",
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -10242,13 +10249,9 @@
       "result": {
         "device": "cpu",
         "device_index": 0,
-        "device_name": "cpu",
+        "device_name": "CPU",
         "compute_types": [
-          "auto",
-          "float32",
-          "int16",
-          "int8",
-          "int8_float32"
+          "auto"
         ]
       },
       "pushes": [
@@ -12989,101 +12992,101 @@
         {
           "id": "tiny",
           "family": "whisper",
-          "size": 78203619,
+          "size": 77691713,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-tiny"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "base",
           "family": "whisper",
-          "size": 147882941,
+          "size": 147951465,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-base"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "small",
           "family": "whisper",
-          "size": 486212372,
+          "size": 487601967,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-small"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "medium",
           "family": "whisper",
-          "size": 1530571735,
+          "size": 1533763059,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-medium"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "large-v1",
           "family": "whisper",
-          "size": 3089578414,
+          "size": 3094623691,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-large-v1"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "large-v2",
           "family": "whisper",
-          "size": 3089578858,
+          "size": 3094623691,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-large-v2"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "large-v3",
           "family": "whisper",
-          "size": 3090835702,
+          "size": 3095033483,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Systran/faster-whisper-large-v3"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "large-v3-turbo-int8",
           "family": "whisper",
-          "size": 817887676,
+          "size": 874188075,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "Zoont/faster-whisper-large-v3-turbo-int8-ct2"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "large-v3-turbo",
           "family": "whisper",
-          "size": 1621665983,
+          "size": 1624555275,
           "license": "MIT",
           "commercial_use": "allowed",
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "deepdml/faster-whisper-large-v3-turbo-ct2"
+          "repo": "ggerganov/whisper.cpp"
         },
         {
           "id": "m2m100_418M-ct2-int8",

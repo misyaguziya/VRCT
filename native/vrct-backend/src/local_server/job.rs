@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, GetProcessIoCounters, InitializeProcThreadAttributeList, IO_COUNTERS,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
     PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES,
     STARTUPINFOEXW,
@@ -136,6 +136,12 @@ impl ServerProcess {
             drop(OwnedHandle::from_raw_handle(child.hThread));
             Ok(Self { process: OwnedHandle::from_raw_handle(child.hProcess), job, pid: child.dwProcessId })
         }
+    }
+
+    pub(super) fn bytes_read(&self) -> Option<u64> {
+        let mut counters = IO_COUNTERS::default();
+        let ok = unsafe { GetProcessIoCounters(self.process.as_raw_handle(), &mut counters) };
+        (ok != 0).then_some(counters.ReadTransferCount)
     }
 
     pub(super) fn try_wait(&self) -> io::Result<Option<ExitStatus>> {

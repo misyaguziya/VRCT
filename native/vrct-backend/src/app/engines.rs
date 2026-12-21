@@ -220,8 +220,8 @@ const TRANSCRIPTION_API_ENGINES: [&str; 3] = ["Groq_Whisper", "OpenAI_Whisper", 
 pub const TRANSCRIPTION_ENGINE_KEYS: [&str; 2] = ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"];
 
 /// updateTranscriptionEngine: `requested` first ((key, engine), set by the UI), then each side's engine kept if
-/// available: Whisper / Google fall back to each other (or Whisper without its weights), the API
-/// engines to Whisper. A change resets the languages it cannot recognize and sends the list.
+/// available. A local selection stays local while waiting for a model download. A change resets
+/// the languages the selected engine cannot recognize and sends the list.
 pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> Result<()> {
     let previous = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key));
     for (key, engine) in requested {
@@ -243,18 +243,18 @@ pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> R
 }
 
 fn keep_available_transcription_engine(app: &App, key: &str) -> Result<()> {
+    let current_engine = app.config.get_str(key);
+    if current_engine == "Whisper" { return Ok(()); }
     let weight_type = app.config.get_str("WHISPER_WEIGHT_TYPE");
     let weight_available = app.config.get("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT").get(&weight_type).is_some_and(truthy);
-    let current_engine = app.config.get_str(key);
     let status = app.config.get("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS");
     let selected: Vec<&String> = status.as_object().into_iter().flatten().filter(|(_, v)| **v == json!(true)).map(|(k, _)| k).collect();
     let available = |e: &str| selected.iter().any(|s| *s == e);
     let engine_value = app.config.get(key);
-    if engine_value.is_string() && ["Whisper", "Google"].contains(&current_engine.as_str()) {
+    if current_engine == "Google" {
         if !available(&current_engine) {
             if weight_available {
-                let alternate = if current_engine == "Whisper" { "Google" } else { "Whisper" };
-                app.config.set(key, if available(alternate) { json!(alternate) } else { Value::Null })?;
+                app.config.set(key, if available("Whisper") { json!("Whisper") } else { Value::Null })?;
             } else {
                 app.config.set(key, json!("Whisper"))?;
             }

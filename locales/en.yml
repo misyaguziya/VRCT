@@ -29,9 +29,10 @@ common_error:
     llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
     llama_unavailable_start_failed: "Offline translation (llama.cpp) could not be started. Try setting the AI translation device to CPU."
     llama_unavailable_crashed: "Offline translation (llama.cpp) stopped and could not be restarted."
+    whisper_ggml_missing: "Download the GGML version of Whisper {{model}} in the Models tab. Any previous CT2 weights stay on disk."
     speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so transcription on that side was stopped."
-    speech_unavailable_start_failed: "speech.cpp could not be started, so transcription on that side was stopped."
-    speech_unavailable_crashed: "speech.cpp stopped, so transcription on that side was stopped."
+    speech_unavailable_start_failed: "{{engine}} could not be started, so transcription on that side was stopped."
+    speech_unavailable_crashed: "{{engine}} stopped, so transcription on that side was stopped."
     speech_fallback: "The {{side}}'s model ({{model}}) does not support {{language}}, so the fallback engine '{{engine}}' is used. You can change the model in the Transcription tab of the settings."
     speech_off: "The {{side}}'s model ({{model}}) does not support {{language}} and there is no fallback engine, so the {{side}} is not recognized. Change the model or the fallback engine in the Transcription tab of the settings."
     failed_update_software: "Failed to download the installer. Please try again later."
@@ -404,7 +405,7 @@ config_page:
                 speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
-            note: "Whisper and speech.cpp both use this device for local transcription."
+            note: "Vulkan uses a compatible GPU and falls back to the CPU. Select CPU to always use it. Large Whisper models can take longer than the recording on CPU."
         transcription_routes:
             label: "Current recognition"
             line: "{{side}}: {{target}}"

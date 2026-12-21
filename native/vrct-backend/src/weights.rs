@@ -130,16 +130,20 @@ impl CatalogModel {
 
     /// `<root>/weights/<kind>/<id>`
     pub fn dir(&self, root: &Path) -> PathBuf {
-        root.join("weights").join(self.family.kind()).join(&self.id)
+        let folder = if self.is_whisper_ggml() { "whisper-ggml" } else { self.family.kind() };
+        root.join("weights").join(folder).join(&self.id)
+    }
+
+    pub fn is_whisper_ggml(&self) -> bool {
+        self.family == Family::Whisper && self.weights.repo == "ggerganov/whisper.cpp"
     }
 }
 
-/// A file path of the catalog: plain names under the folder only, no pickles (only model.bin of the
-/// .bin files, which is CTranslate2's own format)
-fn safe_path(path: &str) -> bool {
+/// Only relative paths and safe formats. Binary weights must be CT2 model.bin or the expected GGML file.
+fn safe_path(path: &str, ggml: Option<&str>) -> bool {
     let p = Path::new(path);
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let pickle = ["pt", "pth", "pkl", "pickle", "ckpt"].contains(&ext.as_str()) || (ext == "bin" && path != "model.bin");
+    let pickle = ["pt", "pth", "pkl", "pickle", "ckpt"].contains(&ext.as_str()) || (ext == "bin" && path != "model.bin" && Some(path) != ggml);
     !path.is_empty() && !path.contains([':', '\\']) && !pickle && p.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
@@ -147,7 +151,7 @@ fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn parse_repo(v: &Value) -> Result<CatalogRepo> {
+fn parse_repo(v: &Value, ggml: Option<&str>) -> Result<CatalogRepo> {
     let str_of = |key: &str| v[key].as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("no {key}"));
     let (repo, revision) = (str_of("repo")?, str_of("revision")?);
     let name_ok = |s: &str| !s.is_empty() && !s.starts_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
@@ -164,7 +168,7 @@ fn parse_repo(v: &Value) -> Result<CatalogRepo> {
             size: f["size"].as_u64().unwrap_or(0),
             sha256: f["sha256"].as_str().unwrap_or("").to_string(),
         };
-        if !safe_path(&file.path) || file.size == 0 || !hex(&file.sha256, 64) {
+        if !safe_path(&file.path, ggml) || file.size == 0 || !hex(&file.sha256, 64) {
             bail!("{repo}: bad file {f}");
         }
         if files.iter().any(|g: &CatalogFile| g.path == file.path) {
@@ -228,12 +232,18 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         } else {
             (vec![], None)
         };
-        let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
+        let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"], None).map_err(|e| e.context(id.clone()))?) };
         let ct2 = family.kind() == "ctranslate2";
         if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family == Family::Llama) {
             bail!("{id}: invalid tokenizer or language table for {}", family.name());
         }
-        let weights = parse_repo(m).map_err(|e| e.context(id.clone()))?;
+        let ggml = (family == Family::Whisper && m["repo"] == "ggerganov/whisper.cpp").then(|| {
+            format!("ggml-{}.bin", if id == "large-v3-turbo-int8" { "large-v3-turbo-q8_0" } else { &id })
+        });
+        let weights = parse_repo(m, ggml.as_deref()).map_err(|e| e.context(id.clone()))?;
+        if ggml.is_some_and(|name| weights.files.len() != 1 || weights.files[0].path != name) {
+            bail!("{id}: expected one GGML file for this Whisper model");
+        }
         let prompt_style = match (family, &m["prompt_style"]) {
             (Family::Llama, style) => {
                 if weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf") {
@@ -270,6 +280,11 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         });
     }
     Ok(models)
+}
+
+pub fn ct2_whisper_catalog() -> &'static [CatalogModel] {
+    static MODELS: std::sync::OnceLock<Vec<CatalogModel>> = std::sync::OnceLock::new();
+    MODELS.get_or_init(|| parse_catalog(include_str!("../../data/ct2_whisper_catalog.json")).expect("CT2 Whisper catalog"))
 }
 
 pub fn catalog() -> &'static [CatalogModel] {
@@ -338,8 +353,13 @@ fn file_stats(root: &Path) -> Map<String, Value> {
 
 /// The files under `root` are the ones recorded when they last loaded (same set, sizes and mtimes)
 pub fn is_verified(root: &Path) -> bool {
+    verified_for(root, None)
+}
+
+fn verified_for(root: &Path, digest: Option<&str>) -> bool {
     let Ok(text) = std::fs::read(root.join(MARKER)) else { return false };
     let Ok(marker) = serde_json::from_slice::<Value>(&text) else { return false };
+    if digest.is_some() && marker["sha256"].as_str() != digest { return false; }
     let Some(recorded) = marker.get("verified_files").and_then(Value::as_object).filter(|r| !r.is_empty()) else {
         return false;
     };
@@ -352,9 +372,15 @@ pub fn is_verified(root: &Path) -> bool {
 }
 
 pub fn write_verified(root: &Path) {
+    write_marker(root, None);
+}
+
+fn write_marker(root: &Path, digest: Option<&str>) {
     let stats = file_stats(root);
     if !stats.is_empty() {
-        let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&json!({"verified_files": stats})).unwrap());
+        let mut marker = json!({"verified_files": stats});
+        if let Some(digest) = digest { marker["sha256"] = json!(digest); }
+        let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&marker).unwrap());
     }
 }
 
@@ -379,12 +405,20 @@ pub fn gguf_loads(m: &CatalogModel, dir: &Path) -> bool {
 
 /// checkWhisperWeight / checkCTranslate2Weight: the marker, else whether the model loads (then the marker is written)
 pub fn check(path: &Path, loads: &dyn Fn(&Path) -> bool) -> bool {
-    if is_verified(path) {
+    check_for(path, None, loads)
+}
+
+pub(crate) fn ggml_verified(m: &CatalogModel, dir: &Path) -> bool {
+    check_for(dir, Some(&m.weights.files[0].sha256), &|p| weight_files_match(m, p))
+}
+
+fn check_for(path: &Path, digest: Option<&str>, loads: &dyn Fn(&Path) -> bool) -> bool {
+    if verified_for(path, digest) {
         return true;
     }
     let ok = loads(path);
     if ok {
-        write_verified(path);
+        write_marker(path, digest);
     }
     ok
 }
@@ -605,7 +639,7 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
     let tokenizer_there = m.tokenizer.as_ref().is_none_or(|t| {
         crate::hf_cache::snapshot_dir(&dir.join("tokenizer"), &t.repo).is_ok_and(|s| t.files.iter().all(|f| s.join(&f.path).is_file()))
     });
-    if tokenizer_there && check(&dir, loads) {
+    if tokenizer_there && (if m.is_whisper_ggml() { ggml_verified(m, &dir) } else { check(&dir, loads) }) {
         progress(1.0);
         return Outcome::Done;
     }
@@ -617,7 +651,8 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
             files.push((resolve_url(endpoint, &repo.repo, &repo.revision, &f.path), path, f));
         }
     }
-    let there = |path: &Path, f: &CatalogFile| path.is_file() && size_of(path) == f.size;
+    // For the single GGML file, a failed digest check above requires a replacement even at the expected size.
+    let there = |path: &Path, f: &CatalogFile| !m.is_whisper_ggml() && path.is_file() && size_of(path) == f.size;
     let todo: Vec<_> = files.iter().filter(|(_, path, f)| !there(path, f)).collect();
     let mut done: u64 = files.iter().filter(|(_, path, f)| there(path, f)).map(|(_, _, f)| f.size).sum();
     if !todo.is_empty() {
@@ -694,6 +729,37 @@ mod tests {
             assert_eq!(catalog, ids(list), "{kind}");
             assert_eq!(catalog, dict.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(), "{kind}");
         }
+    }
+
+    #[test]
+    fn desktop_and_server_whisper_ids_keep_separate_weights() {
+        let legacy = ct2_whisper_catalog();
+        assert_eq!(legacy.len(), 9);
+        for old in legacy {
+            let desktop = model(&old.id).unwrap();
+            assert!(desktop.is_whisper_ggml());
+            assert_eq!(desktop.weights.files.len(), 1);
+            assert!(old.weights.files.iter().any(|f| f.path == "model.bin"));
+            assert_ne!(desktop.dir(Path::new("root")), old.dir(Path::new("root")));
+        }
+    }
+
+    #[test]
+    fn ggml_marker_requires_the_catalog_digest() {
+        let dir = std::env::temp_dir().join(format!("vrct-ggml-marker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut m = parse_catalog(CATALOG).unwrap().into_iter().find(|m| m.id == "base").unwrap();
+        let file = dir.join(&m.weights.files[0].path);
+        std::fs::write(&file, b"data").unwrap();
+        m.weights.files[0].size = 4;
+        write_verified(&dir); // An old-style marker, even at the expected size, is insufficient.
+        assert!(!ggml_verified(&m, &dir));
+        m.weights.files[0].sha256 = sha256_of(&file).unwrap();
+        assert!(ggml_verified(&m, &dir));
+        assert!(verified_for(&dir, Some(&m.weights.files[0].sha256)));
+        m.weights.files[0].sha256 = "0".repeat(64);
+        assert!(!ggml_verified(&m, &dir));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -179,6 +179,29 @@ files = ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama
          "ggml.dll", "ggml-base.dll", "ggml-cpu-*", "ggml-vulkan.dll", "libomp.dll"]
 licenses = ["LICENSE*"]
 
+# Provisional development build of ggml-org/whisper.cpp v1.9.6. Keep all ggml DLLs local to the server.
+[whisper-cpp]
+version = "1.9.6"
+url = "https://github.com/li-ruijie/whisper-cpp-win-vulkan/releases/download/v1.9.6/whisper-bin-win-vulkan-x64.zip"
+sha256 = "381ca61dfc5835c9dc8414caf38795120954c6fb3207f7436cd66d932efb5ddb"
+files = ["whisper-server.exe", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-vulkan.dll", "ggml-cpu-*"]
+licenses = ["LICENSE"]
+
+[[whisper-cpp.notices]]
+name = "cpp-httplib-LICENSE"
+url = "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.20.0/LICENSE"
+sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+
+[[whisper-cpp.notices]]
+name = "json-LICENSE"
+url = "https://raw.githubusercontent.com/nlohmann/json/v3.11.2/LICENSE.MIT"
+sha256 = "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
+
+[[whisper-cpp.notices]]
+name = "ggml-LICENSE"
+url = "https://raw.githubusercontent.com/ggml-org/ggml/1b7fc2e968acd728a254926a97e673ce375e0942/LICENSE"
+sha256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+
 [rapidocr]
 # RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)
 version = "3.9.2"

@@ -55,58 +55,21 @@ fn wait_download(rx: Option<mpsc::Receiver<Outcome>>, title: &str) -> (bool, boo
     }
 }
 
-/// The weights: downloaded when missing (online), then checked; a weight still missing is
-/// downloaded once more (not one whose download was cancelled). Returns (CTranslate2, Whisper) available.
+/// Translation retains its existing startup download. Whisper GGML files require a model-tab download.
 fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
-    let needs_ct2 = || app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
-    let ct2_type = || app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let whisper_type = || app.config.get_str("WHISPER_WEIGHT_TYPE");
-    let (mut ct2_pre, mut whisper_pre) = (None, None);
-    let (mut ct2_cancelled, mut whisper_cancelled) = (false, false);
-    if online {
-        // the weight folders' names before v3.6 are not renamed any more (only v3.6.x is supported)
-        if needs_ct2() {
-            ipc::log("Download CTranslate2 Model Weight");
-            ct2_pre = Some(ctranslate2_weight_ok(app, &ct2_type()));
-        }
-        let ct2_job = (ct2_pre == Some(false)).then(|| download_in_background(app, "ctranslate2", ct2_type()));
-        ipc::log("Download Whisper Model Weight");
-        whisper_pre = Some(whisper_weight_ok(app, &whisper_type()));
-        let whisper_job = (whisper_pre == Some(false)).then(|| download_in_background(app, "whisper", whisper_type()));
-        // a download changes the answer: checked again below
-        let ran;
-        (ran, ct2_cancelled) = wait_download(ct2_job, "CTranslate2");
-        if ran {
-            ct2_pre = None;
-        }
-        let ran;
-        (ran, whisper_cancelled) = wait_download(whisper_job, "Whisper");
-        if ran {
-            whisper_pre = None;
-        }
+    let whisper = whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
+    if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+        return (false, whisper);
     }
-    let (mut ct2, mut whisper) = std::thread::scope(|s| {
-        let c = s.spawn(|| needs_ct2() && (ct2_pre == Some(true) || ctranslate2_weight_ok(app, &ct2_type())));
-        let w = s.spawn(|| whisper_pre == Some(true) || whisper_weight_ok(app, &whisper_type()));
-        (c.join().unwrap_or(false), w.join().unwrap_or(false))
-    });
-    // the retry: also when the first one is still running past WEIGHT_DOWNLOAD_WAIT, where
-    // download_weight only answers Done (that one goes on and tells its end by push, and a cancel the
-    // user asked for meanwhile stands: the retry does not take it back); never after a cancel
-    if online && !(ct2 && whisper) {
-        if needs_ct2() && !ct2 && !ct2_cancelled {
-            ipc::log("CTranslate2 weight unavailable after first download; retrying once");
-            features::download_weight(app, "ctranslate2", &ct2_type(), true);
+    let id = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
+    let mut ct2 = ctranslate2_weight_ok(app, &id);
+    if online && !ct2 {
+        let (_, cancelled) = wait_download(Some(download_in_background(app, "ctranslate2", id.clone())), "CTranslate2");
+        ct2 = ctranslate2_weight_ok(app, &id);
+        if !ct2 && !cancelled {
+            features::download_weight(app, "ctranslate2", &id, true);
+            ct2 = ctranslate2_weight_ok(app, &id);
         }
-        if !whisper && !whisper_cancelled {
-            ipc::log("Whisper weight unavailable after first download; retrying once");
-            features::download_weight(app, "whisper", &whisper_type(), true);
-        }
-        (ct2, whisper) = std::thread::scope(|s| {
-            let c = s.spawn(|| needs_ct2() && (ct2 || ctranslate2_weight_ok(app, &ct2_type())));
-            let w = s.spawn(|| whisper || whisper_weight_ok(app, &whisper_type()));
-            (c.join().unwrap_or(false), w.join().unwrap_or(false))
-        });
     }
     (ct2, whisper)
 }
@@ -695,7 +658,14 @@ mod tests {
         std::fs::create_dir_all(&whisper).unwrap();
         std::fs::write(whisper.join("model.bin"), b"test").unwrap();
         crate::weights::write_verified(&whisper);
-        assert_eq!(prepare_weights(&app, true), (false, true));
+        assert_eq!(prepare_weights(&app, true), (false, false));
+        assert!(whisper.join("model.bin").is_file());
+        // Even a stale installed flag must not route an explicitly local microphone to Google.
+        app.config.put_item("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), json!(true));
+        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(false));
+        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Google", json!(true));
+        super::super::engines::update_transcription_engine(&app, &[("MIC_TRANSCRIPTION_ENGINE", "Whisper".into())]).unwrap();
+        assert_eq!(app.config.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 

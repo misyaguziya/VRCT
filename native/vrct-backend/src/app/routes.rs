@@ -128,7 +128,7 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/get/data/selectable_translation_compute_device_list", r(true, h::get_compute_device_list)),
         ("/get/data/selected_translation_compute_device", r(true, h::get_selected_translation_compute_device)),
         ("/set/data/selected_translation_compute_device", r(true, h::set_selected_translation_compute_device)),
-        ("/get/data/selectable_transcription_compute_device_list", r(true, h::get_compute_device_list)),
+        ("/get/data/selectable_transcription_compute_device_list", r(true, h::get_transcription_device_list)),
         ("/get/data/selected_transcription_compute_device", r(true, h::get_selected_transcription_compute_device)),
         ("/set/data/selected_transcription_compute_device", r(true, h::set_selected_transcription_compute_device)),
         ("/get/data/selectable_ctranslate2_weight_type_dict", r(true, h::get_selectable_ctranslate2_weight_type_dict)),

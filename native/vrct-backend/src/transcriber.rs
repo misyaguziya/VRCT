@@ -18,7 +18,9 @@ const MAX_TRANSIENT_FAILURES: u32 = 5;
 #[allow(clippy::large_enum_variant)]
 pub enum Engine {
     Google,
+    /// Legacy CT2 path retained for parity tests. Desktop sessions use WhisperCpp.
     Whisper(WhisperModel),
+    WhisperCpp(crate::app::speech::WhisperSession),
     Speech(Box<dyn SpeechServer>),
     Api(WhisperApi),
     Deepgram(Deepgram),
@@ -30,7 +32,7 @@ impl Engine {
     fn name(&self) -> &str {
         match self {
             Engine::Google => "Google",
-            Engine::Whisper(_) => "Whisper",
+            Engine::Whisper(_) | Engine::WhisperCpp(_) => "Whisper",
             Engine::Speech(s) => s.name(),
             Engine::Api(api) => &api.engine_name,
             Engine::Deepgram(_) => "Deepgram",
@@ -189,6 +191,25 @@ impl Transcriber {
                 let (text, confidence) = asr::google_recognize(&self.http, &flac, rate, &code)?;
                 Ok((text, confidence, false))
             }
+            Engine::WhisperCpp(owner) => {
+                let app = owner.app().ok_or_else(|| "whisper.cpp stopped".to_owned())?;
+                let id = app.config.get_str("WHISPER_WEIGHT_TYPE");
+                let model = crate::weights::model(&id).filter(|m| m.is_whisper_ggml()).ok_or_else(|| "unknown Whisper model".to_owned())?;
+                let api = match app.speech.serve(&app, model) {
+                    Ok(api) => api,
+                    Err(None) => return Ok((String::new(), 0.0, true)),
+                    Err(Some(reason)) => return Err(format!("whisper.cpp: {reason}").into()),
+                };
+                let requested = code("Whisper")?;
+                let wanted = crate::whisper_cpp::language_code(&id, &requested);
+                let result = crate::whisper_cpp::recognize(&api, audioop::wav(&at_16k()?, 16000, 2), wanted, force,
+                    whisper_initial_prompt(hint_words, &requested), avg_logprob, no_speech_prob);
+                app.speech.done(&app, &api, result.as_ref().err());
+                if result.is_ok() && (id != app.config.get_str("WHISPER_WEIGHT_TYPE") || !app.speech.current(&api)) {
+                    return Ok((String::new(), 0.0, true));
+                }
+                result.map_err(api_error)
+            }
             Engine::Whisper(model) => {
                 let audio: Vec<f32> = at_16k()?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
                 let wanted = code("Whisper")?;
@@ -228,7 +249,7 @@ impl Transcriber {
         if matches!(self.engine, Engine::Idle) {
             return Ok(false);
         }
-        if !matches!(self.engine, Engine::Whisper(_)) {
+        if !matches!(self.engine, Engine::Whisper(_) | Engine::WhisperCpp(_)) {
             self.last_recognition_error = false;
         }
         // a speech.cpp model hears its one language
@@ -271,7 +292,7 @@ impl Transcriber {
                         Ok((text, confidence, definitive)) => {
                             let ms = t.elapsed().as_millis();
                             calls.push(if text.is_empty() { format!("{language}=nomatch({ms}ms)") } else { format!("{language}={ms}ms") });
-                            if confidence > best.confidence {
+                            if confidence > best.confidence || (matches!(self.engine, Engine::WhisperCpp(_)) && definitive && !text.is_empty()) {
                                 best = Transcript { text, language: Some(language.clone()), confidence, asr_ms: 0 };
                             }
                             if definitive {
@@ -426,7 +447,7 @@ fn api_error(e: ApiError) -> AsrError {
     if e.1 { AsrError::Transient(e.0.to_string()) } else { AsrError::Fatal(e.0.to_string()) }
 }
 
-/// getWhisperModel: a CUDA allocation failure is told apart (VRAM_OUT_OF_MEMORY)
+/// Legacy CT2 parity tests and callers. Desktop sessions acquire a whisper.cpp server instead.
 pub fn load_whisper(path: &std::path::Path, device: &str, index: i32, compute_type: &str) -> anyhow::Result<WhisperModel> {
     WhisperModel::new(path, device, index, compute_type)
 }
@@ -769,6 +790,53 @@ mod tests {
         for model in crate::weights::catalog().iter().filter(|m| m.family == crate::weights::Family::Speech) {
             check_real_speech(model, model.dir(&root).join(&model.weights.files[0].path));
         }
+    }
+
+    #[test]
+    #[ignore = "needs VRCT_WHISPER_RESOURCES, VRCT_MODEL_ROOT, VRCT_MODEL_ID and VRCT_WHISPER_WAV"]
+    fn whisper_cpp_recording_uses_the_selected_model_and_stops() {
+        use crate::app::{test_app_with_resources, Resources};
+        let var = |key| std::path::PathBuf::from(std::env::var_os(key).expect(key));
+        let app = test_app_with_resources(9, Http::local().unwrap(), Resources { dir: var("VRCT_WHISPER_RESOURCES") },
+                                          vec![crate::compute::transcription_device(true)]);
+        let id = std::env::var("VRCT_MODEL_ID").unwrap();
+        let m = crate::weights::model(&id).unwrap();
+        let dir = m.dir(&app.config.env().path_local);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = &m.weights.files[0].path;
+        std::fs::hard_link(m.dir(&var("VRCT_MODEL_ROOT")).join(name), dir.join(name)).unwrap();
+        app.config.set("WHISPER_WEIGHT_TYPE", serde_json::json!(id)).unwrap();
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", serde_json::json!("Whisper")).unwrap();
+        let cpu = std::env::var("VRCT_WHISPER_DEVICE").as_deref() == Ok("cpu");
+        app.config.set("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE", crate::compute::transcription_device(cpu)).unwrap();
+        let mut t = google("http://127.0.0.1:9");
+        t.engine = crate::app::handlers::engine_named(&app, "Whisper").unwrap();
+        let ready = || {
+            let deadline = Instant::now() + crate::local_server::WHISPER_READY_LIMIT * 2 + Duration::from_secs(10);
+            loop {
+                if let Some(pid) = app.speech.pid(&id) { return pid; }
+                assert!(app.speech.failed(&id).is_none() && Instant::now() < deadline, "server could not start");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let original_pid = ready();
+        t.last_sample = wav_pcm(&var("VRCT_WHISPER_WAV"));
+        for candidates in [&["English"][..], &["Japanese","English"][..]] {
+            let (r, log) = send(&mut t, candidates);
+            assert_eq!(r, Ok(true), "{log:?}");
+            let heard = t.take_transcript().expect("English transcript");
+            assert_eq!(heard.language.as_deref(), Some("English"));
+            assert!(heard.text.to_lowercase().contains("country"), "{}", heard.text);
+        }
+        // An unanswered request exercises the same recovery path as a child crash.
+        let api = app.speech.serve(&app, m).unwrap();
+        app.speech.done(&app, &api, Some(&crate::asr::TIMEOUT));
+        assert_ne!(ready(), original_pid);
+        assert!(!app.speech.current(&api));
+        assert_eq!(send(&mut t, &["English"]).0, Ok(true));
+        drop(t);
+        assert!(app.speech.pid(&id).is_none());
+        std::fs::remove_file(dir.join(name)).unwrap();
     }
 
     #[test]

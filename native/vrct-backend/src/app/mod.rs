@@ -128,7 +128,7 @@ pub(crate) fn test_app_with_gpu() -> Arc<App> {
 }
 
 #[cfg(test)]
-fn test_app_with_resources(osc_port: u16, http: crate::net::Http, resources: Resources, compute_devices: Vec<Value>) -> Arc<App> {
+pub(crate) fn test_app_with_resources(osc_port: u16, http: crate::net::Http, resources: Resources, compute_devices: Vec<Value>) -> Arc<App> {
     use crate::config::{DeviceLists, Env};
     use serde_json::json;
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -158,7 +158,7 @@ pub(crate) fn ct2_test_selection() -> (&'static crate::weights::CatalogModel, st
     let resources = std::env::var_os("VRCT_CT2_STAGE").map(std::path::PathBuf::from).unwrap_or_default();
     let devices = crate::compute::device_list(crate::compute::installed_edition(&resources) == "amd", &resources);
     let device = devices.iter().find(|d| d["device"] == name).unwrap_or_else(|| panic!("{name} unavailable: {devices:?}"));
-    (crate::weights::model(&id).expect("catalog model"), root, device.clone())
+    (crate::weights::ct2_whisper_catalog().iter().find(|m| m.id == id).or_else(|| crate::weights::model(&id)).expect("catalog model"), root, device.clone())
 }
 
 /// A local HTTP server for the tests, answering each request's path with `respond`; its root

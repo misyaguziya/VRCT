@@ -1,4 +1,4 @@
-//! Speech through speech.cpp, one of the models of local transcription: the engine "Whisper" (local
+//! Local ASR server lifecycle for Whisper GGML and speech.cpp. Speech through speech.cpp is one of the models of local transcription: the engine "Whisper" (local
 //! transcription) with MIC_SPEECH_MODEL / SPEAKER_SPEECH_MODEL set ("" is the Whisper weight, as
 //! SELECTED_LLAMA_MODEL beside CTranslate2's weight). A side's session hears the first of its candidate
 //! languages the model knows (`plan`); when it knows none, the fallback engine (TRANSCRIPTION_FALLBACK_ENGINE:
@@ -22,7 +22,7 @@ use super::App;
 use crate::asr::{ApiError, WhisperApi, SERVER_UNAVAILABLE, TIMEOUT};
 use crate::errors;
 use crate::ipc::{self, Reply};
-use crate::local_server::{start_speech_server, LocalServer};
+use crate::local_server::{start_whisper_server, start_speech_server, LocalServer};
 use crate::logs;
 use crate::net::Http;
 use crate::pyjson::py_str;
@@ -71,6 +71,7 @@ const STOPPED: State = State("stopped", None);
 struct Inner {
     slots: Vec<Slot>,
     next_token: u64,
+    whisper_sessions: usize,
     /// an utterance needed a model that is not installed while no server ran (told once; looked at
     /// again at each utterance, as the model may be downloaded)
     missing: bool,
@@ -82,7 +83,7 @@ struct Inner {
 
 impl Default for Inner {
     fn default() -> Self {
-        Self { slots: vec![], next_token: 0, missing: false, missing_models: BTreeSet::new(), told: state_json(STOPPED, BTreeMap::new()) }
+        Self { slots: vec![], next_token: 0, whisper_sessions: 0, missing: false, missing_models: BTreeSet::new(), told: state_json(STOPPED, BTreeMap::new()) }
     }
 }
 
@@ -160,8 +161,10 @@ fn state_json(state: State, models: BTreeMap<String, State>) -> Value {
 
 /// The error pushed once when speech.cpp cannot be used (the sessions that use it stop)
 fn tell(app: &App, model: &str, reason: &str) {
-    ipc::log(format!("speech.cpp is unavailable ({reason}, {model})"));
-    let reply = errors::error_response("TRANSCRIPTION_SPEECH_UNAVAILABLE", Value::Null, Some(json!({"reason": reason, "model": model})), None);
+    ipc::log(format!("local ASR is unavailable ({reason}, {model})"));
+    let mut details = json!({"reason": reason, "model": model});
+    if weights::model(model).is_some_and(CatalogModel::is_whisper_ggml) { details["engine"] = json!("whisper.cpp"); }
+    let reply = errors::error_response("TRANSCRIPTION_SPEECH_UNAVAILABLE", Value::Null, Some(details), None);
     push(app, reply.status, "error_speech_server", reply.result);
 }
 
@@ -188,6 +191,9 @@ impl SpeechCpp {
     /// start_failed, crashed). The first need starts it.
     pub fn serve(&self, app: &App, model: &'static CatalogModel) -> Result<WhisperApi, Option<&'static str>> {
         let mut g = self.inner.lock().unwrap();
+        if model.is_whisper_ggml() && model.id != app.config.get_str("WHISPER_WEIGHT_TYPE") {
+            return Err(None);
+        }
         let api = self.serve_locked(&mut g, app, model);
         self.publish(&mut g, app);
         api
@@ -204,14 +210,15 @@ impl SpeechCpp {
                 // the request carries the name the server knows the model by (GGUF's own), not the catalog's id
                 return Ok(WhisperApi { http: r.http.clone(), api_key: String::new(), base_url: r.server.base_url(),
                                        model: model.speech_name.clone().unwrap_or_default(),
-                                       engine_name: format!("speech.cpp:{}", model.id), minimal_request: true,
+                                       engine_name: format!("{}:{}", if model.is_whisper_ggml() { "whisper.cpp" } else { "speech.cpp" }, model.id), minimal_request: true,
                                        takes_language: model.takes_language });
             }
-            ipc::log("speech.cpp server ended");
+            ipc::log(format!("local ASR server ended: {}", model.id));
             self.crashed(g, app, model);
             return Err(g.slots.iter().find(|s| s.model.id == model.id).and_then(|s| if let Phase::Failed(r) = s.phase { Some(r) } else { None }));
         }
-        if !gguf_model_ok(app, model) {
+        let installed = if model.is_whisper_ggml() { super::features::whisper_weight_ok(app, &model.id) } else { gguf_model_ok(app, model) };
+        if !installed {
             if g.missing_models.insert(model.id.clone()) {
                 tell(app, &model.id, "model_missing");
             }
@@ -222,6 +229,10 @@ impl SpeechCpp {
         g.missing = false;
         self.start_slot(g, app, model);
         Err(None)
+    }
+
+    pub(crate) fn current(&self, api: &WhisperApi) -> bool {
+        self.inner.lock().unwrap().slots.iter().any(|s| matches!(&s.phase, Phase::Running(r) if r.server.base_url() == api.base_url))
     }
 
     /// What came of a request to `api`: a connection that failed or a server that does not answer (or
@@ -262,15 +273,23 @@ impl SpeechCpp {
             None => g.slots.push(Slot { model, token, restarted: false, phase: Phase::Starting }),
         }
         let me = app.me();
-        let device = server_device(app);
-        ipc::log(format!("speech.cpp server of {} starting ({device}); utterances are dropped until it is ready", model.id));
+        // A child that died during GPU inference gets one fresh CPU attempt.
+        let restarted = g.slots.iter().any(|s| s.model.id == model.id && s.restarted);
+        let device = if restarted && model.is_whisper_ggml() { "cpu" } else { server_device(app) };
+        ipc::log(format!("local ASR server of {} starting ({device}); utterances are dropped until it is ready", model.id));
         let spawned = std::thread::Builder::new().name("speech-server-start".into()).spawn(move || {
             let Some(app) = me.upgrade() else { return };
             let start = app.speech.start.lock().unwrap().clone();
             let started = (|| {
                 let path = model.dir(&app.config.env().path_local).join(&model.weights.files[0].path);
                 let log = app.config.env().path_local.join("logs").join(format!("speech_server_{}.log", model.id));
-                let server = start(&app.model.resources.speech_exe(), &path, device, &log)?;
+                let server = if model.is_whisper_ggml() {
+                    let exe = app.model.resources.dir.join("whisper/whisper-server.exe");
+                    let wanted = || app.speech.inner.lock().unwrap().slots.iter().any(|s| s.token == token);
+                    start_whisper_server(&exe, &path, device, &log, &wanted)?
+                } else {
+                    start(&app.model.resources.speech_exe(), &path, device, &log)?
+                };
                 Ok::<_, anyhow::Error>(Running { server, http: Http::local()? })
             })();
             let mut g = app.speech.inner.lock().unwrap();
@@ -280,11 +299,11 @@ impl SpeechCpp {
             };
             match started {
                 Ok(running) => {
-                    ipc::log(format!("speech.cpp server of {} ready (port {})", model.id, running.server.port()));
+                    ipc::log(format!("local ASR server of {} ready (port {})", model.id, running.server.port()));
                     slot.phase = Phase::Running(running);
                 }
                 Err(e) => {
-                    logs::error("speech.cpp server start", &format!("{e:#}"));
+                    logs::error("local ASR server start", &format!("{e:#}"));
                     slot.phase = Phase::Failed("start_failed");
                     tell(&app, &model.id, "start_failed");
                 }
@@ -292,7 +311,7 @@ impl SpeechCpp {
             app.speech.publish(&mut g, &app);
         });
         if let Err(e) = spawned {
-            logs::error("speech.cpp server start", &e);
+            logs::error("local ASR server start", &e);
             if let Some(slot) = g.slots.iter_mut().find(|s| s.model.id == model.id) {
                 slot.phase = Phase::Failed("start_failed");
             }
@@ -310,7 +329,12 @@ impl SpeechCpp {
     /// next need (a session that starts)
     pub fn follow_sides(&self, app: &App) {
         let used = side_models(app);
-        self.retain(app, |id| used.contains(id));
+        let whisper = app.config.get_str("WHISPER_WEIGHT_TYPE");
+        let uses_whisper = [Kind::Mic, Kind::Speaker].into_iter().any(|kind| match plan(app, kind) {
+            Plan::Engine(engine) | Plan::Fallback { engine: Some(engine), .. } => engine == "Whisper",
+            _ => false,
+        });
+        self.retain(app, |id| used.contains(id) || (uses_whisper && id == whisper));
     }
 
     /// The servers of the models `keep` names go on (one that is being started too); the others stop,
@@ -460,6 +484,31 @@ pub fn publish_routes(app: &App) {
     }
 }
 
+/// Both recorders can use the same Whisper weights. Release the child when the last one stops.
+pub struct WhisperSession(Weak<App>);
+
+impl WhisperSession {
+    pub(crate) fn new(app: &App) -> Self {
+        app.speech.inner.lock().unwrap().whisper_sessions += 1;
+        Self(app.me())
+    }
+
+    pub(crate) fn app(&self) -> Option<Arc<App>> { self.0.upgrade() }
+}
+
+impl Drop for WhisperSession {
+    fn drop(&mut self) {
+        if let Some(app) = self.app() {
+            let mut g = app.speech.inner.lock().unwrap();
+            g.whisper_sessions -= 1;
+            if g.whisper_sessions == 0 {
+                g.slots.retain(|slot| !slot.model.is_whisper_ggml());
+                app.speech.publish(&mut g, &app);
+            }
+        }
+    }
+}
+
 /// A session's way to the server of its model, for one candidate language
 pub struct Handle {
     pub app: Weak<App>,
@@ -527,7 +576,7 @@ pub fn get_speech_server_state(app: &App, _: Data) -> Result<Reply> {
 /// The device the servers are started with: the transcription device's (Whisper's), as speech.cpp
 /// knows it. When it changes the servers stop, and the next utterance that needs one starts it again.
 pub(super) fn server_device(app: &App) -> &'static str {
-    super::llama::local_server_device(&app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"), &app.config.env().compute_devices)
+    if app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE")["device"] == "cpu" { "cpu" } else { "auto" }
 }
 
 #[cfg(test)]

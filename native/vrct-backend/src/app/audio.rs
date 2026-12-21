@@ -2,7 +2,6 @@
 //! device_manager.py and controller.py's audio handlers): one recorder per device for the
 //! transcription and the volume meter, the device lists and their changes, the automatic
 //! selection, and VRChat's mute.
-use super::features::whisper_weight_ok;
 use super::pipeline;
 use super::{current, App};
 use crate::devices::{self, Snapshot, NO_DEVICE, NO_HOST};
@@ -425,20 +424,20 @@ fn auth(app: &App, engine: &str) -> String {
     app.config.get("TRANSCRIPTION_AUTH_KEYS").get(engine).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The engine named `engine` (_create_transcriber): Whisper only when its weight loads (else Google)
-fn engine_named(app: &App, engine: &str) -> Result<Engine> {
+/// A local Whisper selection stays local even when its GGML weight has yet to be downloaded.
+pub(crate) fn engine_named(app: &App, engine: &str) -> Result<Engine> {
     let s = |name: &str| app.config.get(name).as_str().unwrap_or_default().to_string();
     let http = app.model.http.clone();
     Ok(match engine {
-        "Whisper" if whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE")) => {
-            let device = app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE");
-            let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
-            let mut compute_type = app.config.get_str("SELECTED_TRANSCRIPTION_COMPUTE_TYPE");
-            if compute_type == "auto" {
-                compute_type = crate::compute::best_compute_type(&device).into();
+        "Whisper" => {
+            let model = crate::weights::model(&app.config.get_str("WHISPER_WEIGHT_TYPE"))
+                .filter(|m| m.is_whisper_ggml()).ok_or_else(|| anyhow!("unknown Whisper model"))?;
+            let session = super::speech::WhisperSession::new(app);
+            app.speech.follow_sides(app);
+            if let Err(Some(reason)) = app.speech.serve(app, model) {
+                return Err(anyhow!("whisper.cpp {}: {reason}", model.id));
             }
-            let path = app.config.env().path_local.join("weights").join("whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
-            Engine::Whisper(crate::transcriber::load_whisper(&path, &name, index as i32, &compute_type)?)
+            Engine::WhisperCpp(session)
         }
         engine @ ("Groq_Whisper" | "OpenAI_Whisper" | "Custom_Whisper") => {
             let (base_url, model) = match engine {

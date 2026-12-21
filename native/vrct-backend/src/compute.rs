@@ -7,6 +7,12 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress
 
 const CUBLAS: &str = "cublas64_12.dll";
 
+/// whisper.cpp and speech.cpp choose their GPU through Vulkan, independently of CT2's adapter list.
+pub fn transcription_device(cpu: bool) -> Value {
+    let (device, name) = if cpu { ("cpu", "CPU") } else { ("vulkan", "Vulkan") };
+    json!({"device": device, "device_index": 0, "device_name": name, "compute_types": ["auto"]})
+}
+
 /// The largest dedicated video memory of the hardware adapters, rounded to whole GiB (telemetry
 /// sends it only as a coarse bucket)
 pub fn max_vram_gib() -> Option<u64> {

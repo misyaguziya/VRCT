@@ -146,10 +146,13 @@ export const _useBackendErrorHandling = () => {
                 showNotification_Error(message, { category_id: error_code });
                 return;
             case "TRANSCRIPTION_SPEECH_UNAVAILABLE": {
-                // speech.cpp が使えない。その側の文字起こしは止まる
+                // The model tab handles a missing local weight.
                 const reason = result?.details?.reason;
                 const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
-                showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
+                const missingWhisper = reason === "model_missing" && result?.details?.engine === "whisper.cpp";
+                const detail = missingWhisper ? t("common_error.whisper_ggml_missing", { model: result.details.model })
+                    : is_known_reason ? t(`common_error.speech_unavailable_${reason}`, { engine: result?.details?.engine ?? "speech.cpp" }) : message;
+                showNotification_Error(detail, { category_id: error_code });
                 return;
             }
             case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {

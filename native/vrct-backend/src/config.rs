@@ -503,7 +503,19 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             let device = v.as_str()?;
             (device == "NoDevice" || crate::devices::valid_speaker(device, &(c.env.devices)().speaker)).then(|| v.clone())
         }
-        "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
+        "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
+            let device = match v["device"].as_str()? {
+                "cpu" => crate::compute::transcription_device(true),
+                "cuda" | "vulkan" => crate::compute::transcription_device(false),
+                _ => return None,
+            };
+            // A persisted CT2 adapter can belong to a different machine or edition.
+            let saved_ct2 = loading && matches!(v["device"].as_str(), Some("cpu" | "cuda"))
+                && v["device_index"].as_u64().is_some() && v["device_name"].is_string()
+                && v["compute_types"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string));
+            (v == &device || saved_ct2 || c.env.compute_devices.iter().any(|d| py_eq(d, v))).then_some(device)
+        }
+        "SELECTED_TRANSLATION_COMPUTE_DEVICE" => {
             let mut device = v.clone();
             // Saved GPU selections before the vendor field were all NVIDIA.
             if device["device"] == "cuda" && device.get("vendor").is_none() {
@@ -615,6 +627,9 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    if let Some(precision) = data.get_mut("SELECTED_TRANSCRIPTION_COMPUTE_TYPE") {
+        *precision = json!("auto"); // GGML weights determine the precision.
+    }
     migrate_language_names(data);
     // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
     if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
@@ -682,7 +697,8 @@ impl Config {
                     Some(_) => "cuda",
                     None => "cpu",
                 }),
-                "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => env.compute_devices[0].clone(),
+                "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => crate::compute::transcription_device(false),
+                "SELECTED_TRANSLATION_COMPUTE_DEVICE" => env.compute_devices[0].clone(),
                 "SELECTED_MIC_HOST" => json!(env.default_mic.0),
                 "SELECTED_MIC_DEVICE" => json!(env.default_mic.1),
                 "SELECTED_SPEAKER_DEVICE" => json!(env.default_speaker),
@@ -1228,6 +1244,25 @@ mod tests {
             assert_eq!(restored.get("SELECTED_TRANSLATION_ENGINES"), engines);
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn whisper_migration_keeps_the_model_language_and_explicit_cpu() {
+        let dir = std::env::temp_dir().join(format!("vrct-whisper-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = json!({"WHISPER_WEIGHT_TYPE":"large-v3-turbo-int8","MIC_TRANSCRIPTION_ENGINE":"Whisper",
+            "SELECTED_YOUR_LANGUAGES":{"1":{"1":{"language":"English","country":"United States","enable":true}}},
+            "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE":{"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["int8"]},
+            "SELECTED_TRANSCRIPTION_COMPUTE_TYPE":"int8"});
+        std::fs::write(dir.join("config.json"), settings.to_string()).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get("WHISPER_WEIGHT_TYPE"), "large-v3-turbo-int8");
+        assert_eq!(config.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+        assert_eq!(config.get("SELECTED_YOUR_LANGUAGES")["1"]["1"]["language"], "English");
+        assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"), crate::compute::transcription_device(true));
+        assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_TYPE"), "auto");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -39,7 +39,7 @@ export const ComputeDevice = ({
         <MultiDropdownMenuContainer
             setting_id={`${dropdownIdPrefix}_compute_device`}
             label={label}
-            desc={[note, t("config_page.common.compute_device.desc")].filter(Boolean).join("\n")}
+            desc={dropdownIdPrefix === "transcription" ? note : [note, t("config_page.common.compute_device.desc")].filter(Boolean).join("\n")}
             dropdown_settings={[
                 {
                     dropdown_id: `${dropdownIdPrefix}_compute_device`,
@@ -50,7 +50,7 @@ export const ComputeDevice = ({
                     state: currentSelectedDevice.state,
                     is_disabled: is_disabled_selector,
                 },
-                {
+                ...(dropdownIdPrefix === "transcription" ? [] : [{
                     dropdown_id: `${dropdownIdPrefix}_compute_type`,
                     secondary_label: t("config_page.common.compute_device.label_type"),
                     selected_id: currentSelectedComputeType.data,
@@ -58,7 +58,7 @@ export const ComputeDevice = ({
                     selectFunction: selectFunction_ComputeType,
                     state: currentSelectedComputeType.state,
                     is_disabled: is_disabled_selector,
-                }
+                }])
             ]}
         />
     );

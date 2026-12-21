@@ -1,4 +1,4 @@
-//! A local HTTP server VRCT starts and owns as a child process (speech.cpp and llama.cpp): a free port on 127.0.0.1, started without a window, put in a Windows job object
+//! A local HTTP server VRCT starts and owns as a child process (whisper.cpp, speech.cpp and llama.cpp): a free port on 127.0.0.1, started without a window, put in a Windows job object
 //! so that it dies with VRCT whatever way VRCT ends, and waited for until its health URL answers 200.
 mod job;
 
@@ -15,6 +15,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 /// A GPU's first run compiles its kernels
 const SPEECH_READY_TIMEOUT: Duration = Duration::from_secs(120);
+// A 3 GB GGML file can take several minutes to load on a busy disk. Time out a stalled
+// Whisper child separately from the absolute limit on one startup attempt.
+pub(crate) const WHISPER_READY_LIMIT: Duration = Duration::from_secs(30 * 60);
 pub(crate) const LLAMA_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct LocalServer {
@@ -42,11 +45,11 @@ impl LocalServer {
     /// the process ends first (with its exit status) or does not answer within `ready_timeout` (then
     /// it is killed).
     pub fn start(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path) -> Result<LocalServer> {
-        Self::start_while(exe, args, health_path, ready_timeout, log, &|| true)
+        Self::start_while(exe, args, health_path, ready_timeout, log, &|| true, None)
     }
 
     fn start_while(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path,
-                   wanted: &dyn Fn() -> bool) -> Result<LocalServer> {
+                   wanted: &dyn Fn() -> bool, max_read_idle: Option<Duration>) -> Result<LocalServer> {
         anyhow::ensure!(wanted(), "server start cancelled");
         // ponytail: another process may take the port between here and the server's bind; the server then ends and the error says so
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("find a free port")?.local_addr()?.port();
@@ -59,6 +62,7 @@ impl LocalServer {
             .with_context(|| format!("start {}", exe.display()))?;
         let server = LocalServer { child, port };
         let deadline = Instant::now() + ready_timeout;
+        let mut last_read = (0, Instant::now());
         loop {
             anyhow::ensure!(wanted(), "server start cancelled");
             if let Some(status) = server.child.try_wait()? {
@@ -66,6 +70,14 @@ impl LocalServer {
             }
             if http_status(port, health_path) == Some(200) {
                 return Ok(server);
+            }
+            if let Some(idle_limit) = max_read_idle {
+                let bytes = server.child.bytes_read().unwrap_or(last_read.0);
+                if bytes.saturating_sub(last_read.0) >= 1024 * 1024 {
+                    last_read = (bytes, Instant::now());
+                } else if last_read.1.elapsed() >= idle_limit {
+                    bail!("{} was not ready and made no read progress for {}s", exe.display(), idle_limit.as_secs());
+                }
             }
             if Instant::now() >= deadline {
                 bail!("{} was not ready within {}s", exe.display(), ready_timeout.as_secs());
@@ -106,6 +118,23 @@ pub fn start_speech_server(exe: &Path, model: &Path, device: &str, log: &Path) -
     LocalServer::start(exe, &args, "/health", SPEECH_READY_TIMEOUT, log).map_err(|e| anyhow!("speech.cpp server: {e:#}"))
 }
 
+/// whisper-server v1.9.6 serves a single GGML model. The executable and its ggml DLLs are isolated.
+pub(crate) fn start_whisper_server(exe: &Path, model: &Path, device: &str, log: &Path,
+                                   wanted: &dyn Fn() -> bool) -> Result<LocalServer> {
+    let mut args = vec!["-m".into(), model.to_string_lossy().into_owned()];
+    args.extend(["--host", "127.0.0.1", "--port", "{port}", "--threads", "4", "--beam-size", "5",
+                 "--no-timestamps", "--suppress-nst"].map(String::from));
+    if device != "cpu" {
+        match LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT)) {
+            Ok(server) => return Ok(server),
+            Err(e) if wanted() => crate::ipc::log(format!("whisper.cpp GPU startup failed; trying CPU: {e:#}")),
+            Err(e) => return Err(e),
+        }
+    }
+    args.push("--no-gpu".into());
+    LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT))
+}
+
 fn llama_device_args(device: &str) -> &'static [&'static str] {
     if device == "cpu" {
         &["-ngl", "0", "--device", "none"]
@@ -120,7 +149,7 @@ pub fn start_llama_server(exe: &Path, model: &Path, device: &str, log: &Path, wa
     let mut args = vec!["-m".into(), model.to_string_lossy().into_owned()];
     args.extend(["--host", "127.0.0.1", "--port", "{port}", "-c", "4096", "--threads", "4", "--no-webui"].map(String::from));
     args.extend(llama_device_args(device).iter().copied().map(String::from));
-    LocalServer::start_while(exe, &args, "/health", LLAMA_READY_TIMEOUT, log, wanted).context("llama.cpp server")
+    LocalServer::start_while(exe, &args, "/health", LLAMA_READY_TIMEOUT, log, wanted, None).context("llama.cpp server")
 }
 
 #[cfg(test)]

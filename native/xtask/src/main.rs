@@ -381,6 +381,11 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     fs::copy(third_party.join("speech-cpp").join("speech.exe"), speech.join("speech.exe"))
         .context("speech-cpp: run fetch-native")?;
     copy_dlls(&third_party.join("speech-cpp"), &speech)?;
+    let whisper = internal.join("whisper");
+    fs::create_dir_all(&whisper)?;
+    fs::copy(third_party.join("whisper-cpp/whisper-server.exe"), whisper.join("whisper-server.exe"))
+        .context("whisper-cpp: run fetch-native")?;
+    copy_dlls(&third_party.join("whisper-cpp"), &whisper)?;
     stage_llama(&third_party.join("llama-cpp"), &internal.join("llama"))?;
     if amd {
         let rocm = internal.join("ct2-rocm");

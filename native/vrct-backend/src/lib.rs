@@ -26,6 +26,7 @@ pub mod pyjson;
 pub mod translate;
 pub mod telemetry;
 pub mod transcriber;
+mod whisper_cpp;
 mod sudachi_dict;
 pub mod translit;
 pub mod update;

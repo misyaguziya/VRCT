@@ -441,6 +441,7 @@ fn telemetry_start_props(app: &App) -> Value {
     let vendor = |name| {
         let selected = app.config.get(name);
         match (selected["device"].as_str(), selected["vendor"].as_str()) {
+            (Some("vulkan"), _) => "vulkan",
             (Some("cuda"), Some("amd")) => "amd",
             (Some("cuda"), Some("nvidia")) => "nvidia",
             _ => "cpu",
@@ -633,11 +634,6 @@ fn ct2_loads(app: &App, m: &weights::CatalogModel, path: &std::path::Path) -> bo
     }).unwrap_or_else(|| weights::weight_files_match(m, path))
 }
 
-/// WhisperModel(path, "cpu", 0, "int8") loads
-fn whisper_loads(path: &std::path::Path) -> bool {
-    vrct_whisper::WhisperModel::new(path, "cpu", 0, "int8").is_ok()
-}
-
 /// checkCTranslate2Weight: the verified marker, else whether it loads on the CPU
 pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
     let Ok(m) = weights::ctranslate2_model(weight_type) else { return false };
@@ -646,7 +642,8 @@ pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
 
 /// checkWhisperWeight
 pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
-    weights::check(&app.config.env().path_local.join("weights").join("whisper").join(weight_type), &whisper_loads)
+    weights::model(weight_type).filter(|m| m.is_whisper_ggml()).is_some_and(|m|
+        weights::ggml_verified(m, &m.dir(&app.config.env().path_local)))
 }
 
 /// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::gguf_loads)
@@ -758,7 +755,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         let log = |message: &str, detail: &str| ipc::print_log(message, &json!(detail));
         let endpoint = app.config.get_str("HF_ENDPOINT");
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
-            "whisper" => &whisper_loads,
+            "whisper" => &|dir| weights::weight_files_match(m, dir),
             "speech" | "llama" => &|p| weights::gguf_loads(m, p),
             _ => &|p| ct2_loads(&app, m, p),
         };
@@ -774,6 +771,9 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
                     _ => ctranslate2_weight_ok(&app, &m.id),
                 };
                 if ok {
+                    if kind == "whisper" && app.config.get_str("WHISPER_WEIGHT_TYPE") == m.id {
+                        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(true));
+                    }
                     let dict = format!("SELECTABLE_{}_WEIGHT_TYPE_DICT", kind.to_uppercase());
                     app.config.put_item(&dict, &m.id, json!(true));
                     let _ = app.run(200, &format!("downloaded_{kind}_weight"), json!(m.id));
@@ -1026,7 +1026,7 @@ mod tests {
         assert!(cancel_weight_download(&app, Some(json!("small"))).unwrap().result == json!(false));
         app.model.downloads.lock().unwrap().clear();
         // a model there and not selected: its folder goes, the dict says false
-        let dir = root.join("weights/whisper/tiny");
+        let dir = root.join("weights/whisper-ggml/tiny");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("model.bin.part"), b"xx").unwrap();
         app.config.put_item("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", "tiny", json!(true));
@@ -1037,11 +1037,11 @@ mod tests {
         let after = delete_model(&app, Some(json!("tiny"))).unwrap();
         assert_eq!(after.status, 200);
         assert_eq!((tiny(&after.result)["installed"].clone(), tiny(&after.result)["bytes"].clone()), (json!(false), json!(0)));
-        assert!(!dir.exists() && root.join("weights/whisper").exists());
+        assert!(!dir.exists() && root.join("weights/whisper-ggml").exists());
         // not there: fine
         assert_eq!(delete_model(&app, Some(json!("tiny"))).unwrap().status, 200);
         // a file that cannot go (held open without sharing): an error with the OS's, not installed any more
-        let small = root.join("weights/whisper/small");
+        let small = root.join("weights/whisper-ggml/small");
         std::fs::create_dir_all(&small).unwrap();
         use std::os::windows::fs::OpenOptionsExt;
         let held = std::fs::File::options().create(true).write(true).truncate(true).share_mode(0).open(small.join("model.bin")).unwrap();

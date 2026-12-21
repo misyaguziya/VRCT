@@ -29,9 +29,10 @@ common_error:
     llama_unavailable_model_missing: "오프라인 번역 모델이 다운로드되지 않았습니다. 설정의 '모델'에서 다운로드하세요."
     llama_unavailable_start_failed: "오프라인 번역(llama.cpp)을 시작할 수 없습니다. AI 번역 처리 장치를 CPU로 바꾸면 해결될 수 있습니다."
     llama_unavailable_crashed: "오프라인 번역(llama.cpp)이 중지되었고 다시 시작할 수 없었습니다."
+    whisper_ggml_missing: "모델 탭에서 Whisper {{model}}의 GGML 버전을 다운로드하세요. 기존 CT2 가중치는 디스크에 보관됩니다."
     speech_unavailable_model_missing: "speech.cpp 모델이 다운로드되지 않아 해당 쪽의 음성 인식을 중지했습니다."
-    speech_unavailable_start_failed: "speech.cpp를 시작하지 못해 해당 쪽의 음성 인식을 중지했습니다."
-    speech_unavailable_crashed: "speech.cpp가 중지되어 해당 쪽의 음성 인식을 중지했습니다."
+    speech_unavailable_start_failed: "{{engine}}를 시작하지 못해 해당 쪽의 음성 인식을 중지했습니다."
+    speech_unavailable_crashed: "{{engine}}가 중지되어 해당 쪽의 음성 인식을 중지했습니다."
     speech_fallback: "{{side}}의 모델({{model}})은 {{language}}을(를) 지원하지 않으므로 예비 엔진 '{{engine}}'으로 인식합니다. 모델은 설정의 음성 인식 탭에서 바꿀 수 있습니다."
     speech_off: "{{side}}의 모델({{model}})은 {{language}}을(를) 지원하지 않고 예비 엔진도 없어 {{side}}은(는) 인식하지 않습니다. 설정의 음성 인식 탭에서 모델이나 예비 엔진을 바꾸세요."
     failed_update_software: "설치 프로그램 다운로드에 실패했습니다. 잠시 후 다시 시도해 주세요."
@@ -404,7 +405,7 @@ config_page:
                 speaker: "스피커"
         transcription_compute_device:
             label: "AI 음성 인식 처리 장치"
-            note: "Whisper와 speech.cpp는 로컬에서 음성을 인식할 때 이 장치를 사용합니다."
+            note: "Vulkan은 호환 GPU를 사용하며 사용할 수 없으면 CPU로 전환합니다. CPU를 선택하면 항상 CPU를 사용합니다. 큰 Whisper 모델은 CPU에서 오디오 길이보다 오래 걸릴 수 있습니다."
         transcription_routes:
             label: "현재 인식"
             line: "{{side}}: {{target}}"
