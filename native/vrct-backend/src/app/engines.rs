@@ -55,6 +55,16 @@ pub fn get_list_language_and_country(app: &App, _: Data) -> Result<Reply> {
 /// also when a target is the source language), the languages the engine cannot speak reset; both
 /// told to the UI
 pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
+    {
+        let _selection = app.translation_selection.lock().unwrap();
+        update_translation_candidates(app)?;
+    }
+    super::audio::follow_transcription_plans(app);
+    Ok(())
+}
+
+/// Recompute and publish under the caller's translation selection lock.
+fn update_translation_candidates(app: &App) -> Result<()> {
     let tab = tab(app);
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
     let mut engine = at(&engines, &tab)?.clone();
@@ -80,10 +90,7 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
         selectable = translation_engines(app)?;
     }
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))?;
-    // the tab or the languages may have changed what the sides recognize
-    super::audio::follow_transcription_plans(app);
-    Ok(())
+    app.run(200, "translation_engines", json!(selectable))
 }
 
 /// A change to either offline model can change the available engine and language choices.
@@ -146,34 +153,36 @@ fn fallback_unsupported_languages_for_engine(app: &App, tab: &str, engine: &str)
 }
 
 pub fn set_selected_tab_no(app: &App, data: Data) -> Result<Reply> {
-    let data = data.unwrap_or(Value::Null);
-    ipc::print_log("setSelectedTabNo", &data);
-    app.config.set("SELECTED_TAB_NO", data)?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TAB_NO")
+    ipc::print_log("setSelectedTabNo", data.as_ref().unwrap_or(&Value::Null));
+    set_translation_selection(app, "SELECTED_TAB_NO", data)
 }
 
 pub fn set_selected_translation_engines(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_TRANSLATION_ENGINES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TRANSLATION_ENGINES")
+    set_translation_selection(app, "SELECTED_TRANSLATION_ENGINES", data)
 }
 
 pub fn set_selected_your_languages(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_YOUR_LANGUAGES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_YOUR_LANGUAGES")
+    set_translation_selection(app, "SELECTED_YOUR_LANGUAGES", data)
 }
 
 pub fn set_selected_target_languages(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_TARGET_LANGUAGES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TARGET_LANGUAGES")
+    set_translation_selection(app, "SELECTED_TARGET_LANGUAGES", data)
+}
+
+fn set_translation_selection(app: &App, key: &str, data: Data) -> Result<Reply> {
+    let selection = app.translation_selection.lock().unwrap();
+    app.config.set(key, data.unwrap_or(Value::Null))?;
+    update_translation_candidates(app)?;
+    let reply = current(app, key);
+    drop(selection);
+    super::audio::follow_transcription_plans(app);
+    reply
 }
 
 /// The tab's source and first target swapped, and with them the sides' transcription engines and
 /// speech.cpp models (the recognition follows the language)
 pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Reply> {
+    let selection = app.translation_selection.lock().unwrap();
     let tab = tab(app);
     for [mic, speaker] in [TRANSCRIPTION_ENGINE_KEYS, ["MIC_SPEECH_MODEL", "SPEAKER_SPEECH_MODEL"]] {
         let (m, s) = (app.config.get(mic), app.config.get(speaker));
@@ -190,7 +199,10 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     target[&tab]["1"] = your_first;
     // both languages in place before the plans follow: half a swap would send a side to its fallback
     app.config.set("SELECTED_YOUR_LANGUAGES", your)?;
-    set_selected_target_languages(app, Some(target))?;
+    app.config.set("SELECTED_TARGET_LANGUAGES", target)?;
+    update_translation_candidates(app)?;
+    drop(selection);
+    super::audio::follow_transcription_plans(app);
     // a Deepgram side may not know its new language
     if fallback_unsupported_languages_for_transcription_engine(app)? {
         app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
@@ -201,6 +213,7 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
 
 /// changeToCTranslate2Process: the tab's failing engine marked unavailable, CTranslate2 instead
 pub fn change_to_ctranslate2_process(app: &App) -> Result<()> {
+    let _selection = app.translation_selection.lock().unwrap();
     let tab = tab(app);
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
     let selected = py_str(at(&engines, &tab)?);
@@ -284,6 +297,7 @@ pub fn truthy(v: &Value) -> bool {
 /// fallbackUnsupportedLanguagesForTranscriptionEngine: on every tab (the engines are for every tab), your
 /// language for the microphone's engine and the targets for the speaker's
 pub fn fallback_unsupported_languages_for_transcription_engine(app: &App) -> Result<bool> {
+    let _selection = app.translation_selection.lock().unwrap();
     let [mic, speaker] = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get_str(key));
     let mut changed = false;
     let mut your_languages = app.config.get("SELECTED_YOUR_LANGUAGES");

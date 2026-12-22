@@ -552,11 +552,18 @@ function Urls({ host, config, t }) {
 
 function ServerLog({ lines }) {
     const log = useRef(null);
+    const follow = useRef(true);
     const text = lines.join("\n");
     useLayoutEffect(() => {
-        log.current.scrollTop = log.current.scrollHeight;
+        if (follow.current) {
+            log.current.scrollTop = log.current.scrollHeight;
+        }
     }, [text]);
-    return <pre className="log" ref={log}>{text}</pre>;
+    const onScroll = ({ currentTarget }) => {
+        const { scrollHeight, clientHeight, scrollTop } = currentTarget;
+        follow.current = scrollHeight - clientHeight - scrollTop <= 24;
+    };
+    return <pre className="log" ref={log} onScroll={onScroll}>{text}</pre>;
 }
 
 export default function App() {

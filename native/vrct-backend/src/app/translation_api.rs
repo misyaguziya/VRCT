@@ -536,12 +536,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remote_model_settings_distinguish_empty_lists_from_rejected_keys() {
+    fn remote_model_settings_distinguish_empty_lists_from_invalid_responses() {
         use super::super::transcription_api::{set_custom_whisper_auth_key, set_custom_whisper_url};
 
         let base = super::super::test_server(|path| match path {
             "/empty/models" => (200, br#"{"object":"list","data":[]}"#.to_vec()),
             "/ready/models" => (200, br#"{"object":"list","data":[{"id":"example-model"}]}"#.to_vec()),
+            "/filtered/models" => (200, br#"{"object":"list","data":[{"id":"text-embedding-3-small"}]}"#.to_vec()),
+            "/missing-data/models" => (200, br#"{"object":"list"}"#.to_vec()),
+            "/non-array/models" => (202, br#"{"data":{}}"#.to_vec()),
             "/invalid/models" => (401, br#"{"error":{"code":"invalid_api_key"}}"#.to_vec()),
             _ => (404, vec![]),
         });
@@ -557,13 +560,19 @@ mod tests {
             let set_key = || set_key(&app, Some(json!("test-key"))).unwrap();
             assert_eq!(set_url("empty").status, 200);
             assert_eq!(set_key().result["error_code"], "REMOTE_MODELS_MISSING");
-            assert_eq!(set_url("invalid").status, 200);
-            assert_eq!(set_key().result["error_code"], auth_failed);
+            for path in ["missing-data", "non-array", "invalid"] {
+                assert_eq!(set_url(path).status, 200);
+                assert_eq!(set_key().result["error_code"], auth_failed);
+            }
             assert_eq!(set_url("ready").status, 200);
             assert_eq!(set_key().status, 200);
             assert_eq!(set_url("empty").result["error_code"], "REMOTE_MODELS_MISSING");
-            assert_eq!(set_url("invalid").result["error_code"], connection_failed);
+            for path in ["missing-data", "non-array", "invalid"] {
+                assert_eq!(set_url(path).result["error_code"], connection_failed);
+            }
         }
+        let filtered = Some(json!(format!("{base}/filtered")));
+        assert_eq!(set_open_ai_compatible_url(&app, filtered).unwrap().result["error_code"], "REMOTE_MODELS_MISSING");
     }
 
     #[test]

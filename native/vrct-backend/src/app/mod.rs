@@ -27,7 +27,7 @@ use crate::errors;
 use crate::ipc::{self, Reply};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 /// Every handler, by the snake_case of its Controller method's name
 pub mod handlers {
@@ -51,6 +51,8 @@ pub mod handlers {
 pub struct App {
     pub config: Config,
     pub model: Model,
+    /// Serializes language settings with translation candidate updates sent to the UI.
+    translation_selection: Mutex<()>,
     /// The microphone and the speaker (their sessions are the lifecycle locks)
     pub audio: audio::Audio,
     /// The speech.cpp server for Japanese speech
@@ -63,7 +65,15 @@ impl App {
     pub fn new(config: Config, model: Model) -> Arc<App> {
         let app = Arc::new_cyclic(|me| {
             let _ = model.overlay_app.set(me.clone());
-            App { config, model, audio: audio::Audio::default(), speech: speech::SpeechCpp::default(), llama: llama::LlamaCpp::default(), me: me.clone() }
+            App {
+                config,
+                model,
+                translation_selection: Mutex::new(()),
+                audio: audio::Audio::default(),
+                speech: speech::SpeechCpp::default(),
+                llama: llama::LlamaCpp::default(),
+                me: me.clone(),
+            }
         });
         dictionary::initialize(&app);
         app

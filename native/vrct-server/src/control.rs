@@ -204,13 +204,23 @@ impl Controller {
 
     /// Apply the folder on the next app launch so in-flight model work keeps its current paths.
     pub fn set_model_root(&self, root: Option<PathBuf>) -> Result<()> {
-        if let Some(root) = &root {
-            if !root.is_absolute() {
-                bail!("model folder must be an absolute path");
-            }
-            let folder = root.join("weights");
-            std::fs::create_dir_all(&folder).with_context(|| format!("create {}", folder.display()))?;
+        use std::io::Write;
+
+        if root.as_ref().is_some_and(|path| !path.is_absolute()) {
+            bail!("model folder must be an absolute path");
         }
+        let folder = root.as_ref().unwrap_or(&self.paths.data).join("weights");
+        let probe = folder.join(format!(".vrct-write-test-{}", crate::new_api_key()));
+        let verify = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&folder)?;
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)?;
+            let write = file.write_all(b"VRCT-Server");
+            drop(file);
+            let cleanup = std::fs::remove_file(&probe);
+            write.and(cleanup)
+        };
+        verify().with_context(|| format!("cannot use model folder {}", folder.display()))?;
+
         let mut current = self.config.lock().unwrap();
         let mut next = current.clone();
         next.model_root = root;

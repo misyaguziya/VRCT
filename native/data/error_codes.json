@@ -164,7 +164,7 @@
    "code": "REMOTE_MODELS_MISSING",
    "has_metadata": true,
    "category": "general",
-   "message": "The server has no available models. If you use VRCT-Server, download a model in VRCT-Server.",
+   "message": "No models are available for this feature on the server. If you use VRCT-Server, download a model in VRCT-Server.",
    "severity": "error",
    "user_action_required": true
   },

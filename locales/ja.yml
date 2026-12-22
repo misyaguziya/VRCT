@@ -13,7 +13,7 @@ common:
     default_label: "デフォルト"
 
 common_error:
-    remote_models_missing: "接続先に利用できるモデルがありません。VRCT-Server をお使いの場合は、VRCT-Server でモデルをダウンロードしてください。"
+    remote_models_missing: "接続先に、この機能で利用できるモデルがありません。VRCT-Server を使っている場合は、VRCT-Server でモデルをダウンロードしてください。"
     network_unavailable: "ネットワークに接続できません。一部の機能は利用できません。"
     models_missing: "AI モデルが見つかりません。ネットワーク接続を確認し、VRCT を再起動してダウンロードしてください。"
     manual_install: "解決しない場合は、手動インストールの手順を確認してください。"

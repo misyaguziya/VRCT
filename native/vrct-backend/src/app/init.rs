@@ -7,6 +7,7 @@ use crate::asr;
 use crate::ipc;
 use crate::logs;
 use crate::platform;
+use crate::translate::WEB_TRANSLATOR_TIMEOUT_SECONDS;
 use crate::translate::llm::{select_plamo_model, Engine, LlmClient};
 use crate::weights::Outcome;
 use anyhow::{anyhow, Result};
@@ -323,19 +324,24 @@ fn init_translation_engines(app: &App, ct2: bool, online: bool) {
 /// A failed startup check disables the web translators together. Recover them independently and
 /// publish the new list without changing the current selection or languages.
 fn recheck_web_translators(app: &App, pending: &mut Vec<&'static str>, mut probe: impl FnMut(&str) -> bool) -> Result<()> {
-    let before = pending.len();
+    let mut restored = Vec::new();
     pending.retain(|engine| {
         if !probe(engine) {
             return true;
         }
-        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(true));
-        ipc::log(format!("{engine} web translation is available"));
+        restored.push(*engine);
         false
     });
-    if pending.len() < before {
-        app.run(200, "translation_engines", json!(translation_engines(app)?))?;
+    if restored.is_empty() {
+        return Ok(());
     }
-    Ok(())
+
+    let _selection = app.translation_selection.lock().unwrap();
+    for engine in restored {
+        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(true));
+        ipc::log(format!("{engine} web translation is available"));
+    }
+    app.run(200, "translation_engines", json!(translation_engines(app)?))
 }
 
 fn recover_web_translators(app: &App) {
@@ -349,7 +355,7 @@ fn recover_web_translators(app: &App) {
             if let Err(e) = recheck_web_translators(&app, &mut pending, |engine| {
                 // Exercise the same provider as real translation with a fixed word and no user data.
                 vrct_translator_engines::translate_text(
-                    Some("Hello"), &engine.to_ascii_lowercase(), Some("en"), Some("ja"), Some(3.0),
+                    Some("Hello"), &engine.to_ascii_lowercase(), Some("en"), Some("ja"), Some(WEB_TRANSLATOR_TIMEOUT_SECONDS),
                 ).is_ok_and(|text| !text.trim().is_empty())
             }) {
                 logs::error("refresh web translators", &format!("{e:#}"));
@@ -652,7 +658,10 @@ mod tests {
         assert_eq!(pending, WEB_TRANSLATORS);
         assert_eq!(status()["Papago"], false);
 
-        recheck_web_translators(&app, &mut pending, |engine| engine == "Papago").unwrap();
+        recheck_web_translators(&app, &mut pending, |engine| {
+            assert!(app.translation_selection.try_lock().is_ok(), "the provider probe must run outside the selection lock");
+            engine == "Papago"
+        }).unwrap();
         assert_eq!(pending, ["Google", "Bing"]);
         assert_eq!(status()["Papago"], true);
         assert_eq!(status()["Google"], false);

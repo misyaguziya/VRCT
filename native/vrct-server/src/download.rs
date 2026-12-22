@@ -5,6 +5,7 @@ use crate::gpu::Part;
 use crate::Log;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,6 +29,32 @@ fn loads(m: &CatalogModel, data: &Path, dir: &Path) -> bool {
         weights::Family::Whisper => vrct_whisper::WhisperModel::new(dir, "cpu", 0, compute_type).is_ok(),
         _ => vrct_backend::translate::ctranslate2::Ct2Translator::load(data, &m.id, "cpu", 0, compute_type).is_ok(),
     }
+}
+
+fn remove_model_dir(root: &Path, dir: &Path) -> io::Result<()> {
+    let relative = dir.strip_prefix(root).map_err(io::Error::other)?;
+    let mut path = root.to_path_buf();
+    // symlink_metadata does not follow the last component, so check parents before children.
+    for component in relative.components() {
+        path.push(component.as_os_str());
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        #[cfg(windows)]
+        let is_reparse_point = {
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        };
+        #[cfg(not(windows))]
+        let is_reparse_point = false;
+        if metadata.file_type().is_symlink() || is_reparse_point {
+            return Err(io::Error::other(format!("cannot delete through a link or reparse point: {}", path.display())));
+        }
+    }
+    std::fs::remove_dir_all(dir)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -157,8 +184,7 @@ impl Downloads {
     /// Removes the folder of `m` (named from the catalog only) and ends `begin_delete`, or ends it
     /// without removing anything (`remove` false: the child could not be stopped)
     pub fn finish_delete(&self, m: &CatalogModel, data: &Path, remove: bool) -> std::io::Result<()> {
-        let dir = m.dir(data);
-        let result = if remove && dir.exists() { std::fs::remove_dir_all(&dir) } else { Ok(()) };
+        let result = if remove { remove_model_dir(data, &m.dir(data)) } else { Ok(()) };
         self.jobs.lock().unwrap().remove(&m.id);
         result
     }
