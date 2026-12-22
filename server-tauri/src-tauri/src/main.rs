@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
+use tauri_plugin_dialog::DialogExt;
 use vrct_server::control::{Controller, Status};
 use vrct_server::{Config, Paths};
 
@@ -41,6 +42,28 @@ fn stop(c: Ctl) {
 #[tauri::command]
 fn save_config(c: Ctl, config: Config) -> Result<(), String> {
     c.set_config(config).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn choose_model_root(window: tauri::WebviewWindow, c: Ctl<'_>, title: String) -> Result<(), String> {
+    let controller = c.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = controller.config().model_root.unwrap_or_else(|| controller.paths.data.clone());
+        let mut dialog = window.dialog().file().set_parent(&window).set_title(title);
+        if current.is_dir() {
+            dialog = dialog.set_directory(current);
+        }
+        if let Some(folder) = dialog.blocking_pick_folder() {
+            let root = folder.into_path().map_err(text)?;
+            controller.set_model_root(Some(root)).map_err(|e| format!("{e:#}"))?;
+        }
+        Ok(())
+    }).await.map_err(text)?
+}
+
+#[tauri::command]
+fn reset_model_root(c: Ctl) -> Result<(), String> {
+    c.set_model_root(None).map_err(|e| format!("{e:#}"))
 }
 
 /// The first-use guide closed (false: skipped or finished) or shown again from the settings page (true)
@@ -108,8 +131,9 @@ fn show_window(app: &AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // the settings, weights and logs in %LOCALAPPDATA%\VRCT-Server (as the command line's);
+            // the settings, logs and default model storage in %LOCALAPPDATA%\VRCT-Server;
             // speech.cpp, llama.cpp and translation_settings in the app's resources
             // (VRCT_SERVER_DATA: another folder, for testing)
             let data = match std::env::var_os("VRCT_SERVER_DATA") {
@@ -154,7 +178,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, new_key, download, cancel_download, delete_model, download_gpu_part, delete_gpu_part, open_link, set_steps_shown, tray_labels, update::check_update, update::install_update])
+        .invoke_handler(tauri::generate_handler![status, start, stop, save_config, choose_model_root, reset_model_root, new_key, download, cancel_download, delete_model, download_gpu_part, delete_gpu_part, open_link, set_steps_shown, tray_labels, update::check_update, update::install_update])
         .run(tauri::generate_context!())
         .expect("VRCT-Server");
 }

@@ -30,6 +30,8 @@ struct Running {
 pub struct Controller {
     config_path: PathBuf,
     pub paths: Paths,
+    /// The model root in use for this process, including by unfinished downloads and deletions.
+    model_root: PathBuf,
     config: Arc<Mutex<Config>>,
     pub log: Arc<Log>,
     downloads: Arc<Downloads>,
@@ -125,6 +127,8 @@ pub struct Status {
     /// this PC's private IPv4 addresses, the one the default route goes out of first
     pub addresses: Vec<String>,
     pub config: Config,
+    pub models_folder: PathBuf,
+    pub next_models_folder: Option<PathBuf>,
     pub asr: Feature,
     pub mt: Feature,
     pub models: Vec<ModelInfo>,
@@ -153,6 +157,7 @@ fn addresses() -> Vec<String> {
 impl Controller {
     pub fn new(config_path: PathBuf, paths: Paths) -> Result<Arc<Self>> {
         let config = Config::load_or_create(&config_path)?;
+        let model_root = config.model_root.clone().unwrap_or_else(|| paths.data.clone());
         crate::gpu::clean(&paths.data);
         let log = Arc::new(Log::to_file(&paths.log()));
         // before anything calls CTranslate2
@@ -164,6 +169,7 @@ impl Controller {
             transcription_languages: transcription_languages()?,
             config_path,
             paths,
+            model_root,
             config: Arc::new(Mutex::new(config)),
             log,
             downloads: Arc::default(),
@@ -182,16 +188,34 @@ impl Controller {
         config.check()?;
         // the server's own memory, not the screen's (its copy may be a second old)
         {
-            let current = self.config.lock().unwrap();
+            let mut current = self.config.lock().unwrap();
             (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
             config.steps_hidden = current.steps_hidden;
+            config.model_root = current.model_root.clone();
+            config.save(&self.config_path)?;
+            *current = config;
         }
-        config.save(&self.config_path)?;
-        *self.config.lock().unwrap() = config;
         if self.running.lock().unwrap().is_some() {
             self.stop();
             self.start()?;
         }
+        Ok(())
+    }
+
+    /// Apply the folder on the next app launch so in-flight model work keeps its current paths.
+    pub fn set_model_root(&self, root: Option<PathBuf>) -> Result<()> {
+        if let Some(root) = &root {
+            if !root.is_absolute() {
+                bail!("model folder must be an absolute path");
+            }
+            let folder = root.join("weights");
+            std::fs::create_dir_all(&folder).with_context(|| format!("create {}", folder.display()))?;
+        }
+        let mut current = self.config.lock().unwrap();
+        let mut next = current.clone();
+        next.model_root = root;
+        next.save(&self.config_path)?;
+        *current = next;
         Ok(())
     }
 
@@ -234,11 +258,11 @@ impl Controller {
         let translator = Translator::new(Http::local()?, &self.paths.resources.join("translation_settings"))
             .with_context(|| format!("translation_settings in {}", self.paths.resources.display()))?;
         let languages = transcription_languages()?;
-        let starter = local_starter(self.paths.clone(), config.device.clone(), self.log.clone());
+        let starter = local_starter(self.paths.clone(), self.model_root.clone(), config.device.clone(), self.log.clone());
         let asr = Engine::new(starter.clone(), self.log.clone());
         let mt = Engine::new(starter, self.log.clone());
-        let (downloads, data) = (self.downloads.clone(), self.paths.data.clone());
-        let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &data) == DownloadState::Downloaded);
+        let (downloads, model_root) = (self.downloads.clone(), self.model_root.clone());
+        let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &model_root) == DownloadState::Downloaded);
         for (engine, family, last) in [(&asr, Family::Speech, &config.last_asr_model), (&mt, Family::Llama, &config.last_mt_model)] {
             let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
             engine.on_ready(Arc::new(move |m| remember(&settings, &path, &log, family, &m.id)));
@@ -283,7 +307,7 @@ impl Controller {
     /// Downloads the catalog's model `id` (VRCT lists it once it is there)
     pub fn download(&self, id: &str) -> Result<()> {
         let m = model(id)?;
-        self.downloads.start(m, self.paths.data.clone(), self.config().hf_endpoint, self.log.clone());
+        self.downloads.start(m, self.model_root.clone(), self.config().hf_endpoint, self.log.clone());
         Ok(())
     }
 
@@ -302,10 +326,10 @@ impl Controller {
             }).await.is_ok()
         });
         if !released {
-            self.downloads.finish_delete(m, &self.paths.data, false)?;
+            self.downloads.finish_delete(m, &self.model_root, false)?;
             bail!("{id} is still answering a request; try again");
         }
-        self.downloads.finish_delete(m, &self.paths.data, true).with_context(|| format!("delete {}", m.dir(&self.paths.data).display()))?;
+        self.downloads.finish_delete(m, &self.model_root, true).with_context(|| format!("delete {}", m.dir(&self.model_root).display()))?;
         self.log.line(&format!("{id} deleted"));
         Ok(())
     }
@@ -348,7 +372,7 @@ impl Controller {
     }
 
     pub fn download_state(&self, id: &str) -> Option<DownloadState> {
-        model(id).ok().map(|m| self.downloads.state(m, &self.paths.data))
+        model(id).ok().map(|m| self.downloads.state(m, &self.model_root))
     }
 
     pub fn status(&self) -> Status {
@@ -373,9 +397,10 @@ impl Controller {
                 id: m.id.clone(), kind, size: m.size(), languages, target_languages, high_accuracy: m.high_accuracy, ct2: crate::in_process(m),
                 license: m.license.clone(), commercial_use: m.commercial_use.clone(), author: m.author.clone(),
                 license_url: m.license_url.clone(), notice_url: m.notice_url.clone(), license_details: m.license_details.as_ref(),
-                download: self.downloads.state(m, &self.paths.data),
+                download: self.downloads.state(m, &self.model_root),
             }
         }).collect();
+        let next_root = config.model_root.as_ref().unwrap_or(&self.paths.data);
         Status {
             running: running.is_some(),
             listen: running.as_ref().map(|r| r.listen.to_string()),
@@ -384,6 +409,8 @@ impl Controller {
             asr: feature(running.as_ref().map(|r| &r.asr)),
             mt: feature(running.as_ref().map(|r| &r.mt)),
             gpu: self.gpu(&config.device),
+            models_folder: self.model_root.join("weights"),
+            next_models_folder: (next_root != &self.model_root).then(|| next_root.join("weights")),
             config,
             models,
             log: self.log.recent(),

@@ -327,12 +327,12 @@ impl Engine {
 }
 
 /// The children of VRCT's own: speech.exe / llama-server.exe from `<resources>` with the model under
-/// `<data>/weights`, or the CTranslate2 model loaded in the app: on the GPU (NVIDIA / AMD) when the
+/// `<model_root>/weights`, or the CTranslate2 model loaded in the app: on the GPU (NVIDIA / AMD) when the
 /// downloaded part allows it (`gpu::ct2_device`), else (or when that fails) on the CPU;
 /// `NotDownloaded` when it is not there (nothing is downloaded here: see `download`)
-pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
+pub fn local_starter(paths: Paths, model_root: std::path::PathBuf, device: String, log: Arc<Log>) -> Starter {
     Arc::new(move |m: &'static CatalogModel| {
-        if !crate::download::present(m, &paths.data) {
+        if !crate::download::present(m, &model_root) {
             return Err(NotDownloaded.into());
         }
         if crate::in_process(m) {
@@ -340,7 +340,7 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
                 if crate::gpu::load_gpu(&paths.data) {
                     let vendor = if crate::gpu::ct2_vendor() == "amd" { "AMD" } else { "NVIDIA" };
                     log.line(&format!("{} starting on the {vendor} GPU", m.id));
-                    match load_ct2(m, &paths.data, "cuda") {
+                    match load_ct2(m, &model_root, &paths.data, "cuda") {
                         Ok(model) => return Child::in_process(model, "cuda"),
                         Err(e) => log.line(&format!("{} failed on the GPU, on the CPU instead: {e:#}", m.id)),
                     }
@@ -349,9 +349,9 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
                 }
             }
             log.line(&format!("{} starting on the CPU", m.id));
-            return Child::in_process(load_ct2(m, &paths.data, "cpu")?, "cpu");
+            return Child::in_process(load_ct2(m, &model_root, &paths.data, "cpu")?, "cpu");
         }
-        let gguf = m.dir(&paths.data).join(&m.weights.files[0].path);
+        let gguf = m.dir(&model_root).join(&m.weights.files[0].path);
         let logs = paths.data.join("logs");
         log.line(&format!("{} starting ({device})", m.id));
         let server = match m.family {
@@ -367,11 +367,11 @@ pub fn local_starter(paths: Paths, device: String, log: Arc<Log>) -> Starter {
 
 /// A CTranslate2 model on `device` ("cuda": the first NVIDIA GPU, or the Radeon the AMD part
 /// found) with VRCT's "auto" compute type (getBestComputeType, which knows the GTX cards by their name)
-fn load_ct2(m: &CatalogModel, data: &std::path::Path, device: &str) -> Result<InProcess> {
+fn load_ct2(m: &CatalogModel, model_root: &std::path::Path, data: &std::path::Path, device: &str) -> Result<InProcess> {
     let (index, compute_type) = if device == "cpu" { (0, vrct_ct2::best_compute_type("cpu", 0, "cpu")) } else { crate::gpu::gpu_compute(data) };
     Ok(match m.family {
-        Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(data), device, index, compute_type)?),
-        _ => InProcess::Translator(Ct2Translator::load(data, &m.id, device, index, compute_type)?),
+        Family::Whisper => InProcess::Whisper(WhisperModel::new(&m.dir(model_root), device, index, compute_type)?),
+        _ => InProcess::Translator(Ct2Translator::load(model_root, &m.id, device, index, compute_type)?),
     })
 }
 

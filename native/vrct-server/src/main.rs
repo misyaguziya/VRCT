@@ -9,7 +9,7 @@ use vrct_server::Paths;
 
 const HELP: &str = "vrct-server [options]
   --config <file>        settings (default %LOCALAPPDATA%\\VRCT-Server\\config.json)
-  --data <dir>           weights and logs (default: the settings file's folder)
+  --data <dir>           logs, GPU components and default model root (default: the settings file's folder)
   --resources <dir>      speech\\speech.exe, llama\\llama-server.exe, translation_settings\\ (default: beside the exe)
   --port <n>             (default 2233)
   --host <ip>            the address to listen on: 127.0.0.1 (default, this PC only), a LAN address

@@ -701,6 +701,20 @@ export default function App() {
                     {tab === "models" ? (
                         <>
                             <p className="lead">{t("models_lead")}</p>
+                            <Card label={t("models_folder")} desc={t("models_folder_desc")} stack>
+                                <div className="value_row"><code>{status.models_folder}</code></div>
+                                {status.next_models_folder && <p className="desc model_folder_pending" role="status">
+                                    {t("models_folder_pending", { path: status.next_models_folder })}
+                                </p>}
+                                <div className="control model_folder_actions">
+                                    <button className="button small" onClick={() => run("choose_model_root", { title: t("models_folder_choose") })}>
+                                        {t("models_folder_choose")}
+                                    </button>
+                                    <button className="button small" disabled={!config.model_root} onClick={() => run("reset_model_root")}>
+                                        {t("models_folder_reset")}
+                                    </button>
+                                </div>
+                            </Card>
                             <PriorityFilter value={priority} onChange={setPriority} t={t} />
                             {priority !== "all" && <p className="hint">{t(`models.hint_${priority}`)}</p>}
                             {["asr", "mt"].map((kind) => (
