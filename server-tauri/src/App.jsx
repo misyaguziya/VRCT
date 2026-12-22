@@ -550,6 +550,15 @@ function Urls({ host, config, t }) {
     );
 }
 
+function ServerLog({ lines }) {
+    const log = useRef(null);
+    const text = lines.join("\n");
+    useLayoutEffect(() => {
+        log.current.scrollTop = log.current.scrollHeight;
+    }, [text]);
+    return <pre className="log" ref={log}>{text}</pre>;
+}
+
 export default function App() {
     const [language, setLanguage] = useState(initialLanguage);
     const [status, setStatus] = useState(null);
@@ -656,7 +665,7 @@ export default function App() {
                     </Section>
 
                     <Section title={t("log")}>
-                        <pre className="log">{status.log.slice().reverse().join("\n")}</pre>
+                        <ServerLog lines={status.log} />
                     </Section>
                 </main>
 
