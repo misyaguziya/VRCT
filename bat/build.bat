@@ -18,6 +18,7 @@ if not exist "%VSWHERE%" goto no_msvc
 set "VRCT_VS_DIR="
 for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -version [17.0^,18.0^) -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VRCT_VS_DIR=%%I"
 if not defined VRCT_VS_DIR goto no_msvc
+set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VRCT_VS_DIR%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -vcvars_ver=14.44 -winsdk=10.0.26100.0
 if errorlevel 1 goto failed
 cd native

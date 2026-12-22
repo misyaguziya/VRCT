@@ -16,7 +16,14 @@ function Get-VerifiedArchive([string] $Name, [string] $Url, [string] $Expected) 
         Invoke-Checked curl.exe @('-fsSL', '--retry', '3', '-o', "$file.part", $Url)
         Move-Item -LiteralPath "$file.part" -Destination $file
     }
-    $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    $stream = [IO.File]::OpenRead($file)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $sha256.Dispose()
+        $stream.Dispose()
+    }
     if ($actual -ne $Expected) {
         throw "SHA-256 mismatch for ${file}: expected $Expected, got $actual"
     }
