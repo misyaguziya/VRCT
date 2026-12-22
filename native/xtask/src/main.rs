@@ -1,6 +1,4 @@
 //! cargo xtask fetch-native [--desktop | --cuda | --amd]
-//! cargo xtask build-nllb --work <dir>
-//! cargo xtask build-whisper --work <dir>
 //! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <weights folder>]
 //!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
 //! cargo xtask release-zip --out <zip>
@@ -18,9 +16,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-
-mod source_build;
-use source_build::Engine;
 
 #[derive(Deserialize)]
 struct Entry {
@@ -55,7 +50,6 @@ struct Entry {
     /// Component notices when a binary package omits the license texts.
     #[serde(default)]
     notices: Vec<Notice>,
-    ggml_source: Option<source_build::Source>,
 }
 
 #[derive(Deserialize)]
@@ -206,14 +200,18 @@ fn extract_headers(tarball: &Path, dir: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+fn third_party_entries(native: &Path) -> Result<BTreeMap<String, Entry>> {
+    Ok(toml::from_str(&fs::read_to_string(native.join("third_party.toml"))?)?)
+}
+
 fn fetch_native(desktop: bool, cuda: bool, amd: bool) -> Result<()> {
     let native = native_dir();
-    let table: BTreeMap<String, Entry> = toml::from_str(&fs::read_to_string(native.join("third_party.toml"))?)?;
+    let table = third_party_entries(&native)?;
     let root = native.join("third_party");
     let cache = root.join(".cache");
     fs::create_dir_all(&cache)?;
     for (name, e) in &table {
-        if Engine::ALL.iter().any(|engine| engine.name() == name) || (e.cuda && !cuda) || (e.amd && !amd)
+        if (e.cuda && !cuda) || (e.amd && !amd)
             || (desktop && matches!(name.as_str(), "ctranslate2" | "numpy"))
         {
             continue;
@@ -345,20 +343,17 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     let built = target.join(if release { "release" } else { "debug" });
     let third_party = native.join("third_party");
     let data = native.join("data");
-    let engines = [(Engine::Nllb, "nllb"), (Engine::Whisper, "whisper")];
+    let table = third_party_entries(&native)?;
+    let engines = [("nllb-cpp", "nllb"), ("whisper-cpp", "whisper")];
     let mut runtimes = Vec::new();
-    for (engine, folder) in engines {
-        let runtime = third_party.join(engine.name());
-        let entry = source_build::entry(engine)?;
-        let marker = fs::read_to_string(runtime.join(source_build::SOURCE_REVISIONS_FILE))
-            .with_context(|| format!("cannot read {} source revisions: run cargo xtask build-{folder} --work <dir>", engine.name()))?;
-        anyhow::ensure!(marker == source_build::source_revisions(&entry),
-            "{} source revisions do not match third_party.toml: run cargo xtask build-{folder} --work <dir>", engine.name());
+    for (name, folder) in engines {
+        let runtime = third_party.join(name);
+        let entry = table.get(name).with_context(|| format!("{name} in third_party.toml"))?;
         for file in &entry.files {
             anyhow::ensure!(runtime.join(file).is_file(),
-                "missing {}/{file}: run cargo xtask build-{folder} --work <dir>", engine.name());
+                "missing {name}/{file}: run cargo xtask fetch-native --desktop");
         }
-        runtimes.push((runtime, folder, entry.files));
+        runtimes.push((runtime, folder, &entry.files));
     }
     fs::create_dir_all(out)?;
     let internal = out.join("_internal");
@@ -390,7 +385,7 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     for (runtime, folder, files) in runtimes {
         let dest = internal.join(folder);
         for file in files {
-            let path = dest.join(&file);
+            let path = dest.join(file);
             fs::create_dir_all(path.parent().unwrap())?;
             fs::copy(runtime.join(file), path)?;
         }
@@ -589,10 +584,6 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(desktop, cuda, amd),
-        Some("build-nllb" | "build-whisper") => {
-            let engine = if args[0] == "build-nllb" { Engine::Nllb } else { Engine::Whisper };
-            source_build::build(engine, &PathBuf::from(arg(&args, "--work").context("--work <dir>")?))
-        }
         Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
                                                args.iter().any(|a| a == "--release"),
                                                &arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into()),
@@ -607,7 +598,7 @@ fn main() -> Result<()> {
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | build-nllb --work <dir> | build-whisper --work <dir> | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }
 

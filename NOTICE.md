@@ -104,8 +104,9 @@ v0.18.1 the ggml backends ship as separate DLLs beside `speech.exe`
 (public domain or MIT-0) notices are included under
 `_internal/licenses/speech-cpp/`.
 
-VRCT builds [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/tree/96ec4d9823e9d0211944172da35f9f29134af990)
-and its bundled ggml (MIT) from official source for Windows x64. The Vulkan
+VRCT bundles the [Windows x64 release of whisper.cpp](https://github.com/misyaguziya/whisper.cpp/releases/tag/vrct-v1.9.6-r1),
+built from [upstream v1.9.6](https://github.com/ggml-org/whisper.cpp/tree/96ec4d9823e9d0211944172da35f9f29134af990)
+with its bundled ggml (MIT). The Vulkan
 backend and all nine MSVC CPU variants are loaded beside `whisper-server.exe`.
 The whisper.cpp/ggml, cpp-httplib, nlohmann/json, miniaudio and stb_vorbis
 notices are installed under `_internal/licenses/whisper-cpp/`.
@@ -113,7 +114,8 @@ notices are installed under `_internal/licenses/whisper-cpp/`.
 The Whisper and NLLB Vulkan backends use [Vulkan-Headers from Vulkan SDK 1.4.370.0](https://github.com/KhronosGroup/Vulkan-Headers/tree/ca4ece43971296ea761ab4d80425b2bdc142db71),
 including Vulkan-Hpp (Apache-2.0 or MIT, copyright The Khronos Group Inc.).
 Both `_internal/licenses/whisper-cpp/` and `_internal/licenses/nllb-cpp/`
-include the upstream copyright notice and license texts.
+include the upstream copyright notice and license texts and the
+[SPIRV-Headers notice](https://github.com/KhronosGroup/SPIRV-Headers/blob/fb1379425b16e58dcbdda7be0f8604a7f5cdce78/LICENSE).
 
 SudachiDict-full (20250825, Apache-2.0) is downloaded from the official
 [SudachiDict distribution](https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip)
@@ -127,8 +129,9 @@ VRCT bundles the Vulkan build of llama.cpp b12584 (llama.cpp and ggml, MIT).
 The distribution includes the runtime notices for LLVM OpenMP, cpp-httplib,
 BoringSSL and jsonhpp under `_internal/licenses/llama-cpp/`.
 
-VRCT also builds [nllb.cpp](https://github.com/Jaydeep505/nllb.cpp/tree/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d)
-and its pinned ggml (both MIT) from source for Windows x64. The nllb.cpp, ggml,
+VRCT also bundles the [Windows x64 release of nllb.cpp](https://github.com/misyaguziya/nllb.cpp/releases/tag/vrct-7a2f48a-r1),
+built from [upstream 7a2f48a](https://github.com/Jaydeep505/nllb.cpp/tree/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d)
+and [ggml ffa4e8b](https://github.com/ggml-org/ggml/tree/ffa4e8b80930029a35991f94e7c8a93cd67730ab) (both MIT). The nllb.cpp, ggml,
 cpp-httplib and nlohmann/json notices are installed under `_internal/licenses/nllb-cpp/`.
 The optional NLLB-200 distilled 600M Q4_K_M weights derive from Meta AI's model
 and Jaydeep Gupta's F32 GGUF. The model weights retain the

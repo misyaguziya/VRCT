@@ -34,27 +34,25 @@ VRCT 本体のビルドと配置を行う。
 ```powershell
 cd native
 cargo xtask fetch-native --desktop
-cargo xtask build-nllb --work <nllb用フォルダー>
-cargo xtask build-whisper --work <whisper用フォルダー>
 cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage --release
 ```
 
 Server と workspace のテストで使う CT2・OpenBLAS は `cargo xtask fetch-native` で取得する。Server は共有コードの `server-ct2` feature を既定で使い、VRCT 本体のビルドではこの feature を無効にする。
 
-### nllb.cpp と whisper.cpp のビルド
+### nllb.cpp と whisper.cpp の取得
 
-`npm run build-sidecar`（リポジトリのルートで実行）は Visual Studio 2022 の x64 MSVC 14.44 と Windows SDK 10.0.26100.0 を選び、両方のソースビルドを実行する。固定の CMake、Ninja、Vulkan SDK（`glslc` を含む）、SPIRV-Headers は SHA-256 を照合して `native/third_party/.cache/source-build/` 内に展開する。
+`npm run build-sidecar`（リポジトリのルートで実行）は Visual Studio 2022 の x64 MSVC 14.44 と Windows SDK 10.0.26100.0 を選び、`fetch-native --desktop` で [nllb.cpp](https://github.com/misyaguziya/nllb.cpp/releases/tag/vrct-7a2f48a-r1) と [whisper.cpp](https://github.com/misyaguziya/whisper.cpp/releases/tag/vrct-v1.9.6-r1) の Windows x64 ZIP を取得する。
 
-上の `cargo xtask build-*` を個別に実行する場合は、x64 の Visual Studio Developer PowerShell で CMake と Ninja を使えるようにする。`VULKAN_SDK` を設定し、`CMAKE_PREFIX_PATH` などから `find_package(SPIRV-Headers CONFIG)` が見つかるようにする。`--work` にはエンジンごとに別のフォルダーを指定する。
+`third_party.toml` にタグ、ZIP の URL、SHA-256 を固定する。更新するときは公開 ZIP の SHA-256 を確認し、同梱ファイルとライセンスの一覧も確認してから固定値を更新する。
 
-`cargo xtask build-nllb --work <ビルド用フォルダー>` は `third_party.toml` に固定した nllb.cpp と ggml を SHA-256 で照合し、Release の Vulkan 版と CPU 専用版を作る。`stage-sidecar` は両方を `_internal/nllb/` に置き、ライセンスを `_internal/licenses/nllb-cpp/` に入れる。CPU 専用版は Vulkan ローダーがない場合にも起動できる。
+`stage-sidecar` は nllb.cpp の Vulkan 版を `_internal/nllb/` に、CPU 専用版を `_internal/nllb/cpu/` に置く。CPU 専用版は Vulkan ローダーがない場合にも起動できる。ライセンスは `_internal/licenses/nllb-cpp/` に入れる。
 
-`cargo xtask build-whisper --work <ビルド用フォルダー>` は同じ方法で公式 whisper.cpp v1.9.6 をビルドする。Vulkan と CPU 9種のバックエンドは独立した DLL として `_internal/whisper/` のサーバーと同じフォルダーに配置する。CPU でも同じサーバーを使う。ライセンスは `_internal/licenses/whisper-cpp/` に入れる。
+whisper.cpp の Vulkan と CPU 9種のバックエンドは独立した DLL として `_internal/whisper/` のサーバーと同じフォルダーに配置する。CPU でも同じサーバーを使う。ライセンスは `_internal/licenses/whisper-cpp/` に入れる。
 
-### nllb.cpp の検証用モデル
+### nllb.cpp のモデル
 
-モデルを試すには、[固定リビジョンの F32 GGUF](https://huggingface.co/JaydeepGupta/nllb-200-distilled-600M-GGUF/tree/eb4d39d703ff068fbee364b55890ed093ef6fe75) の `nllb-600M-f32.gguf` を取得する。サイズは 2,471,191,040 B、SHA-256 は `150f7eab66d6a7e469930a4ab66835277a0635868f6cc4d19b62723d6fe6aa5e`。`<ビルド用フォルダー>/cpu/bin/nllb-quantize.exe <F32> <出力 GGUF> q4_k_m` を実行し、生成物を配信用ルートの `local/nllb-200-distilled-600M-GGUF/resolve/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d/nllb-600M-Q4_K_M.gguf` に置く。配信用ルートから `python -m http.server 18741 --bind 127.0.0.1` を実行すると、既存のモデル選択で取得できる。生成物のサイズと SHA-256 は `data/model_catalog.json` にある。
+NLLB-200 distilled 600M Q4_K_M を選ぶと、`data/model_catalog.json` で固定した Hugging Face のリビジョンから GGUF を取得し、サイズと SHA-256 を照合する。 [固定リビジョンのモデルカード](https://huggingface.co/ms-software/nllb-200-distilled-600m-gguf-q4_k_m/blob/9e285ace1f2a894b745202493cde32a03d965918/README.md)
 
 ## 推論の照合（P1）
 
@@ -105,8 +103,6 @@ cargo build --release -p vrct-contract
 # 配布と同じ形 (exe の隣の _internal に DLL・データ・モデル・ライセンス) に並べる
 # DLL・Sudachi の辞書・Silero・RapidOCR のモデルは third_party.toml から (fetch-native が SHA-256 を確かめて取る)
 cargo xtask fetch-native --desktop
-cargo xtask build-nllb --work <nllb用フォルダー>
-cargo xtask build-whisper --work <whisper用フォルダー>
 cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage --release
 .\target\release\vrct-contract.exe run --exe target\sidecar-stage\VRCT-sidecar.exe --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json

@@ -25,8 +25,6 @@ cd native
 if errorlevel 1 goto failed
 cargo xtask fetch-native --desktop
 if errorlevel 1 goto failed
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ..\bat\build-inference.ps1 -Work third_party\.cache\source-build
-if errorlevel 1 goto failed
 cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
 if errorlevel 1 goto failed
 cargo xtask stage-sidecar --release --out ..\src-tauri\bin --exe-name VRCT-sidecar-x86_64-pc-windows-msvc.exe

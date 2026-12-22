@@ -52,7 +52,7 @@ RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書い�
 （`build-sidecar` の中で自動実行。手動の準備は不要）。
 
 VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
-`build-sidecar` は [nllb.cpp と whisper.cpp のソースビルド](../native/README.md#nllbcpp-と-whispercpp-のビルド)も実行します。
+`build-sidecar` は [nllb.cpp と whisper.cpp の固定 ZIP](../native/README.md#nllbcpp-と-whispercpp-の取得)も取得します。
 
 ## 開発ビルド
 
@@ -93,8 +93,6 @@ npm run dev-fast
 ```bash
 cd native
 cargo xtask fetch-native --desktop
-cargo xtask build-nllb --work <nllb用フォルダー>
-cargo xtask build-whisper --work <whisper用フォルダー>
 cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage
 ```
@@ -111,7 +109,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 ## リリースビルド
 
 配布用のインストーラーを作成するビルドです。
-サイドカーの配置前に、固定の Vulkan SDK などを作業フォルダーに展開し、nllb.cpp と whisper.cpp をビルドします。
+サイドカーの配置前に、nllb.cpp と whisper.cpp の Windows x64 ZIP を取得し、固定した SHA-256 と照合します。
 
 ```bash
 npm run build
@@ -153,8 +151,7 @@ npm run build-sidecar
 
 実行内容 (`bat/build.bat`、`native/` で):
 
-- `cargo xtask fetch-native --desktop` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
-- `cargo xtask build-nllb` と `cargo xtask build-whisper` — 固定ソースを照合し、CPU と Vulkan の実行に必要なバイナリをビルド
+- `cargo xtask fetch-native --desktop` — nllb.cpp と whisper.cpp の ZIP、DLL・辞書・モデルなどを取得し、SHA-256 を検証して実行物とライセンスを配置
 - `cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar`
 - `cargo xtask stage-sidecar --release` — exe と `_internal/` を `src-tauri/bin/` に配置
 

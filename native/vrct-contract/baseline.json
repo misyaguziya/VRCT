@@ -5815,8 +5815,8 @@
         "commercial_use": "non_commercial",
         "author": "Meta AI (NLLB Team)",
         "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-        "notice_url": "https://huggingface.co/JaydeepGupta/nllb-200-distilled-600M-GGUF/blob/eb4d39d703ff068fbee364b55890ed093ef6fe75/README.md",
-        "repo": "local/nllb-200-distilled-600M-GGUF",
+        "notice_url": "https://huggingface.co/ms-software/nllb-200-distilled-600m-gguf-q4_k_m/blob/9e285ace1f2a894b745202493cde32a03d965918/README.md",
+        "repo": "ms-software/nllb-200-distilled-600m-gguf-q4_k_m",
         "languages": "nllb-200-distilled-600M-ct2-int8"
       }
     ],
@@ -13091,8 +13091,8 @@
           "commercial_use": "non_commercial",
           "author": "Meta AI (NLLB Team)",
           "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-          "notice_url": "https://huggingface.co/JaydeepGupta/nllb-200-distilled-600M-GGUF/blob/eb4d39d703ff068fbee364b55890ed093ef6fe75/README.md",
-          "repo": "local/nllb-200-distilled-600M-GGUF",
+          "notice_url": "https://huggingface.co/ms-software/nllb-200-distilled-600m-gguf-q4_k_m/blob/9e285ace1f2a894b745202493cde32a03d965918/README.md",
+          "repo": "ms-software/nllb-200-distilled-600m-gguf-q4_k_m",
           "languages": "nllb-200-distilled-600M-ct2-int8"
         }
       ],

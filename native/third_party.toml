@@ -179,93 +179,47 @@ files = ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama
          "ggml.dll", "ggml-base.dll", "ggml-cpu-*", "ggml-vulkan.dll", "libomp.dll"]
 licenses = ["LICENSE*"]
 
-# Pinned source builds, prepared by `cargo xtask build-nllb` and `cargo xtask build-whisper`.
-# Runtime reference build on Windows x64 with MSVC 19.44.35229 and Vulkan SDK 1.4.370.0.
-# GGML_OPENMP=OFF and CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded.
-# Each record lists the relative path, byte count, and SHA-256.
-# nllb-server.exe    814080 49b90928b8734f939728acccc7c1e7983e155d5c370f3d9267b4ee10c6486db6
-# ggml.dll           175104 543662962f4f9f93b95cead743725de7adbd9720e0af0e8b7d10990d3c1f6cf7
-# ggml-base.dll      876544 3a71c25502b0a263ec078b357e98e31c678887e72aff6888e47815341ff904b6
-# ggml-cpu.dll      1175040 2b9cff29451b95e02e51d7b626fc9e2ed712bc66f9b41b2c75991a346889c879
-# ggml-vulkan.dll  45603328 013b1327691a25f260ba05f7bb517d37b3590c221956342c86c4d847b2d5e4ff
-# cpu/nllb-server.exe 814080 637842e586a78326fb7f26dc44c6fbacfab672198b6c2a4514f52278cf535e0c
-# cpu/ggml.dll        175104 fb7b9affbd1160e08c2546dae091b732855bc5ea9e3895fc054d13f962dd4dc3
-# cpu/ggml-base.dll   876544 b5671bdc87371e6e1d253e99fd9ce972c064b5b7580b51281b586f046363b683
-# cpu/ggml-cpu.dll   1175040 0477fbf6b821896ee15fa3c5bcf8e53076b7ac1da6133be1fbe786d9dc82a8ec
+# NLLB Windows x64 CPU and Vulkan builds from nllb.cpp 7a2f48a and ggml ffa4e8b.
+# Preserve cpu/ so the DLLs of the two variants remain separate.
+# The published NLLB and Whisper ZIP entries use backslashes in nested paths.
 [nllb-cpp]
-version = "7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
-url = "https://codeload.github.com/Jaydeep505/nllb.cpp/tar.gz/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
-sha256 = "a31927319ed681975a9272b04020d3d1313cfd2ae67f113fc80c05a0b4652039"
+version = "vrct-7a2f48a-r1"
+url = "https://github.com/misyaguziya/nllb.cpp/releases/download/vrct-7a2f48a-r1/nllb.cpp-vrct-7a2f48a-r1-windows-x64.zip"
+sha256 = "6df1d548fe13baee6203c5b8d24203742df8a4fe74423861039cd1ef1614ef4f"
 files = ["nllb-server.exe", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll",
-         "cpu/nllb-server.exe", "cpu/ggml.dll", "cpu/ggml-base.dll", "cpu/ggml-cpu.dll"]
+         'cpu\nllb-server.exe', 'cpu\ggml.dll', 'cpu\ggml-base.dll', 'cpu\ggml-cpu.dll']
+relative_to = ""
+licenses = [
+  'licenses\LICENSE',
+  'licenses\SPIRV-Headers-LICENSE',
+  'licenses\Vulkan-Headers-Apache-2.0.txt',
+  'licenses\Vulkan-Headers-MIT.txt',
+  'licenses\Vulkan-Headers-NOTICE.md',
+  'licenses\cpp-httplib-LICENSE',
+  'licenses\ggml-LICENSE',
+  'licenses\json-LICENSE',
+]
 
-[nllb-cpp.ggml_source]
-version = "ffa4e8b80930029a35991f94e7c8a93cd67730ab"
-url = "https://codeload.github.com/ggml-org/ggml/tar.gz/ffa4e8b80930029a35991f94e7c8a93cd67730ab"
-sha256 = "2adae8335f09b75d05158ee32104f0b562929b8470e6d5858ecb513d325636f4"
-
-[[nllb-cpp.notices]]
-name = "cpp-httplib-LICENSE"
-url = "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.20.0/LICENSE"
-sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
-
-[[nllb-cpp.notices]]
-name = "json-LICENSE"
-url = "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT"
-sha256 = "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603"
-
-# Vulkan SDK 1.4.370.0 headers, including Vulkan-Hpp inline implementations.
-
-[[nllb-cpp.notices]]
-name = "Vulkan-Headers-NOTICE.md"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSE.md"
-sha256 = "95ad366d23fadf701d355bc45fb8b82ae2d700239471d35d41286ac3b08ff903"
-
-[[nllb-cpp.notices]]
-name = "Vulkan-Headers-Apache-2.0.txt"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/Apache-2.0.txt"
-sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-
-[[nllb-cpp.notices]]
-name = "Vulkan-Headers-MIT.txt"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/MIT.txt"
-sha256 = "1ca3502222d967f3be5751c55f6b7ee735b5383909c3b501495f54b216dbf227"
-
-# ggml-org/whisper.cpp v1.9.6, including the ggml source in the archive.
-# Keep all nine upstream MSVC CPU variants alongside the optional Vulkan backend.
+# whisper.cpp v1.9.6 with all nine upstream MSVC CPU variants and the Vulkan backend.
 [whisper-cpp]
-version = "96ec4d9823e9d0211944172da35f9f29134af990"
-url = "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/96ec4d9823e9d0211944172da35f9f29134af990"
-sha256 = "4d46e659151f31535b3947e322a58b0c604d3cbe93dfb284294e989a19d25ad7"
+version = "vrct-v1.9.6-r1"
+url = "https://github.com/misyaguziya/whisper.cpp/releases/download/vrct-v1.9.6-r1/whisper.cpp-vrct-v1.9.6-r1-windows-x64.zip"
+sha256 = "fa889bed312e778c340f62e3df149ae2ab918f1a0219a1fbe1653fc9643683ae"
 files = ["whisper-server.exe", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-vulkan.dll",
          "ggml-cpu-x64.dll", "ggml-cpu-sse42.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-haswell.dll",
          "ggml-cpu-skylakex.dll", "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll",
          "ggml-cpu-icelake.dll", "ggml-cpu-alderlake.dll"]
-
-[[whisper-cpp.notices]]
-name = "cpp-httplib-LICENSE"
-url = "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.20.0/LICENSE"
-sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
-
-[[whisper-cpp.notices]]
-name = "json-LICENSE"
-url = "https://raw.githubusercontent.com/nlohmann/json/v3.11.2/LICENSE.MIT"
-sha256 = "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
-
-[[whisper-cpp.notices]]
-name = "Vulkan-Headers-NOTICE.md"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSE.md"
-sha256 = "95ad366d23fadf701d355bc45fb8b82ae2d700239471d35d41286ac3b08ff903"
-
-[[whisper-cpp.notices]]
-name = "Vulkan-Headers-Apache-2.0.txt"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/Apache-2.0.txt"
-sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-
-[[whisper-cpp.notices]]
-name = "Vulkan-Headers-MIT.txt"
-url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/MIT.txt"
-sha256 = "1ca3502222d967f3be5751c55f6b7ee735b5383909c3b501495f54b216dbf227"
+licenses = [
+  'licenses\LICENSE',
+  'licenses\SPIRV-Headers-LICENSE',
+  'licenses\Vulkan-Headers-Apache-2.0.txt',
+  'licenses\Vulkan-Headers-MIT.txt',
+  'licenses\Vulkan-Headers-NOTICE.md',
+  'licenses\cpp-httplib-LICENSE',
+  'licenses\json-LICENSE',
+  'licenses\miniaudio-LICENSE',
+  'licenses\stb_vorbis-LICENSE',
+]
 
 [rapidocr]
 # RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)
