@@ -221,7 +221,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build and stage the sidecar and native inference servers
+      - name: Fetch native dependencies, build and stage the sidecar
         run: |
           npm run clean-soft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
