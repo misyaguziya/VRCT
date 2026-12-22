@@ -1,6 +1,6 @@
 //! Start-up and shutdown (Controller.init / shutdown / updateConfigSettings): the weights, every
 //! engine's status, the services the settings turn on, then all /get/data/* values to the UI.
-use super::engines::{update_transcription_engine, update_translation_engine_and_engine_list};
+use super::engines::{translation_engines, update_transcription_engine, update_translation_engine_and_engine_list};
 use super::features::{self, add_keywords, ctranslate2_weight_ok, speech_weight_ok, whisper_weight_ok};
 use super::{audio, routes, App};
 use crate::asr;
@@ -19,6 +19,9 @@ const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
 const WEIGHT_DOWNLOAD_WAIT: Duration = Duration::from_secs(1800);
 const SERVICE_STOP_WAIT: Duration = Duration::from_secs(5);
+const WEB_TRANSLATORS: [&str; 3] = ["Google", "Bing", "Papago"];
+const WEB_TRANSLATOR_RETRY_DELAY: Duration = Duration::from_secs(30);
+const WEB_TRANSLATOR_MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
 
 fn progress(app: &App, step: i64) -> Result<()> {
     app.run(200, "initialization_progress", json!(step))
@@ -317,6 +320,45 @@ fn init_translation_engines(app: &App, ct2: bool, online: bool) {
     ipc::log(format!("Translation Engine Status Init completed ({:.2}s)", started.elapsed().as_secs_f64()));
 }
 
+/// A failed startup check disables the web translators together. Recover them independently and
+/// publish the new list without changing the current selection or languages.
+fn recheck_web_translators(app: &App, pending: &mut Vec<&'static str>, mut probe: impl FnMut(&str) -> bool) -> Result<()> {
+    let before = pending.len();
+    pending.retain(|engine| {
+        if !probe(engine) {
+            return true;
+        }
+        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(true));
+        ipc::log(format!("{engine} web translation is available"));
+        false
+    });
+    if pending.len() < before {
+        app.run(200, "translation_engines", json!(translation_engines(app)?))?;
+    }
+    Ok(())
+}
+
+fn recover_web_translators(app: &App) {
+    let me = app.me();
+    std::thread::spawn(move || {
+        let mut pending = WEB_TRANSLATORS.to_vec();
+        let mut delay = WEB_TRANSLATOR_RETRY_DELAY;
+        while !pending.is_empty() {
+            std::thread::sleep(delay);
+            let Some(app) = me.upgrade() else { return };
+            if let Err(e) = recheck_web_translators(&app, &mut pending, |engine| {
+                // Exercise the same provider as real translation with a fixed word and no user data.
+                vrct_translator_engines::translate_text(
+                    Some("Hello"), &engine.to_ascii_lowercase(), Some("en"), Some("ja"), Some(3.0),
+                ).is_ok_and(|text| !text.trim().is_empty())
+            }) {
+                logs::error("refresh web translators", &format!("{e:#}"));
+            }
+            delay = (delay * 2).min(WEB_TRANSLATOR_MAX_RETRY_DELAY);
+        }
+    });
+}
+
 fn init_transcription_engines(app: &App, whisper: bool, online: bool) {
     ipc::log("Init Transcription Engine Status");
     let started = Instant::now();
@@ -488,6 +530,9 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     update_config_settings(app);
     app.model.telemetry.record_startup(started.elapsed());
     ipc::log(format!("End Initialization ({:.2}s)", started.elapsed().as_secs_f64()));
+    if !online {
+        recover_web_translators(app);
+    }
     Ok(())
 }
 
@@ -595,6 +640,34 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_translation_recovers_per_provider_after_startup_failure() {
+        let app = super::super::test_app(9);
+        let before = app.config.get("SELECTED_TRANSLATION_ENGINES");
+        let status = || app.config.get("SELECTABLE_TRANSLATION_ENGINE_STATUS");
+        let mut pending = WEB_TRANSLATORS.to_vec();
+
+        recheck_web_translators(&app, &mut pending, |_| false).unwrap();
+        assert_eq!(pending, WEB_TRANSLATORS);
+        assert_eq!(status()["Papago"], false);
+
+        recheck_web_translators(&app, &mut pending, |engine| engine == "Papago").unwrap();
+        assert_eq!(pending, ["Google", "Bing"]);
+        assert_eq!(status()["Papago"], true);
+        assert_eq!(status()["Google"], false);
+
+        let mut probed = Vec::new();
+        recheck_web_translators(&app, &mut pending, |engine| {
+            probed.push(engine.to_owned());
+            true
+        }).unwrap();
+        assert_eq!(probed, ["Google", "Bing"]);
+        assert!(pending.is_empty());
+        assert_eq!(status()["Bing"], true);
+        assert_eq!(status()["DeepL_API"], false);
+        assert_eq!(app.config.get("SELECTED_TRANSLATION_ENGINES"), before);
+    }
 
     #[test]
     fn plamo_keeps_a_valid_selection_and_allows_a_new_choice_after_the_trial_ends() {
