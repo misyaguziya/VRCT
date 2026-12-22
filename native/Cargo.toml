@@ -1,4 +1,4 @@
-# Rust バックエンドのワークスペース (docs/rust_backend_design_2026-10-11.md)。
+# Rust バックエンドのワークスペース。
 # PoC は外す。
 [workspace]
 resolver = "2"

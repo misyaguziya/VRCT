@@ -1,4 +1,4 @@
-//! IPC contract tests (docs/rust_backend_design_2026-10-11.md §8).
+//! IPC contract tests.
 //!
 //! The backend is driven only through its stdin / stdout, the way the UI does. Its answers are
 //! compared with baseline.json, the checked answers of an earlier build (native/README.md):

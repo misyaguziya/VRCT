@@ -1,4 +1,4 @@
-//! The IPC with the UI (mainloop.py / utils.py; docs/rust_backend_design_2026-10-11.md §3).
+//! The IPC with the UI (mainloop.py / utils.py).
 //!
 //! In: one line of stdin = {"endpoint": str, "data": base64(JSON) | null}. Out: one line of stdout =
 //! {"status", "endpoint", "result"} for answers and pushes, {"status": 348, "log", "data"} for logs

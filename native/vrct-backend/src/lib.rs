@@ -1,4 +1,4 @@
-//! VRCT backend (docs/rust_backend_design_2026-10-11.md). The modules are filled in phase by phase.
+//! VRCT backend. The modules are filled in phase by phase.
 pub mod app;
 pub mod asr;
 pub mod clipboard;

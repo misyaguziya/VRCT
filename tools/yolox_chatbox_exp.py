@@ -7,8 +7,7 @@
 yolov8n.pt (AGPL-3.0) と違い、成果物のライセンスを自前で決められる。
 移行の経緯は docs/ocr_model_license.md を参照。
 
-augmentation は引退した YOLOv8n 側の設定と揃えてある (対応表は
-docs/ocr_yolox_migration_2026-09-22.md)。基盤の差だけを比較するため、
+augmentation は引退した YOLOv8n 側の設定と揃えてある。基盤の差だけを比較するため、
 train/val の分割も同じものを使う。
 """
 
