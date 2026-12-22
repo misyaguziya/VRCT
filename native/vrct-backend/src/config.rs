@@ -12,6 +12,7 @@
 use crate::{logs, pyjson};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -848,7 +849,17 @@ impl Config {
     /// UI language, then saved. A config.json that does not parse stops here, as in Python.
     pub fn load(&self) {
         let path = self.path_config();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound
+                && path.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) =>
+            {
+                // Existing files without this key still use the schema's CTranslate2 default.
+                self.put("SELECTED_LLAMA_MODEL", json!("plamo-3-translate-0.8b"));
+                String::new()
+            }
+            Err(_) => String::new(),
+        };
         if !text.is_empty() {
             let mut data: Map<String, Value> = match serde_json::from_str(&text) {
                 Ok(d) => d,
@@ -1223,6 +1234,61 @@ mod tests {
         // speech.cpp's own device is gone (it follows the transcription device)
         assert!(!saved.contains("SPEECH_DEVICE"), "{saved}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fresh_config_selects_and_saves_plamo() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = "SELECTED_LLAMA_MODEL";
+        let id = "plamo-3-translate-0.8b";
+
+        let config = Config::new(env(&dir));
+        assert!(!config.path_config().exists());
+        config.load();
+        assert_eq!(config.get(key), id);
+        assert!(config.get("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST").as_array().unwrap().contains(&json!(id)));
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        assert_eq!(saved[key], id);
+
+        let restored = Config::new(env(&dir));
+        restored.load();
+        assert_eq!(restored.get(key), id);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn existing_config_keeps_its_offline_model() {
+        let root = std::env::temp_dir().join(format!("vrct-config-existing-{}", std::process::id()));
+        let key = "SELECTED_LLAMA_MODEL";
+        let ct2_key = "CTRANSLATE2_WEIGHT_TYPE";
+        let nllb = "nllb-200-distilled-600M-ct2-int8";
+        let m2m = "m2m100_418M-ct2-int8";
+        let hy = "hy-mt3-1.8b";
+        let cases = [
+            ("".into(), "", nllb),
+            (json!({(key): "", (ct2_key): nllb}).to_string(), "", nllb),
+            (json!({(ct2_key): m2m, "SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}).to_string(), "", m2m),
+            (json!({(key): hy, (ct2_key): m2m}).to_string(), hy, m2m),
+        ];
+        for (i, (text, llama, ct2)) in cases.into_iter().enumerate() {
+            let dir = root.join(i.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("config.json");
+            std::fs::write(&path, text).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            assert_eq!(config.get(key), llama);
+            assert_eq!(config.get(ct2_key), ct2);
+            let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved[key], llama);
+            assert_eq!(saved[ct2_key], ct2);
+            let restored = Config::new(env(&dir));
+            restored.load();
+            assert_eq!(restored.get(key), llama);
+            assert_eq!(restored.get(ct2_key), ct2);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
