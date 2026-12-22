@@ -1786,13 +1786,17 @@ Section Uninstall
 SectionEnd
 
 Function RestorePreviousInstallLocation
-  ; The updater supplies /CHANNEL= and saves setup beside the running app.
-  ${GetOptions} $CMDLINE "/CHANNEL=" $4
+  ; The updater supplies both flags and saves setup beside the running app.
+  ; /EDITION= is only a marker here, independent of the package downloaded.
+  ${GetOptions} $CMDLINE "/EDITION=" $4
   ${IfNot} ${Errors}
-    ${If} ${FileExists} "$EXEDIR\${MAINBINARYNAME}.exe"
-    ${OrIf} ${FileExists} "$EXEDIR\VRCT-sidecar.exe"
-      StrCpy $INSTDIR "$EXEDIR"
-      Return
+    ${GetOptions} $CMDLINE "/CHANNEL=" $4
+    ${IfNot} ${Errors}
+      ${If} ${FileExists} "$EXEDIR\${MAINBINARYNAME}.exe"
+      ${OrIf} ${FileExists} "$EXEDIR\VRCT-sidecar.exe"
+        StrCpy $INSTDIR "$EXEDIR"
+        Return
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""

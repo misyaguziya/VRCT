@@ -450,25 +450,27 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     Ok(())
 }
 
-/// A release zip of src-tauri/target/release: the two exes at the top, _internal/ with its files (no directory entries).
-fn release_zip(out: &Path) -> Result<()> {
+/// The two Tauri release executables, the current sidecar stage and the app's Rust license.
+fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
     fn collect(dir: &Path, prefix: &str, files: &mut Vec<(PathBuf, String)>) -> Result<()> {
         let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let name = format!("{prefix}/{}", e.file_name().to_string_lossy());
-            // An incremental Tauri build may still have the old bundled dictionary.
+            // The Sudachi dictionary is downloaded separately.
             if name == "_internal/sudachi/system.dic" { continue; }
             if e.file_type()?.is_dir() { collect(&e.path(), &name, files)?; } else { files.push((e.path(), name)); }
         }
         Ok(())
     }
-    let release = native_dir().parent().context("repo root")?.join("src-tauri/target/release");
+    let release = tauri.join("target/release");
     let mut files = Vec::new();
     for exe in ["VRCT.exe", "VRCT-sidecar.exe"] {
         files.push((release.join(exe), exe.to_string()));
     }
-    collect(&release.join("_internal"), "_internal", &mut files)?;
+    // Tauri copies resources into target/release without removing obsolete files.
+    collect(&tauri.join("bin/_internal"), "_internal", &mut files)?;
+    files.push((tauri.join("THIRD_PARTY_LICENSES.txt"), "_internal/licenses/rust-crates-app.txt".into()));
     let mut total = 0u64;
     for (p, _) in &files {
         total += fs::metadata(p).with_context(|| format!("{}", p.display()))?.len();
@@ -584,13 +586,49 @@ fn main() -> Result<()> {
                                                arg(&args, "--weights").map(PathBuf::from)),
         Some("release-zip") => {
             let out = PathBuf::from(arg(&args, "--out").context("--out <zip>")?);
+            let tauri = native_dir().parent().context("repo root")?.join("src-tauri");
             // a zip that stopped half way is not left behind (never shipped with files missing)
-            release_zip(&out).inspect_err(|_| { let _ = fs::remove_file(&out); })
+            release_zip(&tauri, &out).inspect_err(|_| { let _ = fs::remove_file(&out); })
         }
         Some("model-catalog-files") => model_catalog_files(
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
         _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | build-nllb --work <dir> | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_zip_uses_the_current_stage_even_when_tauri_output_has_old_ct2_dlls() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("vrct-release-zip-{}", std::process::id()));
+        let staged = root.join("bin/_internal");
+        let release = root.join("target/release");
+        fs::create_dir_all(staged.join("whisper"))?;
+        fs::create_dir_all(release.join("_internal/ct2-rocm"))?;
+        for name in ["VRCT.exe", "VRCT-sidecar.exe", "_internal/ctranslate2.dll",
+                     "_internal/cublas64_12.dll", "_internal/ct2-rocm/ctranslate2.dll"] {
+            fs::write(release.join(name), name)?;
+        }
+        fs::write(staged.join("whisper/whisper.dll"), "current stage")?;
+        fs::write(root.join("THIRD_PARTY_LICENSES.txt"), "app license")?;
+
+        let out = root.join("VRCT.zip");
+        release_zip(&root, &out)?;
+        {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&out)?)?;
+            let mut names: Vec<_> = zip.file_names().collect();
+            names.sort_unstable();
+            assert_eq!(names, ["VRCT-sidecar.exe", "VRCT.exe", "_internal/licenses/rust-crates-app.txt",
+                               "_internal/whisper/whisper.dll"]);
+            let mut content = String::new();
+            zip.by_name("_internal/whisper/whisper.dll")?.read_to_string(&mut content)?;
+            assert_eq!(content, "current stage");
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

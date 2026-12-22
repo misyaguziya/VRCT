@@ -23,6 +23,7 @@ import { store } from "@store";
 import WarningSvg from "@images/warning.svg?react";
 import CheckMarkSvg from "@images/check_mark.svg?react";
 import RefreshSvg from "@images/refresh.svg?react";
+import { canInstallRelease } from "./releaseSelection.js";
 
 const isSemverGreater = (a, b) => {
     if (!a || !b) return false;
@@ -63,6 +64,7 @@ export const Updater = () => {
     }, [currentAvailableReleases.data, target_channel]);
 
     const target_version = tmp_selected_version ?? filtered_releases[0]?.version ?? "";
+    const is_ready_to_install = canInstallRelease(target_version, filtered_releases);
 
     const list_for_ui = useMemo(() => {
         const result = {};

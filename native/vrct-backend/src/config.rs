@@ -520,9 +520,12 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             let cpu = crate::compute::transcription_device(true);
             if v == &auto || v == &cpu {
                 Some(v.clone())
-            } else if loading && matches!(v["device"].as_str(), Some("cpu" | "cuda")) {
-                // Old editions could save the default CPU even when GGUF would use Vulkan.
-                Some(auto)
+            } else if loading {
+                match v["device"].as_str()? {
+                    "cpu" => Some(cpu),
+                    "cuda" => Some(auto),
+                    _ => None,
+                }
             } else {
                 None
             }
@@ -844,7 +847,8 @@ impl Config {
 
     /// load_config(): config.json's known, saved properties through their checks (a rejected one
     /// keeps its default, logged), the release channel from the running version, the installer's
-    /// UI language, then saved. A config.json that does not parse stops here, as in Python.
+    /// UI language, then saved. A config.json that does not parse keeps the in-memory defaults
+    /// and is left on disk without saving here.
     pub fn load(&self) {
         let path = self.path_config();
         let text = match std::fs::read_to_string(&path) {
@@ -857,6 +861,10 @@ impl Config {
             }
             Err(_) => String::new(),
         };
+        if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+            // An existing file without a readable model selection had the old implicit offline model.
+            self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
+        }
         if !text.is_empty() {
             let mut data: Map<String, Value> = match serde_json::from_str(&text) {
                 Ok(d) => d,
@@ -876,10 +884,6 @@ impl Config {
                     logs::error("load_config", &e);
                 }
             }
-        }
-        if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
-            // An existing empty file had the old implicit offline model.
-            self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
         }
         let version = self.get_str("VERSION");
         if let Err(e) = self.set("SELECTED_RELEASE_CHANNEL", json!(channel_for_version(&version))) {
@@ -1258,6 +1262,26 @@ mod tests {
     }
 
     #[test]
+    fn malformed_config_uses_the_offline_default_in_memory_without_saving_on_load() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-malformed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let malformed = b"{\"SELECTED_LLAMA_MODEL\":";
+        std::fs::write(&path, malformed).unwrap();
+
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), NLLB_CPP_MODEL);
+        assert_eq!(std::fs::read(&path).unwrap(), malformed);
+        assert!(!dir.join("config.json.tmp").exists());
+
+        config.save_to_file().unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["SELECTED_LLAMA_MODEL"], NLLB_CPP_MODEL);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn offline_engine_and_model_survive_config_reload() {
         let dir = std::env::temp_dir().join(format!("vrct-config-offline-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1298,21 +1322,27 @@ mod tests {
     }
 
     #[test]
-    fn legacy_translation_devices_use_auto_and_the_current_cpu_setting_survives() {
+    fn legacy_translation_cpu_stays_cpu_and_cuda_becomes_auto() {
         let dir = std::env::temp_dir().join(format!("vrct-translation-device-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
         let cpu = crate::compute::transcription_device(true);
         let auto = crate::compute::transcription_device(false);
         for (saved, expected) in [
-            (json!({"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["auto","int8"]}), auto.clone()),
+            (json!({"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["auto","int8"]}), cpu.clone()),
             (json!({"device":"cuda","device_name":"GPU","device_index":0,"compute_types":["auto"],"vendor":"amd"}), auto),
             (cpu.clone(), cpu),
         ] {
-            std::fs::write(dir.join("config.json"), json!({(key): saved}).to_string()).unwrap();
-            let config = Config::new(env(&dir));
-            config.load();
-            assert_eq!(config.get(key), expected);
+            for (model, expected_model) in [("", NLLB_CPP_MODEL), ("hy-mt3-1.8b", "hy-mt3-1.8b")] {
+                let path = dir.join("config.json");
+                std::fs::write(&path, json!({(key): saved, "SELECTED_LLAMA_MODEL": model}).to_string()).unwrap();
+                let config = Config::new(env(&dir));
+                config.load();
+                assert_eq!(config.get(key), expected);
+                assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), expected_model);
+                let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(persisted[key], expected);
+            }
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

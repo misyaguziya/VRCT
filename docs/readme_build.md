@@ -93,7 +93,7 @@ npm run dev-fast
 cd native
 cargo xtask fetch-native --desktop
 cargo xtask build-nllb --work <ビルド用フォルダー>
-cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar --bin VRCT-sidecar
+cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage
 ```
 

@@ -148,7 +148,11 @@ test("installer scopes maintenance and uses one package", { skip: process.platfo
         await check([], a, "nsis");
         await check(["/D=" + b], b, "");
         await check(["/PICK"], b, "");
+        await check(["/CHANNEL=beta"], a, "nsis");
+        await check(["/EDITION=gpu"], a, "nsis");
         await check(["/EDITION=cpu", "/CHANNEL=stable"], b, "");
+        await check(["/EDITION=gpu", "/CHANNEL=stable"], b, "");
+        await check(["/EDITION=amd", "/CHANNEL=beta"], b, "");
         await check(["/EDITION=cpu", "/CHANNEL=stable", "/D=" + a], a, "nsis");
         assert.notEqual(run(["/STALE"]), 0);
         assert.equal(await readFile(path.join(a, "app.exe"), "utf8"), "fixture");
