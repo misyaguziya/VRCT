@@ -198,64 +198,75 @@ Windows用のReleaseをGitHub Actionsで自動生成・公開する例です。`
 name: Release (Windows)
 
 on:
-	workflow_dispatch: {}
-	push:
-		tags:
-			- 'v*'
+  workflow_dispatch: {}
+  push:
+    tags:
+      - 'v*'
 
 jobs:
-	build-release-windows:
-		runs-on: windows-latest
+  build-release-windows:
+    runs-on: windows-2022
 
-		steps:
-			- name: Checkout
-				uses: actions/checkout@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
 
-			- name: Setup Node
-				uses: actions/setup-node@v4
-				with:
-					node-version: '20'
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.15.0'
 
-			- name: Setup Rust
-				uses: dtolnay/rust-toolchain@stable
+      - name: Setup Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-			- name: Install dependencies
-				run: |
-					npm ci
+      - name: Install dependencies
+        run: npm install
 
-			- name: Build (CPU)
-				run: |
-					npm run build
+      - name: Build and stage the sidecar and native inference servers
+        run: |
+          npm run clean-soft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build-sidecar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-			- name: Package ZIP (CPU)
-				run: |
-					cd native && cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
+      - name: Build the desktop app and installer
+        run: |
+          npm run vite-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run tauri build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-			- name: Read version from package.json
-				id: pkg
-				shell: pwsh
-				run: |
-					$version = (Get-Content package.json | ConvertFrom-Json).version
-					echo "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Package the update ZIP
+        working-directory: native
+        run: cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
 
-			- name: Upload artifacts
-				uses: actions/upload-artifact@v4
-				with:
-					name: VRCT-windows-${{ steps.pkg.outputs.version }}
-					path: |
-						src-tauri/target/release/bundle/nsis/**/*
-						VRCT.zip
+      - name: Read version from package.json
+        id: pkg
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          echo "version=$version" >> $env:GITHUB_OUTPUT
 
-			- name: Create GitHub Release
-				uses: softprops/action-gh-release@v2
-				with:
-					tag_name: v${{ steps.pkg.outputs.version }}
-					name: VRCT v${{ steps.pkg.outputs.version }}
-					files: |
-						src-tauri/target/release/bundle/nsis/**/*
-						VRCT.zip
-				env:
-					GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRCT-windows-${{ steps.pkg.outputs.version }}
+          path: |
+            src-tauri/target/release/bundle/nsis/**/*
+            VRCT.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.pkg.outputs.version }}
+          name: VRCT v${{ steps.pkg.outputs.version }}
+          files: |
+            src-tauri/target/release/bundle/nsis/**/*
+            VRCT.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 ### ポイント
@@ -263,7 +274,7 @@ jobs:
 - アーティファクトのパスは既定構成に合わせています：
 	- インストーラー: `src-tauri/target/release/bundle/nsis/`
 	- ZIP: ルート直下の `VRCT.zip`
-- 実際の `.github/workflows/release.yml` は `npm run release` で共通 ZIP と `.sha256` を Hugging Face の同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
+- 実際の `.github/workflows/release.yml` は `windows-2022` でサイドカーのビルドと配置、アプリとインストーラーのビルド、更新 ZIP の作成を順に行います。Hugging Face には共通 ZIP と `.sha256`、インストーラーを同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
 
 ## ユーティリティコマンド
 

@@ -1,6 +1,6 @@
 @echo off
 setlocal
-pushd "%~dp0.."
+pushd "%~dp0.." || exit /b 1
 REM The Rust backend: VRCT-sidecar.exe and _internal (DLLs, data, models) into
 REM src-tauri\bin, where tauri.conf.json takes them (externalBin bin/VRCT-sidecar, resources bin/_internal).
 REM The DLLs and the data come from native\third_party.toml (fetch-native checks their SHA-256).

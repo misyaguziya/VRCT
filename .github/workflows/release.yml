@@ -8,7 +8,7 @@ on:
 jobs:
   release:
     name: Build VRCT
-    runs-on: windows-2025
+    runs-on: windows-2022
     permissions:
       contents: write
     steps:

@@ -7,6 +7,17 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+pub(super) const SOURCE_REVISIONS_FILE: &str = ".source-revisions";
+
+pub(super) fn source_revisions(entry: &Entry) -> String {
+    let mut revisions = format!("{}\n", entry.version);
+    if let Some(ggml) = &entry.ggml_source {
+        revisions.push_str(&ggml.version);
+        revisions.push('\n');
+    }
+    revisions
+}
+
 #[derive(Deserialize)]
 pub(super) struct Source {
     version: String,
@@ -179,6 +190,7 @@ pub(super) fn build(engine: Engine, work: &Path) -> Result<()> {
         let bytes = fs::copy(work.join(variant).join("bin").join(name), &path)?;
         println!("{file}, {bytes} bytes, SHA-256 {}", sha256_file(&path)?);
     }
+    fs::write(pending.join(SOURCE_REVISIONS_FILE), source_revisions(&entry))?;
     let dest = third_party.join(engine.name());
     if dest.exists() { fs::remove_dir_all(&dest)?; }
     fs::rename(pending, dest)?;

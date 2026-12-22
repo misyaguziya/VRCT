@@ -110,6 +110,11 @@ backend and all nine MSVC CPU variants are loaded beside `whisper-server.exe`.
 The whisper.cpp/ggml, cpp-httplib, nlohmann/json, miniaudio and stb_vorbis
 notices are installed under `_internal/licenses/whisper-cpp/`.
 
+The Whisper and NLLB Vulkan backends use [Vulkan-Headers from Vulkan SDK 1.4.370.0](https://github.com/KhronosGroup/Vulkan-Headers/tree/ca4ece43971296ea761ab4d80425b2bdc142db71),
+including Vulkan-Hpp (Apache-2.0 or MIT, copyright The Khronos Group Inc.).
+Both `_internal/licenses/whisper-cpp/` and `_internal/licenses/nllb-cpp/`
+include the upstream copyright notice and license texts.
+
 SudachiDict-full (20250825, Apache-2.0) is downloaded from the official
 [SudachiDict distribution](https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip)
 when romaji or hiragana display is enabled. The dictionary and its upstream

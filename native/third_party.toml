@@ -214,6 +214,23 @@ name = "json-LICENSE"
 url = "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT"
 sha256 = "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603"
 
+# Vulkan SDK 1.4.370.0 headers, including Vulkan-Hpp inline implementations.
+
+[[nllb-cpp.notices]]
+name = "Vulkan-Headers-NOTICE.md"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSE.md"
+sha256 = "95ad366d23fadf701d355bc45fb8b82ae2d700239471d35d41286ac3b08ff903"
+
+[[nllb-cpp.notices]]
+name = "Vulkan-Headers-Apache-2.0.txt"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/Apache-2.0.txt"
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+[[nllb-cpp.notices]]
+name = "Vulkan-Headers-MIT.txt"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/MIT.txt"
+sha256 = "1ca3502222d967f3be5751c55f6b7ee735b5383909c3b501495f54b216dbf227"
+
 # ggml-org/whisper.cpp v1.9.6, including the ggml source in the archive.
 # Keep all nine upstream MSVC CPU variants alongside the optional Vulkan backend.
 [whisper-cpp]
@@ -234,6 +251,21 @@ sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
 name = "json-LICENSE"
 url = "https://raw.githubusercontent.com/nlohmann/json/v3.11.2/LICENSE.MIT"
 sha256 = "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
+
+[[whisper-cpp.notices]]
+name = "Vulkan-Headers-NOTICE.md"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSE.md"
+sha256 = "95ad366d23fadf701d355bc45fb8b82ae2d700239471d35d41286ac3b08ff903"
+
+[[whisper-cpp.notices]]
+name = "Vulkan-Headers-Apache-2.0.txt"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/Apache-2.0.txt"
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+[[whisper-cpp.notices]]
+name = "Vulkan-Headers-MIT.txt"
+url = "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/ca4ece43971296ea761ab4d80425b2bdc142db71/LICENSES/MIT.txt"
+sha256 = "1ca3502222d967f3be5751c55f6b7ee735b5383909c3b501495f54b216dbf227"
 
 [rapidocr]
 # RapidOCR 3.9.2 が同梱しているモデル (PP-OCRv6 small と向きの判定)

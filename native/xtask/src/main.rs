@@ -350,6 +350,10 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     for (engine, folder) in engines {
         let runtime = third_party.join(engine.name());
         let entry = source_build::entry(engine)?;
+        let marker = fs::read_to_string(runtime.join(source_build::SOURCE_REVISIONS_FILE))
+            .with_context(|| format!("cannot read {} source revisions: run cargo xtask build-{folder} --work <dir>", engine.name()))?;
+        anyhow::ensure!(marker == source_build::source_revisions(&entry),
+            "{} source revisions do not match third_party.toml: run cargo xtask build-{folder} --work <dir>", engine.name());
         for file in &entry.files {
             anyhow::ensure!(runtime.join(file).is_file(),
                 "missing {}/{file}: run cargo xtask build-{folder} --work <dir>", engine.name());
