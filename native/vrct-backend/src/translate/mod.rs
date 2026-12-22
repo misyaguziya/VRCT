@@ -4,6 +4,7 @@ pub mod ctranslate2;
 pub mod deepl;
 pub mod llm;
 pub mod llamacpp;
+pub(crate) mod nllbcpp;
 
 use crate::net::Http;
 use anyhow::{Context, Result};

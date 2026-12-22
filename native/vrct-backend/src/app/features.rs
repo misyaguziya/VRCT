@@ -643,7 +643,7 @@ pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
 /// checkWhisperWeight
 pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
     weights::model(weight_type).filter(|m| m.is_whisper_ggml()).is_some_and(|m|
-        weights::ggml_verified(m, &m.dir(&app.config.env().path_local)))
+        weights::single_weight_verified(m, &m.dir(&app.config.env().path_local)))
 }
 
 /// The speech.cpp model `weight_type` of the catalog is on this PC (see weights::gguf_loads)
@@ -652,7 +652,12 @@ pub fn speech_weight_ok(app: &App, weight_type: &str) -> bool {
 }
 
 pub fn gguf_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
-    weights::check(&m.dir(&app.config.env().path_local), &|p| weights::gguf_loads(m, p))
+    let dir = m.dir(&app.config.env().path_local);
+    if m.verifies_weight_hash() {
+        weights::single_weight_verified(m, &dir)
+    } else {
+        weights::check(&dir, &|p| weights::gguf_loads(m, p))
+    }
 }
 
 /// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
@@ -721,6 +726,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         logs::error(&format!("download {title} weight"), &format!("unknown weight type {weight_type}"));
         return weights::Outcome::Failed("unknown");
     };
+    let title = if m.family == weights::Family::NllbCpp { "nllb.cpp" } else { title };
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut downloads = app.model.downloads.lock().unwrap();
@@ -744,8 +750,9 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
                 let _ = app.run(200, &format!("download_progress_{kind}_weight"), json!({"weight_type": m.id, "progress": p}));
             }
         };
+        let endpoint = app.config.get_str("HF_ENDPOINT");
         let failed = |reason: Option<&str>| {
-            let mut details = json!({"weight_type": m.id, "source": download_source(&app.config.get_str("HF_ENDPOINT"))});
+            let mut details = json!({"weight_type": m.id, "source": download_source(m.local_endpoint.as_deref().unwrap_or(&endpoint))});
             if let Some(reason) = reason {
                 details["reason"] = json!(reason);
             }
@@ -753,7 +760,6 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             let _ = app.run(reply.status, &format!("error_{kind}_weight"), reply.result);
         };
         let log = |message: &str, detail: &str| ipc::print_log(message, &json!(detail));
-        let endpoint = app.config.get_str("HF_ENDPOINT");
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
             "whisper" => &|dir| weights::weight_files_match(m, dir),
             "speech" | "llama" => &|p| weights::gguf_loads(m, p),
@@ -829,6 +835,9 @@ pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
         if m.family == weights::Family::Speech {
             model["languages"] = json!(m.speech_languages);
         }
+        if m.family == weights::Family::NllbCpp {
+            model["languages"] = json!(m.languages);
+        }
         if let Some(details) = &m.license_details {
             model["license_details"] = json!(details);
         }
@@ -859,7 +868,7 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
     let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
     match m.family {
-        weights::Family::Llama => return llama == m.id,
+        weights::Family::Llama | weights::Family::NllbCpp => return llama == m.id,
         weights::Family::M2m100 | weights::Family::Nllb if !llama.is_empty() => return false,
         _ => {}
     }
@@ -1134,7 +1143,7 @@ mod tests {
     fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 27);
+        assert_eq!(rows.len(), 28);
         let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
         for row in rows {
             let id = &row["id"];
@@ -1158,7 +1167,11 @@ mod tests {
         assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
         // the weights and the tokenizer
         assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 27);
+        assert_eq!(catalog.as_array().unwrap().len(), 28);
+        let nllb_cpp = catalog.as_array().unwrap().iter().find(|m| m["id"] == "nllb-200-distilled-600m-q4_k_m").unwrap();
+        assert_eq!(nllb_cpp["family"], "nllb-cpp");
+        assert_eq!(nllb_cpp["size"], 451_831_360);
+        assert_eq!(nllb_cpp["languages"], nllb["id"]);
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only

@@ -13,7 +13,8 @@ const readYaml = path => yaml.load(readFileSync(new URL(path, import.meta.url), 
 const tables = readYaml("../../../../native/data/translation_settings/languages/languages.yml");
 const catalog = catalogData.models.map(model => ({ ...model, size: model.files.reduce((sum, file) => sum + file.size, 0) }));
 const weights = Object.fromEntries(["whisper", "speech", "llama", "ct2"].map(kind => [
-    kind, catalog.filter(model => kind === "ct2" ? ["m2m100", "nllb"].includes(model.family) : model.family === kind)
+    kind, catalog.filter(model => kind === "ct2" ? ["m2m100", "nllb"].includes(model.family)
+        : model.family === kind || (kind === "llama" && model.family === "nllb-cpp"))
         .map(({ id }) => ({ id })),
 ]));
 const filter = (purpose, priority) => filterModels(weights, catalog, purpose, priority);
@@ -30,7 +31,7 @@ test("each purpose recommends two catalog models and identifies their audiences"
         ["plamo-3-translate-0.8b", "recommendation_audience.japanese_english"],
         ["nllb-200-distilled-600M-ct2-int8", "recommendation_audience.multilingual"],
     ]);
-    for (const [purpose, total] of [["recognition", 19], ["translation", 8]]) {
+    for (const [purpose, total] of [["recognition", 19], ["translation", 9]]) {
         assert.equal(filter(purpose, "all").rows.length, total);
         assert.equal(filter(purpose, "recommended").total, total);
     }
@@ -101,6 +102,7 @@ test("language summaries reflect the source table for each family and only name 
     assert.equal(summary("plamo-3-translate-0.8b"), "日本語・英語 ほか51言語");
     assert.equal(summary("plamo-3-translate-2b"), "日本語・英語 ほか51言語");
     assert.equal(summary("nllb-200-distilled-600M-ct2-int8"), "日本語・英語 ほか200言語");
+    assert.equal(summary("nllb-200-distilled-600m-q4_k_m"), "日本語・英語 ほか200言語");
 });
 
 test("different input and output languages stay separate even when their counts match", async () => {

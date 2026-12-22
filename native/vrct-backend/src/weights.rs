@@ -33,6 +33,7 @@ pub enum Family {
     /// speech.cpp's GGUF models
     Speech,
     Llama,
+    NllbCpp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +48,8 @@ impl Family {
         match self {
             Family::Whisper => "whisper",
             Family::Speech => "speech",
-            Family::Llama => "llama",
+            // Share the existing selectable GGUF model setting and download IPC.
+            Family::Llama | Family::NllbCpp => "llama",
             Family::M2m100 | Family::Nllb => "ctranslate2",
         }
     }
@@ -59,6 +61,7 @@ impl Family {
             Family::Nllb => "nllb",
             Family::Speech => "speech",
             Family::Llama => "llama",
+            Family::NllbCpp => "nllb-cpp",
         }
     }
 }
@@ -102,7 +105,7 @@ pub struct CatalogModel {
     pub family: Family,
     /// Recognition models offered by the Models tab's "Try higher accuracy" filter.
     pub high_accuracy: bool,
-    /// CTranslate2: the key of languages.yml["CTranslate2"]
+    /// Offline translation: the key in the selected language table
     pub languages: Option<String>,
     pub prompt_style: Option<PromptStyle>,
     /// speech.cpp: the VRCT languages (names of transcription_languages.json) it recognizes
@@ -118,6 +121,8 @@ pub struct CatalogModel {
     pub notice_url: Option<String>,
     pub license_details: Option<LicenseDetails>,
     pub weights: CatalogRepo,
+    /// Temporary loopback distribution while the quantized model has no public host.
+    pub local_endpoint: Option<String>,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
 }
@@ -136,6 +141,10 @@ impl CatalogModel {
 
     pub fn is_whisper_ggml(&self) -> bool {
         self.family == Family::Whisper && self.weights.repo == "ggerganov/whisper.cpp"
+    }
+
+    pub fn verifies_weight_hash(&self) -> bool {
+        self.is_whisper_ggml() || self.family == Family::NllbCpp
     }
 }
 
@@ -208,6 +217,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             Some("nllb") => Family::Nllb,
             Some("speech") => Family::Speech,
             Some("llama") => Family::Llama,
+            Some("nllb-cpp") => Family::NllbCpp,
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
@@ -234,7 +244,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         };
         let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"], None).map_err(|e| e.context(id.clone()))?) };
         let ct2 = family.kind() == "ctranslate2";
-        if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family == Family::Llama) {
+        if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family.kind() == "llama") {
             bail!("{id}: invalid tokenizer or language table for {}", family.name());
         }
         let ggml = (family == Family::Whisper && m["repo"] == "ggerganov/whisper.cpp").then(|| {
@@ -244,11 +254,22 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         if ggml.is_some_and(|name| weights.files.len() != 1 || weights.files[0].path != name) {
             bail!("{id}: expected one GGML file for this Whisper model");
         }
+        if family.kind() == "llama" && (weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf")) {
+            bail!("{id}: expected one GGUF");
+        }
+        let local_endpoint = match &m["local_endpoint"] {
+            Value::Null => None,
+            Value::String(url) if family == Family::NllbCpp => {
+                let endpoint = reqwest::Url::parse(url)?;
+                if !endpoint.port().is_some_and(|port| *url == format!("http://127.0.0.1:{port}")) {
+                    bail!("{id}: expected a loopback HTTP origin with an explicit port");
+                }
+                Some(url.clone())
+            }
+            _ => bail!("{id}: unexpected local_endpoint"),
+        };
         let prompt_style = match (family, &m["prompt_style"]) {
             (Family::Llama, style) => {
-                if weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf") {
-                    bail!("{id}: llama.cpp models require one GGUF");
-                }
                 Some(match style.as_str() {
                     Some("hy") => PromptStyle::Hy,
                     Some("plamo") => PromptStyle::Plamo,
@@ -268,6 +289,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             notice_url: m["notice_url"].as_str().map(String::from),
             license_details: serde_json::from_value(m["license_details"].clone())?,
             weights,
+            local_endpoint,
             prompt_style,
             id,
             family,
@@ -408,7 +430,7 @@ pub fn check(path: &Path, loads: &dyn Fn(&Path) -> bool) -> bool {
     check_for(path, None, loads)
 }
 
-pub(crate) fn ggml_verified(m: &CatalogModel, dir: &Path) -> bool {
+pub(crate) fn single_weight_verified(m: &CatalogModel, dir: &Path) -> bool {
     check_for(dir, Some(&m.weights.files[0].sha256), &|p| weight_files_match(m, p))
 }
 
@@ -639,7 +661,8 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
     let tokenizer_there = m.tokenizer.as_ref().is_none_or(|t| {
         crate::hf_cache::snapshot_dir(&dir.join("tokenizer"), &t.repo).is_ok_and(|s| t.files.iter().all(|f| s.join(&f.path).is_file()))
     });
-    if tokenizer_there && (if m.is_whisper_ggml() { ggml_verified(m, &dir) } else { check(&dir, loads) }) {
+    let verify_hash = m.verifies_weight_hash();
+    if tokenizer_there && (if verify_hash { single_weight_verified(m, &dir) } else { check(&dir, loads) }) {
         progress(1.0);
         return Outcome::Done;
     }
@@ -648,11 +671,12 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
         .chain(tokenizer.iter().map(|(t, cache)| (*t, cache.join("snapshots").join(&t.revision)))) {
         for f in &repo.files {
             let path = f.path.split('/').fold(base.clone(), |p, part| p.join(part));
-            files.push((resolve_url(endpoint, &repo.repo, &repo.revision, &f.path), path, f));
+            let source = m.local_endpoint.as_deref().unwrap_or(endpoint);
+            files.push((resolve_url(source, &repo.repo, &repo.revision, &f.path), path, f));
         }
     }
-    // For the single GGML file, a failed digest check above requires a replacement even at the expected size.
-    let there = |path: &Path, f: &CatalogFile| !m.is_whisper_ggml() && path.is_file() && size_of(path) == f.size;
+    // A failed digest check above requires a replacement even at the expected size.
+    let there = |path: &Path, f: &CatalogFile| !verify_hash && path.is_file() && size_of(path) == f.size;
     let todo: Vec<_> = files.iter().filter(|(_, path, f)| !there(path, f)).collect();
     let mut done: u64 = files.iter().filter(|(_, path, f)| there(path, f)).map(|(_, _, f)| f.size).sum();
     if !todo.is_empty() {
@@ -753,12 +777,12 @@ mod tests {
         std::fs::write(&file, b"data").unwrap();
         m.weights.files[0].size = 4;
         write_verified(&dir); // An old-style marker, even at the expected size, is insufficient.
-        assert!(!ggml_verified(&m, &dir));
+        assert!(!single_weight_verified(&m, &dir));
         m.weights.files[0].sha256 = sha256_of(&file).unwrap();
-        assert!(ggml_verified(&m, &dir));
+        assert!(single_weight_verified(&m, &dir));
         assert!(verified_for(&dir, Some(&m.weights.files[0].sha256)));
         m.weights.files[0].sha256 = "0".repeat(64);
-        assert!(!ggml_verified(&m, &dir));
+        assert!(!single_weight_verified(&m, &dir));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -790,12 +814,28 @@ mod tests {
             assert_eq!(offline_language_table(&m.id), ("LlamaCpp", language_key.as_str()));
             assert_eq!(m.dir(Path::new("root")), Path::new("root").join("weights/llama").join(&m.id));
         }
-        let entry = catalog["models"].as_array_mut().unwrap().pop().unwrap();
+        let entry = catalog["models"].as_array_mut().unwrap().iter().find(|m| m["id"] == hy.id).unwrap();
         for (key, value) in [("prompt_style", json!("other")), ("languages", Value::Null), ("files", json!([]))] {
             let mut bad = entry.clone();
             bad[key] = value;
             assert!(parse_catalog(&json!({"version":1, "models":[bad]}).to_string()).is_err(), "{key}");
         }
+    }
+
+    #[test]
+    fn nllb_cpp_uses_the_same_flores_codes_as_the_ct2_model() {
+        let model = model("nllb-200-distilled-600m-q4_k_m").unwrap();
+        let table = offline_language_table(&model.id);
+        assert_eq!(table, offline_language_table("nllb-200-distilled-600M-ct2-int8"));
+        let yaml: serde_yaml::Value = serde_yaml::from_str(include_str!("../../data/translation_settings/languages/languages.yml")).unwrap();
+        let languages = &yaml[table.0][table.1];
+        for side in ["source", "target"] {
+            assert_eq!(languages[side].as_mapping().unwrap().len(), 202);
+            for (name, code) in [("Japanese", "jpn_Jpan"), ("English", "eng_Latn"), ("Chinese Traditional", "zho_Hant")] {
+                assert_eq!(languages[side][name], code);
+            }
+        }
+        assert!(model.verifies_weight_hash() && model.tokenizer.is_none() && model.prompt_style.is_none());
     }
 
     /// speech info FILE --json reads general.name and the supported languages from the pinned GGUF.

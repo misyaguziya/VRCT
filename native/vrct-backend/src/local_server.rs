@@ -45,11 +45,12 @@ impl LocalServer {
     /// the process ends first (with its exit status) or does not answer within `ready_timeout` (then
     /// it is killed).
     pub fn start(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path) -> Result<LocalServer> {
-        Self::start_while(exe, args, health_path, ready_timeout, log, &|| true, None)
+        Self::start_while(exe, args, health_path, ready_timeout, log, &|| true, None, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_while(exe: &Path, args: &[String], health_path: &str, ready_timeout: Duration, log: &Path,
-                   wanted: &dyn Fn() -> bool, max_read_idle: Option<Duration>) -> Result<LocalServer> {
+                   wanted: &dyn Fn() -> bool, max_read_idle: Option<Duration>, directory: Option<&Path>) -> Result<LocalServer> {
         anyhow::ensure!(wanted(), "server start cancelled");
         // ponytail: another process may take the port between here and the server's bind; the server then ends and the error says so
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("find a free port")?.local_addr()?.port();
@@ -58,7 +59,7 @@ impl LocalServer {
         }
         let log_file = std::fs::OpenOptions::new().create(true).append(true).open(log).with_context(|| log.display().to_string())?;
         let port_arg = port.to_string();
-        let child = ServerProcess::spawn(exe, args.iter().map(|a| a.replace("{port}", &port_arg)), log_file)
+        let child = ServerProcess::spawn(exe, args.iter().map(|a| a.replace("{port}", &port_arg)), log_file, directory)
             .with_context(|| format!("start {}", exe.display()))?;
         let server = LocalServer { child, port };
         let deadline = Instant::now() + ready_timeout;
@@ -92,7 +93,11 @@ impl LocalServer {
 
     /// The OpenAI-compatible API's base URL
     pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}/v1", self.port)
+        format!("{}/v1", self.origin())
+    }
+
+    pub fn origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
     }
 
     /// false once the process has ended
@@ -125,14 +130,14 @@ pub(crate) fn start_whisper_server(exe: &Path, model: &Path, device: &str, log: 
     args.extend(["--host", "127.0.0.1", "--port", "{port}", "--threads", "4", "--beam-size", "5",
                  "--no-timestamps", "--suppress-nst"].map(String::from));
     if device != "cpu" {
-        match LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT)) {
+        match LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT), None) {
             Ok(server) => return Ok(server),
             Err(e) if wanted() => crate::ipc::log(format!("whisper.cpp GPU startup failed; trying CPU: {e:#}")),
             Err(e) => return Err(e),
         }
     }
     args.push("--no-gpu".into());
-    LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT))
+    LocalServer::start_while(exe, &args, "/health", WHISPER_READY_LIMIT, log, wanted, Some(SPEECH_READY_TIMEOUT), None)
 }
 
 fn llama_device_args(device: &str) -> &'static [&'static str] {
@@ -149,7 +154,32 @@ pub fn start_llama_server(exe: &Path, model: &Path, device: &str, log: &Path, wa
     let mut args = vec!["-m".into(), model.to_string_lossy().into_owned()];
     args.extend(["--host", "127.0.0.1", "--port", "{port}", "-c", "4096", "--threads", "4", "--no-webui"].map(String::from));
     args.extend(llama_device_args(device).iter().copied().map(String::from));
-    LocalServer::start_while(exe, &args, "/health", LLAMA_READY_TIMEOUT, log, wanted, None).context("llama.cpp server")
+    LocalServer::start_while(exe, &args, "/health", LLAMA_READY_TIMEOUT, log, wanted, None, None).context("llama.cpp server")
+}
+
+pub(crate) fn start_nllb_server(dir: &Path, model: &Path, device: &str, log: &Path, wanted: &dyn Fn() -> bool) -> Result<LocalServer> {
+    // nllb-server reads argv and paths through narrow Win32/CRT APIs. Give it the
+    // catalog's ASCII file name and let CreateProcessW set the model directory.
+    let model_dir = model.parent().context("NLLB model directory")?;
+    let filename = model.file_name().and_then(|name| name.to_str()).filter(|name| name.is_ascii()).context("NLLB model filename")?;
+    let mut args = vec!["-m".into(), filename.into()];
+    args.extend(["--host", "127.0.0.1", "--port", "{port}", "--threads", "4", "--max-new-tokens", "160",
+                 "--request-timeout", "120", "--backend"].map(String::from));
+    if device != "cpu" {
+        args.push("gpu".into());
+        let exe = dir.join("nllb-server.exe");
+        match LocalServer::start_while(&exe, &args, "/health", Duration::from_secs(45), log, wanted, None, Some(model_dir)) {
+            Ok(server) => return Ok(server),
+            Err(e) if wanted() => crate::ipc::log(format!("nllb.cpp Vulkan startup failed; trying CPU: {e:#}")),
+            Err(e) => return Err(e),
+        }
+        args.pop();
+    }
+    args.push("cpu".into());
+    // The Vulkan DLL imports vulkan-1.dll at process startup. A separate CPU build can
+    // still start on Windows systems where that DLL is absent.
+    let exe = dir.join("cpu/nllb-server.exe");
+    LocalServer::start_while(&exe, &args, "/health", Duration::from_secs(70), log, wanted, None, Some(model_dir)).context("nllb.cpp CPU server")
 }
 
 #[cfg(test)]

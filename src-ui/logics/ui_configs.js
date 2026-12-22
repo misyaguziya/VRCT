@@ -100,11 +100,12 @@ export const whisper_weight_type_status = [
     { id: "large-v3-turbo", capacity: "1.58GB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
-// llama.cpp offline translation (sizes 1024-based like the other lists)
+// GGUF offline translation (sizes 1024-based like the other lists)
 export const llama_weight_type_status = [
     { id: "plamo-3-translate-0.8b", capacity: "547MB"},
     { id: "plamo-3-translate-2b", capacity: "1.68GB"},
     { id: "hy-mt3-1.8b", capacity: "1.26GB"},
+    { id: "nllb-200-distilled-600m-q4_k_m", capacity: "431MB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
 export const speech_weight_type_status = [

@@ -10,6 +10,7 @@ const HY = "hy-mt3-1.8b";
 const PLAMO = "plamo-3-translate-0.8b";
 const PLAMO_2B = "plamo-3-translate-2b";
 const NLLB = "nllb-200-distilled-600M-ct2-int8";
+const NLLB_CPP = "nllb-200-distilled-600m-q4_k_m";
 const M2M = "m2m100_418M-ct2-int8";
 
 const llama = (patch = {}) => [
@@ -30,9 +31,17 @@ test("the menu lists PLaMo, then Hy-MT3, then only the installed or selected CTr
     assert.ok(offlineModelChoices(llama(), ct2, M2M).some(c => c.id === M2M && c.status === "missing"));
 });
 
-test("the default status list matches the catalog's llama.cpp models", () => {
-    assert.deepEqual(llama_weight_type_status.map(w => w.id).sort(), [HY, PLAMO, PLAMO_2B]);
-    assert.deepEqual(splitModelRows([{ id: HY, family: "llama" }, { id: NLLB, family: "nllb" }]).llama.map(r => r.id), [HY]);
+test("the NLLB GGUF uses the existing download and selection flow separately from CT2", () => {
+    assert.deepEqual(llama_weight_type_status.map(w => w.id).sort(), [HY, NLLB_CPP, PLAMO, PLAMO_2B]);
+    const rows = splitModelRows([{ id: HY, family: "llama" }, { id: NLLB, family: "nllb" }, { id: NLLB_CPP, family: "nllb-cpp" }]);
+    assert.deepEqual(rows.llama.map(r => r.id), [HY, NLLB_CPP]);
+    assert.deepEqual(rows.ctranslate2.map(r => r.id), [NLLB]);
+    const weights = [...llama(), { id: NLLB_CPP }];
+    const choices = offlineModelChoices(weights, ct2, NLLB);
+    assert.deepEqual(offlineSelectActions(NLLB_CPP, choices, { selectedLlama: "", selectedCt2: NLLB }), [
+        { type: "download_llama", id: NLLB_CPP }, { type: "pending_llama", id: NLLB_CPP },
+    ]);
+    assert.deepEqual(resolvePendingLlama(NLLB_CPP, [{ id: NLLB_CPP, is_downloaded: true }]), { select: NLLB_CPP, pending: null });
 });
 
 test("the shown model: a waiting download, else llama.cpp, else CTranslate2", () => {

@@ -179,6 +179,29 @@ files = ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama
          "ggml.dll", "ggml-base.dll", "ggml-cpu-*", "ggml-vulkan.dll", "libomp.dll"]
 licenses = ["LICENSE*"]
 
+# Pinned source builds, prepared by `cargo xtask build-nllb --work <dir>`.
+[nllb-cpp]
+version = "7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
+url = "https://codeload.github.com/Jaydeep505/nllb.cpp/tar.gz/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
+sha256 = "a31927319ed681975a9272b04020d3d1313cfd2ae67f113fc80c05a0b4652039"
+files = ["nllb-server.exe", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll",
+         "cpu/nllb-server.exe", "cpu/ggml.dll", "cpu/ggml-base.dll", "cpu/ggml-cpu.dll"]
+
+[nllb-cpp.ggml_source]
+version = "ffa4e8b80930029a35991f94e7c8a93cd67730ab"
+url = "https://codeload.github.com/ggml-org/ggml/tar.gz/ffa4e8b80930029a35991f94e7c8a93cd67730ab"
+sha256 = "2adae8335f09b75d05158ee32104f0b562929b8470e6d5858ecb513d325636f4"
+
+[[nllb-cpp.notices]]
+name = "cpp-httplib-LICENSE"
+url = "https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.20.0/LICENSE"
+sha256 = "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+
+[[nllb-cpp.notices]]
+name = "json-LICENSE"
+url = "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT"
+sha256 = "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603"
+
 # Provisional development build of ggml-org/whisper.cpp v1.9.6. Keep all ggml DLLs local to the server.
 [whisper-cpp]
 version = "1.9.6"

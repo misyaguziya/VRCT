@@ -237,7 +237,8 @@
    "default": [
     "hy-mt3-1.8b",
     "plamo-3-translate-0.8b",
-    "plamo-3-translate-2b"
+    "plamo-3-translate-2b",
+    "nllb-200-distilled-600m-q4_k_m"
    ]
   },
   {
@@ -527,7 +528,8 @@
    "default": {
     "hy-mt3-1.8b": false,
     "plamo-3-translate-0.8b": false,
-    "plamo-3-translate-2b": false
+    "plamo-3-translate-2b": false,
+    "nllb-200-distilled-600m-q4_k_m": false
    }
   },
   {

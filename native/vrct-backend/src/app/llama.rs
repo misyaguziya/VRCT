@@ -2,11 +2,11 @@
 use super::{basic::validated, engines, features::gguf_model_ok, App};
 use crate::errors;
 use crate::ipc::Reply;
-use crate::local_server::{start_llama_server, LocalServer, LLAMA_READY_TIMEOUT};
+use crate::local_server::{start_llama_server, start_nllb_server, LocalServer, LLAMA_READY_TIMEOUT};
 use crate::logs;
 use crate::net::Http;
-use crate::translate::{llamacpp, Translation};
-use crate::weights::{self, CatalogModel};
+use crate::translate::{llamacpp, nllbcpp, Translation};
+use crate::weights::{self, CatalogModel, Family};
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -101,7 +101,11 @@ impl LlamaCpp {
         g.set(app, Phase::Starting);
         let weak = app.me();
         let compute_device = app.config.get("SELECTED_TRANSLATION_COMPUTE_DEVICE");
-        let spawned = std::thread::Builder::new().name("llama-server-start".into()).spawn(move || {
+        let is_nllb = model.family == Family::NllbCpp;
+        let force_cpu = is_nllb && g.restarted;
+        let (thread, log_label) = if is_nllb { ("nllb-server-start", "nllb.cpp server start") }
+            else { ("llama-server-start", "llama.cpp server start") };
+        let spawned = std::thread::Builder::new().name(thread.into()).spawn(move || {
             let Some(app) = weak.upgrade() else { return };
             let start = app.llama.start.lock().unwrap();
             let current = || wanted.load(Ordering::Acquire);
@@ -110,22 +114,25 @@ impl LlamaCpp {
             }
             let root = &app.config.env().path_local;
             let gguf = model.dir(root).join(&model.weights.files[0].path);
-            let device = local_server_device(&compute_device, &app.config.env().compute_devices);
-            let started = start(&app.model.resources.llama_exe(), &gguf, device, &root.join("logs/llama_server.log"), &current)
-                .and_then(|server| Ok(Phase::Running(server, Http::local()?)));
+            let device = if force_cpu { "cpu" } else { local_server_device(&compute_device, &app.config.env().compute_devices) };
+            let started = if is_nllb {
+                start_nllb_server(&app.model.resources.dir.join("nllb"), &gguf, device, &root.join("logs/nllb_server.log"), &current)
+            } else {
+                start(&app.model.resources.llama_exe(), &gguf, device, &root.join("logs/llama_server.log"), &current)
+            }.and_then(|server| Ok(Phase::Running(server, Http::local()?)));
             let mut g = app.llama.inner.lock().unwrap();
             if current() {
                 match started {
                     Ok(ready) => g.set(&app, ready),
                     Err(e) => {
-                        logs::error("llama.cpp server start", &format!("{e:#}"));
+                        logs::error(log_label, &format!("{e:#}"));
                         g.set(&app, Phase::Failed("start_failed"));
                     }
                 }
             }
         });
         if let Err(e) = spawned {
-            logs::error("llama.cpp server start", &e);
+            logs::error(log_label, &e);
             g.set(app, Phase::Failed("start_failed"));
         }
     }
@@ -161,8 +168,11 @@ impl LlamaCpp {
         let mut g = self.inner.lock().unwrap();
         let id = app.config.get_str("SELECTED_LLAMA_MODEL");
         let Some(model) = weights::model(&id) else { return Translation::Failed("unknown llama.cpp model".into()) };
-        let Some(style) = model.prompt_style else { return Translation::Failed("invalid llama.cpp model".into()) };
-        let Some((_, name)) = app.model.translator.read().unwrap().language_code("CTranslate2", &id, "", source, target) else {
+        let is_nllb = model.family == Family::NllbCpp;
+        if !is_nllb && model.prompt_style.is_none() {
+            return Translation::Failed("invalid local translation model".into());
+        }
+        let Some((source_code, target_code)) = app.model.translator.read().unwrap().language_code("CTranslate2", &id, "", source, target) else {
             return Translation::Unsupported;
         };
         if source == target {
@@ -183,14 +193,18 @@ impl LlamaCpp {
             }
         }
         let (http, url) = match &g.phase {
-            Phase::Running(server, http) => (http.clone(), server.base_url()),
+            Phase::Running(server, http) => (http.clone(), if is_nllb { server.origin() } else { server.base_url() }),
             Phase::Starting => return Translation::Failed("start_timeout".into()),
             Phase::Missing => return Translation::Failed("model_missing".into()),
             Phase::Failed(reason) => return Translation::Failed((*reason).into()),
             Phase::Stopped => return Translation::Failed("stopped".into()),
         };
         drop(g);
-        match llamacpp::translate(&http, &url, style, llamacpp::chinese_pair(source, target), &name, text) {
+        let result = match model.prompt_style {
+            Some(style) => llamacpp::translate(&http, &url, style, llamacpp::chinese_pair(source, target), &target_code, text),
+            None => nllbcpp::translate(&http, &url, &source_code, &target_code, text),
+        };
+        match result {
             Ok(text) => Translation::Text(text),
             Err(e) => {
                 let mut g = self.inner.lock().unwrap();
@@ -202,7 +216,8 @@ impl LlamaCpp {
                         }
                     }
                 }
-                Translation::Failed(format!("llama.cpp: {e:#}"))
+                let backend = if is_nllb { "nllb.cpp" } else { "llama.cpp" };
+                Translation::Failed(format!("{backend}: {e:#}"))
             }
         }
     }
@@ -297,6 +312,7 @@ mod tests {
     const HY: &str = "hy-mt3-1.8b";
     const PLAMO: &str = "plamo-3-translate-0.8b";
     const PLAMO_2B: &str = "plamo-3-translate-2b";
+    const NLLB: &str = "nllb-200-distilled-600m-q4_k_m";
     const CHILD: &str = "app::llama::tests::child";
 
     #[test]
@@ -328,11 +344,12 @@ mod tests {
     #[test]
     fn settings_and_language_tables() {
         let app = test_app(9);
-        assert_eq!(getters::get_selectable_llama_models(&app, None).unwrap().result, json!([HY, PLAMO, PLAMO_2B]));
+        assert_eq!(getters::get_selectable_llama_models(&app, None).unwrap().result, json!([HY, PLAMO, PLAMO_2B, NLLB]));
         assert_eq!(getters::get_selected_llama_model(&app, None).unwrap().result, "");
         assert_eq!(set_selected_llama_model(&app, Some(json!(HY))).unwrap().status, 200);
         assert_eq!(set_selected_llama_model(&app, Some(json!("base"))).unwrap().status, 400);
-        assert_eq!(getters::get_selectable_llama_weight_type_dict(&app, None).unwrap().result, json!({HY:false, PLAMO:false, PLAMO_2B:false}));
+        assert_eq!(getters::get_selectable_llama_weight_type_dict(&app, None).unwrap().result,
+                   json!({HY:false, PLAMO:false, PLAMO_2B:false, NLLB:false}));
         assert_eq!(translate(&app), Translation::Failed("model_missing".into()));
         assert_eq!(state(&app), json!({"state":"unavailable","reason":"model_missing"}));
         let printed = crate::ipc::take_printed();
@@ -351,6 +368,8 @@ mod tests {
         assert_eq!(code(PLAMO, "English", "Chinese Traditional"), "zh-hant");
         assert_eq!(code(PLAMO_2B, "Japanese", "English"), "en");
         assert_eq!(code(PLAMO_2B, "English", "Japanese"), "ja");
+        assert_eq!(code(NLLB, "Japanese", "English"), "eng_Latn");
+        assert_eq!(code(NLLB, "English", "Japanese"), "jpn_Jpan");
         assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
         assert!(!app.model.is_language_supported_by_engine(&app.config, "CTranslate2", "Tibetan"));
         assert_eq!(code(&app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"), "Japanese", "English"), "eng_Latn");

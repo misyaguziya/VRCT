@@ -19,9 +19,9 @@ export const reconcileWeights = (weights, rows) => {
     });
 };
 
-// Rows carry family: whisper / speech (speech.cpp) / llama (llama.cpp) / m2m100 and nllb (CTranslate2). Unknown families are ignored.
+// The GGUF translation models share the llama weight IPC.
 export const splitModelRows = rows => ({
-    llama: rows.filter(row => row.family === "llama"),
+    llama: rows.filter(row => row.family === "llama" || row.family === "nllb-cpp"),
     whisper: rows.filter(row => row.family === "whisper"),
     speech: rows.filter(row => row.family === "speech"),
     ctranslate2: rows.filter(row => row.family === "m2m100" || row.family === "nllb"),

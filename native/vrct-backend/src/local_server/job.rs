@@ -94,9 +94,10 @@ pub(super) struct ServerProcess {
 }
 
 impl ServerProcess {
-    pub(super) fn spawn(exe: &Path, args: impl Iterator<Item = String>, log: File) -> Result<Self> {
+    pub(super) fn spawn(exe: &Path, args: impl Iterator<Item = String>, log: File, directory: Option<&Path>) -> Result<Self> {
         let exe = std::path::absolute(exe)?;
-        let directory = wide(exe.parent().context("server directory")?.as_os_str())?;
+        let directory = std::path::absolute(directory.or_else(|| exe.parent()).context("server directory")?)?;
+        let directory = wide(directory.as_os_str())?;
         let image = wide(exe.as_os_str())?;
         let mut line = vec![u16::from(b'"')];
         line.extend_from_slice(&image[..image.len() - 1]);

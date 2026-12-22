@@ -1,4 +1,5 @@
 //! cargo xtask fetch-native [--cuda | --amd]
+//! cargo xtask build-nllb --work <dir>
 //! cargo xtask stage-sidecar --out <dir> [--release] [--cuda | --amd] [--exe-name <name>] [--weights <weights folder>]
 //!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
 //! cargo xtask release-zip --out <zip>
@@ -16,6 +17,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+mod nllb;
 
 #[derive(Deserialize)]
 struct Entry {
@@ -50,6 +53,7 @@ struct Entry {
     /// Component notices when a binary package omits the license texts.
     #[serde(default)]
     notices: Vec<Notice>,
+    ggml_source: Option<nllb::Source>,
 }
 
 #[derive(Deserialize)]
@@ -207,7 +211,7 @@ fn fetch_native(cuda: bool, amd: bool) -> Result<()> {
     let cache = root.join(".cache");
     fs::create_dir_all(&cache)?;
     for (name, e) in &table {
-        if (e.cuda && !cuda) || (e.amd && !amd) {
+        if e.ggml_source.is_some() || (e.cuda && !cuda) || (e.amd && !amd) {
             continue;
         }
         println!("{name} {}", e.version);
@@ -336,6 +340,11 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     let built = native.join("target").join(if release { "release" } else { "debug" });
     let third_party = native.join("third_party");
     let data = native.join("data");
+    let nllb = nllb::entry()?;
+    let nllb_runtime = third_party.join("nllb-cpp");
+    for file in &nllb.files {
+        anyhow::ensure!(nllb_runtime.join(file).is_file(), "missing nllb-cpp/{file}: run cargo xtask build-nllb --work <dir>");
+    }
     if amd {
         for file in ["ctranslate2-rocm/ctranslate2.dll", "rocm-libraries/hipblas.dll", "rocm-libraries/rocsolver.dll",
                      "rocm-libraries/rocblas.dll", "rocm-libraries/libhipblaslt.dll"] {
@@ -387,6 +396,11 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
         .context("whisper-cpp: run fetch-native")?;
     copy_dlls(&third_party.join("whisper-cpp"), &whisper)?;
     stage_llama(&third_party.join("llama-cpp"), &internal.join("llama"))?;
+    for file in &nllb.files {
+        let path = internal.join("nllb").join(file);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::copy(nllb_runtime.join(file), path)?;
+    }
     if amd {
         let rocm = internal.join("ct2-rocm");
         fs::create_dir_all(&rocm)?;
@@ -588,6 +602,7 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(cuda, amd),
+        Some("build-nllb") => nllb::build(&PathBuf::from(arg(&args, "--work").context("--work <dir>")?)),
         Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
                                                args.iter().any(|a| a == "--release"),
                                                cuda, amd,
@@ -602,6 +617,6 @@ fn main() -> Result<()> {
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--cuda | --amd] | stage-sidecar --out <dir> [--release] [--cuda | --amd] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--cuda | --amd] | build-nllb --work <dir> | stage-sidecar --out <dir> [--release] [--cuda | --amd] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }

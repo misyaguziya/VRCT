@@ -42,7 +42,7 @@ test("VR names the active offline model and localizes the same-language warning"
     }
 });
 
-test("local models retain their distinguishing size and their full ID, with llama.cpp taking priority", () => {
+test("local models retain their distinguishing size and full ID, with the selected GGUF taking priority", () => {
     const names = {
         "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
         "plamo-3-translate-2b": "PLaMo 3 Translate 2B",
@@ -52,12 +52,14 @@ test("local models retain their distinguishing size and their full ID, with llam
         "nllb-200-distilled-600M-ct2-int8": "NLLB-200 distilled 600M",
         "nllb-200-distilled-1.3B-ct2-int8": "NLLB-200 distilled 1.3B",
         "nllb-200-3.3B-ct2-int8": "NLLB-200 3.3B",
+        "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M (nllb.cpp)",
     };
     const selected = (llama, ct2) => selectedTranslationModel("CTranslate2", key => ({
         SelectedLlamaModel: llama, SelectedCTranslate2WeightType: ct2,
     })[key]);
     for (const { id } of llama_weight_type_status) {
-        assert.deepEqual(selected(id, ctranslate2_weight_type_status[0].id), { id, name: names[id], backend: "llama.cpp" });
+        const backend = id === "nllb-200-distilled-600m-q4_k_m" ? "nllb.cpp" : "llama.cpp";
+        assert.deepEqual(selected(id, ctranslate2_weight_type_status[0].id), { id, name: names[id], backend });
     }
     for (const { id } of ctranslate2_weight_type_status) {
         assert.deepEqual(selected("", id), { id, name: names[id], backend: "CTranslate2" });

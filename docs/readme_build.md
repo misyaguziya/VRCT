@@ -121,6 +121,7 @@ npm run dev-fast
 ```bash
 cd native
 cargo xtask fetch-native
+cargo xtask build-nllb --work <ビルド用フォルダー>
 cargo build -p vrct-backend --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage
 ```
@@ -137,6 +138,8 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 ## リリースビルド
 
 配布用のインストーラーを作成するビルドです。
+サイドカーの配置には、先に [nllb.cpp のソースビルド](../native/README.md#nllbcpp-のビルドと検証用モデル) が必要です。
+ビルド済みの nllb.cpp は CPU・CUDA・AMD 版で共通です。
 
 ### CPU版のリリースビルド
 
@@ -217,6 +220,7 @@ npm run build-sidecar
 
 - DLL (ctranslate2・onnxruntime・openvr_api・OpenBLAS・`rime.dll` など)
 - `translation_settings/`, `fonts/`, `sudachi/` (system.dic), `silero/`, `speech/` (speech.cpp — `speech.exe` と、その隣で読む `ggml*.dll`), `ocr/` (YOLOX と RapidOCR のモデル)
+- `nllb/` と `nllb/cpu/` — nllb-server.exe と各版の ggml DLL
 - `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
 - `licenses/` — 同梱物のライセンス。Rust のクレートの分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
   （依存を変えたら `python tools/collect_rust_licenses.py native/vrct-backend` で作り直す）

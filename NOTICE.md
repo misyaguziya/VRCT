@@ -116,6 +116,13 @@ VRCT bundles the Vulkan build of llama.cpp b12584 (llama.cpp and ggml, MIT).
 The distribution includes the runtime notices for LLVM OpenMP, cpp-httplib,
 BoringSSL and jsonhpp under `_internal/licenses/llama-cpp/`.
 
+VRCT also builds [nllb.cpp](https://github.com/Jaydeep505/nllb.cpp/tree/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d)
+and its pinned ggml (both MIT) from source for Windows x64. The nllb.cpp, ggml,
+cpp-httplib and nlohmann/json notices are installed under `_internal/licenses/nllb-cpp/`.
+The optional NLLB-200 distilled 600M Q4_K_M weights derive from Meta AI's model
+and Jaydeep Gupta's F32 GGUF. The model weights retain the
+[CC BY-NC 4.0 license](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en).
+
 The translation models are optional downloads. Tencent Hy-MT3-1.8B is licensed
 under Apache-2.0. Preferred Networks PLaMo 3 Translate 0.8B and 2B are licensed under
 the [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en).

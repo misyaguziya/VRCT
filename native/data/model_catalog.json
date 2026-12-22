@@ -546,6 +546,22 @@
       "files": [
         {"path": "plamo-3-translate-2b-Q4_K_M.gguf", "size": 1807203040, "sha256": "1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13"}
       ]
+    },
+    {
+      "id": "nllb-200-distilled-600m-q4_k_m",
+      "family": "nllb-cpp",
+      "languages": "nllb-200-distilled-600M-ct2-int8",
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": "non_commercial",
+      "author": "Meta AI (NLLB Team)",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+      "notice_url": "https://huggingface.co/JaydeepGupta/nllb-200-distilled-600M-GGUF/blob/eb4d39d703ff068fbee364b55890ed093ef6fe75/README.md",
+      "local_endpoint": "http://127.0.0.1:18741",
+      "repo": "local/nllb-200-distilled-600M-GGUF",
+      "revision": "7a2f48a6b513f28010bd58cde3c57d71cda1ed2d",
+      "files": [
+        {"path": "nllb-600M-Q4_K_M.gguf", "size": 451831360, "sha256": "db2c47d0898061c01dc01164f90d1f2a525b228905968ffadc4081e3937e4b6e"}
+      ]
     }
   ]
 }

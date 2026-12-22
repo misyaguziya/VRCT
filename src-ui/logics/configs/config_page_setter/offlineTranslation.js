@@ -1,4 +1,4 @@
-// Offline translation: one model list over two backends. llama.cpp models (SELECTED_LLAMA_MODEL) win when one is
+// Offline translation: GGUF models (SELECTED_LLAMA_MODEL) win when one is
 // selected; an empty selection means CTranslate2 (SELECTED_CTRANSLATE2_WEIGHT_TYPE), as before.
 
 export const PLAMO_LICENSE_URL = "https://plamo.preferredai.jp/info/plamo-community-license-en";
@@ -12,6 +12,7 @@ const offlineModelNames = {
     "nllb-200-distilled-600M-ct2-int8": "NLLB-200 distilled 600M",
     "nllb-200-distilled-1.3B-ct2-int8": "NLLB-200 distilled 1.3B",
     "nllb-200-3.3B-ct2-int8": "NLLB-200 3.3B",
+    "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M (nllb.cpp)",
 };
 // Keep the recommended 0.8B first, followed by the other PLaMo size.
 const llamaOrder = ["plamo-3-translate-0.8b", "plamo-3-translate-2b", "hy-mt3-1.8b"];
@@ -20,6 +21,7 @@ export const offlineModelName = id => Object.hasOwn(offlineModelNames, id) ? off
 
 // The PLaMo Community License asks for "Built with PLaMo" wherever a PLaMo model is used.
 export const isPlamoModel = id => typeof id === "string" && id.startsWith("plamo-");
+export const isNllbCppModel = id => id === "nllb-200-distilled-600m-q4_k_m";
 
 const weightStatus = weight => weight?.is_downloaded ? "installed"
     : (weight?.is_pending || weight?.progress != null) ? "downloading" : "missing";

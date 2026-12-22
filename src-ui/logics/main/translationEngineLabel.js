@@ -1,4 +1,4 @@
-import { offlineModelName } from "../configs/config_page_setter/offlineTranslation.js";
+import { isNllbCppModel, offlineModelName } from "../configs/config_page_setter/offlineTranslation.js";
 
 // Service keys shared by the settings cards, their translations and the selected model settings.
 const serviceByEngine = new Map(Object.entries({
@@ -29,7 +29,9 @@ export function selectedTranslationModel(engine, readSetting) {
     if (engine === "CTranslate2") {
         const llama = readSetting("SelectedLlamaModel");
         const id = llama || readSetting("SelectedCTranslate2WeightType");
-        return id ? { id, name: offlineModelName(id), backend: llama ? "llama.cpp" : "CTranslate2" } : null;
+        if (!id) return null;
+        const backend = isNllbCppModel(id) ? "nllb.cpp" : llama ? "llama.cpp" : "CTranslate2";
+        return { id, name: offlineModelName(id), backend };
     }
     const service = serviceByEngine.get(engine);
     if (!service || service === "DeepL") return null;
