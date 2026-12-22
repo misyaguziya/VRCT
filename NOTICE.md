@@ -104,6 +104,12 @@ v0.18.1 the ggml backends ship as separate DLLs beside `speech.exe`
 (public domain or MIT-0) notices are included under
 `_internal/licenses/speech-cpp/`.
 
+VRCT builds [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/tree/96ec4d9823e9d0211944172da35f9f29134af990)
+and its bundled ggml (MIT) from official source for Windows x64. The Vulkan
+backend and all nine MSVC CPU variants are loaded beside `whisper-server.exe`.
+The whisper.cpp/ggml, cpp-httplib, nlohmann/json, miniaudio and stb_vorbis
+notices are installed under `_internal/licenses/whisper-cpp/`.
+
 SudachiDict-full (20250825, Apache-2.0) is downloaded from the official
 [SudachiDict distribution](https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-20250825-full.zip)
 when romaji or hiragana display is enabled. The dictionary and its upstream

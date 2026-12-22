@@ -8,7 +8,7 @@ on:
 jobs:
   release:
     name: Build VRCT
-    runs-on: windows-latest
+    runs-on: windows-2025
     permissions:
       contents: write
     steps:
@@ -77,8 +77,23 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build and package
-        run: npm run release
+      - name: Build and stage the sidecar and native inference servers
+        run: |
+          npm run clean-soft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build-sidecar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the desktop app and installer
+        run: |
+          npm run vite-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run tauri build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package the update ZIP
+        working-directory: native
+        run: cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
 
       - name: Compute SHA-256 of the installer and packages
         id: sha256

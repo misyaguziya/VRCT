@@ -1,5 +1,6 @@
 //! cargo xtask fetch-native [--desktop | --cuda | --amd]
 //! cargo xtask build-nllb --work <dir>
+//! cargo xtask build-whisper --work <dir>
 //! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <weights folder>]
 //!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
 //! cargo xtask release-zip --out <zip>
@@ -18,7 +19,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-mod nllb;
+mod source_build;
+use source_build::Engine;
 
 #[derive(Deserialize)]
 struct Entry {
@@ -53,7 +55,7 @@ struct Entry {
     /// Component notices when a binary package omits the license texts.
     #[serde(default)]
     notices: Vec<Notice>,
-    ggml_source: Option<nllb::Source>,
+    ggml_source: Option<source_build::Source>,
 }
 
 #[derive(Deserialize)]
@@ -211,7 +213,7 @@ fn fetch_native(desktop: bool, cuda: bool, amd: bool) -> Result<()> {
     let cache = root.join(".cache");
     fs::create_dir_all(&cache)?;
     for (name, e) in &table {
-        if e.ggml_source.is_some() || (e.cuda && !cuda) || (e.amd && !amd)
+        if Engine::ALL.iter().any(|engine| engine.name() == name) || (e.cuda && !cuda) || (e.amd && !amd)
             || (desktop && matches!(name.as_str(), "ctranslate2" | "numpy"))
         {
             continue;
@@ -336,17 +338,23 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
 
 /// The sidecar as installed: `<exe_name>` and `_internal`,
 /// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
-/// speech.cpp and the OCR models. Everything but the repository's files comes from fetch-native.
+/// the local inference servers and the OCR models.
 fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| native.join("target"));
     let built = target.join(if release { "release" } else { "debug" });
     let third_party = native.join("third_party");
     let data = native.join("data");
-    let nllb = nllb::entry()?;
-    let nllb_runtime = third_party.join("nllb-cpp");
-    for file in &nllb.files {
-        anyhow::ensure!(nllb_runtime.join(file).is_file(), "missing nllb-cpp/{file}: run cargo xtask build-nllb --work <dir>");
+    let engines = [(Engine::Nllb, "nllb"), (Engine::Whisper, "whisper")];
+    let mut runtimes = Vec::new();
+    for (engine, folder) in engines {
+        let runtime = third_party.join(engine.name());
+        let entry = source_build::entry(engine)?;
+        for file in &entry.files {
+            anyhow::ensure!(runtime.join(file).is_file(),
+                "missing {}/{file}: run cargo xtask build-{folder} --work <dir>", engine.name());
+        }
+        runtimes.push((runtime, folder, entry.files));
     }
     fs::create_dir_all(out)?;
     let internal = out.join("_internal");
@@ -374,16 +382,14 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     fs::copy(third_party.join("speech-cpp").join("speech.exe"), speech.join("speech.exe"))
         .context("speech-cpp: run fetch-native")?;
     copy_dlls(&third_party.join("speech-cpp"), &speech)?;
-    let whisper = internal.join("whisper");
-    fs::create_dir_all(&whisper)?;
-    fs::copy(third_party.join("whisper-cpp/whisper-server.exe"), whisper.join("whisper-server.exe"))
-        .context("whisper-cpp: run fetch-native")?;
-    copy_dlls(&third_party.join("whisper-cpp"), &whisper)?;
     stage_llama(&third_party.join("llama-cpp"), &internal.join("llama"))?;
-    for file in &nllb.files {
-        let path = internal.join("nllb").join(file);
-        fs::create_dir_all(path.parent().unwrap())?;
-        fs::copy(nllb_runtime.join(file), path)?;
+    for (runtime, folder, files) in runtimes {
+        let dest = internal.join(folder);
+        for file in files {
+            let path = dest.join(&file);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::copy(runtime.join(file), path)?;
+        }
     }
     // the web translators: a binary of the repository (its source is not in it)
     fs::copy(native.join("vrct-translator-engines/bin/translator_engines.dll"), internal.join("translator_engines.dll"))
@@ -579,7 +585,10 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(desktop, cuda, amd),
-        Some("build-nllb") => nllb::build(&PathBuf::from(arg(&args, "--work").context("--work <dir>")?)),
+        Some("build-nllb" | "build-whisper") => {
+            let engine = if args[0] == "build-nllb" { Engine::Nllb } else { Engine::Whisper };
+            source_build::build(engine, &PathBuf::from(arg(&args, "--work").context("--work <dir>")?))
+        }
         Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
                                                args.iter().any(|a| a == "--release"),
                                                &arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into()),
@@ -594,7 +603,7 @@ fn main() -> Result<()> {
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | build-nllb --work <dir> | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | build-nllb --work <dir> | build-whisper --work <dir> | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }
 

@@ -20,6 +20,7 @@
 - **Python 3.x** (Rust のクレートのライセンス表 `tools/collect_rust_licenses.py` の生成用。開発・ビルド・リリースには不要)
 - **Rust** (Tauri とバックエンド用。MSVC ツールチェーン)
 - **Git**
+- **Visual Studio 2022 または Build Tools 2022**（x64 MSVC 14.44、Windows SDK 10.0.26100.0）
 
 ### 推奨環境
 
@@ -51,7 +52,7 @@ RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書い�
 （`build-sidecar` の中で自動実行。手動の準備は不要）。
 
 VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
-サイドカーを初めて配置する前に [nllb.cpp をビルド](../native/README.md#nllbcpp-のビルドと検証用モデル)してください。
+`build-sidecar` は [nllb.cpp と whisper.cpp のソースビルド](../native/README.md#nllbcpp-と-whispercpp-のビルド)も実行します。
 
 ## 開発ビルド
 
@@ -92,7 +93,8 @@ npm run dev-fast
 ```bash
 cd native
 cargo xtask fetch-native --desktop
-cargo xtask build-nllb --work <ビルド用フォルダー>
+cargo xtask build-nllb --work <nllb用フォルダー>
+cargo xtask build-whisper --work <whisper用フォルダー>
 cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage
 ```
@@ -109,8 +111,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 ## リリースビルド
 
 配布用のインストーラーを作成するビルドです。
-サイドカーの配置には、先に [nllb.cpp のソースビルド](../native/README.md#nllbcpp-のビルドと検証用モデル) が必要です。
-
+サイドカーの配置前に、固定の Vulkan SDK などを作業フォルダーに展開し、nllb.cpp と whisper.cpp をビルドします。
 
 ```bash
 npm run build
@@ -153,6 +154,7 @@ npm run build-sidecar
 実行内容 (`bat/build.bat`、`native/` で):
 
 - `cargo xtask fetch-native --desktop` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
+- `cargo xtask build-nllb` と `cargo xtask build-whisper` — 固定ソースを照合し、CPU と Vulkan の実行に必要なバイナリをビルド
 - `cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar`
 - `cargo xtask stage-sidecar --release` — exe と `_internal/` を `src-tauri/bin/` に配置
 
@@ -161,6 +163,7 @@ npm run build-sidecar
 - DLL (onnxruntime・openvr_api・`rime.dll` など)
 - `translation_settings/`, `fonts/`, `sudachi/` (system.dic), `silero/`, `speech/` (speech.cpp — `speech.exe` と、その隣で読む `ggml*.dll`), `ocr/` (YOLOX と RapidOCR のモデル)
 - `nllb/` と `nllb/cpu/` — nllb-server.exe と各版の ggml DLL
+- `whisper/` — whisper-server.exe と CPU／Vulkan の ggml DLL
 - `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
 - `licenses/` — 同梱物のライセンス。Rust のクレートの分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
   （依存を変えたら `python tools/collect_rust_licenses.py native/vrct-backend` で作り直す）
