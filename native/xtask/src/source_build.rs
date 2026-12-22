@@ -82,6 +82,17 @@ fn build_variant(engine: Engine, source: &Path, build: &Path, variant: &str) -> 
     configure.args(["-G", "Ninja", "-S"]).arg(source).arg("-B").arg(build)
         .args(["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
                "-DBUILD_SHARED_LIBS=ON", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF"]);
+    if variant == "vulkan" {
+        // The default ExternalProject shader generator path exceeds MSVC's path
+        // limit in long checkouts. Set its base without changing the pinned source.
+        fs::create_dir_all(build)?;
+        let project_setup = build.join("external-projects.cmake");
+        fs::write(&project_setup, concat!(
+            "define_property(DIRECTORY PROPERTY EP_BASE INHERITED)\n",
+            "set_property(DIRECTORY PROPERTY EP_BASE \"${CMAKE_BINARY_DIR}/ep\")\n",
+        ))?;
+        configure.arg(format!("-DCMAKE_PROJECT_INCLUDE={}", project_setup.display()));
+    }
     let targets: &[&str] = match engine {
         Engine::Nllb => {
             let vulkan = if variant == "cpu" { "OFF" } else { "ON" };
@@ -126,6 +137,9 @@ fn copy_notices(engine: Engine, entry: &Entry, source: &Path, work: &Path, licen
 
 pub(super) fn build(engine: Engine, work: &Path) -> Result<()> {
     let entry = entry(engine)?;
+    if matches!(engine, Engine::Nllb) {
+        anyhow::ensure!(entry.ggml_source.is_some(), "missing NLLB ggml source pin");
+    }
     let work = std::path::absolute(work)?;
     fs::create_dir_all(&work)?;
     let source_name = format!("{}-{}", engine.archive_prefix(), entry.version);
