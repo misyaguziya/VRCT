@@ -11,58 +11,51 @@ const PLAMO = "plamo-3-translate-0.8b";
 const PLAMO_2B = "plamo-3-translate-2b";
 const NLLB = "nllb-200-distilled-600M-ct2-int8";
 const NLLB_CPP = "nllb-200-distilled-600m-q4_k_m";
-const M2M = "m2m100_418M-ct2-int8";
 
 const llama = (patch = {}) => [
     { id: HY, is_downloaded: false, progress: null },
     { id: PLAMO, is_downloaded: false, progress: null, ...patch },
     { id: PLAMO_2B, is_downloaded: false, progress: null },
 ];
-const ct2 = [{ id: M2M, is_downloaded: false }, { id: NLLB, is_downloaded: true }];
 
-test("the menu lists PLaMo, then Hy-MT3, then only the installed or selected CTranslate2 models", () => {
-    const choices = offlineModelChoices(llama({ is_downloaded: true }), ct2, NLLB);
+test("the menu lists PLaMo, then Hy-MT3", () => {
+    const choices = offlineModelChoices(llama({ is_downloaded: true }));
     assert.deepEqual(choices.map(c => [c.id, c.kind, c.group, c.status]), [
         [PLAMO, "llama", "quality", "installed"],
         [PLAMO_2B, "llama", "quality", "missing"],
         [HY, "llama", "quality", "missing"],
-        [NLLB, "ct2", "light", "installed"],
     ]);
-    assert.ok(offlineModelChoices(llama(), ct2, M2M).some(c => c.id === M2M && c.status === "missing"));
 });
 
-test("the NLLB GGUF uses the existing download and selection flow separately from CT2", () => {
+test("the NLLB GGUF uses the existing download and selection flow", () => {
     assert.deepEqual(llama_weight_type_status.map(w => w.id).sort(), [HY, NLLB_CPP, PLAMO, PLAMO_2B]);
     const rows = splitModelRows([{ id: HY, family: "llama" }, { id: NLLB, family: "nllb" }, { id: NLLB_CPP, family: "nllb-cpp" }]);
     assert.deepEqual(rows.llama.map(r => r.id), [HY, NLLB_CPP]);
-    assert.deepEqual(rows.ctranslate2.map(r => r.id), [NLLB]);
     const weights = [...llama(), { id: NLLB_CPP }];
-    const choices = offlineModelChoices(weights, ct2, NLLB);
-    assert.deepEqual(offlineSelectActions(NLLB_CPP, choices, { selectedLlama: "", selectedCt2: NLLB }), [
+    const choices = offlineModelChoices(weights);
+    assert.deepEqual(offlineSelectActions(NLLB_CPP, choices, { selectedLlama: "" }), [
         { type: "download_llama", id: NLLB_CPP }, { type: "pending_llama", id: NLLB_CPP },
     ]);
     assert.deepEqual(resolvePendingLlama(NLLB_CPP, [{ id: NLLB_CPP, is_downloaded: true }]), { select: NLLB_CPP, pending: null });
 });
 
-test("the shown model: a waiting download, else llama.cpp, else CTranslate2", () => {
-    assert.equal(offlineSelectedId("", NLLB, null), NLLB);
-    assert.equal(offlineSelectedId(PLAMO, NLLB, null), PLAMO);
-    assert.equal(offlineSelectedId(PLAMO, NLLB, HY), HY);
+test("the shown model: a waiting download or the selected model", () => {
+    assert.equal(offlineSelectedId("", null), "");
+    assert.equal(offlineSelectedId(PLAMO, null), PLAMO);
+    assert.equal(offlineSelectedId(PLAMO, HY), HY);
 });
 
 test("choosing a model sends only the settings that change", () => {
-    const choices = offlineModelChoices(llama({ is_downloaded: true }), ct2, NLLB);
-    const ct2Selected = { selectedLlama: "", selectedCt2: NLLB };
-    const plamoSelected = { selectedLlama: PLAMO, selectedCt2: NLLB };
-    assert.deepEqual(offlineSelectActions(PLAMO, choices, ct2Selected), [{ type: "clear_pending" }, { type: "set_llama", id: PLAMO }]);
+    const choices = offlineModelChoices(llama({ is_downloaded: true }));
+    const unselected = { selectedLlama: "" };
+    const plamoSelected = { selectedLlama: PLAMO };
+    assert.deepEqual(offlineSelectActions(PLAMO, choices, unselected), [{ type: "clear_pending" }, { type: "set_llama", id: PLAMO }]);
     assert.deepEqual(offlineSelectActions(PLAMO, choices, plamoSelected), [{ type: "clear_pending" }]);
-    // back to CTranslate2: clearing the llama.cpp model is enough when the CT2 model is already the selected one
-    assert.deepEqual(offlineSelectActions(NLLB, choices, plamoSelected), [{ type: "clear_pending" }, { type: "set_llama", id: "" }]);
-    assert.deepEqual(offlineSelectActions(HY, choices, ct2Selected), [{ type: "download_llama", id: HY }, { type: "pending_llama", id: HY }]);
+    assert.deepEqual(offlineSelectActions(HY, choices, unselected), [{ type: "download_llama", id: HY }, { type: "pending_llama", id: HY }]);
     assert.deepEqual(offlineSelectActions(PLAMO_2B, choices, plamoSelected), [{ type: "download_llama", id: PLAMO_2B }, { type: "pending_llama", id: PLAMO_2B }]);
-    const downloading = offlineModelChoices(llama({ is_pending: true }), ct2, NLLB);
-    assert.deepEqual(offlineSelectActions(PLAMO, downloading, ct2Selected), [{ type: "pending_llama", id: PLAMO }]);
-    assert.deepEqual(offlineSelectActions("unknown", choices, ct2Selected), []);
+    const downloading = offlineModelChoices(llama({ is_pending: true }));
+    assert.deepEqual(offlineSelectActions(PLAMO, downloading, unselected), [{ type: "pending_llama", id: PLAMO }]);
+    assert.deepEqual(offlineSelectActions("unknown", choices, unselected), []);
 });
 
 test("a model chosen before its download is selected when installed and dropped when it fails or is cancelled", () => {

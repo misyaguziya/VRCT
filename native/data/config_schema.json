@@ -166,23 +166,6 @@
    ]
   },
   {
-   "name": "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST",
-   "kind": "managed",
-   "type": null,
-   "allowed": null,
-   "readonly": true,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": [
-    "m2m100_418M-ct2-int8",
-    "m2m100_1.2B-ct2-int8",
-    "nllb-200-distilled-600M-ct2-int8",
-    "nllb-200-distilled-1.3B-ct2-int8",
-    "nllb-200-3.3B-ct2-int8"
-   ]
-  },
-  {
    "name": "SELECTABLE_WHISPER_WEIGHT_TYPE_LIST",
    "kind": "managed",
    "type": null,
@@ -321,17 +304,6 @@
    ]
   },
   {
-   "name": "COMPUTE_MODE",
-   "kind": "managed",
-   "type": null,
-   "allowed": null,
-   "readonly": true,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "env": true
-  },
-  {
    "name": "SELECTABLE_COMPUTE_DEVICE_LIST",
    "kind": "managed",
    "type": null,
@@ -447,25 +419,6 @@
    "immediate_save": false,
    "mutable_tracking": false,
    "default": false
-  },
-  {
-   "name": "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT",
-   "kind": "managed",
-   "type": [
-    "dict"
-   ],
-   "allowed": null,
-   "readonly": false,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": true,
-   "default": {
-    "m2m100_418M-ct2-int8": false,
-    "m2m100_1.2B-ct2-int8": false,
-    "nllb-200-distilled-600M-ct2-int8": false,
-    "nllb-200-distilled-1.3B-ct2-int8": false,
-    "nllb-200-3.3B-ct2-int8": false
-   }
   },
   {
    "name": "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT",
@@ -1813,19 +1766,6 @@
    "default": "stable"
   },
   {
-   "name": "CTRANSLATE2_WEIGHT_TYPE",
-   "kind": "managed",
-   "type": [
-    "str"
-   ],
-   "allowed": "callable",
-   "readonly": false,
-   "serialize": true,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": "nllb-200-distilled-600M-ct2-int8"
-  },
-  {
    "name": "SELECTED_LLAMA_MODEL",
    "kind": "managed",
    "type": [
@@ -2171,14 +2111,6 @@
      }
     }
    }
-  },
-  {
-   "name": "SELECTED_TRANSLATION_COMPUTE_TYPE",
-   "kind": "validated",
-   "validator": "_selected_translation_compute_type_validator",
-   "serialize": true,
-   "immediate_save": false,
-   "default": "auto"
   },
   {
    "name": "AUTO_MIC_SELECT",
@@ -2664,7 +2596,6 @@
   "MIC_TRANSCRIPTION_ENGINE",
   "SPEAKER_TRANSCRIPTION_ENGINE",
   "SELECTED_RELEASE_CHANNEL",
-  "CTRANSLATE2_WEIGHT_TYPE",
   "SELECTED_LLAMA_MODEL",
   "WHISPER_WEIGHT_TYPE",
   "MIC_SPEECH_MODEL",
@@ -2688,7 +2619,6 @@
   "SELECTED_TRANSLATION_ENGINES",
   "SELECTED_YOUR_LANGUAGES",
   "SELECTED_TARGET_LANGUAGES",
-  "SELECTED_TRANSLATION_COMPUTE_TYPE",
   "AUTO_MIC_SELECT",
   "AUTO_SPEAKER_SELECT",
   "SELECTED_MIC_HOST",

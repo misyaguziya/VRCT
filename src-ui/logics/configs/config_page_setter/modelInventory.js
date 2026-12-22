@@ -24,7 +24,6 @@ export const splitModelRows = rows => ({
     llama: rows.filter(row => row.family === "llama" || row.family === "nllb-cpp"),
     whisper: rows.filter(row => row.family === "whisper"),
     speech: rows.filter(row => row.family === "speech"),
-    ctranslate2: rows.filter(row => row.family === "m2m100" || row.family === "nllb"),
 });
 
 export const getInstalledModelBytes = rows =>

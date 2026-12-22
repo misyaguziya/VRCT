@@ -155,10 +155,6 @@ name = "get main_window_geometry"
 endpoint = "/get/data/main_window_geometry"
 
 [[case]]
-name = "get compute_mode"
-endpoint = "/get/data/compute_mode"
-
-[[case]]
 name = "get selectable_translation_compute_device_list"
 endpoint = "/get/data/selectable_translation_compute_device_list"
 rule = "shape"  # PC の GPU による
@@ -177,19 +173,6 @@ rule = "shape"  # PC の GPU による
 name = "get selected_transcription_compute_device"
 endpoint = "/get/data/selected_transcription_compute_device"
 rule = "shape"  # PC の GPU による
-
-[[case]]
-name = "get selectable_ctranslate2_weight_type_dict"
-endpoint = "/get/data/selectable_ctranslate2_weight_type_dict"
-rule = "shape"  # --weights に入っている重みによる
-
-[[case]]
-name = "get selected_ctranslate2_weight_type"
-endpoint = "/get/data/selected_ctranslate2_weight_type"
-
-[[case]]
-name = "get selected_translation_compute_type"
-endpoint = "/get/data/selected_translation_compute_type"
 
 [[case]]
 name = "get deepl_auth_key"

@@ -45,35 +45,18 @@ npm install
 ### 3. バックエンドの依存
 
 バックエンドは Rust 製 (`native/vrct-backend`、出力は `VRCT-sidecar.exe`) です。
-DLL (CTranslate2・ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
+DLL (ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
 RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書いてあり、
-ビルド時に `cargo xtask fetch-native` が取得・検証して `native/third_party/` に置きます
+ビルド時に `cargo xtask fetch-native --desktop` が取得・検証して `native/third_party/` に置きます
 （`build-sidecar` の中で自動実行。手動の準備は不要）。
 
-> **注意**: CUDA版を使用する場合は、CUDA 12.8対応のNVIDIA GPUドライバーが必要です。
-> CUDA Toolkit のインストールは不要です。ctranslate2 が使う cuBLAS / cuDNN は
-> `fetch-native --cuda` が `nvidia-*-cu12` wheel から取り出し、ビルド時に同梱されます。
-
-## ビルドの種類
-
-VRCTには3つのエディションがあります。
-
-### CPU版
-標準的なCPUで動作するバージョン。GPUは不要。
-
-### CUDA版
-NVIDIA GPUを活用した高速処理版。CUDA対応GPUが必要。
-
-### AMD版
-Radeon RX 7000 / 9000 シリーズ、Ryzen AI 300 / Strix Halo の対応 iGPU（gfx1150 / gfx1151）で動作します。
-HIP ランタイム（`amdhip64_7.dll`）を含む最近の AMD Adrenalin ドライバーが必要です。
-ドライバーや GPU が対応していない場合は CPU で動作します。
+VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
+サイドカーを初めて配置する前に [nllb.cpp をビルド](../native/README.md#nllbcpp-のビルドと検証用モデル)してください。
 
 ## 開発ビルド
 
 開発中にアプリケーションを実行・テストするためのビルドです。
 
-### CPU版の開発ビルド
 
 ```bash
 npm run dev
@@ -84,18 +67,6 @@ npm run dev
 2. ビルドファイルのクリーンアップ (`clean`)
 3. バックエンドのビルド (`build-sidecar`)
 4. ViteとTauriの開発サーバー起動
-
-### CUDA版の開発ビルド
-
-```bash
-npm run dev-cuda
-```
-
-CPU版と同様ですが、cuBLAS / cuDNN を同梱したバックエンドをビルドします (`build-sidecar-cuda`)。
-
-### AMD版の開発ビルド
-
-`npm run dev-amd` は `build-sidecar-amd` で ROCm ライブラリを配置してから開発サーバーを起動します。
 
 ### UIのみの開発
 
@@ -116,13 +87,13 @@ npm run dev-fast
 ```
 
 `dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます
-（設定ファイル・ログは `native/target/sidecar-stage/` に書かれます。`fetch-native` と `stage-sidecar` には CUDA 版なら `--cuda`、AMD 版なら `--amd` を付けます）:
+設定ファイルとログは `native/target/sidecar-stage/` に書かれます。
 
 ```bash
 cd native
-cargo xtask fetch-native
+cargo xtask fetch-native --desktop
 cargo xtask build-nllb --work <ビルド用フォルダー>
-cargo build -p vrct-backend --bin VRCT-sidecar
+cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar --bin VRCT-sidecar
 cargo xtask stage-sidecar --out target\sidecar-stage
 ```
 
@@ -139,9 +110,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 
 配布用のインストーラーを作成するビルドです。
 サイドカーの配置には、先に [nllb.cpp のソースビルド](../native/README.md#nllbcpp-のビルドと検証用モデル) が必要です。
-ビルド済みの nllb.cpp は CPU・CUDA・AMD 版で共通です。
 
-### CPU版のリリースビルド
 
 ```bash
 npm run build
@@ -156,34 +125,6 @@ npm run release
 生成されるファイル:
 - インストーラー: `src-tauri/target/release/bundle/nsis/`
 - ZIPファイル: `VRCT.zip` (releaseコマンド使用時)
-
-### CUDA版のリリースビルド
-
-```bash
-npm run build-cuda
-```
-
-または、ZIP形式でパッケージング:
-
-```bash
-npm run release-cuda
-```
-
-生成されるファイル:
-- インストーラー: `src-tauri/target/release/bundle/nsis/`
-- ZIPファイル: `VRCT_cuda.zip` (release-cudaコマンド使用時)
-
-### AMD版のリリースビルド
-
-`npm run build-amd` でインストーラーを生成します。`npm run release-amd` は同じビルドを行い、配布用の `VRCT_amd.zip` も生成します。
-
-### 全エディションのビルド
-
-CPU 版、CUDA 版、AMD 版を順にビルドして ZIP にまとめるには、次を実行します。
-
-```bash
-npm run release-all
-```
 
 ## ビルドプロセスの詳細
 
@@ -200,11 +141,10 @@ npm run release-all
 - **設定箇所**: `package.json` の `version` だけ。
 - **成果物への影響**:
 	- インストーラー（NSIS）は `package.json` の `version` をプロダクトバージョンとして反映。
-	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`、`VRCT_cuda.zip`、`VRCT_amd.zip`）。
+	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`）。
 
 ### バックエンドのビルド
 
-#### CPU版
 
 ```bash
 npm run build-sidecar
@@ -212,30 +152,18 @@ npm run build-sidecar
 
 実行内容 (`bat/build.bat`、`native/` で):
 
-- `cargo xtask fetch-native` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
-- `cargo build --release -p vrct-backend --bin VRCT-sidecar`
+- `cargo xtask fetch-native --desktop` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
+- `cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar`
 - `cargo xtask stage-sidecar --release` — exe と `_internal/` を `src-tauri/bin/` に配置
 
 `_internal/` の中身:
 
-- DLL (ctranslate2・onnxruntime・openvr_api・OpenBLAS・`rime.dll` など)
+- DLL (onnxruntime・openvr_api・`rime.dll` など)
 - `translation_settings/`, `fonts/`, `sudachi/` (system.dic), `silero/`, `speech/` (speech.cpp — `speech.exe` と、その隣で読む `ggml*.dll`), `ocr/` (YOLOX と RapidOCR のモデル)
 - `nllb/` と `nllb/cpu/` — nllb-server.exe と各版の ggml DLL
 - `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
 - `licenses/` — 同梱物のライセンス。Rust のクレートの分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
   （依存を変えたら `python tools/collect_rust_licenses.py native/vrct-backend` で作り直す）
-
-#### CUDA版
-
-```bash
-npm run build-sidecar-cuda
-```
-
-CPU版の手順に `--cuda` を付けたもの (`bat/build_cuda.bat`)。cuBLAS / cuDNN の DLL が `_internal/` に加わります。
-
-#### AMD版
-
-`npm run build-sidecar-amd`（`bat/build_amd.bat`）は `fetch-native` と `stage-sidecar` に `--amd` を指定します。実行ファイルは全版共通で、AMD 版には `_internal/ct2-rocm/` とそのライセンスが加わります。
 
 ### フロントエンドのビルド
 
@@ -332,7 +260,7 @@ jobs:
 - アーティファクトのパスは既定構成に合わせています：
 	- インストーラー: `src-tauri/target/release/bundle/nsis/`
 	- ZIP: ルート直下の `VRCT.zip`
-- 実際の `.github/workflows/release.yml` は `npm run release-all` で全版を作り、3 つの ZIP と各 `.sha256` を Hugging Face の同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
+- 実際の `.github/workflows/release.yml` は `npm run release` で共通 ZIP と `.sha256` を Hugging Face の同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
 
 ## ユーティリティコマンド
 
@@ -370,9 +298,7 @@ VRCTに関連する実行中のプロセスを終了します。
 ```
 VRCT/
 ├── bat/                    # バッチスクリプト
-│   ├── build.bat          # CPU版バックエンドのビルドと配置
-│   ├── build_cuda.bat     # CUDA版バックエンドのビルドと配置
-│   ├── build_amd.bat      # AMD版バックエンドのビルドと配置
+│   ├── build.bat          # バックエンドのビルドと配置
 │   └── sidecar_dev.bat    # dev-fast用sidecarラッパービルド
 ├── native/                # Rust バックエンド (vrct-backend) とその部品、xtask
 │   ├── data/             # 配布に入れるデータ (翻訳設定・フォント・OCR モデルなど)
@@ -405,13 +331,6 @@ npm install
 ```bash
 npm run build
 ```
-
-### CUDA版が動作しない
-
-- NVIDIA GPUドライバーが最新か確認（CUDA Toolkit のインストールは不要）
-- `_internal/` に `cublas64_12.dll` / `cudnn64_9.dll` などの CUDA の DLL があるか確認
-  (`build-sidecar-cuda` で入る)。ctranslate2 はGPU実行時にこれらを
-  実行時ロードする。無ければGPUは計算デバイス一覧に出ない
 
 ### プロセスが残っている
 
@@ -463,7 +382,7 @@ GitHub Releasesで配布されるsetup.exeは、実行時にHugging Faceから�
 チャンネル・バージョンの指定はGUI画面ではなく `/CHANNEL=` `/VERSION=` の
 CLI引数でのみ行えます(setup.exe自体はどのバージョン・チャンネルのものでも
 構いません)。setup.exeを単体でダブルクリックした場合はこれらの引数が付かない
-ため、CPU / NVIDIA GPU / AMD GPU の選択のみでビルド元チャンネルの最新版がインストールされます
+ため、ビルド元チャンネルの最新版がインストールされます
 (GUI上に選択肢を増やさないための意図的な設計です)。VRCT本体のUpdaterタブ
 からの更新はこれらの引数を自動的に付与して起動します。
 

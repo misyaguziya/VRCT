@@ -9,7 +9,7 @@ export const getModelLanguages = ({ kind, weight, model }, translationTables) =>
     if (kind === "whisper") return { source: whisperLanguages };
     if (kind === "speech") return { source: model?.languages ?? [] };
     const table = model?.family === "nllb-cpp" ? translationTables.CTranslate2[model.languages]
-        : (kind === "llama" ? translationTables.LlamaCpp : translationTables.CTranslate2)[weight.id];
+        : translationTables.LlamaCpp[weight.id];
     const source = Object.keys(table?.source ?? {});
     const target = Object.keys(table?.target ?? {});
     const same = source.length === target.length && source.every(name => Object.hasOwn(table.target, name));

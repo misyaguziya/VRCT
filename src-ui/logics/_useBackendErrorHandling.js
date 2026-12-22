@@ -130,7 +130,6 @@ export const _useBackendErrorHandling = () => {
             case "TRANSLATION_VRAM_CHAT":
             case "TRANSLATION_VRAM_MIC":
             case "TRANSLATION_VRAM_SPEAKER":
-            case "TRANSLATION_VRAM_ENABLE":
                 showNotification_Error(message, { category_id: error_code });
                 return;
             case "TRANSLATION_DISABLED_VRAM":
@@ -208,9 +207,6 @@ export const _useBackendErrorHandling = () => {
             // ============================================================================
             // ウェイトダウンロード関連エラー (WEIGHT_*)
             // ============================================================================
-            case "WEIGHT_CTRANSLATE2_DOWNLOAD":
-                showNotification_Error(t("common_error.failed_download_weight_ctranslate2"), { category_id: error_code });
-                return;
             case "WEIGHT_WHISPER_DOWNLOAD":
                 showNotification_Error(t("common_error.failed_download_weight_whisper"), { category_id: error_code });
                 return;

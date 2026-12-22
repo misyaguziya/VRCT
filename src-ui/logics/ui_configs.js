@@ -65,7 +65,7 @@ export const ui_configs = {
 };
 
 export const translator_status = [
-    { id: "CTranslate2", label: `AI\nCTranslate2`, is_available: false, is_default: true },
+    { id: "CTranslate2", label: "AI", is_available: false, is_default: true },
     { id: "Google", label: "Google", is_available: false },
     { id: "Bing", label: "Bing", is_available: false },
     { id: "Papago", label: "Papago", is_available: false },
@@ -79,14 +79,6 @@ export const translator_status = [
     { id: "Ollama", label: `Ollama`, is_available: false },
     { id: "OpenAI_Compatible", label: `OpenAI Compatible`, is_available: false },
 ];
-
-export const ctranslate2_weight_type_status = [
-    { id: "m2m100_418M-ct2-int8", capacity: "418MB"},
-    { id: "m2m100_1.2B-ct2-int8", capacity: "1.2GB"},
-    { id: "nllb-200-distilled-600M-ct2-int8", capacity: "600MB", is_default: true},
-    { id: "nllb-200-distilled-1.3B-ct2-int8", capacity: "1.3GB"},
-    { id: "nllb-200-3.3B-ct2-int8", capacity: "3.3GB"},
-].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
 export const whisper_weight_type_status = [
     { id: "tiny", capacity: "74.5MB"},

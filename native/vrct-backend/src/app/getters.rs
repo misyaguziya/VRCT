@@ -13,10 +13,7 @@ macro_rules! getters {
 
 getters! {
     get_version => "VERSION",
-    get_compute_mode => "COMPUTE_MODE",
-    get_compute_device_list => "SELECTABLE_COMPUTE_DEVICE_LIST",
     get_selected_translation_compute_device => "SELECTED_TRANSLATION_COMPUTE_DEVICE",
-    get_selectable_ctranslate2_weight_type_dict => "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT",
     get_hf_endpoint => "HF_ENDPOINT",
     get_selected_transcription_compute_device => "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE",
     get_selected_tab_no => "SELECTED_TAB_NO",
@@ -77,8 +74,6 @@ getters! {
     get_open_ai_compatible_url => "OPENAI_COMPATIBLE_URL",
     get_open_ai_compatible_model_list => "SELECTABLE_OPENAI_COMPATIBLE_MODEL_LIST",
     get_open_ai_compatible_model => "SELECTED_OPENAI_COMPATIBLE_MODEL",
-    get_ctranslate2_weight_type => "CTRANSLATE2_WEIGHT_TYPE",
-    get_selected_translation_compute_type => "SELECTED_TRANSLATION_COMPUTE_TYPE",
     get_whisper_weight_type => "WHISPER_WEIGHT_TYPE",
     get_selectable_llama_models => "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
     get_selectable_llama_weight_type_dict => "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
@@ -130,9 +125,4 @@ getters! {
 
 pub fn get_transcription_device_list(_: &App, _: Option<Value>) -> anyhow::Result<Reply> {
     Ok(Reply::ok(serde_json::json!([crate::compute::transcription_device(false), crate::compute::transcription_device(true)])))
-}
-
-/// The installed edition, for the updater (COMPUTE_MODE is "cpu" when the AMD edition runs on the CPU)
-pub fn get_installed_edition(_: &App, _: Option<Value>) -> anyhow::Result<Reply> {
-    Ok(Reply::ok(crate::compute::installed_edition(&crate::config::executable_dir().join("_internal"))))
 }

@@ -22,7 +22,6 @@ common_error:
     no_device_speaker: "未偵測到喇叭裝置。"
     copy_to_clipboard_failed: "複製到剪貼簿失敗。"
     threshold_invalid_value: "可以設置 {{min}} 到 {{max}} 之間的值。"
-    failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
     failed_download_weight_speech: "speech.cpp 模型下載失敗。"
     failed_download_weight_llama: "llama.cpp 模型下載失敗。"
@@ -97,18 +96,12 @@ update_modal:
     summary_up_to_date_desc: "您正在使用最新版本，無需更新。"
     channel_stable: "穩定版"
     channel_beta: "測試版"
-    compute_mode_cpu: "CPU 版"
-    compute_mode_cuda: "GPU 版 (CUDA)"
-    compute_mode_amd: "GPU 版 (AMD)"
     latest_label: "最新"
     install_latest_button: "更新至最新版本"
     install_button: "以此設定重新安裝"
-    section_pick_variant: "選擇其他版本或組建"
     refresh_button: "檢查更新"
     channel_label: "發布頻道"
     channel_desc: "測試版可搶先體驗新功能，但可能不穩定。"
-    compute_mode_label: "裝置組建"
-    compute_mode_desc: "GPU 版運行更快：CUDA 適用於 NVIDIA GPU，需要約 5GB 額外磁碟空間；AMD 適用於 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要約 1GB 額外磁碟空間。"
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
@@ -116,8 +109,6 @@ update_modal:
     change_col_current: "目前"
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"
-    warn_cuda_extra_size: "GPU 版大約需要 5GB 的額外下載。"
-    warn_amd_extra_size: "AMD GPU 版大約需要 400MB 的額外下載。"
     warn_switch_channel: "將切換至{{channel}}頻道，之後的更新通知也將以{{channel}}為主。"
 
 config_page:
@@ -278,11 +269,6 @@ config_page:
             manage_models:
                 label: "管理本機 AI 翻譯模型"
                 desc: "可在「模型」分頁下載、取消、刪除模型並查看大小。"
-        ctranslate2_weight_type:
-            label: "選擇離線翻譯模型"
-            desc: "你可以選擇用於離線翻譯引擎的翻譯模型。"
-            small: "基本模型（{{capacity}}）"
-            large: "高準確率模型（{{capacity}}）"
         translation_compute_device:
             label: "AI 翻譯的處理裝置"
 
@@ -484,7 +470,6 @@ config_page:
             directions: "輸入：{{input}} ／ 輸出：{{output}}"
         whisper_models: "本機 AI 語音辨識模型（Whisper）"
         speech_models: "本機 AI 語音辨識模型（特定語言和多語言）"
-        ctranslate2_models: "翻譯模型（CTranslate2）"
         offline_translation_models: "本機 AI 翻譯模型"
         in_use: "使用中"
         downloaded: "已下載"
@@ -716,9 +701,6 @@ config_page:
             channel_label:
             channel_stable:
             channel_beta:
-            compute_mode_label:
-            compute_mode_cpu: "CPU"
-            compute_mode_gpu: "GPU (CUDA)"
             version_label: "要安裝的版本"
             version_desc:
             no_versions_available:

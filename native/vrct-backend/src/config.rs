@@ -230,9 +230,8 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "SELECTED_TAB_NO" => in_list("SELECTABLE_TAB_NO_LIST"),
         "MIC_TRANSCRIPTION_ENGINE" | "SPEAKER_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
-        "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
-        "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
+        "SELECTED_LLAMA_MODEL" => in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
         // a side's local transcription model: "" for the Whisper weight, else a speech.cpp model of the catalog (installed or not)
         "MIC_SPEECH_MODEL" | "SPEAKER_SPEECH_MODEL" => v == "" || v.as_str().and_then(crate::weights::speech_model).is_some(),
         "TRANSCRIPTION_FALLBACK_ENGINE" => v.as_str().is_some_and(|e| crate::app::speech::FALLBACK_ENGINES.contains(&e)),
@@ -432,8 +431,8 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
                 (k.clone(), x.unwrap_or(old).clone())
             }).collect()))
         }
-        "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" | "SELECTED_TRANSLATION_COMPUTE_TYPE" => {
-            let device = if name == "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" { "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" } else { "SELECTED_TRANSLATION_COMPUTE_DEVICE" };
+        "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" => {
+            let device = "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE";
             v.is_string().then_some(())?;
             contains(c.get(device).get("compute_types").unwrap_or(&json!([])), v).then(|| v.clone())
         }
@@ -517,12 +516,16 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             (v == &device || saved_ct2 || c.env.compute_devices.iter().any(|d| py_eq(d, v))).then_some(device)
         }
         "SELECTED_TRANSLATION_COMPUTE_DEVICE" => {
-            let mut device = v.clone();
-            // Saved GPU selections before the vendor field were all NVIDIA.
-            if device["device"] == "cuda" && device.get("vendor").is_none() {
-                device["vendor"] = json!("nvidia");
+            let auto = crate::compute::transcription_device(false);
+            let cpu = crate::compute::transcription_device(true);
+            if v == &auto || v == &cpu {
+                Some(v.clone())
+            } else if loading && matches!(v["device"].as_str(), Some("cpu" | "cuda")) {
+                // Old editions could save the default CPU even when GGUF would use Vulkan.
+                Some(auto)
+            } else {
+                None
             }
-            c.env.compute_devices.iter().find(|d| py_eq(d, v) || py_eq(d, &device)).cloned()
         }
         _ => panic!("no check for {name}"),
     }
@@ -577,17 +580,8 @@ fn migrate_language_names(data: &mut Map<String, Value>) {
 /// Only presets using the affected offline model lose these choices. The model-token changes
 /// (Javanese, Santali and Cantonese) do not change any saved names.
 fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
-    use crate::weights::{model, Family};
-    if data.get("SELECTED_LLAMA_MODEL").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-        return;
-    }
-    let weight = data.get("CTRANSLATE2_WEIGHT_TYPE").or_else(|| default_of("CTRANSLATE2_WEIGHT_TYPE")).and_then(Value::as_str);
-    let removed: &[&str] = match weight.and_then(model).map(|m| m.family) {
-        Some(Family::M2m100) => &["Latin", "Maori", "Telugu", "Basque", "Shona", "Tajik", "Faroese", "Turkmen", "Norwegian Nynorsk",
-                                  "Maltese", "Sanskrit", "Tibetan", "Assamese", "Tatar", "Hawaiian"],
-        Some(Family::Nllb) => &["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)"],
-        _ => return,
-    };
+    // These legacy language names cannot be restored by the common language validator.
+    let removed = ["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)", "Breton"];
     const YOUR: &str = "SELECTED_YOUR_LANGUAGES";
     const TARGET: &str = "SELECTED_TARGET_LANGUAGES";
     for tab in ["1", "2", "3"] {
@@ -624,6 +618,8 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
         }
     }
 }
+
+const NLLB_CPP_MODEL: &str = "nllb-200-distilled-600m-q4_k_m";
 
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
@@ -670,7 +666,14 @@ fn migrate(data: &mut Map<String, Value>) {
     // speech.cpp's own device of 4.0.0-beta.1 (auto / cpu) is dropped: speech.cpp follows the transcription
     // device now. Its "cpu" is not moved to the transcription device, which would slow Whisper down on a GPU.
     data.remove("SELECTED_SPEECH_DEVICE");
-    migrate_removed_offline_languages(data);
+    let gguf = data.get("SELECTED_LLAMA_MODEL").and_then(Value::as_str)
+        .and_then(crate::weights::model)
+        .is_some_and(|m| matches!(m.family, crate::weights::Family::Llama | crate::weights::Family::NllbCpp));
+    if !gguf {
+        // All five legacy CT2 choices, including the implicit NLLB 600M default, use this replacement.
+        migrate_removed_offline_languages(data);
+        data.insert("SELECTED_LLAMA_MODEL".into(), json!(NLLB_CPP_MODEL));
+    }
 }
 
 // ------------------------------------------------------------------------------------- the store
@@ -693,13 +696,8 @@ impl Config {
                 "PATH_CONFIG" => json!(env.path_local.join("config.json").to_string_lossy()),
                 "PATH_LOGS" => json!(env.path_local.join("logs").to_string_lossy()),
                 "SELECTABLE_COMPUTE_DEVICE_LIST" => json!(env.compute_devices),
-                "COMPUTE_MODE" => json!(match env.compute_devices.iter().find(|d| d["device"] == "cuda") {
-                    Some(d) if d["vendor"] == "amd" => "amd",
-                    Some(_) => "cuda",
-                    None => "cpu",
-                }),
                 "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => crate::compute::transcription_device(false),
-                "SELECTED_TRANSLATION_COMPUTE_DEVICE" => env.compute_devices[0].clone(),
+                "SELECTED_TRANSLATION_COMPUTE_DEVICE" => crate::compute::transcription_device(false),
                 "SELECTED_MIC_HOST" => json!(env.default_mic.0),
                 "SELECTED_MIC_DEVICE" => json!(env.default_mic.1),
                 "SELECTED_SPEAKER_DEVICE" => json!(env.default_speaker),
@@ -854,7 +852,6 @@ impl Config {
             Err(e) if e.kind() == ErrorKind::NotFound
                 && path.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) =>
             {
-                // Existing files without this key still use the schema's CTranslate2 default.
                 self.put("SELECTED_LLAMA_MODEL", json!("plamo-3-translate-0.8b"));
                 String::new()
             }
@@ -879,6 +876,10 @@ impl Config {
                     logs::error("load_config", &e);
                 }
             }
+        }
+        if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+            // An existing empty file had the old implicit offline model.
+            self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
         }
         let version = self.get_str("VERSION");
         if let Err(e) = self.set("SELECTED_RELEASE_CHANNEL", json!(channel_for_version(&version))) {
@@ -1077,48 +1078,6 @@ mod tests {
     }
 
     #[test]
-    fn removed_offline_languages_migrate_per_preset_and_slot() {
-        let slot = |language, country, enable| json!({"language":language, "country":country, "enable":enable});
-        let basque = slot("Basque", "Spain", true);
-        let telugu = slot("Telugu", "India", true);
-        let english = slot("English", "United States", true);
-        let japanese = slot("Japanese", "Japan", true);
-        let mut saved = json!({
-            "CTRANSLATE2_WEIGHT_TYPE":"m2m100_418M-ct2-int8",
-            "SELECTED_TAB_NO":"1",
-            "SELECTED_TRANSLATION_ENGINES":{"1":"Google","2":"CTranslate2","3":"CTranslate2"},
-            "SELECTED_YOUR_LANGUAGES":{"1":{"1":basque},"2":{"1":telugu},"3":{"1":japanese}},
-            "SELECTED_TARGET_LANGUAGES":{
-                "1":{"1":telugu},
-                "2":{"1":basque,"2":english,"3":slot("Telugu","India", false)},
-                "3":{"1":slot("Chinese Traditional","Hong Kong",true),"2":slot("Basque","Spain",false)}
-            }
-        });
-        let original = saved.clone();
-        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
-        let your = &saved["SELECTED_YOUR_LANGUAGES"];
-        let target = &saved["SELECTED_TARGET_LANGUAGES"];
-        assert_eq!((your["1"]["1"].clone(), target["1"]["1"].clone()), (basque, telugu));
-        assert_eq!(your["2"]["1"], japanese);
-        assert_eq!(target["2"]["1"], slot("French","France",true));
-        assert_eq!(target["2"]["2"], english);
-        assert_eq!(target["2"]["3"], slot("German","Germany",false));
-        assert_eq!(target["3"]["1"], original["SELECTED_TARGET_LANGUAGES"]["3"]["1"]);
-        assert_eq!(target["3"]["2"], slot("English","United States",false));
-        let migrated = saved.clone();
-        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
-        assert_eq!(saved, migrated);
-
-        for (key, value) in [("SELECTED_LLAMA_MODEL", "example.gguf"), ("CTRANSLATE2_WEIGHT_TYPE", "nllb-200-distilled-600M-ct2-int8")] {
-            let mut other_model = original.clone();
-            other_model[key] = json!(value);
-            let expected = other_model.clone();
-            migrate_removed_offline_languages(other_model.as_object_mut().unwrap());
-            assert_eq!(other_model, expected);
-        }
-    }
-
-    #[test]
     fn language_names_survive_load_and_resave_in_both_config_formats() {
         for legacy in [true, false] {
             let dir = std::env::temp_dir().join(format!("vrct-language-aliases-{}-{legacy}", std::process::id()));
@@ -1258,35 +1217,42 @@ mod tests {
     }
 
     #[test]
-    fn existing_config_keeps_its_offline_model() {
+    fn existing_ct2_and_implicit_defaults_migrate_once() {
         let root = std::env::temp_dir().join(format!("vrct-config-existing-{}", std::process::id()));
         let key = "SELECTED_LLAMA_MODEL";
-        let ct2_key = "CTRANSLATE2_WEIGHT_TYPE";
-        let nllb = "nllb-200-distilled-600M-ct2-int8";
-        let m2m = "m2m100_418M-ct2-int8";
-        let hy = "hy-mt3-1.8b";
-        let cases = [
-            ("".into(), "", nllb),
-            (json!({(key): "", (ct2_key): nllb}).to_string(), "", nllb),
-            (json!({(ct2_key): m2m, "SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}).to_string(), "", m2m),
-            (json!({(key): hy, (ct2_key): m2m}).to_string(), hy, m2m),
+        let old_key = "CTRANSLATE2_WEIGHT_TYPE";
+        let engines = json!({"1":"Google","2":"CTranslate2","3":"Bing"});
+        let mut cases = vec![
+            ("".into(), NLLB_CPP_MODEL),
+            (json!({"SELECTED_TRANSCRIPTION_ENGINE":"Whisper"}).to_string(), NLLB_CPP_MODEL),
+            (json!({(key):"", "SELECTED_TRANSLATION_ENGINES":engines}).to_string(), NLLB_CPP_MODEL),
         ];
-        for (i, (text, llama, ct2)) in cases.into_iter().enumerate() {
+        for old in ["nllb-200-distilled-600M-ct2-int8", "nllb-200-distilled-1.3B-ct2-int8",
+                    "nllb-200-3.3B-ct2-int8", "m2m100_418M-ct2-int8", "m2m100_1.2B-ct2-int8"] {
+            cases.push((json!({(key):"", (old_key):old}).to_string(), NLLB_CPP_MODEL));
+        }
+        for id in ["hy-mt3-1.8b", "plamo-3-translate-2b", NLLB_CPP_MODEL] {
+            cases.push((json!({(key):id, (old_key):"m2m100_418M-ct2-int8"}).to_string(), id));
+        }
+        for (i, (raw, expected)) in cases.into_iter().enumerate() {
             let dir = root.join(i.to_string());
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("config.json");
-            std::fs::write(&path, text).unwrap();
+            std::fs::write(&path, raw).unwrap();
             let config = Config::new(env(&dir));
             config.load();
-            assert_eq!(config.get(key), llama);
-            assert_eq!(config.get(ct2_key), ct2);
+            assert_eq!(config.get_str(key), expected, "case {i}");
             let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            assert_eq!(saved[key], llama);
-            assert_eq!(saved[ct2_key], ct2);
+            assert_eq!(saved[key], expected);
+            assert!(saved.get(old_key).is_none());
+            if i == 2 {
+                assert_eq!(saved["SELECTED_TRANSLATION_ENGINES"], engines);
+            }
             let restored = Config::new(env(&dir));
             restored.load();
-            assert_eq!(restored.get(key), llama);
-            assert_eq!(restored.get(ct2_key), ct2);
+            assert_eq!(restored.get_str(key), expected);
+            let resaved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(resaved, saved);
         }
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1301,7 +1267,7 @@ mod tests {
         obsolete["1"] = json!("LlamaCpp");
         config.set("SELECTED_TRANSLATION_ENGINES", obsolete).unwrap();
         assert_eq!(config.get("SELECTED_TRANSLATION_ENGINES"), engines);
-        for id in ["hy-mt3-1.8b", ""] {
+        for id in ["hy-mt3-1.8b", NLLB_CPP_MODEL] {
             config.set("SELECTED_LLAMA_MODEL", json!(id)).unwrap();
             config.save_to_file().unwrap();
             let restored = Config::new(env(&dir));
@@ -1332,23 +1298,23 @@ mod tests {
     }
 
     #[test]
-    fn gpu_mode_and_saved_selection() {
-        let dir = std::env::temp_dir().join(format!("vrct-config-gpu-{}", std::process::id()));
-        let old = json!({"device": "cuda", "device_index": 0, "device_name": "GPU", "compute_types": ["auto", "float32"]});
-        for (vendor, mode) in [("amd", "amd"), ("nvidia", "cuda")] {
-            let mut env = env(&dir);
-            let mut gpu = old.clone();
-            gpu["vendor"] = json!(vendor);
-            env.compute_devices.push(gpu.clone());
-            let config = Config::new(env);
-            assert_eq!(config.get("COMPUTE_MODE"), mode);
-            let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
-            assert_eq!(config.set(key, old.clone()).is_ok(), vendor == "nvidia");
-            if vendor == "nvidia" {
-                assert_eq!(config.get(key), gpu);
-            }
+    fn legacy_translation_devices_use_auto_and_the_current_cpu_setting_survives() {
+        let dir = std::env::temp_dir().join(format!("vrct-translation-device-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
+        let cpu = crate::compute::transcription_device(true);
+        let auto = crate::compute::transcription_device(false);
+        for (saved, expected) in [
+            (json!({"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["auto","int8"]}), auto.clone()),
+            (json!({"device":"cuda","device_name":"GPU","device_index":0,"compute_types":["auto"],"vendor":"amd"}), auto),
+            (cpu.clone(), cpu),
+        ] {
+            std::fs::write(dir.join("config.json"), json!({(key): saved}).to_string()).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            assert_eq!(config.get(key), expected);
         }
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -15,10 +15,8 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/get/data/sudachi_dictionary", r(true, h::get_sudachi_dictionary)));
     all.push(("/run/retry_sudachi_dictionary", r(false, super::dictionary::retry)));
     all.push(("/run/cancel_sudachi_dictionary", r(false, super::dictionary::cancel)));
-    all.push(("/run/update_amd_software", r(true, h::update_amd_software)));
     all.push(("/get/data/speaker_source", r(true, h::get_speaker_source)));
     all.push(("/set/data/speaker_source", r(true, h::set_speaker_source)));
-    all.push(("/get/data/installed_edition", r(true, h::get_installed_edition)));
     all.push(("/get/data/transcription_hint_words", r(true, h::get_transcription_hint_words)));
     all.push(("/set/data/transcription_hint_words", r(true, h::set_transcription_hint_words)));
     all.push(("/get/data/translation_prompt_settings", r(true, h::get_translation_prompt_settings)));
@@ -103,7 +101,6 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/run/shutdown", r(true, h::shutdown)),
         ("/run/swap_your_language_and_target_language", r(true, h::swap_your_language_and_target_language)),
         ("/run/update_software", r(true, h::update_software)),
-        ("/run/update_cuda_software", r(true, h::update_cuda_software)),
         ("/get/data/version", r(true, h::get_version)),
         ("/get/data/transparency", r(true, h::get_transparency)),
         ("/set/data/transparency", r(true, h::set_transparency)),
@@ -124,19 +121,12 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/set/data/ui_language", r(true, h::set_ui_language)),
         ("/get/data/main_window_geometry", r(true, h::get_main_window_geometry)),
         ("/set/data/main_window_geometry", r(true, h::set_main_window_geometry)),
-        ("/get/data/compute_mode", r(true, h::get_compute_mode)),
-        ("/get/data/selectable_translation_compute_device_list", r(true, h::get_compute_device_list)),
+        ("/get/data/selectable_translation_compute_device_list", r(true, h::get_transcription_device_list)),
         ("/get/data/selected_translation_compute_device", r(true, h::get_selected_translation_compute_device)),
         ("/set/data/selected_translation_compute_device", r(true, h::set_selected_translation_compute_device)),
         ("/get/data/selectable_transcription_compute_device_list", r(true, h::get_transcription_device_list)),
         ("/get/data/selected_transcription_compute_device", r(true, h::get_selected_transcription_compute_device)),
         ("/set/data/selected_transcription_compute_device", r(true, h::set_selected_transcription_compute_device)),
-        ("/get/data/selectable_ctranslate2_weight_type_dict", r(true, h::get_selectable_ctranslate2_weight_type_dict)),
-        ("/get/data/selected_ctranslate2_weight_type", r(true, h::get_ctranslate2_weight_type)),
-        ("/set/data/selected_ctranslate2_weight_type", r(true, h::set_ctranslate2_weight_type)),
-        ("/get/data/selected_translation_compute_type", r(true, h::get_selected_translation_compute_type)),
-        ("/set/data/selected_translation_compute_type", r(true, h::set_selected_translation_compute_type)),
-        ("/run/download_ctranslate2_weight", r(true, h::download_ctranslate2_weight)),
         ("/get/data/deepl_auth_key", r(false, h::get_deep_l_auth_key)),
         ("/set/data/deepl_auth_key", r(false, h::set_deepl_auth_key)),
         ("/delete/data/deepl_auth_key", r(false, h::del_deepl_auth_key)),
@@ -441,7 +431,7 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
 
 /// Look up a push in the Python reference and the Rust-only additions.
 pub fn run_endpoint(name: &str) -> Option<&'static str> {
-    RUN_MAPPING.iter().chain(&[("update_amd_software", "/run/update_amd_software")])
+    RUN_MAPPING.iter()
         .find(|(key, _)| *key == name).map(|(_, endpoint)| *endpoint)
 }
 
@@ -455,9 +445,7 @@ pub const RUN_MAPPING: &[(&str, &str)] = &[
     ("disable_check_mic_threshold", "/set/disable/check_mic_threshold"),
     ("disable_check_speaker_threshold", "/set/disable/check_speaker_threshold"),
     ("connected_network", "/run/connected_network"),
-    ("enable_ai_models", "/run/enable_ai_models"),
     ("update_software", "/run/update_software"),
-    ("update_cuda_software", "/run/update_cuda_software"),
     ("transcription_mic", "/run/transcription_send_mic_message"),
     ("transcription_speaker", "/run/transcription_receive_speaker_message"),
     ("transcription_ocr", "/run/transcription_ocr_message"),
@@ -473,9 +461,6 @@ pub const RUN_MAPPING: &[(&str, &str)] = &[
     ("error_transcription_speaker_vram_overflow", "/run/error_transcription_speaker_vram_overflow"),
     ("word_filter", "/run/word_filter"),
     ("transcription_recognition_error", "/run/transcription_recognition_error"),
-    ("download_progress_ctranslate2_weight", "/run/download_progress_ctranslate2_weight"),
-    ("downloaded_ctranslate2_weight", "/run/downloaded_ctranslate2_weight"),
-    ("error_ctranslate2_weight", "/run/error_ctranslate2_weight"),
     ("download_progress_whisper_weight", "/run/download_progress_whisper_weight"),
     ("downloaded_whisper_weight", "/run/downloaded_whisper_weight"),
     ("error_whisper_weight", "/run/error_whisper_weight"),
@@ -502,7 +487,6 @@ pub const RUN_MAPPING: &[(&str, &str)] = &[
     ("selected_your_languages", "/run/selected_your_languages"),
     ("selected_target_languages", "/run/selected_target_languages"),
     ("selectable_language_list", "/run/selectable_language_list"),
-    ("selected_translation_compute_type", "/run/selected_translation_compute_type"),
     ("selected_transcription_compute_type", "/run/selected_transcription_compute_type"),
     ("selectable_plamo_model_list", "/run/selectable_plamo_model_list"),
     ("selected_plamo_model", "/run/selected_plamo_model"),
@@ -551,20 +535,3 @@ pub const RUN_MAPPING: &[(&str, &str)] = &[
     ("overlay_vr_panel_opacity", "/run/overlay_vr_panel_opacity"),
     ("overlay_vr_subtitle_settings", "/run/overlay_vr_subtitle_settings"),
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn amd_update_accepts_requests_and_pushes_errors_on_the_same_endpoint() {
-        let endpoint = "/run/update_amd_software";
-        let routes = all_routes();
-        let mut matches = routes.iter().filter(|(path, _)| *path == endpoint);
-        let (_, route) = matches.next().expect("AMD update route");
-        assert!(route.during_init);
-        assert!(!route.ordered);
-        assert!(matches.next().is_none());
-        assert_eq!(run_endpoint("update_amd_software"), Some(endpoint));
-    }
-}

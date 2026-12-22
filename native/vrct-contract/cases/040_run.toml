@@ -15,7 +15,7 @@ name = "swap back"
 endpoint = "/run/swap_your_language_and_target_language"
 
 [[case]]
-name = "chat message (Japanese, offline: CTranslate2 + romaji/hiragana)"
+name = "chat message (Japanese, offline with romaji/hiragana)"
 endpoint = "/run/send_message_box"
 data = { id = "contract-1", message = "こんにちは。今日はとてもいい天気ですね。" }
 
@@ -34,12 +34,12 @@ name = "stop typing (sending to VRChat is off)"
 endpoint = "/run/stop_typing_message_box"
 
 [[case]]
-name = "enable translation (loads CTranslate2)"
+name = "enable offline translation"
 endpoint = "/set/enable/translation"
 expect_status = 200
 
 [[case]]
-name = "chat message translated (CTranslate2)"
+name = "chat message with offline translation enabled"
 endpoint = "/run/send_message_box"
 data = { id = "contract-3", message = "こんにちは。今日はとてもいい天気ですね。" }
 

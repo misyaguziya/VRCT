@@ -1,5 +1,6 @@
 //! Translation (models/translation/translation_translator.py's `Translator`): the engines, the
 //! language codes of languages.yml, and translate()'s three outcomes.
+#[cfg(feature = "server-ct2")]
 pub mod ctranslate2;
 pub mod deepl;
 pub mod llm;
@@ -33,7 +34,6 @@ pub struct Translator {
     llm: HashMap<&'static str, LlmClient>,
     pub lmstudio_connected: bool,
     pub ollama_connected: bool,
-    pub ctranslate2: Option<ctranslate2::Ct2Translator>,
     /// In the tests: answers every pair the engine knows (engine, target language, message)
     #[cfg(test)]
     pub fake: Option<fn(&str, &str, &str) -> Translation>,
@@ -51,7 +51,6 @@ impl Translator {
             llm: HashMap::new(),
             lmstudio_connected: false,
             ollama_connected: false,
-            ctranslate2: None,
             #[cfg(test)]
             fake: None,
         })
@@ -202,10 +201,6 @@ impl Translator {
             },
             "Google" | "Bing" | "Papago" => vrct_translator_engines::translate_text(Some(message), &translator.to_lowercase(),
                 Some(&source), Some(&target), Some(WEB_TRANSLATOR_TIMEOUT_SECONDS)).map_err(anyhow::Error::msg),
-            "CTranslate2" => match &self.ctranslate2 {
-                None => return Translation::Failed("no CTranslate2 model".into()),
-                Some(t) => t.translate(message, &source, &target),
-            },
             name => match self.llm.get(name) {
                 None => return Translation::Failed(format!("{name} has no client")),
                 Some(client) => {

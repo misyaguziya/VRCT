@@ -112,17 +112,17 @@ pub(crate) fn test_app(osc_port: u16) -> Arc<App> {
 #[cfg(test)]
 pub(crate) fn test_app_with(osc_port: u16, http: crate::net::Http) -> Arc<App> {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
-    let cpu = serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]});
+    let cpu = crate::compute::transcription_device(true);
     test_app_with_resources(osc_port, http, Resources { dir: data }, vec![cpu])
 }
 
-/// `test_app` on a PC with a GPU CT2 can use (CUDA)
+/// `test_app` with both local inference device choices
 #[cfg(test)]
 pub(crate) fn test_app_with_gpu() -> Arc<App> {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
     let devices = vec![
-        serde_json::json!({"device": "cpu", "device_index": 0, "device_name": "cpu", "compute_types": ["auto", "int8"]}),
-        serde_json::json!({"device": "cuda", "device_index": 1, "device_name": "test GPU", "compute_types": ["auto", "float32"]}),
+        crate::compute::transcription_device(true),
+        crate::compute::transcription_device(false),
     ];
     test_app_with_resources(9, crate::net::Http::local().unwrap(), Resources { dir: data }, devices)
 }
@@ -148,17 +148,6 @@ pub(crate) fn test_app_with_resources(osc_port: u16, http: crate::net::Http, res
     config.set("OSC_PORT", json!(osc_port)).unwrap();
     let model = Model::new(http, resources, transcription_lang, &config).unwrap();
     App::new(config, model)
-}
-
-#[cfg(test)]
-pub(crate) fn ct2_test_selection() -> (&'static crate::weights::CatalogModel, std::path::PathBuf, Value) {
-    let root = std::path::PathBuf::from(std::env::var_os("VRCT_MODEL_ROOT").expect("set VRCT_MODEL_ROOT"));
-    let id = std::env::var("VRCT_MODEL_ID").expect("set VRCT_MODEL_ID");
-    let name = std::env::var("VRCT_CT2_DEVICE").expect("set VRCT_CT2_DEVICE to cpu or cuda");
-    let resources = std::env::var_os("VRCT_CT2_STAGE").map(std::path::PathBuf::from).unwrap_or_default();
-    let devices = crate::compute::device_list(crate::compute::installed_edition(&resources) == "amd", &resources);
-    let device = devices.iter().find(|d| d["device"] == name).unwrap_or_else(|| panic!("{name} unavailable: {devices:?}"));
-    (crate::weights::ct2_whisper_catalog().iter().find(|m| m.id == id).or_else(|| crate::weights::model(&id)).expect("catalog model"), root, device.clone())
 }
 
 /// A local HTTP server for the tests, answering each request's path with `respond`; its root

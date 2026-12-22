@@ -266,17 +266,6 @@ endpoint = "/get/data/received_message_format_parts"
 # --- 計算の設定と重みの種類 (重みは選ぶだけで、読み込みもダウンロードもしない)
 
 [[case]]
-name = "set selected_translation_compute_type"
-endpoint = "/set/data/selected_translation_compute_type"
-data = "int8"
-
-[[case]]
-name = "set selected_translation_compute_type not a type"
-endpoint = "/set/data/selected_translation_compute_type"
-data = "float128"
-expect_status = 500  # 検証の例外を捕まえない handler (Python 版と同じく 500)
-
-[[case]]
 name = "set selected_transcription_compute_type"
 endpoint = "/set/data/selected_transcription_compute_type"
 data = "float32"
@@ -289,19 +278,19 @@ data = "float128"
 [[case]]
 name = "set selected_translation_compute_device to the CPU"
 endpoint = "/set/data/selected_translation_compute_device"
-data = { device = "cpu", device_index = 0, device_name = "cpu", compute_types = ["auto", "float32", "int16", "int8", "int8_float32"] }
+data = { device = "cpu", device_index = 0, device_name = "CPU", compute_types = ["auto"] }
 pushes = true
 
 [[case]]
 name = "set selected_translation_compute_device not a device"
 endpoint = "/set/data/selected_translation_compute_device"
 data = { device = "tpu", device_index = 7 }
-expect_status = 500  # 検証の例外を捕まえない handler (Python 版と同じく 500)
+expect_status = 400
 
 [[case]]
 name = "set selected_transcription_compute_device to the CPU"
 endpoint = "/set/data/selected_transcription_compute_device"
-data = { device = "cpu", device_index = 0, device_name = "cpu", compute_types = ["auto", "float32", "int16", "int8", "int8_float32"] }
+data = { device = "cpu", device_index = 0, device_name = "CPU", compute_types = ["auto"] }
 pushes = true
 
 [[case]]
@@ -375,24 +364,6 @@ data = ""
 name = "set speaker_speech_model back"
 endpoint = "/set/data/speaker_speech_model"
 data = ""
-
-[[case]]
-name = "set selected_ctranslate2_weight_type"
-endpoint = "/set/data/selected_ctranslate2_weight_type"
-data = "m2m100_418M-ct2-int8"
-
-[[case]]
-name = "set selected_ctranslate2_weight_type not a weight"
-endpoint = "/set/data/selected_ctranslate2_weight_type"
-data = "nllb-huge"
-expect_status = 500  # 検証の例外を捕まえない handler (Python 版と同じく 500)
-
-[[case]]
-name = "set selected_ctranslate2_weight_type back"
-endpoint = "/set/data/selected_ctranslate2_weight_type"
-data = "nllb-200-distilled-600M-ct2-int8"
-
-# --- オーバーレイの設定 (オーバーレイは起動しない)
 
 [[case]]
 name = "set overlay_small_log_settings"

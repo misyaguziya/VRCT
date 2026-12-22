@@ -146,7 +146,9 @@ fn junction(link: &Path, target: &Path) -> Result<()> {
 }
 
 fn fresh_run_dir(name: &str) -> Result<PathBuf> {
-    let dir = crate_dir().parent().unwrap().join("target").join("contract-run").join(name);
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
+        .unwrap_or_else(|| crate_dir().parent().unwrap().join("target"));
+    let dir = target.join("contract-run").join(name);
     if dir.exists() {
         // a junction inside is removed as a link (remove_dir), never followed
         for entry in fs::read_dir(&dir)? {

@@ -344,15 +344,6 @@
       "pushes": false
     },
     {
-      "name": "get compute_mode",
-      "endpoint": "/get/data/compute_mode",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
       "name": "get selectable_translation_compute_device_list",
       "endpoint": "/get/data/selectable_translation_compute_device_list",
       "data": null,
@@ -385,33 +376,6 @@
       "data": null,
       "raw_data": null,
       "rule": "shape",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selectable_ctranslate2_weight_type_dict",
-      "endpoint": "/get/data/selectable_ctranslate2_weight_type_dict",
-      "data": null,
-      "raw_data": null,
-      "rule": "shape",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selected_ctranslate2_weight_type",
-      "endpoint": "/get/data/selected_ctranslate2_weight_type",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "get selected_translation_compute_type",
-      "endpoint": "/get/data/selected_translation_compute_type",
-      "data": null,
-      "raw_data": null,
-      "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
@@ -1995,7 +1959,7 @@
       "pushes": false
     },
     {
-      "name": "chat message (Japanese, offline: CTranslate2 + romaji/hiragana)",
+      "name": "chat message (Japanese, offline with romaji/hiragana)",
       "endpoint": "/run/send_message_box",
       "data": {
         "id": "contract-1",
@@ -2037,7 +2001,7 @@
       "pushes": false
     },
     {
-      "name": "enable translation (loads CTranslate2)",
+      "name": "enable offline translation",
       "endpoint": "/set/enable/translation",
       "data": null,
       "raw_data": null,
@@ -2046,7 +2010,7 @@
       "pushes": false
     },
     {
-      "name": "chat message translated (CTranslate2)",
+      "name": "chat message with offline translation enabled",
       "endpoint": "/run/send_message_box",
       "data": {
         "id": "contract-3",
@@ -2580,24 +2544,6 @@
       "pushes": false
     },
     {
-      "name": "set selected_translation_compute_type",
-      "endpoint": "/set/data/selected_translation_compute_type",
-      "data": "int8",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_translation_compute_type not a type",
-      "endpoint": "/set/data/selected_translation_compute_type",
-      "data": "float128",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": 500,
-      "pushes": false
-    },
-    {
       "name": "set selected_transcription_compute_type",
       "endpoint": "/set/data/selected_transcription_compute_type",
       "data": "float32",
@@ -2621,13 +2567,9 @@
       "data": {
         "device": "cpu",
         "device_index": 0,
-        "device_name": "cpu",
+        "device_name": "CPU",
         "compute_types": [
-          "auto",
-          "float32",
-          "int16",
-          "int8",
-          "int8_float32"
+          "auto"
         ]
       },
       "raw_data": null,
@@ -2644,7 +2586,7 @@
       },
       "raw_data": null,
       "rule": "exact",
-      "expect_status": 500,
+      "expect_status": 400,
       "pushes": false
     },
     {
@@ -2653,13 +2595,9 @@
       "data": {
         "device": "cpu",
         "device_index": 0,
-        "device_name": "cpu",
+        "device_name": "CPU",
         "compute_types": [
-          "auto",
-          "float32",
-          "int16",
-          "int8",
-          "int8_float32"
+          "auto"
         ]
       },
       "raw_data": null,
@@ -2788,33 +2726,6 @@
       "name": "set speaker_speech_model back",
       "endpoint": "/set/data/speaker_speech_model",
       "data": "",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "data": "m2m100_418M-ct2-int8",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": null,
-      "pushes": false
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type not a weight",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "data": "nllb-huge",
-      "raw_data": null,
-      "rule": "exact",
-      "expect_status": 500,
-      "pushes": false
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type back",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "data": "nllb-200-distilled-600M-ct2-int8",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4187,16 +4098,25 @@
     {
       "name": "delete model: not in the catalog",
       "endpoint": "/delete/data/model",
-      "data": "../ctranslate2",
+      "data": "../weights",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "select the default CTranslate2 model (the delete below must be refused)",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
+      "name": "delete model: server-only CT2 weights are outside the desktop catalog",
+      "endpoint": "/delete/data/model",
       "data": "nllb-200-distilled-600M-ct2-int8",
+      "raw_data": null,
+      "rule": "exact",
+      "expect_status": 400,
+      "pushes": false
+    },
+    {
+      "name": "select the NLLB GGUF (the delete below must be refused)",
+      "endpoint": "/set/data/selected_llama_model",
+      "data": "nllb-200-distilled-600m-q4_k_m",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4205,7 +4125,7 @@
     {
       "name": "delete model: the selected one",
       "endpoint": "/delete/data/model",
-      "data": "nllb-200-distilled-600M-ct2-int8",
+      "data": "nllb-200-distilled-600m-q4_k_m",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
@@ -4365,7 +4285,7 @@
       "pushes": false
     },
     {
-      "name": "enable GGUF translation without loading CTranslate2",
+      "name": "enable GGUF translation",
       "endpoint": "/set/enable/translation",
       "data": null,
       "raw_data": null,
@@ -4383,16 +4303,16 @@
       "pushes": false
     },
     {
-      "name": "restore the CTranslate2 selection",
+      "name": "restore the NLLB GGUF selection",
       "endpoint": "/set/data/selected_llama_model",
-      "data": "",
+      "data": "nllb-200-distilled-600m-q4_k_m",
       "raw_data": null,
       "rule": "exact",
       "expect_status": null,
       "pushes": false
     },
     {
-      "name": "clearing the GGUF stops its server",
+      "name": "changing the GGUF stops its server",
       "endpoint": "/get/data/llama_server_state",
       "data": null,
       "raw_data": null,
@@ -5169,7 +5089,6 @@
       "width": 870,
       "height": 654
     },
-    "/get/data/compute_mode": "cpu",
     "/get/data/selectable_translation_compute_device_list": [
       {
         "device": "",
@@ -5206,15 +5125,6 @@
         ""
       ]
     },
-    "/get/data/selectable_ctranslate2_weight_type_dict": {
-      "m2m100_418M-ct2-int8": false,
-      "m2m100_1.2B-ct2-int8": false,
-      "nllb-200-distilled-600M-ct2-int8": false,
-      "nllb-200-distilled-1.3B-ct2-int8": false,
-      "nllb-200-3.3B-ct2-int8": false
-    },
-    "/get/data/selected_ctranslate2_weight_type": "nllb-200-distilled-600M-ct2-int8",
-    "/get/data/selected_translation_compute_type": "auto",
     "/get/data/deepl_auth_key": null,
     "/get/data/selectable_plamo_model_list": [],
     "/get/data/selected_plamo_model": null,
@@ -5342,7 +5252,7 @@
       "plamo-3-translate-2b": false,
       "nllb-200-distilled-600m-q4_k_m": false
     },
-    "/get/data/selected_llama_model": "",
+    "/get/data/selected_llama_model": "plamo-3-translate-0.8b",
     "/get/data/llama_server_state": {
       "state": "stopped",
       "reason": null
@@ -5423,7 +5333,8 @@
         "author": "OpenAI",
         "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
         "notice_url": null,
-        "repo": "ggerganov/whisper.cpp"
+        "repo": "ggerganov/whisper.cpp",
+        "high_accuracy": true
       },
       {
         "id": "large-v3-turbo-int8",
@@ -5448,61 +5359,6 @@
         "repo": "ggerganov/whisper.cpp"
       },
       {
-        "id": "m2m100_418M-ct2-int8",
-        "family": "m2m100",
-        "size": 505729026,
-        "license": "MIT",
-        "commercial_use": "allowed",
-        "author": "Facebook AI",
-        "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
-        "notice_url": null,
-        "repo": "jncraton/m2m100_418M-ct2-int8"
-      },
-      {
-        "id": "m2m100_1.2B-ct2-int8",
-        "family": "m2m100",
-        "size": 1264716461,
-        "license": "MIT",
-        "commercial_use": "allowed",
-        "author": "Facebook AI",
-        "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
-        "notice_url": null,
-        "repo": "jncraton/m2m100_1.2B-ct2-int8"
-      },
-      {
-        "id": "nllb-200-distilled-600M-ct2-int8",
-        "family": "nllb",
-        "size": 664682766,
-        "license": "CC-BY-NC-4.0",
-        "commercial_use": "non_commercial",
-        "author": "Meta AI (NLLB Team)",
-        "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-        "notice_url": null,
-        "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8"
-      },
-      {
-        "id": "nllb-200-distilled-1.3B-ct2-int8",
-        "family": "nllb",
-        "size": 1418344638,
-        "license": "CC-BY-NC-4.0",
-        "commercial_use": "non_commercial",
-        "author": "Meta AI (NLLB Team)",
-        "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-        "notice_url": null,
-        "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8"
-      },
-      {
-        "id": "nllb-200-3.3B-ct2-int8",
-        "family": "nllb",
-        "size": 3396636862,
-        "license": "CC-BY-NC-4.0",
-        "commercial_use": "non_commercial",
-        "author": "Meta AI (NLLB Team)",
-        "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-        "notice_url": null,
-        "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
-      },
-      {
         "id": "haas-ja-v1.0",
         "family": "speech",
         "size": 656381472,
@@ -5512,6 +5368,7 @@
         "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
         "notice_url": null,
         "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+        "high_accuracy": true,
         "languages": [
           "Japanese"
         ],
@@ -5540,6 +5397,7 @@
         "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
         "notice_url": null,
         "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+        "high_accuracy": true,
         "languages": [
           "Arabic",
           "Chinese Simplified",
@@ -5595,6 +5453,7 @@
         "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
         "notice_url": null,
         "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+        "high_accuracy": true,
         "languages": [
           "Arabic",
           "German",
@@ -5750,6 +5609,7 @@
         "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
         "notice_url": null,
         "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+        "high_accuracy": true,
         "languages": [
           "Japanese"
         ],
@@ -6168,7 +6028,6 @@
       }
     },
     "/get/data/keyboard_shortcut": "off",
-    "/get/data/installed_edition": "cpu",
     "/get/data/transcription_hint_words": [],
     "/get/data/translation_prompt_settings": {
       "Plamo_API": {
@@ -7189,15 +7048,6 @@
       "ms": 0
     },
     {
-      "name": "get compute_mode",
-      "endpoint": "/get/data/compute_mode",
-      "status": 200,
-      "result": "cpu",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
       "name": "get selectable_translation_compute_device_list",
       "endpoint": "/get/data/selectable_translation_compute_device_list",
       "status": 200,
@@ -7261,39 +7111,6 @@
           ""
         ]
       },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selectable_ctranslate2_weight_type_dict",
-      "endpoint": "/get/data/selectable_ctranslate2_weight_type_dict",
-      "status": 200,
-      "result": {
-        "m2m100_418M-ct2-int8": false,
-        "m2m100_1.2B-ct2-int8": false,
-        "nllb-200-distilled-600M-ct2-int8": false,
-        "nllb-200-distilled-1.3B-ct2-int8": false,
-        "nllb-200-3.3B-ct2-int8": false
-      },
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selected_ctranslate2_weight_type",
-      "endpoint": "/get/data/selected_ctranslate2_weight_type",
-      "status": 200,
-      "result": "nllb-200-distilled-600M-ct2-int8",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "get selected_translation_compute_type",
-      "endpoint": "/get/data/selected_translation_compute_type",
-      "status": 200,
-      "result": "auto",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -9299,65 +9116,14 @@
       "ms": 0
     },
     {
-      "name": "chat message (Japanese, offline: CTranslate2 + romaji/hiragana)",
+      "name": "chat message (Japanese, offline with romaji/hiragana)",
       "endpoint": "/run/send_message_box",
       "status": 200,
       "result": {
         "id": "contract-1",
         "original": {
           "message": "こんにちは。今日はとてもいい天気ですね。",
-          "transliteration": [
-            {
-              "orig": "こんにちは",
-              "hira": "こんにちは",
-              "hepburn": "konnichiha"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            },
-            {
-              "orig": "今日",
-              "hira": "きょう",
-              "hepburn": "kyou"
-            },
-            {
-              "orig": "は",
-              "hira": "は",
-              "hepburn": "ha"
-            },
-            {
-              "orig": "とても",
-              "hira": "とても",
-              "hepburn": "totemo"
-            },
-            {
-              "orig": "いい",
-              "hira": "いい",
-              "hepburn": "ii"
-            },
-            {
-              "orig": "天気",
-              "hira": "てんき",
-              "hepburn": "tenki"
-            },
-            {
-              "orig": "です",
-              "hira": "です",
-              "hepburn": "desu"
-            },
-            {
-              "orig": "ね",
-              "hira": "ね",
-              "hepburn": "ne"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            }
-          ]
+          "transliteration": []
         },
         "translations": []
       },
@@ -9400,78 +9166,30 @@
       "ms": 0
     },
     {
-      "name": "enable translation (loads CTranslate2)",
+      "name": "enable offline translation",
       "endpoint": "/set/enable/translation",
       "status": 200,
       "result": true,
-      "pushes": [],
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/error_llama_server"
+      ],
       "push_results": [],
       "ms": 0
     },
     {
-      "name": "chat message translated (CTranslate2)",
+      "name": "chat message with offline translation enabled",
       "endpoint": "/run/send_message_box",
       "status": 200,
       "result": {
         "id": "contract-3",
         "original": {
           "message": "こんにちは。今日はとてもいい天気ですね。",
-          "transliteration": [
-            {
-              "orig": "こんにちは",
-              "hira": "こんにちは",
-              "hepburn": "konnichiha"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            },
-            {
-              "orig": "今日",
-              "hira": "きょう",
-              "hepburn": "kyou"
-            },
-            {
-              "orig": "は",
-              "hira": "は",
-              "hepburn": "ha"
-            },
-            {
-              "orig": "とても",
-              "hira": "とても",
-              "hepburn": "totemo"
-            },
-            {
-              "orig": "いい",
-              "hira": "いい",
-              "hepburn": "ii"
-            },
-            {
-              "orig": "天気",
-              "hira": "てんき",
-              "hepburn": "tenki"
-            },
-            {
-              "orig": "です",
-              "hira": "です",
-              "hepburn": "desu"
-            },
-            {
-              "orig": "ね",
-              "hira": "ね",
-              "hepburn": "ne"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            }
-          ]
+          "transliteration": []
         },
         "translations": [
           {
-            "message": "Hello. It's very nice today.",
+            "message": "こんにちは。今日はとてもいい天気ですね。",
             "transliteration": []
           }
         ]
@@ -9488,62 +9206,11 @@
         "id": "contract-4",
         "original": {
           "message": "こんにちは。今日はとてもいい天気ですね。",
-          "transliteration": [
-            {
-              "orig": "こんにちは",
-              "hira": "こんにちは",
-              "hepburn": "konnichiha"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            },
-            {
-              "orig": "今日",
-              "hira": "きょう",
-              "hepburn": "kyou"
-            },
-            {
-              "orig": "は",
-              "hira": "は",
-              "hepburn": "ha"
-            },
-            {
-              "orig": "とても",
-              "hira": "とても",
-              "hepburn": "totemo"
-            },
-            {
-              "orig": "いい",
-              "hira": "いい",
-              "hepburn": "ii"
-            },
-            {
-              "orig": "天気",
-              "hira": "てんき",
-              "hepburn": "tenki"
-            },
-            {
-              "orig": "です",
-              "hira": "です",
-              "hepburn": "desu"
-            },
-            {
-              "orig": "ね",
-              "hira": "ね",
-              "hepburn": "ne"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            }
-          ]
+          "transliteration": []
         },
         "translations": [
           {
-            "message": "Hello. It's very nice today.",
+            "message": "こんにちは。今日はとてもいい天気ですね。",
             "transliteration": []
           }
         ]
@@ -10170,24 +9837,6 @@
       "ms": 0
     },
     {
-      "name": "set selected_translation_compute_type",
-      "endpoint": "/set/data/selected_translation_compute_type",
-      "status": 200,
-      "result": "int8",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_translation_compute_type not a type",
-      "endpoint": "/set/data/selected_translation_compute_type",
-      "status": 500,
-      "result": "Internal error",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
       "name": "set selected_transcription_compute_type",
       "endpoint": "/set/data/selected_transcription_compute_type",
       "status": 400,
@@ -10226,23 +9875,22 @@
       "result": {
         "device": "cpu",
         "device_index": 0,
-        "device_name": "cpu",
+        "device_name": "CPU",
         "compute_types": [
-          "auto",
-          "float32",
-          "int16",
-          "int8",
-          "int8_float32"
+          "auto"
         ]
       },
       "pushes": [
-        "/run/selected_translation_compute_type"
+        "/run/llama_server_state"
       ],
       "push_results": [
         {
-          "endpoint": "/run/selected_translation_compute_type",
+          "endpoint": "/run/llama_server_state",
           "status": 200,
-          "result": "auto"
+          "result": {
+            "state": "stopped",
+            "reason": null
+          }
         }
       ],
       "ms": 0
@@ -10250,8 +9898,18 @@
     {
       "name": "set selected_translation_compute_device not a device",
       "endpoint": "/set/data/selected_translation_compute_device",
-      "status": 500,
-      "result": "Internal error",
+      "status": 400,
+      "result": {
+        "error_code": "VALIDATION_CONFIG_VALUE_INVALID",
+        "message": "The provided value was rejected",
+        "data": {
+          "device": "tpu",
+          "device_index": 7
+        },
+        "details": {},
+        "category": "validation",
+        "severity": "warning"
+      },
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -10528,33 +10186,6 @@
         "/run/speech_server_state",
         "/run/transcription_routes"
       ],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "status": 200,
-      "result": "m2m100_418M-ct2-int8",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type not a weight",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "status": 500,
-      "result": "Internal error",
-      "pushes": [],
-      "push_results": [],
-      "ms": 0
-    },
-    {
-      "name": "set selected_ctranslate2_weight_type back",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "status": 200,
-      "result": "nllb-200-distilled-600M-ct2-int8",
-      "pushes": [],
       "push_results": [],
       "ms": 0
     },
@@ -12237,48 +11868,11 @@
         },
         "translations": [
           {
-            "message": "おはようございます 今日は天気が良いです",
-            "transliteration": [
-              {
-                "orig": "おはようございます",
-                "hepburn": "ohayougozaimasu"
-              },
-              {
-                "orig": " ",
-                "hepburn": ""
-              },
-              {
-                "orig": "今日",
-                "hepburn": "kyou"
-              },
-              {
-                "orig": "は",
-                "hepburn": "ha"
-              },
-              {
-                "orig": "天気",
-                "hepburn": "tenki"
-              },
-              {
-                "orig": "が",
-                "hepburn": "ga"
-              },
-              {
-                "orig": "良",
-                "hepburn": "yo"
-              },
-              {
-                "orig": "い",
-                "hepburn": "i"
-              },
-              {
-                "orig": "です",
-                "hepburn": "desu"
-              }
-            ]
+            "message": "Good morning. The weather is nice today.",
+            "transliteration": []
           },
           {
-            "message": "안녕하세요, 날씨가 좋네요.",
+            "message": "Good morning. The weather is nice today.",
             "transliteration": []
           }
         ]
@@ -12308,28 +11902,11 @@
         },
         "translations": [
           {
-            "message": "ありがとうございました",
-            "transliteration": [
-              {
-                "orig": "ありがとう",
-                "hepburn": "arigatou"
-              },
-              {
-                "orig": "ござい",
-                "hepburn": "gozai"
-              },
-              {
-                "orig": "まし",
-                "hepburn": "mashi"
-              },
-              {
-                "orig": "た",
-                "hepburn": "ta"
-              }
-            ]
+            "message": "Thank you.",
+            "transliteration": []
           },
           {
-            "message": "- 고마워요",
+            "message": "Thank you.",
             "transliteration": []
           }
         ]
@@ -12494,61 +12071,15 @@
         "id": "chat-3",
         "original": {
           "message": "東京駅で友達に会いました。",
-          "transliteration": [
-            {
-              "orig": "東京駅",
-              "hira": "とうきょうえき",
-              "hepburn": "toukyoueki"
-            },
-            {
-              "orig": "で",
-              "hira": "で",
-              "hepburn": "de"
-            },
-            {
-              "orig": "友達",
-              "hira": "ともだち",
-              "hepburn": "tomodachi"
-            },
-            {
-              "orig": "に",
-              "hira": "に",
-              "hepburn": "ni"
-            },
-            {
-              "orig": "会",
-              "hira": "あ",
-              "hepburn": "a"
-            },
-            {
-              "orig": "い",
-              "hira": "い",
-              "hepburn": "i"
-            },
-            {
-              "orig": "まし",
-              "hira": "まし",
-              "hepburn": "mashi"
-            },
-            {
-              "orig": "た",
-              "hira": "た",
-              "hepburn": "ta"
-            },
-            {
-              "orig": "。",
-              "hira": "。",
-              "hepburn": "。"
-            }
-          ]
+          "transliteration": []
         },
         "translations": [
           {
-            "message": "I met a friend at the Tokyo station.",
+            "message": "東京駅で友達に会いました。",
             "transliteration": []
           },
           {
-            "message": "도쿄 기차역에서 친구를 만났습니다.",
+            "message": "東京駅で友達に会いました。",
             "transliteration": []
           }
         ]
@@ -13078,7 +12609,8 @@
           "author": "OpenAI",
           "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
           "notice_url": null,
-          "repo": "ggerganov/whisper.cpp"
+          "repo": "ggerganov/whisper.cpp",
+          "high_accuracy": true
         },
         {
           "id": "large-v3-turbo-int8",
@@ -13103,61 +12635,6 @@
           "repo": "ggerganov/whisper.cpp"
         },
         {
-          "id": "m2m100_418M-ct2-int8",
-          "family": "m2m100",
-          "size": 505729026,
-          "license": "MIT",
-          "commercial_use": "allowed",
-          "author": "Facebook AI",
-          "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
-          "notice_url": null,
-          "repo": "jncraton/m2m100_418M-ct2-int8"
-        },
-        {
-          "id": "m2m100_1.2B-ct2-int8",
-          "family": "m2m100",
-          "size": 1264716461,
-          "license": "MIT",
-          "commercial_use": "allowed",
-          "author": "Facebook AI",
-          "license_url": "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/LICENSE",
-          "notice_url": null,
-          "repo": "jncraton/m2m100_1.2B-ct2-int8"
-        },
-        {
-          "id": "nllb-200-distilled-600M-ct2-int8",
-          "family": "nllb",
-          "size": 664682766,
-          "license": "CC-BY-NC-4.0",
-          "commercial_use": "non_commercial",
-          "author": "Meta AI (NLLB Team)",
-          "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-          "notice_url": null,
-          "repo": "JustFrederik/nllb-200-distilled-600M-ct2-int8"
-        },
-        {
-          "id": "nllb-200-distilled-1.3B-ct2-int8",
-          "family": "nllb",
-          "size": 1418344638,
-          "license": "CC-BY-NC-4.0",
-          "commercial_use": "non_commercial",
-          "author": "Meta AI (NLLB Team)",
-          "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-          "notice_url": null,
-          "repo": "OpenNMT/nllb-200-distilled-1.3B-ct2-int8"
-        },
-        {
-          "id": "nllb-200-3.3B-ct2-int8",
-          "family": "nllb",
-          "size": 3396636862,
-          "license": "CC-BY-NC-4.0",
-          "commercial_use": "non_commercial",
-          "author": "Meta AI (NLLB Team)",
-          "license_url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
-          "notice_url": null,
-          "repo": "OpenNMT/nllb-200-3.3B-ct2-int8"
-        },
-        {
           "id": "haas-ja-v1.0",
           "family": "speech",
           "size": 656381472,
@@ -13167,6 +12644,7 @@
           "license_url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/blob/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
           "notice_url": null,
           "repo": "sakasegawa/Haas-ja-v1.0-GGUF",
+          "high_accuracy": true,
           "languages": [
             "Japanese"
           ],
@@ -13195,6 +12673,7 @@
           "license_url": "https://github.com/QwenLM/Qwen3-ASR/blob/7c6daf77a2421100f5fb066495372c00129d39ff/LICENSE",
           "notice_url": null,
           "repo": "sakasegawa/Qwen3-ASR-1.7B-GGUF",
+          "high_accuracy": true,
           "languages": [
             "Arabic",
             "Chinese Simplified",
@@ -13250,6 +12729,7 @@
           "license_url": "https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF/blob/2216e3e003943341daeebb0bdcd82cf9f749c188/LICENSE",
           "notice_url": null,
           "repo": "sakasegawa/cohere-transcribe-2.0-GGUF",
+          "high_accuracy": true,
           "languages": [
             "Arabic",
             "German",
@@ -13405,6 +12885,7 @@
           "license_url": "https://huggingface.co/sakasegawa/KLab-ASR-v1.0-GGUF/blob/8b421977c614b64dc238abd8eaf24616eb0e92c2/LICENSE",
           "notice_url": null,
           "repo": "sakasegawa/KLab-ASR-v1.0-GGUF",
+          "high_accuracy": true,
           "languages": [
             "Japanese"
           ],
@@ -13645,7 +13126,7 @@
       "result": {
         "error_code": "WEIGHT_UNKNOWN",
         "message": "The model is not in the catalog",
-        "data": "../ctranslate2",
+        "data": "../weights",
         "details": {},
         "category": "weight",
         "severity": "error"
@@ -13655,11 +13136,32 @@
       "ms": 0
     },
     {
-      "name": "select the default CTranslate2 model (the delete below must be refused)",
-      "endpoint": "/set/data/selected_ctranslate2_weight_type",
-      "status": 200,
-      "result": "nllb-200-distilled-600M-ct2-int8",
+      "name": "delete model: server-only CT2 weights are outside the desktop catalog",
+      "endpoint": "/delete/data/model",
+      "status": 400,
+      "result": {
+        "error_code": "WEIGHT_UNKNOWN",
+        "message": "The model is not in the catalog",
+        "data": "nllb-200-distilled-600M-ct2-int8",
+        "details": {},
+        "category": "weight",
+        "severity": "error"
+      },
       "pushes": [],
+      "push_results": [],
+      "ms": 0
+    },
+    {
+      "name": "select the NLLB GGUF (the delete below must be refused)",
+      "endpoint": "/set/data/selected_llama_model",
+      "status": 200,
+      "result": "nllb-200-distilled-600m-q4_k_m",
+      "pushes": [
+        "/run/llama_server_state",
+        "/run/selected_translation_engines",
+        "/run/translation_engines",
+        "/run/selectable_language_list"
+      ],
       "push_results": [],
       "ms": 0
     },
@@ -13670,7 +13172,7 @@
       "result": {
         "error_code": "WEIGHT_IN_USE",
         "message": "The model is selected or downloading",
-        "data": "nllb-200-distilled-600M-ct2-int8",
+        "data": "nllb-200-distilled-600m-q4_k_m",
         "details": {},
         "category": "weight",
         "severity": "warning"
@@ -13852,7 +13354,7 @@
       "name": "get selected_llama_model",
       "endpoint": "/get/data/selected_llama_model",
       "status": 200,
-      "result": "",
+      "result": "nllb-200-distilled-600m-q4_k_m",
       "pushes": [],
       "push_results": [],
       "ms": 0
@@ -13883,7 +13385,7 @@
       "ms": 0
     },
     {
-      "name": "enable GGUF translation without loading CTranslate2",
+      "name": "enable GGUF translation",
       "endpoint": "/set/enable/translation",
       "status": 200,
       "result": true,
@@ -13904,10 +13406,10 @@
       "ms": 0
     },
     {
-      "name": "restore the CTranslate2 selection",
+      "name": "restore the NLLB GGUF selection",
       "endpoint": "/set/data/selected_llama_model",
       "status": 200,
-      "result": "",
+      "result": "nllb-200-distilled-600m-q4_k_m",
       "pushes": [
         "/run/llama_server_state",
         "/run/selected_translation_engines",
@@ -13918,7 +13420,7 @@
       "ms": 0
     },
     {
-      "name": "clearing the GGUF stops its server",
+      "name": "changing the GGUF stops its server",
       "endpoint": "/get/data/llama_server_state",
       "status": 200,
       "result": {

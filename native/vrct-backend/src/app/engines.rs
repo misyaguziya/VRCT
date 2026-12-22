@@ -88,9 +88,7 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
 
 /// A change to either offline model can change the available engine and language choices.
 pub(super) fn offline_model_changed(app: &App) -> Result<()> {
-    let ct2 = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let installed = app.config.get("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT")[&ct2] == true;
-    let available = installed || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
+    let available = !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
     app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "CTranslate2", json!(available));
     update_translation_engine_and_engine_list(app)?;
     app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))
@@ -199,8 +197,8 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 
-/// changeToCTranslate2Process: the tab's failing engine marked unavailable, CTranslate2 instead
-pub fn change_to_ctranslate2_process(app: &App) -> Result<()> {
+/// The tab falls back to offline translation after its selected engine fails.
+pub fn change_to_offline_process(app: &App) -> Result<()> {
     let tab = tab(app);
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
     let selected = py_str(at(&engines, &tab)?);

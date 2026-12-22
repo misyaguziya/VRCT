@@ -122,7 +122,7 @@ export const useConfigSearch = () => {
                     searchStrings.push(...collectStrings(enVal));
                 }
                 if (tab === "models" && key === "model_purpose") {
-                    for (const family of ["whisper_models", "speech_models", "ctranslate2_models", "offline_translation_models"]) {
+                    for (const family of ["whisper_models", "speech_models", "offline_translation_models"]) {
                         searchStrings.push(...collectStrings(curTab[family]), ...collectStrings(enTab[family]));
                     }
                 }

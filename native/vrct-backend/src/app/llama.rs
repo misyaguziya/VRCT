@@ -72,7 +72,7 @@ impl Inner {
 pub(crate) struct LlamaCpp {
     inner: Mutex<Inner>,
     ready: Condvar,
-    /// Serializes model/device changes and enabling translation, including CT2 loads.
+    /// Serializes model/device changes and enabling translation, and the server lifecycle.
     selection: Mutex<()>,
     /// Serializes loading across model/device changes. Translation never acquires this lock.
     start: Mutex<Box<StartFn>>,
@@ -84,13 +84,8 @@ impl Default for LlamaCpp {
     }
 }
 
-/// The device of a local server (llama.cpp from the translation device, speech.cpp from the transcription
-/// device): "cpu" only when a GPU could have been chosen and the CPU was. The list holds the GPUs CT2 can
-/// use (CUDA / ROCm), so the CPU edition, Intel GPUs and unsupported Radeons list none, yet both servers
-/// reach them through Vulkan: "auto" (the first GPU, else the CPU). ponytail: the first GPU, not the
-/// selected one; map device_index to Vulkan if a multi-GPU machine needs it
-pub(super) fn local_server_device(selected: &Value, devices: &[Value]) -> &'static str {
-    if selected["device"] == "cpu" && devices.iter().any(|d| d["device"] != "cpu") { "cpu" } else { "auto" }
+fn local_server_device(selected: &Value) -> &'static str {
+    if selected["device"] == "cpu" { "cpu" } else { "auto" }
 }
 
 impl LlamaCpp {
@@ -114,7 +109,7 @@ impl LlamaCpp {
             }
             let root = &app.config.env().path_local;
             let gguf = model.dir(root).join(&model.weights.files[0].path);
-            let device = if force_cpu { "cpu" } else { local_server_device(&compute_device, &app.config.env().compute_devices) };
+            let device = if force_cpu { "cpu" } else { local_server_device(&compute_device) };
             let started = if is_nllb {
                 start_nllb_server(&app.model.resources.dir.join("nllb"), &gguf, device, &root.join("logs/nllb_server.log"), &current)
             } else {
@@ -222,27 +217,11 @@ impl LlamaCpp {
         }
     }
 
-    /// Called under the selection lock. A cancelled GGUF startup must release its process
-    /// before CT2 can take its place in memory.
     fn prepare(&self, app: &App, turn_on: bool, mut g: MutexGuard<'_, Inner>) -> Result<()> {
         let enabled = app.config.get_bool("ENABLE_TRANSLATION");
-        let active = turn_on || enabled;
-        let model = weights::model(&app.config.get_str("SELECTED_LLAMA_MODEL"));
-        if let Some(model) = model {
-            super::pipeline::configure_ctranslate2(app, false)?;
-            if active {
+        if turn_on || enabled {
+            if let Some(model) = weights::model(&app.config.get_str("SELECTED_LLAMA_MODEL")) {
                 self.ensure_started(&mut g, app, model);
-            }
-        } else {
-            drop(g);
-            let _finished = self.start.lock().unwrap();
-            if active {
-                let loaded = super::pipeline::configure_ctranslate2(app, true);
-                if enabled && !matches!(loaded, Ok(true)) {
-                    app.config.set("ENABLE_TRANSLATION", json!(false))?;
-                    app.run(200, "enable_translation", json!(false))?;
-                }
-                if !loaded? { return Ok(()); }
             }
         }
         if turn_on && !enabled {
@@ -254,12 +233,6 @@ impl LlamaCpp {
     pub(super) fn prepare_translation(&self, app: &App, turn_on: bool) -> Result<()> {
         let _selection = self.selection.lock().unwrap();
         self.prepare(app, turn_on, self.inner.lock().unwrap())
-    }
-
-    /// Model inventory and download verification can also instantiate a CT2 translator.
-    pub(super) fn with_ct2_selected<T>(&self, app: &App, check: impl FnOnce() -> T) -> Option<T> {
-        let _selection = self.selection.lock().unwrap();
-        app.config.get_str("SELECTED_LLAMA_MODEL").is_empty().then(check)
     }
 
     pub(super) fn shutdown(&self, app: &App) {
@@ -284,10 +257,7 @@ pub(super) fn update_selection(app: &App, key: &str, update: impl FnOnce() -> Re
     let changed = app.config.get(key) != before;
     if changed {
         g.stop(app);
-        let gguf = !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
-        if gguf || key == "SELECTED_LLAMA_MODEL" {
-            app.llama.prepare(app, false, g)?;
-        }
+        app.llama.prepare(app, false, g)?;
     }
     Ok((reply?, changed))
 }
@@ -306,7 +276,6 @@ mod tests {
     use super::*;
     use super::super::{basic::{set_disable_translation, set_selected_translation_compute_device}, pipeline::{set_enable_translation, translate_one}, getters, speech::fake::Model, test_app, test_app_with_gpu, test_app_with_resources, Resources};
     use std::path::PathBuf;
-    use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
 
     const HY: &str = "hy-mt3-1.8b";
@@ -314,15 +283,6 @@ mod tests {
     const PLAMO_2B: &str = "plamo-3-translate-2b";
     const NLLB: &str = "nllb-200-distilled-600m-q4_k_m";
     const CHILD: &str = "app::llama::tests::child";
-
-    #[test]
-    fn the_cpu_edition_still_uses_the_gpu() {
-        let cpu = json!({"device": "cpu"});
-        let gpu = json!({"device": "cuda"});
-        assert_eq!(local_server_device(&cpu, std::slice::from_ref(&cpu)), "auto");
-        assert_eq!(local_server_device(&cpu, &[cpu.clone(), gpu.clone()]), "cpu");
-        assert_eq!(local_server_device(&gpu, &[cpu.clone(), gpu.clone()]), "auto");
-    }
 
 
     fn state(app: &App) -> Value {
@@ -372,71 +332,9 @@ mod tests {
         assert_eq!(code(NLLB, "English", "Japanese"), "jpn_Jpan");
         assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
         assert!(!app.model.is_language_supported_by_engine(&app.config, "CTranslate2", "Tibetan"));
-        assert_eq!(code(&app.config.get_str("CTRANSLATE2_WEIGHT_TYPE"), "Japanese", "English"), "eng_Latn");
         assert_eq!(app.llama.translate(&app, "English", "Tibetan", "hello"), Translation::Unsupported);
         assert_eq!(app.llama.translate(&app, "Tibetan", "English", "hello"), Translation::Unsupported);
         assert_eq!(state(&app)["state"], "stopped");
-    }
-
-    #[test]
-    fn both_model_settings_refresh_the_public_engine_and_language_choices() {
-        let app = test_app(9);
-        let ct2 = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-        let other = "m2m100_418M-ct2-int8";
-        assert!(!app.config.get("SELECTABLE_TRANSLATION_ENGINE_LIST").as_array().unwrap().contains(&json!("LlamaCpp")));
-        let supported = |name| app.model.is_language_supported_by_engine(&app.config, "CTranslate2", name);
-        let refreshed = || {
-            let pushes = crate::ipc::take_printed();
-            for endpoint in ["/run/selected_translation_engines", "/run/translation_engines", "/run/selectable_language_list"] {
-                assert!(pushes.iter().any(|p| p["endpoint"] == endpoint), "{endpoint}");
-            }
-        };
-        crate::ipc::take_printed();
-        set_selected_llama_model(&app, Some(json!(HY))).unwrap();
-        refreshed();
-        assert_eq!(engines::translation_engines(&app).unwrap(), ["CTranslate2"]);
-        assert!(supported("Tibetan"));
-        set_selected_llama_model(&app, Some(json!(PLAMO))).unwrap();
-        refreshed();
-        assert!(!supported("Tibetan"));
-        super::super::basic::set_ctranslate2_weight_type(&app, Some(json!(other))).unwrap();
-        refreshed();
-        assert!(!supported("Tibetan"));
-        set_selected_llama_model(&app, Some(json!(""))).unwrap();
-        refreshed();
-        assert!(engines::translation_engines(&app).unwrap().is_empty());
-        app.config.put_item("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT", &ct2, json!(true));
-        super::super::basic::set_ctranslate2_weight_type(&app, Some(json!(ct2))).unwrap();
-        refreshed();
-        assert!(supported("Tibetan"));
-        assert_eq!(engines::translation_engines(&app).unwrap(), ["CTranslate2"]);
-    }
-
-    #[test]
-    fn offline_route_tries_ct2_once_and_respects_the_selected_language_table() {
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
-        let app = test_app(9);
-        let offline = |target| super::super::pipeline::translate_one(&app, "CTranslate2", "English", target, "", "hello");
-        let missing_ct2 = Translation::Failed("no CTranslate2 model".into());
-        assert_eq!(offline("Japanese"), missing_ct2);
-        assert_eq!(state(&app)["state"], "stopped");
-        app.model.translator.write().unwrap().fake = Some(|engine, _, _| {
-            assert_eq!(engine, "CTranslate2");
-            CALLS.fetch_add(1, Ordering::SeqCst);
-            Translation::Failed("CT2 failed".into())
-        });
-        let failed = Translation::Failed("CT2 failed".into());
-        assert_eq!(offline("Japanese"), failed);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
-        set_selected_llama_model(&app, Some(json!(PLAMO))).unwrap();
-        assert_eq!(offline("Japanese"), Translation::Failed("model_missing".into()));
-        assert_eq!(state(&app)["reason"], "model_missing");
-        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
-        assert_eq!(offline("Tibetan"), Translation::Unsupported);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
-        set_selected_llama_model(&app, Some(json!(""))).unwrap();
-        app.model.translator.write().unwrap().fake = None;
-        assert_eq!(offline("Japanese"), missing_ct2);
     }
 
     #[test]
@@ -489,25 +387,23 @@ mod tests {
     }
 
     #[test]
-    fn enabling_gguf_prewarms_without_ct2_and_an_http_error_stays_failed() {
+    fn enabling_gguf_prewarms_and_an_http_error_stays_failed() {
         let app = test_app(9);
         let _installed = Model::install_of(&app, weights::model(HY).unwrap());
         let starts = fake_server(&app, "error");
-        assert_eq!(set_enable_translation(&app, None).unwrap().result, false); // CT2 weights missing
         set_selected_llama_model(&app, Some(json!(HY))).unwrap();
         app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"Google","2":"Google","3":"Google"})).unwrap();
         assert_eq!(set_enable_translation(&app, None).unwrap().result, true);
         wait_for(|| state(&app)["state"] == "ready"); // no utterance yet
-        assert!(app.model.translator.read().unwrap().ctranslate2.is_none());
-        app.model.translator.write().unwrap().fake = Some(|_, _, _| panic!("unexpected CT2 fallback"));
+        app.model.translator.write().unwrap().fake = Some(|_, _, _| panic!("unexpected web engine fallback"));
         assert!(matches!(translate_one(&app, "CTranslate2", "Japanese", "English", "", "こんにちは"),
                          Translation::Failed(reason) if reason.contains("503")));
         assert_eq!(set_disable_translation(&app, None).unwrap().result, false);
         assert_eq!(state(&app)["state"], "ready");
         assert_eq!(set_enable_translation(&app, None).unwrap().result, true);
-        set_selected_llama_model(&app, Some(json!(""))).unwrap();
-        assert_eq!(state(&app)["state"], "stopped");
-        assert!(!app.config.get_bool("ENABLE_TRANSLATION")); // restoring CT2 attempted the missing weights
+        set_selected_llama_model(&app, Some(json!(NLLB))).unwrap();
+        assert_eq!(state(&app)["reason"], "model_missing");
+        assert!(app.config.get_bool("ENABLE_TRANSLATION"));
         assert_eq!(starts.lock().unwrap().len(), 1);
     }
 
@@ -519,6 +415,7 @@ mod tests {
         let starts = fake_server(&app, "ok");
         app.config.set("ENABLE_TRANSLATION", json!(true)).unwrap();
         let devices = &app.config.env().compute_devices;
+        set_selected_translation_compute_device(&app, Some(devices[0].clone())).unwrap();
         for (model, device) in [(HY, &devices[0]), (PLAMO, &devices[0]), (PLAMO, &devices[1]), (PLAMO, &devices[0])] {
             set_selected_llama_model(&app, Some(json!(model))).unwrap();
             assert_eq!(set_selected_translation_compute_device(&app, Some(device.clone())).unwrap().result, *device);
@@ -546,7 +443,7 @@ mod tests {
         std::thread::scope(|scope| {
             let utterance = scope.spawn(|| translate(&app));
             rx.recv_timeout(Duration::from_secs(10)).unwrap();
-            set_selected_translation_compute_device(&app, Some(app.config.env().compute_devices[1].clone())).unwrap();
+            set_selected_translation_compute_device(&app, Some(app.config.env().compute_devices[0].clone())).unwrap();
             assert_eq!(utterance.join().unwrap(), Translation::Failed("selection_changed".into()));
         });
         drop(app.llama.start.lock().unwrap());
@@ -554,12 +451,12 @@ mod tests {
     }
 
     #[test]
-    fn failed_start_does_not_try_ct2() {
+    fn a_failed_start_is_reported() {
         let app = test_app(9);
         set_selected_llama_model(&app, Some(json!(HY))).unwrap();
         let _installed = Model::install_of(&app, weights::model(HY).unwrap());
         *app.llama.start.lock().unwrap() = Box::new(|_, _, _, _, _| anyhow::bail!("test start failed"));
-        app.model.translator.write().unwrap().fake = Some(|_, _, _| panic!("unexpected CT2 fallback"));
+        app.model.translator.write().unwrap().fake = Some(|_, _, _| panic!("unexpected web engine fallback"));
         for _ in 0..2 {
             assert_eq!(translate_one(&app, "CTranslate2", "Japanese", "English", "", "こんにちは"),
                        Translation::Failed("start_failed".into()));
@@ -586,7 +483,7 @@ mod tests {
             assert_eq!(utterance.join().unwrap(), Translation::Text("hello".into()));
         });
         app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"Google","2":"Google","3":"Google"})).unwrap();
-        engines::change_to_ctranslate2_process(&app).unwrap();
+        engines::change_to_offline_process(&app).unwrap();
         assert_eq!(app.config.get("SELECTED_TRANSLATION_ENGINES")["1"], "CTranslate2");
         assert_eq!(translate_one(&app, "CTranslate2", "Japanese", "English", "", "こんにちは"), Translation::Text("hello".into()));
         assert_eq!(starts.lock().unwrap().len(), 1);
@@ -599,15 +496,8 @@ mod tests {
     fn real_models_cpu_and_vulkan() {
         let resources = Resources { dir: PathBuf::from(std::env::var_os("VRCT_LLAMA_STAGE").unwrap()) };
         let models = PathBuf::from(std::env::var_os("VRCT_LLAMA_MODELS").unwrap());
-        let rocm = crate::compute::installed_edition(&resources.dir) == "amd";
-        let devices = crate::compute::device_list(rocm, &resources.dir);
-        let app = test_app_with_resources(9, Http::local().unwrap(), resources, devices);
-        let devices = &app.config.env().compute_devices;
-        let cpu = devices.iter().find(|d| d["device"] == "cpu").unwrap();
-        let gpu = devices.iter().find(|d| d["device"] != "cpu");
-        if gpu.is_none() {
-            println!("LLAMA_E2E CT2 has no selectable GPU; llama uses Vulkan auto for the CPU list entry");
-        }
+        let devices = [crate::compute::transcription_device(true), crate::compute::transcription_device(false)];
+        let app = test_app_with_resources(9, Http::local().unwrap(), resources, devices.to_vec());
         let offline = || super::super::pipeline::translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
         for model in weights::catalog().iter().filter(|m| m.family == weights::Family::Llama) {
             let id = model.id.as_str();
@@ -615,11 +505,11 @@ mod tests {
             let gguf = &model.weights.files[0].path;
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::hard_link(models.join(gguf), dir.join(gguf)).unwrap();
-            for device in std::iter::once(cpu).chain(gpu) {
+            for device in &devices {
                 set_disable_translation(&app, None).unwrap();
                 set_selected_llama_model(&app, Some(json!(id))).unwrap();
                 assert_eq!(set_selected_translation_compute_device(&app, Some(device.clone())).unwrap().result, *device);
-                let name = format!("{}->{}", device["device_name"].as_str().unwrap(), local_server_device(device, devices));
+                let name = format!("{}->{}", device["device_name"].as_str().unwrap(), local_server_device(device));
                 let start = Instant::now();
                 assert_eq!(set_enable_translation(&app, None).unwrap().result, true);
                 wait_for(|| {

@@ -28,9 +28,9 @@ export function vrEngineLabel(engine, offlineModel, t) {
 export function selectedTranslationModel(engine, readSetting) {
     if (engine === "CTranslate2") {
         const llama = readSetting("SelectedLlamaModel");
-        const id = llama || readSetting("SelectedCTranslate2WeightType");
+        const id = llama;
         if (!id) return null;
-        const backend = isNllbCppModel(id) ? "nllb.cpp" : llama ? "llama.cpp" : "CTranslate2";
+        const backend = isNllbCppModel(id) ? "nllb.cpp" : "llama.cpp";
         return { id, name: offlineModelName(id), backend };
     }
     const service = serviceByEngine.get(engine);

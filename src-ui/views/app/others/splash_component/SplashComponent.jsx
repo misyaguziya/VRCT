@@ -2,7 +2,6 @@ import { useI18n } from "@useI18n";
 import { useState, useEffect } from "react";
 import styles from "./SplashComponent.module.scss";
 import { StartUpProgressContainer } from "./start_up_progress_container/StartUpProgressContainer";
-import { DownloadModelsContainer } from "./download_models_container/DownloadModelsContainer";
 import MegaphoneSvg from "@images/megaphone.svg?react";
 import { useWindow } from "@logics_common";
 import clsx from "clsx";
@@ -14,7 +13,6 @@ export const SplashComponent = () => {
     return (
         <div className={styles.container}>
             <StartUpProgressContainer />
-            <DownloadModelsContainer />
             <AnnouncementsContainer />
             <CloseButton onClick={asyncCloseApp} />
         </div>

@@ -30,19 +30,15 @@ export const Models = () => {
         whisper: whisper.currentWhisperWeightTypeStatus.data,
         speech: whisper.currentSpeechWeightTypeStatus.data,
         llama: translation.currentLlamaWeightTypeStatus.data,
-        ct2: translation.currentCTranslate2WeightTypeStatus.data,
     };
     const { rows, total } = filterModels(weights, catalog, purpose, priority);
-    const translationSelection = translation.currentSelectedLlamaModel.data
-        ? translation.currentSelectedLlamaModel : translation.currentSelectedCTranslate2WeightType;
-    const selected = purpose === "recognition" ? noSelection : translationSelection;
+    const selected = purpose === "recognition" ? noSelection : translation.currentSelectedLlamaModel;
 
     const startDownload = (kind, id) => {
         const [pending, download] = {
             whisper: [whisper.pendingWhisperWeightTypeStatus, whisper.downloadWhisperWeightTypeStatus],
             speech: [whisper.pendingSpeechWeightTypeStatus, whisper.downloadSpeechWeightTypeStatus],
             llama: [translation.pendingLlamaWeightTypeStatus, translation.downloadLlamaWeightTypeStatus],
-            ct2: [translation.pendingCTranslate2WeightTypeStatus, translation.downloadCTranslate2WeightTypeStatus],
         }[kind];
         pending(id);
         download(id);

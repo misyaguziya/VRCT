@@ -1,14 +1,13 @@
 //! Start-up and shutdown (Controller.init / shutdown / updateConfigSettings): the weights, every
 //! engine's status, the services the settings turn on, then all /get/data/* values to the UI.
 use super::engines::{update_transcription_engine, update_translation_engine_and_engine_list};
-use super::features::{self, add_keywords, ctranslate2_weight_ok, speech_weight_ok, whisper_weight_ok};
+use super::features::{self, add_keywords, speech_weight_ok, whisper_weight_ok};
 use super::{audio, routes, App};
 use crate::asr;
 use crate::ipc;
 use crate::logs;
 use crate::platform;
 use crate::translate::llm::{select_plamo_model, Engine, LlmClient};
-use crate::weights::Outcome;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -17,7 +16,6 @@ use std::time::{Duration, Instant};
 
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
-const WEIGHT_DOWNLOAD_WAIT: Duration = Duration::from_secs(1800);
 const SERVICE_STOP_WAIT: Duration = Duration::from_secs(5);
 
 fn progress(app: &App, step: i64) -> Result<()> {
@@ -27,51 +25,6 @@ fn progress(app: &App, step: i64) -> Result<()> {
 /// isConnectedNetwork: www.google.com answers 200 within 3 s
 fn connected_network(app: &App) -> bool {
     app.model.http.get("http://www.google.com", &[], Some(Duration::from_secs(3))).is_ok_and(|r| r.status() == 200)
-}
-
-/// downloadXWeight(weight_type, False) on its own thread; the receiver hears how it ended
-fn download_in_background(app: &App, kind: &'static str, weight_type: String) -> mpsc::Receiver<Outcome> {
-    let (done, rx) = mpsc::channel();
-    let me = app.me();
-    std::thread::spawn(move || {
-        if let Some(app) = me.upgrade() {
-            let _ = done.send(features::download_weight(&app, kind, &weight_type, true));
-        }
-    });
-    rx
-}
-
-/// (a download ran, it was cancelled)
-fn wait_download(rx: Option<mpsc::Receiver<Outcome>>, title: &str) -> (bool, bool) {
-    let Some(rx) = rx else { return (false, false) };
-    match rx.recv_timeout(WEIGHT_DOWNLOAD_WAIT) {
-        Ok(outcome) => (true, outcome == Outcome::Cancelled),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            ipc::log(format!("{title} weight download did not finish within {}s; continuing initialization without waiting \
-                              further (download continues in the background)", WEIGHT_DOWNLOAD_WAIT.as_secs()));
-            (true, false)
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => (true, false),
-    }
-}
-
-/// Translation retains its existing startup download. Whisper GGML files require a model-tab download.
-fn prepare_weights(app: &App, online: bool) -> (bool, bool) {
-    let whisper = whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
-    if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
-        return (false, whisper);
-    }
-    let id = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let mut ct2 = ctranslate2_weight_ok(app, &id);
-    if online && !ct2 {
-        let (_, cancelled) = wait_download(Some(download_in_background(app, "ctranslate2", id.clone())), "CTranslate2");
-        ct2 = ctranslate2_weight_ok(app, &id);
-        if !ct2 && !cancelled {
-            features::download_weight(app, "ctranslate2", &id, true);
-            ct2 = ctranslate2_weight_ok(app, &id);
-        }
-    }
-    (ct2, whisper)
 }
 
 // ------------------------------------------------------------------------------ engine checks
@@ -108,7 +61,7 @@ fn key_of(app: &App, setting: &str, engine: &str) -> Option<String> {
 const REGISTRY: [(Engine, &str); 5] = [(Engine::Plamo, "PLAMO"), (Engine::Gemini, "GEMINI"), (Engine::OpenAi, "OPENAI"),
                                        (Engine::Groq, "GROQ"), (Engine::OpenRouter, "OPENROUTER")];
 
-fn check_translation_engine(app: &App, engine: &str, ct2: bool, online: bool) -> Result<Found> {
+fn check_translation_engine(app: &App, engine: &str, online: bool) -> Result<Found> {
     let mut f = Found::default();
     let settings = app.model.translator.write().unwrap().settings_dir().to_path_buf();
     let http = app.model.http.clone();
@@ -133,7 +86,7 @@ fn check_translation_engine(app: &App, engine: &str, ct2: bool, online: bool) ->
         Ok(())
     };
     match engine {
-        "CTranslate2" => f.status = ct2 || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty(),
+        "CTranslate2" => f.status = !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty(),
         "DeepL_API" => {
             if let Some(key) = key_of(app, "AUTH_KEYS", engine) {
                 // ponytail: under the translator's lock (one request), a client outside it if this slows the start
@@ -277,10 +230,10 @@ fn apply_models(app: &App, x: &str, f: &Found) {
     set_or_log(app, &format!("SELECTED_{x}_MODEL"), json!(f.selected));
 }
 
-fn init_translation_engines(app: &App, ct2: bool, online: bool) {
+fn init_translation_engines(app: &App, online: bool) {
     ipc::log("Init Translation Engine Status");
     let started = Instant::now();
-    let check = |engine: &str| check_translation_engine(app, engine, ct2, online);
+    let check = |engine: &str| check_translation_engine(app, engine, online);
     let (engines, mut results) = check_all(app, "SELECTABLE_TRANSLATION_ENGINE_LIST", &check, "engine ");
     for engine in &engines {
         let Some((mut f, elapsed)) = results.remove(engine) else { continue };
@@ -425,28 +378,15 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     ipc::log(format!("Connected Network: {}", if online { "True" } else { "False" }));
     progress(app, 1)?;
 
-    let (ct2, whisper) = prepare_weights(app, online);
+    let whisper = whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
     update_weight_dict(app, "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT", "", false, &|id| {
         crate::weights::model(id).is_some_and(|m| features::gguf_model_ok(app, m))
     });
-    let selected_llama = app.config.get_str("SELECTED_LLAMA_MODEL");
-    let llama_installed = app.config.get("SELECTABLE_LLAMA_WEIGHT_TYPE_DICT")[&selected_llama] == true;
-    let local_available = if selected_llama.is_empty() {
-        app.llama.prepare_translation(app, false)?;
-        ct2
-    } else {
-        llama_installed
-    };
-    app.run(200, "enable_ai_models", json!(local_available && whisper))?;
-
-    init_translation_engines(app, ct2, online);
+    init_translation_engines(app, online);
     init_transcription_engines(app, whisper, online);
     progress(app, 2)?;
 
     ipc::log("Set Translation Engine");
-    let checked_ct2 = if selected_llama.is_empty() { app.config.get_str("CTRANSLATE2_WEIGHT_TYPE") } else { String::new() };
-    update_weight_dict(app, "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT", &checked_ct2, ct2,
-                       &|t| ctranslate2_weight_ok(app, t));
     update_translation_engine_and_engine_list(app)?;
     ipc::log("Set Transcription Engine");
     update_weight_dict(app, "SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), whisper,
@@ -625,13 +565,13 @@ mod tests {
         assert!(available());
         assert!(app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Bengali"));
         assert!(!app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Portuguese"));
-        init_translation_engines(&app, false, false);
+        init_translation_engines(&app, false);
         assert!(available());
         assert_eq!(selected(), trial);
 
         expired.store(true, Ordering::Relaxed);
         for _ in 0..2 {
-            init_translation_engines(&app, false, false);
+            init_translation_engines(&app, false);
             assert!(!available());
             assert_eq!(selected(), Value::Null);
             assert_eq!(app.config.get("SELECTABLE_PLAMO_MODEL_LIST"), json!([paid]));
@@ -642,56 +582,6 @@ mod tests {
         assert_eq!(super::super::translation_api::del_plamo_auth_key(&app, None).unwrap().status, 200);
         assert_eq!(super::super::translation_api::set_plamo_model(&app, Some(json!(paid))).unwrap().status, 400);
         assert!(!available());
-    }
-
-    #[test]
-    fn startup_with_a_gguf_does_not_fetch_ct2() {
-        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = requests.clone();
-        let root = super::super::test_server(move |_| {
-            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            (404, vec![])
-        });
-        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
-        app.config.set("SELECTED_LLAMA_MODEL", json!("hy-mt3-1.8b")).unwrap();
-        let whisper = app.config.env().path_local.join("weights/whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
-        std::fs::create_dir_all(&whisper).unwrap();
-        std::fs::write(whisper.join("model.bin"), b"test").unwrap();
-        crate::weights::write_verified(&whisper);
-        assert_eq!(prepare_weights(&app, true), (false, false));
-        assert!(whisper.join("model.bin").is_file());
-        // Even a stale installed flag must not route an explicitly local microphone to Google.
-        app.config.put_item("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT", &app.config.get_str("WHISPER_WEIGHT_TYPE"), json!(true));
-        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(false));
-        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Google", json!(true));
-        super::super::engines::update_transcription_engine(&app, &[("MIC_TRANSCRIPTION_ENGINE", "Whisper".into())]).unwrap();
-        assert_eq!(app.config.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
-        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn a_cancelled_download_is_not_tried_again_at_start_up() {
-        let app_cell: std::sync::Arc<std::sync::OnceLock<std::sync::Weak<App>>> = Default::default();
-        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (cell, counted) = (app_cell.clone(), requests.clone());
-        // every download is cancelled at its first request (the user pressed stop)
-        let root = super::super::test_server(move |_| {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let app = cell.get().unwrap().upgrade().unwrap();
-            for cancel in app.model.downloads.lock().unwrap().values() {
-                cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-            }
-            (200, vec![b'x'; 10])
-        });
-        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
-        app_cell.set(app.me()).unwrap();
-        ipc::take_printed();
-        assert_eq!(prepare_weights(&app, true), (false, false));
-        let printed = serde_json::to_string(&ipc::take_printed()).unwrap();
-        assert!(!printed.contains("retrying once"), "{printed}");
-        // one request a model at most (the other may be stopped before its first)
-        assert!(requests.load(std::sync::atomic::Ordering::SeqCst) <= 2);
-        assert!(app.model.downloads.lock().unwrap().is_empty());
     }
 
     #[test]

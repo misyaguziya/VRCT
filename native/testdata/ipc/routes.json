@@ -351,11 +351,6 @@
    "handler": "updateSoftware"
   },
   {
-   "endpoint": "/run/update_cuda_software",
-   "during_init": true,
-   "handler": "updateCudaSoftware"
-  },
-  {
    "endpoint": "/get/data/version",
    "during_init": true,
    "handler": "getVersion"
@@ -456,11 +451,6 @@
    "handler": "setMainWindowGeometry"
   },
   {
-   "endpoint": "/get/data/compute_mode",
-   "during_init": true,
-   "handler": "getComputeMode"
-  },
-  {
    "endpoint": "/get/data/selectable_translation_compute_device_list",
    "during_init": true,
    "handler": "getComputeDeviceList"
@@ -489,36 +479,6 @@
    "endpoint": "/set/data/selected_transcription_compute_device",
    "during_init": true,
    "handler": "setSelectedTranscriptionComputeDevice"
-  },
-  {
-   "endpoint": "/get/data/selectable_ctranslate2_weight_type_dict",
-   "during_init": true,
-   "handler": "getSelectableCtranslate2WeightTypeDict"
-  },
-  {
-   "endpoint": "/get/data/selected_ctranslate2_weight_type",
-   "during_init": true,
-   "handler": "getCtranslate2WeightType"
-  },
-  {
-   "endpoint": "/set/data/selected_ctranslate2_weight_type",
-   "during_init": true,
-   "handler": "setCtranslate2WeightType"
-  },
-  {
-   "endpoint": "/get/data/selected_translation_compute_type",
-   "during_init": true,
-   "handler": "getSelectedTranslationComputeType"
-  },
-  {
-   "endpoint": "/set/data/selected_translation_compute_type",
-   "during_init": true,
-   "handler": "setSelectedTranslationComputeType"
-  },
-  {
-   "endpoint": "/run/download_ctranslate2_weight",
-   "during_init": true,
-   "handler": "downloadCtranslate2Weight"
   },
   {
    "endpoint": "/get/data/deepl_auth_key",
@@ -2020,9 +1980,7 @@
   "disable_check_mic_threshold": "/set/disable/check_mic_threshold",
   "disable_check_speaker_threshold": "/set/disable/check_speaker_threshold",
   "connected_network": "/run/connected_network",
-  "enable_ai_models": "/run/enable_ai_models",
   "update_software": "/run/update_software",
-  "update_cuda_software": "/run/update_cuda_software",
   "transcription_mic": "/run/transcription_send_mic_message",
   "transcription_speaker": "/run/transcription_receive_speaker_message",
   "transcription_ocr": "/run/transcription_ocr_message",
@@ -2038,9 +1996,6 @@
   "error_transcription_speaker_vram_overflow": "/run/error_transcription_speaker_vram_overflow",
   "word_filter": "/run/word_filter",
   "transcription_recognition_error": "/run/transcription_recognition_error",
-  "download_progress_ctranslate2_weight": "/run/download_progress_ctranslate2_weight",
-  "downloaded_ctranslate2_weight": "/run/downloaded_ctranslate2_weight",
-  "error_ctranslate2_weight": "/run/error_ctranslate2_weight",
   "download_progress_whisper_weight": "/run/download_progress_whisper_weight",
   "downloaded_whisper_weight": "/run/downloaded_whisper_weight",
   "error_whisper_weight": "/run/error_whisper_weight",
@@ -2067,7 +2022,6 @@
   "selected_your_languages": "/run/selected_your_languages",
   "selected_target_languages": "/run/selected_target_languages",
   "selectable_language_list": "/run/selectable_language_list",
-  "selected_translation_compute_type": "/run/selected_translation_compute_type",
   "selected_transcription_compute_type": "/run/selected_transcription_compute_type",
   "selectable_plamo_model_list": "/run/selectable_plamo_model_list",
   "selected_plamo_model": "/run/selected_plamo_model",
@@ -2118,10 +2072,8 @@
  },
  "simple_getters": {
   "getVersion": "VERSION",
-  "getComputeMode": "COMPUTE_MODE",
   "getComputeDeviceList": "SELECTABLE_COMPUTE_DEVICE_LIST",
   "getSelectedTranslationComputeDevice": "SELECTED_TRANSLATION_COMPUTE_DEVICE",
-  "getSelectableCtranslate2WeightTypeDict": "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT",
   "getSelectedTranscriptionComputeDevice": "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE",
   "getSelectedTabNo": "SELECTED_TAB_NO",
   "getSelectedTranslationEngines": "SELECTED_TRANSLATION_ENGINES",
@@ -2182,8 +2134,6 @@
   "getOpenAICompatibleURL": "OPENAI_COMPATIBLE_URL",
   "getOpenAICompatibleModelList": "SELECTABLE_OPENAI_COMPATIBLE_MODEL_LIST",
   "getOpenAICompatibleModel": "SELECTED_OPENAI_COMPATIBLE_MODEL",
-  "getCtranslate2WeightType": "CTRANSLATE2_WEIGHT_TYPE",
-  "getSelectedTranslationComputeType": "SELECTED_TRANSLATION_COMPUTE_TYPE",
   "getWhisperWeightType": "WHISPER_WEIGHT_TYPE",
   "getSelectedTranscriptionComputeType": "SELECTED_TRANSCRIPTION_COMPUTE_TYPE",
   "getSendMessageFormatParts": "SEND_MESSAGE_FORMAT_PARTS",

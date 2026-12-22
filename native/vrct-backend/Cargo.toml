@@ -10,6 +10,19 @@ description = "VRCT backend (sidecar): IPC, state, pipeline and the features"
 name = "VRCT-sidecar"
 path = "src/main.rs"
 
+[[example]]
+name = "eval_capture"
+required-features = ["server-ct2"]
+
+[[example]]
+name = "eval_local"
+required-features = ["server-ct2"]
+
+[features]
+# VRCT-Server uses the shared CT2 translator and adapter detection.
+default = ["server-ct2"]
+server-ct2 = ["dep:vrct-ct2", "dep:vrct-whisper", "dep:tokenizers", "dep:sentencepiece"]
+
 [dependencies]
 anyhow = "1"
 reqwest = { version = "0.12", features = ["blocking", "json", "multipart"] }
@@ -52,9 +65,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 vrct-audio = { path = "../vrct-audio", features = ["devices"] }
-vrct-ct2 = { path = "../vrct-ct2" }
+vrct-ct2 = { path = "../vrct-ct2", optional = true }
 vrct-ocr = { path = "../vrct-ocr" }
-vrct-whisper = { path = "../vrct-whisper" }
+# Keep the Server dependency graph and lockfile compatible with existing checkouts.
+vrct-whisper = { path = "../vrct-whisper", optional = true }
 vrct-openvr = { path = "../vrct-openvr" }
 vrct-overlay = { path = "../vrct-overlay" }
 vrct-ime = { path = "../vrct-ime" }
@@ -68,9 +82,9 @@ windows = { version = "=0.61.1", features = [
 vrct-translator-engines = { path = "../vrct-translator-engines" }
 # The same tokenizers as the Python backend's (tokenizers 0.19.1 wraps this crate). esaxx (training
 # only) is built with the static CRT, which cannot be mixed with the /MD CTranslate2 shim.
-tokenizers = { version = "=0.19.1", default-features = false, features = ["onig"] }
+tokenizers = { version = "=0.19.1", default-features = false, features = ["onig"], optional = true }
 # Bundles sentencepiece 0.2.1, the version of the Python backend's sentencepiece (M2M100)
-sentencepiece = "0.14"
+sentencepiece = { version = "0.14", optional = true }
 # SudachiPy 0.6.10 is this crate at the same tag. Its dependencies are pinned in Cargo.lock to the
 # tag's Cargo.lock (unicode-normalization, regex, ...), so the text normalization is the same.
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.6.10" }

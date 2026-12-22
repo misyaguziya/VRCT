@@ -1,6 +1,6 @@
-//! cargo xtask fetch-native [--cuda | --amd]
+//! cargo xtask fetch-native [--desktop | --cuda | --amd]
 //! cargo xtask build-nllb --work <dir>
-//! cargo xtask stage-sidecar --out <dir> [--release] [--cuda | --amd] [--exe-name <name>] [--weights <weights folder>]
+//! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <weights folder>]
 //!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
 //! cargo xtask release-zip --out <zip>
 //!   (VRCT.exe, VRCT-sidecar.exe and _internal/ of src-tauri/target/release, for the updater: the layout of the installed folder)
@@ -204,14 +204,16 @@ fn extract_headers(tarball: &Path, dir: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn fetch_native(cuda: bool, amd: bool) -> Result<()> {
+fn fetch_native(desktop: bool, cuda: bool, amd: bool) -> Result<()> {
     let native = native_dir();
     let table: BTreeMap<String, Entry> = toml::from_str(&fs::read_to_string(native.join("third_party.toml"))?)?;
     let root = native.join("third_party");
     let cache = root.join(".cache");
     fs::create_dir_all(&cache)?;
     for (name, e) in &table {
-        if e.ggml_source.is_some() || (e.cuda && !cuda) || (e.amd && !amd) {
+        if e.ggml_source.is_some() || (e.cuda && !cuda) || (e.amd && !amd)
+            || (desktop && matches!(name.as_str(), "ctranslate2" | "numpy"))
+        {
             continue;
         }
         println!("{name} {}", e.version);
@@ -332,12 +334,13 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The sidecar as installed: `<exe_name>` and `_internal` (CUDA DLLs with --cuda, ct2-rocm/ with --amd),
+/// The sidecar as installed: `<exe_name>` and `_internal`,
 /// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
 /// speech.cpp and the OCR models. Everything but the repository's files comes from fetch-native.
-fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
+fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
-    let built = native.join("target").join(if release { "release" } else { "debug" });
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| native.join("target"));
+    let built = target.join(if release { "release" } else { "debug" });
     let third_party = native.join("third_party");
     let data = native.join("data");
     let nllb = nllb::entry()?;
@@ -345,22 +348,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     for file in &nllb.files {
         anyhow::ensure!(nllb_runtime.join(file).is_file(), "missing nllb-cpp/{file}: run cargo xtask build-nllb --work <dir>");
     }
-    if amd {
-        for file in ["ctranslate2-rocm/ctranslate2.dll", "rocm-libraries/hipblas.dll", "rocm-libraries/rocsolver.dll",
-                     "rocm-libraries/rocblas.dll", "rocm-libraries/libhipblaslt.dll"] {
-            if !third_party.join(file).is_file() {
-                bail!("missing {file}: run cargo xtask fetch-native --amd");
-            }
-        }
-        for dir in ["rocm-libraries/rocblas/library", "rocm-libraries/hipblaslt/library"] {
-            if !third_party.join(dir).is_dir() {
-                bail!("missing {dir}: run cargo xtask fetch-native --amd");
-            }
-        }
-    }
     fs::create_dir_all(out)?;
-    // a fresh _internal; the files of the flat layout staged before go too (config.json, the logs
-    // and the weights stay)
     let internal = out.join("_internal");
     for old in ["_internal", "translation_settings", "fonts", "sudachi", "silero", "ocr"] {
         let path = out.join(old);
@@ -376,11 +364,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     }
     fs::create_dir_all(&internal)?;
     fs::copy(built.join("VRCT-sidecar.exe"), out.join(exe_name)).context("build VRCT-sidecar first")?;
-    let mut dll_dirs = vec!["ctranslate2", "numpy", "onnxruntime", "openvr", "librime"];
-    if cuda {
-        dll_dirs.extend(["nvidia-cublas-cu12", "nvidia-cudnn-cu12"]);
-    }
-    for dir in dll_dirs {
+    for dir in ["onnxruntime", "openvr", "librime"] {
         copy_dlls(&third_party.join(dir), &internal)?;
     }
     // speech.cpp (an optional local speech-recognition engine): speech.exe beside its DLLs
@@ -400,16 +384,6 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
         let path = internal.join("nllb").join(file);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::copy(nllb_runtime.join(file), path)?;
-    }
-    if amd {
-        let rocm = internal.join("ct2-rocm");
-        fs::create_dir_all(&rocm)?;
-        let libraries = third_party.join("rocm-libraries");
-        copy_dlls(&third_party.join("ctranslate2-rocm"), &rocm)?;
-        copy_dlls(&libraries, &rocm)?;
-        for dir in ["rocblas", "hipblaslt"] {
-            copy_dir(&libraries.join(dir), &rocm.join(dir))?;
-        }
     }
     // the web translators: a binary of the repository (its source is not in it)
     fs::copy(native.join("vrct-translator-engines/bin/translator_engines.dll"), internal.join("translator_engines.dll"))
@@ -442,7 +416,7 @@ fn stage_sidecar(out: &Path, release: bool, cuda: bool, amd: bool, exe_name: &st
     for entry in fs::read_dir(&third_party)? {
         let path = entry?.path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if (!cuda && name.starts_with("nvidia-")) || (!amd && matches!(name.as_str(), "ctranslate2-rocm" | "rocm-libraries")) {
+        if name.starts_with("nvidia-") || matches!(name.as_str(), "ctranslate2" | "ctranslate2-rocm" | "rocm-libraries" | "numpy") {
             continue;
         }
         if path.join("licenses").is_dir() {
@@ -597,15 +571,15 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cuda = args.iter().any(|a| a == "--cuda");
     let amd = args.iter().any(|a| a == "--amd");
-    if cuda && amd {
-        bail!("--cuda and --amd are mutually exclusive");
+    let desktop = args.iter().any(|a| a == "--desktop");
+    if (cuda && amd) || (desktop && (cuda || amd)) {
+        bail!("--desktop, --cuda and --amd are mutually exclusive");
     }
     match args.first().map(String::as_str) {
-        Some("fetch-native") => fetch_native(cuda, amd),
+        Some("fetch-native") => fetch_native(desktop, cuda, amd),
         Some("build-nllb") => nllb::build(&PathBuf::from(arg(&args, "--work").context("--work <dir>")?)),
         Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
                                                args.iter().any(|a| a == "--release"),
-                                               cuda, amd,
                                                &arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into()),
                                                arg(&args, "--weights").map(PathBuf::from)),
         Some("release-zip") => {
@@ -617,6 +591,6 @@ fn main() -> Result<()> {
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--cuda | --amd] | build-nllb --work <dir> | stage-sidecar --out <dir> [--release] [--cuda | --amd] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | build-nllb --work <dir> | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }

@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { createInstance } from "i18next";
 import yaml from "js-yaml";
 import catalogData from "../../../../native/data/model_catalog.json" with { type: "json" };
-import schema from "../../../../native/data/config_schema.json" with { type: "json" };
 import { filterModels } from "./modelFilters.js";
 import { createModelLanguageFormatter, getModelLanguages } from "./modelLanguages.js";
 import { offlineModelChoices } from "./offlineTranslation.js";
@@ -12,14 +11,12 @@ import { offlineModelChoices } from "./offlineTranslation.js";
 const readYaml = path => yaml.load(readFileSync(new URL(path, import.meta.url), "utf8"));
 const tables = readYaml("../../../../native/data/translation_settings/languages/languages.yml");
 const catalog = catalogData.models.map(model => ({ ...model, size: model.files.reduce((sum, file) => sum + file.size, 0) }));
-const weights = Object.fromEntries(["whisper", "speech", "llama", "ct2"].map(kind => [
-    kind, catalog.filter(model => kind === "ct2" ? ["m2m100", "nllb"].includes(model.family)
-        : model.family === kind || (kind === "llama" && model.family === "nllb-cpp"))
+const weights = Object.fromEntries(["whisper", "speech", "llama"].map(kind => [
+    kind, catalog.filter(model => model.family === kind || (kind === "llama" && model.family === "nllb-cpp"))
         .map(({ id }) => ({ id })),
 ]));
 const filter = (purpose, priority) => filterModels(weights, catalog, purpose, priority);
 const ids = result => result.rows.map(row => row.weight.id);
-const defaults = Object.fromEntries(schema.properties.map(({ name, default: value }) => [name, value]));
 
 test("each purpose recommends two catalog models and identifies their audiences", () => {
     const tags = purpose => filter(purpose, "recommended").rows.map(row => [row.weight.id, row.tag]);
@@ -29,9 +26,9 @@ test("each purpose recommends two catalog models and identifies their audiences"
     ]);
     assert.deepEqual(tags("translation"), [
         ["plamo-3-translate-0.8b", "recommendation_audience.japanese_english"],
-        ["nllb-200-distilled-600M-ct2-int8", "recommendation_audience.multilingual"],
+        ["nllb-200-distilled-600m-q4_k_m", "recommendation_audience.multilingual"],
     ]);
-    for (const [purpose, total] of [["recognition", 19], ["translation", 9]]) {
+    for (const [purpose, total] of [["recognition", 19], ["translation", 4]]) {
         assert.equal(filter(purpose, "all").rows.length, total);
         assert.equal(filter(purpose, "recommended").total, total);
     }
@@ -42,8 +39,8 @@ test("the other filters keep the default, lightweight and quality tags", () => {
     assert.equal(rowTag("recognition", "all", "base"), "default_model");
     assert.equal(rowTag("recognition", "light", "small"), "model_priority.light");
     assert.equal(rowTag("recognition", "light", "cohere-transcribe-2.0-nano"), "model_priority.light");
-    assert.equal(rowTag("translation", "all", "nllb-200-distilled-600M-ct2-int8"), "default_model");
-    assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "model_priority.quality");
+    assert.equal(rowTag("translation", "all", "plamo-3-translate-0.8b"), "default_model");
+    assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "default_model");
     assert.equal(rowTag("translation", "quality", "plamo-3-translate-2b"), "model_priority.quality");
 });
 
@@ -81,7 +78,7 @@ test("recognition quality follows catalog flags even when some entries are missi
 });
 
 test("translation quality uses the offline translation menu's group", () => {
-    const menu = offlineModelChoices(weights.llama, weights.ct2, defaults.CTRANSLATE2_WEIGHT_TYPE);
+    const menu = offlineModelChoices(weights.llama);
     assert.deepEqual(new Set(ids(filter("translation", "quality"))), new Set(menu.filter(item => item.group === "quality").map(item => item.id)));
 });
 
@@ -101,7 +98,6 @@ test("language summaries reflect the source table for each family and only name 
     assert.match(summary("parakeet-tdt-0.6b-v3"), /^英語・/);
     assert.equal(summary("plamo-3-translate-0.8b"), "日本語・英語 ほか51言語");
     assert.equal(summary("plamo-3-translate-2b"), "日本語・英語 ほか51言語");
-    assert.equal(summary("nllb-200-distilled-600M-ct2-int8"), "日本語・英語 ほか200言語");
     assert.equal(summary("nllb-200-distilled-600m-q4_k_m"), "日本語・英語 ほか200言語");
 });
 

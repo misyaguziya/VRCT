@@ -165,13 +165,11 @@ const pendingLlamaAtom = atom(null);
 // the last llama.cpp model whose download was started here, to show its error after the pending choice is dropped
 const failedLlamaAtom = atom(null);
 
-// One menu for offline translation (proposal A): llama.cpp models first, then the installed CTranslate2 models.
 const OfflineModel_Box = () => {
     const { t, i18n } = useI18n();
     const {
         currentLlamaWeightTypeStatus, currentSelectedLlamaModel, setSelectedLlamaModel, currentLlamaServerState,
         pendingLlamaWeightTypeStatus, downloadLlamaWeightTypeStatus,
-        currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType,
     } = useTranslation();
     const { catalog } = useModels();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
@@ -182,8 +180,7 @@ const OfflineModel_Box = () => {
 
     const llamaWeights = currentLlamaWeightTypeStatus.data;
     const selectedLlama = currentSelectedLlamaModel.data ?? "";
-    const selectedCt2 = currentSelectedCTranslate2WeightType.data ?? "";
-    const choices = offlineModelChoices(llamaWeights, currentCTranslate2WeightTypeStatus.data, selectedCt2);
+    const choices = offlineModelChoices(llamaWeights);
 
     // Select a model chosen before its download once it has arrived.
     useEffect(() => {
@@ -197,20 +194,19 @@ const OfflineModel_Box = () => {
         const bytes = catalog.find(model => model.id === id)?.size;
         return bytes ? formatModelSize(bytes, i18n.language) : (llamaWeights.find(w => w.id === id)?.capacity ?? "");
     };
-    const label = ({ id, kind, group, status }) => {
+    const label = ({ id, group, status }) => {
         const name = offlineModelName(id);
         const base = `${name} ・ ${t(`${prefix}.groups.${group}`)}`;
-        if (status === "installed" || kind === "ct2") return base;
+        if (status === "installed") return base;
         return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: size(id) });
     };
     const list = Object.fromEntries(choices.map(choice => [choice.id, label(choice)]));
 
     const selectFunction = ({ selected_id }) => {
-        for (const action of offlineSelectActions(selected_id, choices, { selectedLlama, selectedCt2 })) {
+        for (const action of offlineSelectActions(selected_id, choices, { selectedLlama })) {
             if (action.type === "clear_pending") setPending(null);
             if (action.type === "pending_llama") setPending(action.id);
             if (action.type === "set_llama") setSelectedLlamaModel(action.id);
-            if (action.type === "set_ct2") setSelectedCTranslate2WeightType(action.id);
             if (action.type === "download_llama") {
                 setFailed(action.id);
                 pendingLlamaWeightTypeStatus(action.id);
@@ -222,7 +218,7 @@ const OfflineModel_Box = () => {
     const detail = offlineModelDetail({ selectedLlama, pendingLlama: pending, failedLlama: failed, llamaWeights,
         serverState: currentLlamaServerState.data });
     const desc = [t(`${prefix}.desc`), detail && t(detail.key, detail.values)].filter(Boolean).join(" ・ ");
-    const shown = offlineSelectedId(selectedLlama, selectedCt2, pending);
+    const shown = offlineSelectedId(selectedLlama, pending);
     const hasModels = choices.some(choice => choice.status === "installed");
 
     return (
@@ -235,7 +231,7 @@ const OfflineModel_Box = () => {
                 selected_id={list[shown] ? shown : ""}
                 list={list}
                 selectFunction={selectFunction}
-                state={currentSelectedLlamaModel.state === "pending" ? "pending" : currentSelectedCTranslate2WeightType.state}
+                state={currentSelectedLlamaModel.state}
                 remove_border_bottom={isPlamoModel(shown)}
             />
             {isPlamoModel(shown) && (
@@ -266,8 +262,6 @@ const TranslationComputeDevice_Box = () => {
         currentSelectableTranslationComputeDeviceList,
         currentSelectedTranslationComputeDevice,
         setSelectedTranslationComputeDevice,
-        currentSelectedTranslationComputeType,
-        setSelectedTranslationComputeType,
     } = useTranslation();
 
     return (
@@ -277,8 +271,6 @@ const TranslationComputeDevice_Box = () => {
             currentDeviceList={currentSelectableTranslationComputeDeviceList}
             currentSelectedDevice={currentSelectedTranslationComputeDevice}
             setSelectedDevice={setSelectedTranslationComputeDevice}
-            currentSelectedComputeType={currentSelectedTranslationComputeType}
-            setSelectedComputeType={setSelectedTranslationComputeType}
         />
     );
 };

@@ -1,28 +1,10 @@
 ; Included after MUI_LANGUAGE. The active NSIS language table also supplies
 ; the exact locale consumed by VRCT's desktop and VR views.
-!macro EditionStrings lang locale title description cpu nvidia amd
-  LangString AppLocale ${lang} "${locale}"
-  LangString EditionTitle ${lang} "${title}"
-  LangString EditionDescription ${lang} "${description}"
-  LangString EditionCpu ${lang} "${cpu}"
-  LangString EditionNvidia ${lang} "${nvidia}"
-  LangString EditionAmd ${lang} "${amd}"
-!macroend
-!insertmacro EditionStrings ${LANG_ENGLISH} "en" "Initial settings" "Choose the edition to install. You can change it later by reinstalling." \
-  "CPU version (smaller download, works on any PC)" "NVIDIA GPU version (larger download, faster recognition)" \
-  "AMD GPU version (Radeon RX 7000 / 9000 or Ryzen AI 300 series, requires a recent AMD driver)"
-!insertmacro EditionStrings ${LANG_JAPANESE} "ja" "初期設定" "インストールするエディションを選んでください。再インストールで変更できます。" \
-  "CPU 版（ダウンロードサイズが小さく、どの PC でも使用できます）" "NVIDIA GPU 版（ダウンロードサイズは大きく、音声認識が高速です）" \
-  "AMD GPU 版（Radeon RX 7000 / 9000 または Ryzen AI 300 シリーズ向け。新しい AMD ドライバーが必要です）"
-!insertmacro EditionStrings ${LANG_KOREAN} "ko" "초기 설정" "설치할 버전을 선택하세요. 나중에 다시 설치하여 변경할 수 있습니다." \
-  "CPU 버전 (다운로드 용량이 작으며 모든 PC에서 사용 가능)" "NVIDIA GPU 버전 (다운로드 용량이 크며 음성 인식 속도가 빠름)" \
-  "AMD GPU 버전 (Radeon RX 7000 / 9000 또는 Ryzen AI 300 시리즈용, 최신 AMD 드라이버 필요)"
-!insertmacro EditionStrings ${LANG_TRADCHINESE} "zh-Hant" "初始設定" "請選擇要安裝的版本。日後可重新安裝以變更版本。" \
-  "CPU 版（下載較小，適用於所有電腦）" "NVIDIA GPU 版（下載較大，語音辨識較快）" \
-  "AMD GPU 版（適用於 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要較新的 AMD 驅動程式）"
-!insertmacro EditionStrings ${LANG_SIMPCHINESE} "zh-Hans" "初始设置" "请选择要安装的版本。以后可以通过重新安装更改版本。" \
-  "CPU 版（下载较小，适用于所有电脑）" "NVIDIA GPU 版（下载较大，语音识别更快）" \
-  "AMD GPU 版（适用于 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要较新的 AMD 驱动程序）"
+LangString AppLocale ${LANG_ENGLISH} "en"
+LangString AppLocale ${LANG_JAPANESE} "ja"
+LangString AppLocale ${LANG_KOREAN} "ko"
+LangString AppLocale ${LANG_TRADCHINESE} "zh-Hant"
+LangString AppLocale ${LANG_SIMPCHINESE} "zh-Hans"
 
 ; On return $0 contains the recognized locale or an empty string.
 !macro ReadUiLanguageOption

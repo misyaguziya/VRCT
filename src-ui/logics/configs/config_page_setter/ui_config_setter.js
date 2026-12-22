@@ -3,7 +3,6 @@ import { createAtomWithHook } from "@store";
 import vr_layout from "../../../views/vr/vr_layout.json";
 
 import {
-    ctranslate2_weight_type_status,
     whisper_weight_type_status,
     speech_weight_type_status,
     llama_weight_type_status,
@@ -192,24 +191,6 @@ export const SETTINGS_ARRAY = [
     },
 
     // Translation
-    // CTranslate2/Whisper weights
-    {
-        Category: "Translation",
-        Base_Name: "CTranslate2WeightTypeStatus",
-        default_value: ctranslate2_weight_type_status,
-        ui_template_id: "list",
-        logics_template_id: "weight_download_status",
-        base_endpoint_name: "ctranslate2_weight",
-    },
-    {
-        Category: "Translation",
-        Base_Name: "SelectedCTranslate2WeightType",
-        default_value: "",
-        ui_template_id: "select",
-        logics_template_id: "get_set",
-        base_endpoint_name: "selected_ctranslate2_weight_type",
-    },
-    // llama.cpp offline translation. An empty selection means CTranslate2.
     {
         Category: "Translation",
         Base_Name: "LlamaWeightTypeStatus",
@@ -242,15 +223,6 @@ export const SETTINGS_ARRAY = [
         logics_template_id: "get_only",
         add_endpoint_run_array: ["from_backend"],
         base_endpoint_name: "llama_server_state",
-    },
-    {
-        Category: "Translation",
-        Base_Name: "SelectedTranslationComputeType",
-        default_value: "",
-        ui_template_id: "select",
-        logics_template_id: "get_set",
-        add_endpoint_run_array: ["from_backend"],
-        base_endpoint_name: "selected_translation_compute_type",
     },
     {
         Category: "Translation",

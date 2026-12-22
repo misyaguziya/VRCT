@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn the_catalog_is_the_selectable_weight_types_in_their_order() {
-        for kind in ["whisper", "ctranslate2", "speech", "llama"] {
+        for kind in ["whisper", "speech", "llama"] {
             let upper = kind.to_uppercase();
             let catalog: Vec<&str> = catalog().iter().filter(|m| m.family.kind() == kind).map(|m| m.id.as_str()).collect();
             let list = crate::config::default_of(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_LIST")).unwrap();

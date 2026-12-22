@@ -66,12 +66,12 @@ test("model rows distinguish the selection, active downloads, and resumable file
     assert.equal(getModelStatus(weight, undefined, "base"), "not_downloaded", "a missing selection is not shown as in use");
 });
 
-test("rows are split by family so speech.cpp models never land in the CTranslate2 list", () => {
+test("rows are split by family and legacy CT2 models are excluded", () => {
     const rows = ["whisper", "speech", "m2m100", "nllb", "other"].map(family => ({ id: family, family }));
-    const { whisper, speech, ctranslate2 } = splitModelRows(rows);
+    const { whisper, speech, llama } = splitModelRows(rows);
     assert.deepEqual(whisper.map(r => r.id), ["whisper"]);
     assert.deepEqual(speech.map(r => r.id), ["speech"]);
-    assert.deepEqual(ctranslate2.map(r => r.id), ["m2m100", "nllb"]);
+    assert.ok(llama.every(row => row.family !== "m2m100" && row.family !== "nllb"));
 });
 
 test("a speech model is in use when the backend says so, not by a single selected id", () => {

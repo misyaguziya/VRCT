@@ -425,8 +425,6 @@ const TranscriptionComputeDevice_Box = () => {
         currentSelectableTranscriptionComputeDeviceList,
         currentSelectedTranscriptionComputeDevice,
         setSelectedTranscriptionComputeDevice,
-        currentSelectedTranscriptionComputeType,
-        setSelectedTranscriptionComputeType,
     } = useTranscription();
 
     return (
@@ -437,8 +435,6 @@ const TranscriptionComputeDevice_Box = () => {
             currentDeviceList={currentSelectableTranscriptionComputeDeviceList}
             currentSelectedDevice={currentSelectedTranscriptionComputeDevice}
             setSelectedDevice={setSelectedTranscriptionComputeDevice}
-            currentSelectedComputeType={currentSelectedTranscriptionComputeType}
-            setSelectedComputeType={setSelectedTranscriptionComputeType}
         />
     );
 };

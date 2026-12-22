@@ -50,8 +50,6 @@ pub struct Model {
     pub transcription_lang: Languages,
     /// read: translations (several targets at once); write: everything that changes it
     pub translator: RwLock<Translator>,
-    /// isChangedTranslatorParameters: the CTranslate2 model loads again on the next use
-    pub translator_changed: AtomicBool,
     pub watchdog: Arc<Watchdog>,
     pub osc: Osc,
     pub servers: Servers,
@@ -95,7 +93,6 @@ impl Model {
             translation_lang,
             transcription_lang: Languages::new(transcription_lang),
             translator: RwLock::new(translator),
-            translator_changed: AtomicBool::new(false),
             watchdog: Arc::default(),
             osc: Osc::new(&config.get_str("OSC_IP_ADDRESS"), config.get("OSC_PORT").as_i64().unwrap_or(9000)),
             servers: Servers::default(),
@@ -130,10 +127,7 @@ impl Model {
     /// getTranslationLanguagesForEngine: the source languages of the engine and its selected model.
     pub fn translation_languages_for_engine(&self, config: &Config, engine: &str) -> Vec<String> {
         let table = if engine == "CTranslate2" {
-            let mut model = config.get_str("SELECTED_LLAMA_MODEL");
-            if model.is_empty() {
-                model = config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-            }
+            let model = config.get_str("SELECTED_LLAMA_MODEL");
             let (section, key) = crate::weights::offline_language_table(&model);
             &self.translation_lang[section][key]
         } else if engine == "Plamo_API" && is_plamo_translate(&config.get_str("SELECTED_PLAMO_MODEL")) {

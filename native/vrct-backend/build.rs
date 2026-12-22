@@ -9,8 +9,4 @@ fn app_version() -> String {
 
 fn main() {
     println!("cargo:rustc-env=VRCT_VERSION={}", app_version());
-    // VRCT-sidecar loads ctranslate2.dll at its first use, after main() put `_internal` (where the
-    // installed DLLs are) on the DLL search path
-    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:ctranslate2.dll");
-    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }

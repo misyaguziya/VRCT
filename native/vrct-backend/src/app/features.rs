@@ -494,7 +494,6 @@ fn telemetry_start_props(app: &App) -> Value {
         "source_language": label(&app.config.get("SELECTED_YOUR_LANGUAGES")[&tab]["1"]["language"]),
         "target_languages": targets.join(","),
         "whisper_weight": label(&app.config.get("WHISPER_WEIGHT_TYPE")),
-        "ctranslate2_weight": label(&app.config.get("CTRANSLATE2_WEIGHT_TYPE")),
         "vram": vram,
         "device": vendor("SELECTED_TRANSLATION_COMPUTE_DEVICE"),
         "transcription_device": vendor("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"),
@@ -614,31 +613,7 @@ pub fn update_software(app: &App, data: Data) -> Result<Reply> {
     run_update(app, "cpu", "update_software", data)
 }
 
-pub fn update_cuda_software(app: &App, data: Data) -> Result<Reply> {
-    run_update(app, "gpu", "update_cuda_software", data)
-}
-
-pub fn update_amd_software(app: &App, data: Data) -> Result<Reply> {
-    run_update(app, "amd", "update_amd_software", data)
-}
-
 // ------------------------------------------------------------------------------------ weights
-
-/// ctranslate2.Translator(path, compute_type=getBestComputeType("cpu", 0)) loads
-fn ct2_loads(app: &App, m: &weights::CatalogModel, path: &std::path::Path) -> bool {
-    app.llama.with_ct2_selected(app, || {
-        let config = vrct_ct2::ModelConfig { device: "cpu".into(), device_index: 0,
-                                             compute_type: vrct_ct2::best_compute_type("cpu", 0, "cpu").into(),
-                                             inter_threads: 1, intra_threads: 0 };
-        vrct_ct2::Translator::new(path, &config).is_ok()
-    }).unwrap_or_else(|| weights::weight_files_match(m, path))
-}
-
-/// checkCTranslate2Weight: the verified marker, else whether it loads on the CPU
-pub fn ctranslate2_weight_ok(app: &App, weight_type: &str) -> bool {
-    let Ok(m) = weights::ctranslate2_model(weight_type) else { return false };
-    weights::check(&m.dir(&app.config.env().path_local), &|p| ct2_loads(app, m, p))
-}
 
 /// checkWhisperWeight
 pub fn whisper_weight_ok(app: &App, weight_type: &str) -> bool {
@@ -660,7 +635,7 @@ pub fn gguf_model_ok(app: &App, m: &weights::CatalogModel) -> bool {
     }
 }
 
-/// DownloadCTranslate2 / DownloadWhisper.progressBar's throttle: at 100 %, 1 % more, or 0.5 s later
+/// Weight download progress throttle: at 100 %, 1 % more, or 0.5 s later
 struct Progress {
     last: Mutex<(f64, Option<Instant>)>,
 }
@@ -710,8 +685,8 @@ fn run_until_settled(downloads: &Downloads, id: &str, cancel: &Arc<AtomicBool>,
     }
 }
 
-/// downloadCTranslate2Weight / downloadWhisperWeight of the catalog's model `weight_type` of a family
-/// kind ("whisper", "ctranslate2" or "speech"), on its
+/// Download a desktop model from the shared catalog.
+/// kind ("whisper", "speech" or "llama"), on its
 /// own thread (`wait`: on this one, at start-up, which gets how it ended).
 /// Done means: finished (`wait`), started (not `wait`), or already downloading: that download goes
 /// on and tells its end by push (asked by the user, not `wait`, a cancel asked for it is taken back).
@@ -720,7 +695,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         "whisper" => ("Whisper", "WEIGHT_WHISPER_DOWNLOAD"),
         "speech" => ("speech.cpp", "WEIGHT_SPEECH_DOWNLOAD"),
         "llama" => ("llama.cpp", "WEIGHT_LLAMA_DOWNLOAD"),
-        _ => ("CTranslate2", "WEIGHT_CTRANSLATE2_DOWNLOAD"),
+        _ => return weights::Outcome::Failed("unknown"),
     };
     let Some(m) = weights::model(weight_type).filter(|m| m.family.kind() == kind) else {
         logs::error(&format!("download {title} weight"), &format!("unknown weight type {weight_type}"));
@@ -763,7 +738,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
             "whisper" => &|dir| weights::weight_files_match(m, dir),
             "speech" | "llama" => &|p| weights::gguf_loads(m, p),
-            _ => &|p| ct2_loads(&app, m, p),
+            _ => unreachable!(),
         };
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
             weights::download_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
@@ -774,7 +749,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
                 let ok = match kind {
                     "whisper" => whisper_weight_ok(&app, &m.id),
                     "speech" | "llama" => gguf_model_ok(&app, m),
-                    _ => ctranslate2_weight_ok(&app, &m.id),
+                    _ => unreachable!(),
                 };
                 if ok {
                     if kind == "whisper" && app.config.get_str("WHISPER_WEIGHT_TYPE") == m.id {
@@ -801,11 +776,6 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
     }
 }
 
-pub fn download_ctranslate2_weight(app: &App, data: Data) -> Result<Reply> {
-    download_weight(app, "ctranslate2", &py_str(&data_or_null(data)), false);
-    Ok(Reply::ok(true))
-}
-
 pub fn download_whisper_weight(app: &App, data: Data) -> Result<Reply> {
     download_weight(app, "whisper", &py_str(&data_or_null(data)), false);
     Ok(Reply::ok(true))
@@ -825,7 +795,7 @@ pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
 /// The catalog: the models that can be downloaded (`size`: the bytes of all their files; `languages`:
 /// of the speech.cpp models, the languages they recognize)
 pub fn get_model_catalog(_: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(weights::catalog().iter().map(|m| {
+    Ok(Reply::ok(weights::catalog().iter().filter(|m| m.family.kind() != "ctranslate2").map(|m| {
         let mut model = json!({"id": m.id, "family": m.family.name(), "size": m.size(), "license": m.license,
             "commercial_use": m.commercial_use, "author": m.author, "license_url": m.license_url,
             "notice_url": m.notice_url, "repo": m.weights.repo});
@@ -863,13 +833,12 @@ fn folder_usage(dir: &std::path::Path) -> (u64, bool) {
 }
 
 /// The model is the one its family's setting selects; a speech.cpp model is in use while a side's local
-/// transcription uses it (MIC_SPEECH_MODEL / SPEAKER_SPEECH_MODEL). A selected llama.cpp model replaces the
-/// CTranslate2 one as the offline translator.
+/// transcription uses it (MIC_SPEECH_MODEL / SPEAKER_SPEECH_MODEL). Each GGUF selection is the
+/// model for offline translation.
 fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
     let llama = app.config.get_str("SELECTED_LLAMA_MODEL");
     match m.family {
         weights::Family::Llama | weights::Family::NllbCpp => return llama == m.id,
-        weights::Family::M2m100 | weights::Family::Nllb if !llama.is_empty() => return false,
         _ => {}
     }
     if m.family == weights::Family::Speech {
@@ -883,7 +852,7 @@ fn in_use(app: &App, m: &weights::CatalogModel) -> bool {
 fn model_list(app: &App) -> Value {
     let root = &app.config.env().path_local;
     let downloads = app.model.downloads.lock().unwrap();
-    Value::Array(weights::catalog().iter().map(|m| {
+    Value::Array(weights::catalog().iter().filter(|m| m.family.kind() != "ctranslate2").map(|m| {
         let upper = m.family.kind().to_uppercase();
         let (bytes, partial) = folder_usage(&m.dir(root));
         json!({
@@ -904,7 +873,7 @@ pub fn get_model_list(app: &App, _: Data) -> Result<Reply> {
 /// nor one downloading. Answers the model list.
 pub fn delete_model(app: &App, data: Data) -> Result<Reply> {
     let data = data_or_null(data);
-    let Some(m) = data.as_str().and_then(weights::model) else {
+    let Some(m) = data.as_str().and_then(weights::model).filter(|m| m.family.kind() != "ctranslate2") else {
         return Ok(errors::error("WEIGHT_UNKNOWN", data));
     };
     let upper = m.family.kind().to_uppercase();
@@ -960,7 +929,7 @@ mod tests {
     fn telemetry_uses_only_selected_categories() {
         let app = super::super::test_app(9);
         let defaults = telemetry_start_props(&app);
-        assert_eq!(defaults["device"], "cpu");
+        assert_eq!(defaults["device"], "vulkan");
         assert_eq!(defaults["vr_overlay"], "off");
         app.config.set("SELECTED_TAB_NO", json!("2")).unwrap();
         app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"CTranslate2", "2":"DeepL_API", "3":"CTranslate2"})).unwrap();
@@ -1004,15 +973,15 @@ mod tests {
         let app = super::super::test_app(9);
         // one running, asked to stop: the start-up's retry (wait) leaves the stop as it is
         let running = Arc::new(AtomicBool::new(true));
-        app.model.downloads.lock().unwrap().insert("nllb-200-distilled-600M-ct2-int8".into(), running.clone());
-        assert_eq!(download_weight(&app, "ctranslate2", "nllb-200-distilled-600M-ct2-int8", true), weights::Outcome::Done);
+        app.model.downloads.lock().unwrap().insert("tiny".into(), running.clone());
+        assert_eq!(download_weight(&app, "whisper", "tiny", true), weights::Outcome::Done);
         assert!(running.load(Ordering::SeqCst), "the user's cancel stands");
         // the user asking again takes it back
-        assert_eq!(download_weight(&app, "ctranslate2", "nllb-200-distilled-600M-ct2-int8", false), weights::Outcome::Done);
-        assert!(Arc::ptr_eq(&app.model.downloads.lock().unwrap()["nllb-200-distilled-600M-ct2-int8"], &running), "the running one kept");
+        assert_eq!(download_weight(&app, "whisper", "tiny", false), weights::Outcome::Done);
+        assert!(Arc::ptr_eq(&app.model.downloads.lock().unwrap()["tiny"], &running), "the running one kept");
         assert!(!running.load(Ordering::SeqCst), "its cancel taken back");
-        // a Whisper model is not a CTranslate2 one
-        assert_eq!(download_weight(&app, "ctranslate2", "base", true), weights::Outcome::Failed("unknown"));
+        // another model family is not accepted
+        assert_eq!(download_weight(&app, "whisper", "hy-mt3-1.8b", true), weights::Outcome::Failed("unknown"));
         assert_eq!(download_weight(&app, "whisper", "nope", true), weights::Outcome::Failed("unknown"));
         assert_eq!(app.model.downloads.lock().unwrap().len(), 1);
         ipc::take_printed();
@@ -1143,7 +1112,7 @@ mod tests {
     fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 28);
+        assert_eq!(rows.len(), 23);
         let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
         for row in rows {
             let id = &row["id"];
@@ -1163,15 +1132,13 @@ mod tests {
     #[test]
     fn the_catalog_answers_the_sizes_and_licenses() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
-        let nllb = catalog.as_array().unwrap().iter().find(|m| m["id"] == "nllb-200-distilled-600M-ct2-int8").unwrap();
-        assert_eq!((nllb["family"].clone(), nllb["license"].clone()), (json!("nllb"), json!("CC-BY-NC-4.0")));
-        // the weights and the tokenizer
-        assert!(nllb["size"].as_u64().unwrap() > 622_595_991 + 17_331_176);
-        assert_eq!(catalog.as_array().unwrap().len(), 28);
+        let rows = catalog.as_array().unwrap();
+        assert_eq!(rows.len(), 23);
+        assert!(rows.iter().all(|m| !matches!(m["family"].as_str(), Some("m2m100" | "nllb"))));
         let nllb_cpp = catalog.as_array().unwrap().iter().find(|m| m["id"] == "nllb-200-distilled-600m-q4_k_m").unwrap();
         assert_eq!(nllb_cpp["family"], "nllb-cpp");
         assert_eq!(nllb_cpp["size"], 451_831_360);
-        assert_eq!(nllb_cpp["languages"], nllb["id"]);
+        assert_eq!(nllb_cpp["languages"], "nllb-200-distilled-600M-ct2-int8");
         let haas = catalog.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["size"].clone()), (json!("speech"), json!(656_381_472)));
         // the languages of the speech.cpp models only
@@ -1188,7 +1155,6 @@ mod tests {
         assert_eq!(cohere_q4k["languages"].as_array().unwrap().len(), 14);
         let cohere_nano = catalog.as_array().unwrap().iter().find(|m| m["id"] == "cohere-transcribe-2.0-nano").unwrap();
         assert_eq!((cohere_nano["family"].clone(), cohere_nano["size"].clone()), (json!("speech"), json!(493_259_520_u64)));
-        assert!(nllb.get("languages").is_none());
     }
 
     #[test]
@@ -1223,21 +1189,6 @@ mod tests {
         assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(false)));
         assert!(!speech_weight_ok(&app, "haas-ja-v1.0") && !speech_weight_ok(&app, "base"));
         ipc::take_printed();
-    }
-
-    /// The offline translator is the selected llama.cpp model when there is one: the CTranslate2
-    /// model kept in its setting is then not in use and can be deleted
-    #[test]
-    fn a_selected_llama_model_frees_the_ctranslate2_model() {
-        let app = super::super::test_app(9);
-        const NLLB: &str = "nllb-200-3.3B-ct2-int8";
-        const PLAMO: &str = "plamo-3-translate-0.8b";
-        let in_use = |id| weights::model(id).map(|m| in_use(&app, m)).unwrap();
-        app.config.set("CTRANSLATE2_WEIGHT_TYPE", json!(NLLB)).unwrap();
-        app.config.set("SELECTED_LLAMA_MODEL", json!("")).unwrap();
-        assert!(in_use(NLLB) && !in_use(PLAMO));
-        app.config.set("SELECTED_LLAMA_MODEL", json!(PLAMO)).unwrap();
-        assert!(!in_use(NLLB) && in_use(PLAMO));
     }
 
     /// A speech.cpp model is in use while a side's local transcription uses it: then it cannot be deleted
