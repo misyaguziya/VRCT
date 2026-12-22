@@ -102,6 +102,17 @@ export const _useBackendErrorHandling = () => {
             showNotification_Error(t("config_page.translation.prompt.save_error"));
             return;
         }
+        if (error_code === "REMOTE_MODELS_MISSING") {
+            const update = {
+                "/set/data/custom_whisper_url": transcription.updateCustomWhisperURL,
+                "/set/data/custom_whisper_auth_key": transcription.updateCustomWhisperAuthKey,
+                "/set/data/openai_compatible_url": updateOpenAICompatibleURL,
+                "/set/data/openai_compatible_auth_key": updateOpenAICompatibleAuthKey,
+            }[endpoint];
+            update?.(data);
+            showNotification_Error(t("common_error.remote_models_missing"), { category_id: error_code });
+            return;
+        }
         const connection = speechConnectionEndpoints.get(endpoint);
         const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
         if (connection || provider) {

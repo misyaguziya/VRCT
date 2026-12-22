@@ -13,6 +13,7 @@ common:
     default_label: "Default"
 
 common_error:
+    remote_models_missing: "The server has no available models. If you use VRCT-Server, download a model in VRCT-Server."
     network_unavailable: "No network connection. Some features are unavailable."
     models_missing: "AI models could not be found. Check your network connection and restart VRCT to download them."
     manual_install: "If the problem persists, see the manual installation guide."

@@ -13,6 +13,7 @@ common:
     default_label: "預設"
 
 common_error:
+    remote_models_missing: "伺服器上沒有可用的模型。如果您使用 VRCT-Server，請在 VRCT-Server 中下載模型。"
     network_unavailable: "未連上網路，部分功能無法使用。"
     models_missing: "找不到 AI 模型。請檢查網路連線並重新啟動 VRCT 以下載模型。"
     manual_install: "若問題持續發生，請參閱手動安裝指南。"

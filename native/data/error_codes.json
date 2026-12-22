@@ -161,6 +161,14 @@
    "user_action_required": true
   },
   {
+   "code": "REMOTE_MODELS_MISSING",
+   "has_metadata": true,
+   "category": "general",
+   "message": "The server has no available models. If you use VRCT-Server, download a model in VRCT-Server.",
+   "severity": "error",
+   "user_action_required": true
+  },
+  {
    "code": "TRANSCRIPTION_API_RATE_LIMITED",
    "has_metadata": true,
    "category": "transcription",

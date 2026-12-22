@@ -97,11 +97,15 @@ fn models(app: &App, api: Api, api_key: &str, base_url: &str) -> Result<Option<M
         }
         return Ok(Some(asr::deepgram_models(http, api_key)));
     }
+    if api == Api::Custom {
+        // The same response distinguishes a rejected key from an authenticated, empty list.
+        return Ok(asr::whisper_api_models(http, api_key, base_url, None).ok()
+            .map(|names| names.into_iter().map(|name| (name, vec![])).collect()));
+    }
     if !asr::check_whisper_api_key(http, api_key, base_url) {
         return Ok(None);
     }
-    // a custom server's model names are unknown: not filtered
-    let keywords = (api != Api::Custom).then_some(&asr::TRANSCRIPTION_MODEL_KEYWORDS[..]);
+    let keywords = Some(&asr::TRANSCRIPTION_MODEL_KEYWORDS[..]);
     Ok(Some(asr::whisper_api_models(http, api_key, base_url, keywords)?.into_iter().map(|m| (m, vec![])).collect()))
 }
 
@@ -137,9 +141,13 @@ fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
         if data.is_empty() {
             return Ok(errors::error("TRANSCRIPTION_API_AUTH_FAILED", Value::Null));
         }
-        let Some(models) = models(app, api, &data, &base_url(app, api))?.filter(|m| !m.is_empty()) else {
+        let Some(models) = models(app, api, &data, &base_url(app, api))? else {
             return Ok(errors::error("TRANSCRIPTION_API_AUTH_FAILED", Value::Null));
         };
+        if models.is_empty() {
+            let code = if api == Api::Custom { "REMOTE_MODELS_MISSING" } else { "TRANSCRIPTION_API_AUTH_FAILED" };
+            return Ok(errors::error(code, Value::Null));
+        }
         set_key(app, api, json!(data))?;
         status(app, api, true);
         take_models(app, api, models)?;
@@ -214,14 +222,14 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
     ipc::print_log("Set Custom Whisper URL", &data);
     let data = crate::pyfmt::strip(&py_str(&data)).to_string();
     let api = Api::Custom;
-    let unavailable = || -> Result<Reply> {
+    let unavailable = |code| -> Result<Reply> {
         status(app, api, false);
         app.config.set(&list_name(api), json!([]))?;
         app.config.set(&selected_name(api), Value::Null)?;
         push_list(app, api)?;
         push_selected(app, api)?;
         update_transcription_engine(app, &[])?;
-        Ok(errors::error("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID", app.config.get("TRANSCRIPTION_CUSTOM_URL")))
+        Ok(errors::error(code, app.config.get("TRANSCRIPTION_CUSTOM_URL")))
     };
     let attempt = || -> Result<Reply> {
         let key = key(app, api);
@@ -237,7 +245,8 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
                 update_transcription_engine(app, &[])?;
                 current(app, "TRANSCRIPTION_CUSTOM_URL")
             }
-            _ => unavailable(),
+            Some(_) => unavailable("REMOTE_MODELS_MISSING"),
+            None => unavailable("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID"),
         }
     };
     Ok(attempt().unwrap_or_else(|e| {
