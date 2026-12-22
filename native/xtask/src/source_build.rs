@@ -79,8 +79,11 @@ fn clear_build_dir(path: &Path) -> Result<()> {
 
 fn build_variant(engine: Engine, source: &Path, build: &Path, variant: &str) -> Result<()> {
     let mut configure = Command::new("cmake");
+    // whisper.cpp declares a CMake minimum older than CMP0091. Enable the
+    // policy before project() so MSVC uses the requested static runtime.
     configure.args(["-G", "Ninja", "-S"]).arg(source).arg("-B").arg(build)
-        .args(["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+        .args(["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW",
+               "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
                "-DBUILD_SHARED_LIBS=ON", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF"]);
     if variant == "vulkan" {
         // The default ExternalProject shader generator path exceeds MSVC's path
