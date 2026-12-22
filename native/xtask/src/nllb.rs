@@ -45,6 +45,14 @@ fn cmake(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+fn clear_build_dir(path: &Path) -> Result<()> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("clear NLLB build directory {}", path.display())),
+    }
+}
+
 pub(super) fn build(work: &Path) -> Result<()> {
     let entry = entry()?;
     let ggml = entry.ggml_source.as_ref().context("ggml source pin")?;
@@ -53,15 +61,22 @@ pub(super) fn build(work: &Path) -> Result<()> {
     let source_name = format!("nllb.cpp-{}", entry.version);
     let ggml_name = format!("ggml-{}", ggml.version);
     let source = work.join(&source_name);
+    let variants = [("cpu", "OFF"), ("vulkan", "ON")];
+    // Only the verified downloads are reused. CMake caches can retain GGML options.
+    clear_build_dir(&source)?;
+    for (variant, _) in variants {
+        clear_build_dir(&work.join(variant))?;
+    }
     let archive = fetch(entry.url.as_deref().context("nllb.cpp source URL")?, &format!("{source_name}.tar.gz"), &entry.sha256, &work)?;
     unpack(&archive, &source_name, &source)?;
     let archive = fetch(&ggml.url, &format!("{ggml_name}.tar.gz"), &ggml.sha256, &work)?;
     unpack(&archive, &ggml_name, &source.join("ggml"))?;
 
-    for (variant, vulkan) in [("cpu", "OFF"), ("vulkan", "ON")] {
+    for (variant, vulkan) in variants {
         let build = work.join(variant);
         cmake(Command::new("cmake").args(["-G", "Ninja", "-S"]).arg(&source).arg("-B").arg(&build)
-              .args(["-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON", "-DGGML_NATIVE=OFF", "-DNLLB_BUILD_TESTS=OFF"])
+              .args(["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded", "-DBUILD_SHARED_LIBS=ON",
+                     "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DNLLB_BUILD_TESTS=OFF"])
               .arg(format!("-DNLLB_VULKAN={vulkan}")))?;
         let mut command = Command::new("cmake");
         command.arg("--build").arg(&build).args(["--target", "nllb-server"]);
@@ -72,6 +87,7 @@ pub(super) fn build(work: &Path) -> Result<()> {
     // Keep the previously staged binaries available until both builds and notices have completed.
     let third_party = native_dir().join("third_party");
     let pending = third_party.join(".cache/nllb-cpp.staging");
+    clear_build_dir(&pending)?;
     fs::create_dir_all(pending.join("cpu"))?;
     let licenses = pending.join("licenses");
     fs::create_dir_all(&licenses)?;

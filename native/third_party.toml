@@ -180,6 +180,18 @@ files = ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama
 licenses = ["LICENSE*"]
 
 # Pinned source builds, prepared by `cargo xtask build-nllb --work <dir>`.
+# Runtime reference build on Windows x64 with MSVC 19.44.35229 and Vulkan SDK 1.4.370.0.
+# GGML_OPENMP=OFF and CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded.
+# Each record lists the relative path, byte count, and SHA-256.
+# nllb-server.exe    814080 49b90928b8734f939728acccc7c1e7983e155d5c370f3d9267b4ee10c6486db6
+# ggml.dll           175104 543662962f4f9f93b95cead743725de7adbd9720e0af0e8b7d10990d3c1f6cf7
+# ggml-base.dll      876544 3a71c25502b0a263ec078b357e98e31c678887e72aff6888e47815341ff904b6
+# ggml-cpu.dll      1175040 2b9cff29451b95e02e51d7b626fc9e2ed712bc66f9b41b2c75991a346889c879
+# ggml-vulkan.dll  45603328 013b1327691a25f260ba05f7bb517d37b3590c221956342c86c4d847b2d5e4ff
+# cpu/nllb-server.exe 814080 637842e586a78326fb7f26dc44c6fbacfab672198b6c2a4514f52278cf535e0c
+# cpu/ggml.dll        175104 fb7b9affbd1160e08c2546dae091b732855bc5ea9e3895fc054d13f962dd4dc3
+# cpu/ggml-base.dll   876544 b5671bdc87371e6e1d253e99fd9ce972c064b5b7580b51281b586f046363b683
+# cpu/ggml-cpu.dll   1175040 0477fbf6b821896ee15fa3c5bcf8e53076b7ac1da6133be1fbe786d9dc82a8ec
 [nllb-cpp]
 version = "7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
 url = "https://codeload.github.com/Jaydeep505/nllb.cpp/tar.gz/7a2f48a6b513f28010bd58cde3c57d71cda1ed2d"
