@@ -37,6 +37,7 @@ struct Steam {
     overlays: Vec<Shown>,
     dashboard: bool,
     input_failure: bool,
+    quitting: bool,
     input_updates: Vec<Vec<u32>>,
     unavailable: HashSet<u32>,
     tip: Option<Mat4>,
@@ -101,8 +102,8 @@ impl VrSystem for SteamVr {
         let steam = self.0.borrow();
         (steam.poses.contains_key(&index) && !steam.unavailable.contains(&index)).then(|| steam.buttons.get(&index).copied().unwrap_or_default())
     }
-    fn poll_next_event(&self) -> Option<vrct_openvr::Event> {
-        None
+    fn quitting(&self) -> bool {
+        self.0.borrow().quitting
     }
     fn string_tracked_device_property(&self, _index: u32, _property: u32) -> String {
         if self.0.borrow().tip.is_some() { "test-model".into() } else { String::new() }
@@ -1811,17 +1812,12 @@ fn command_wait_processes_stop_even_at_zero_and_does_not_drain_past_deadline() {
     }
 }
 
-/// SteamVR's server ended without VREvent_Quit (killed, a crash): the frames end, as on a quit (the
-/// worker then closes the connection)
+/// SteamVR quits, or its server is gone: the frames end (the worker then closes the connection)
 #[test]
-fn frames_end_when_the_steamvr_server_is_gone() {
+fn frames_end_when_steamvr_quits() {
     let mut r = Rig::new(vec![("small", settings("Playspace", [0.0; 6], 0.4))]);
-    let mut server = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
-    r.run.server = vrct_openvr::ProcessWatch::open(server.id());
-    assert!(r.run.server.is_some());
-    server.kill().unwrap();
-    server.wait().unwrap();
-    // were the server not looked at, the frames would go on until this stop
+    r.steam.0.borrow_mut().quitting = true;
+    // were the quit not looked at, the frames would go on until this stop
     r._commands.send(Command::Stop).unwrap();
     r.run.frames(&mut r.w);
     assert!(!r.w.stopped);

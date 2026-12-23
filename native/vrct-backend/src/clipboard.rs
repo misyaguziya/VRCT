@@ -150,7 +150,7 @@ impl AppName {
             let mut failure_logged = false;
             loop {
                 if is_steamvr_running() {
-                    match vrct_openvr::acquire(vrct_openvr::ApplicationType::Background).and_then(|session| steam_app_name(&session)) {
+                    match vrct_openvr::acquire(vrct_openvr::ApplicationType::Background, "clipboard").and_then(|session| steam_app_name(&session)) {
                         Ok(Some(app)) => {
                             log(format!("Clipboard: VR app name set up: {app}"));
                             *found.lock().unwrap() = Some(app);
@@ -180,7 +180,7 @@ impl AppName {
     /// so an app installed after the first look is found. Never a VR_Init here (that waits on
     /// SteamVR, holding the paste up). Without an answer, the last one found
     pub fn get(&self) -> Option<String> {
-        let session = if is_steamvr_running() { vrct_openvr::acquire_existing() } else { None };
+        let session = if is_steamvr_running() { vrct_openvr::acquire_existing("paste") } else { None };
         let found = session.and_then(|session| steam_app_name(&session).ok().flatten());
         let mut name = self.name.lock().unwrap();
         if found.is_some() {
