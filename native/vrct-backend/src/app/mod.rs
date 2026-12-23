@@ -23,12 +23,51 @@ pub mod routes;
 
 pub use model::{Model, Resources};
 
-use crate::config::Config;
-use crate::errors;
-use crate::ipc::{self, Reply};
+use crate::config::{Config, Env};
+use crate::ipc::{self, Dispatcher, Reply};
+use crate::{compute, devices, errors, net, websocket};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
+
+const WORKERS: usize = 3;
+
+/// The whole backend. Who runs it (VRCT-sidecar.exe: main.rs, or the contract tests) says where the
+/// messages go (`ipc::set_output`), then `open`s it, `request`s and, on a thread that may wait, `initialize`s it.
+pub type Backend = Dispatcher<App>;
+
+impl Backend {
+    /// Takes requests from here on (those not answered during the start wait for its end). `local`:
+    /// where config.json and the weights are, `resources`: the bundled data and DLLs.
+    pub fn open(local: PathBuf, resources: PathBuf) -> Result<Arc<Backend>> {
+        let transcription_lang: Value = serde_json::from_str(include_str!("../../../data/transcription_languages.json"))?;
+        let devices = devices::snapshot();
+        let config = Config::new(Env {
+            path_local: local,
+            compute_devices: vec![compute::transcription_device(false), compute::transcription_device(true)],
+            default_mic: devices.default_mic,
+            default_speaker: devices.default_speaker,
+            devices: Arc::new(|| devices::snapshot().lists()),
+            transcription_lang: transcription_lang.clone(),
+            new_token: websocket::new_auth_token,
+        });
+        config.load();
+        let model = Model::new(net::Http::new()?, Resources { dir: resources }, transcription_lang, &config)?;
+        let app = App::new(config, model);
+        register_error_hook(&app);
+        let backend = Dispatcher::new(app, routes::all_routes());
+        backend.start_workers(WORKERS);
+        Ok(backend)
+    }
+
+    /// The start (the downloads the user is asked about included): once, then every endpoint answers
+    pub fn initialize(&self) -> Result<()> {
+        init::init(&self.context)?;
+        self.set_initialized();
+        Ok(())
+    }
+}
 
 /// Every handler, by the snake_case of its Controller method's name
 pub mod handlers {
@@ -103,7 +142,7 @@ pub fn current(app: &App, name: &str) -> Result<Reply> {
     Ok(Reply::ok(app.config.get(name)))
 }
 
-/// The tests' App: as main.rs makes it, with config.json in a fresh folder, the data from
+/// The tests' App: as Backend::open makes it, with config.json in a fresh folder, the data from
 /// native/data, OSC to a port on this PC (a socket the test reads) and no devices
 #[cfg(test)]
 pub(crate) fn test_app(osc_port: u16) -> Arc<App> {
@@ -168,7 +207,7 @@ pub(crate) fn test_server(respond: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'sta
 }
 
 /// register_error_report_hook(model.telemetryTrackError): every error code goes to telemetry
-pub fn register_error_hook(app: &std::sync::Arc<App>) {
+fn register_error_hook(app: &std::sync::Arc<App>) {
     let me = app.me();
     errors::register_hook(move |code, details| {
         if let Some(app) = me.upgrade() {

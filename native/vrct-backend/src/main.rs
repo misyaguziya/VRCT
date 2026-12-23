@@ -4,16 +4,13 @@
 mod stdio;
 
 use anyhow::Result;
-use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use vrct_backend::app::{init, routes, App, Model};
-use vrct_backend::config::{executable_dir, Config, Env};
-use vrct_backend::ipc::{self, Dispatcher};
-use vrct_backend::{app, logs, net, websocket};
+use vrct_backend::app::{init, Backend};
+use vrct_backend::config::executable_dir;
+use vrct_backend::{ipc, logs};
 
-const WORKERS: usize = 3;
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
 /// After the UI stopped feeding the watchdog: the process ends this long after the shutdown began
@@ -66,22 +63,8 @@ fn main() -> Result<()> {
     let output = stdio::Output::start(std::io::stdout(), || std::process::exit(1));
     let messages = output.clone();
     ipc::set_output(move |message| messages.message(message));
-    let transcription_lang: Value = serde_json::from_str(include_str!("../../data/transcription_languages.json"))?;
-    let devices = vrct_backend::devices::snapshot();
-    let config = Config::new(Env {
-        path_local: local.clone(),
-        compute_devices: vec![vrct_backend::compute::transcription_device(false), vrct_backend::compute::transcription_device(true)],
-        default_mic: devices.default_mic,
-        default_speaker: devices.default_speaker,
-        devices: Arc::new(|| vrct_backend::devices::snapshot().lists()),
-        transcription_lang: transcription_lang.clone(),
-        new_token: websocket::new_auth_token,
-    });
-    config.load();
-
-    let http = net::Http::new()?;
-    let model = Model::new(http, app::Resources { dir: resources }, transcription_lang, &config)?;
-    let app = App::new(config, model);
+    let backend = Backend::open(local, resources)?;
+    let app = backend.context.clone();
     let me = app.me();
     let log_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -90,12 +73,8 @@ fn main() -> Result<()> {
             app.model.telemetry.track_panic(info.location().map(|loc| (loc.file(), loc.line())));
         }
     }));
-    app::register_error_hook(&app);
-
-    let dispatcher = Dispatcher::new(app.clone(), routes::all_routes());
-    dispatcher.start_workers(WORKERS);
     let watchdog = Arc::<stdio::Watchdog>::default();
-    stdio::start_receiver(stdio::PolledStdin::new(), dispatcher.clone(), output, watchdog.clone());
+    stdio::start_receiver(stdio::PolledStdin::new(), backend.clone(), output, watchdog.clone());
 
     // escalateShutdown: once; the process ends after the shutdown, or WATCHDOG_GRACE at the latest
     let escalated = Arc::new(AtomicBool::new(false));
@@ -118,14 +97,13 @@ fn main() -> Result<()> {
     };
     watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
     // an exception out of Controller.init ended the Python process (the UI shows it closed)
-    if let Err(e) = init::init(&app) {
+    if let Err(e) = backend.initialize() {
         logs::error("init", &format!("{e:#}"));
         ipc::log(format!("Initialization failed: {e:#}"));
         app.model.telemetry.track_error("INIT_FAILED");
         app.model.telemetry.shutdown();
         std::process::exit(1);
     }
-    dispatcher.set_initialized();
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }

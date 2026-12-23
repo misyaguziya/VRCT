@@ -360,7 +360,7 @@ fn background(app: &App, label: &'static str, job: fn(&App) -> Result<()>) {
 // ------------------------------------------------------------------------------------- init
 
 /// Controller.init
-pub fn init(app: &App) -> Result<()> {
+pub(super) fn init(app: &App) -> Result<()> {
     ipc::log("Start Initialization");
     features::telemetry_init(app, app.config.get_bool("ENABLE_TELEMETRY"));
     // _bootstrapModel: the overlay's callbacks tell their state at once
