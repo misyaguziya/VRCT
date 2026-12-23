@@ -54,9 +54,9 @@ fn to_bgr(raw: &[u8], width: usize, pitch: usize, bgra: bool) -> Vec<u8> {
 
 // ---------------------------------------------------------------- the window (ocr_capture_hwnd.py)
 
-/// The first visible window whose title is `substring`, else contains it (case-insensitive), else
+/// The first visible window (not one of ours) whose title is `substring`, else contains it (case-insensitive), else
 /// whose process is named so (with or without ".exe")
-fn find_window(substring: &str) -> Option<HWND> {
+pub(crate) fn find_window(substring: &str) -> Option<HWND> {
     struct Found {
         substring: String,
         exact: Vec<HWND>,
@@ -65,7 +65,10 @@ fn find_window(substring: &str) -> Option<HWND> {
     }
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
         let found = unsafe { &mut *(lparam as *mut Found) };
-        if unsafe { IsWindowVisible(hwnd) } == 0 {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        // our own window: its title is asked of its thread, which may be busy (VRCT.exe's screen)
+        if pid == std::process::id() || unsafe { IsWindowVisible(hwnd) } == 0 {
             return 1;
         }
         let len = unsafe { GetWindowTextLengthW(hwnd) };
@@ -84,8 +87,6 @@ fn find_window(substring: &str) -> Option<HWND> {
         }
         let needle = found.substring.to_lowercase();
         let needle = needle.strip_suffix(".exe").unwrap_or(&needle).to_string();
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         let name = if pid == 0 { None } else { process_name(pid) };
         if let Some(name) = name {
             let name = name.to_lowercase();

@@ -1,7 +1,8 @@
 //! A made-up SteamVR for the tests: the DLL's functions and its interfaces' tables, answered here,
 //! and a process of its own as vrserver. Everything above (`acquire`, the reader, the holders) is the
 //! real one. It counts what must not happen: a call into OpenVR while not connected, a VR_Shutdown
-//! during a call.
+//! during a call, events read before the actions are registered (openvr.h: SetActionManifestPath
+//! "must be made before the first call to UpdateActionState or IVRSystem::PollNextEvent").
 use super::{input, tables, Api, EVENT_QUIT};
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CStr};
@@ -25,18 +26,32 @@ pub struct Setup {
     pub app: Duration,
     /// the mirror texture's view made on a device, and its release
     pub mirror: Option<(Mirror, Release)>,
+    /// each overlay made takes this long
+    pub overlay: Duration,
+    /// each registration of the actions takes this long
+    pub register: Duration,
+    /// and fails with these (EVRInputError), one each, before it is done
+    pub register_errors: VecDeque<i32>,
+    /// VR_Shutdown takes this long
+    pub shutdown: Duration,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { adapter: 0, renderer: 0, frame: Duration::ZERO, app: Duration::ZERO, mirror: None }
+        Self { adapter: 0, renderer: 0, frame: Duration::ZERO, app: Duration::ZERO, mirror: None, overlay: Duration::ZERO,
+               register: Duration::ZERO, register_errors: VecDeque::new(), shutdown: Duration::ZERO }
     }
 }
 
 struct State {
     setup: Setup,
     server: Option<Child>,
+    /// servers that hang since before it
+    hung: Vec<Child>,
     events: VecDeque<u32>,
+    /// since the last VR_Init: the actions given (or tried to), an event asked for
+    registrations: usize,
+    polled: bool,
     closed_at: Option<Instant>,
     wrong: Vec<String>,
 }
@@ -90,7 +105,7 @@ impl SteamVr {
         static ONE: Mutex<()> = Mutex::new(());
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         *STATE.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(State { setup, server: Some(server()), events: VecDeque::new(), closed_at: None, wrong: vec![] });
+            Some(State { setup, server: Some(server()), hung: vec![], events: VecDeque::new(), registrations: 0, polled: false, closed_at: None, wrong: vec![] });
         INITS.store(0, SeqCst);
         MIRRORS.store(0, SeqCst);
         OVERLAYS.store(0, SeqCst);
@@ -119,6 +134,15 @@ impl SteamVr {
         with(|s| {
             s.events.clear();
             s.server = Some(server());
+        });
+    }
+
+    /// It is started again beside its old server, which hangs
+    pub fn restart_beside(&self) {
+        with(|s| {
+            s.events.clear();
+            let old = s.server.replace(server());
+            s.hung.extend(old);
         });
     }
 
@@ -155,6 +179,11 @@ impl SteamVr {
         with(|s| s.events.len())
     }
 
+    /// The times the actions were given since the last VR_Init
+    pub fn registrations(&self) -> usize {
+        with(|s| s.registrations)
+    }
+
     /// What was done that a real SteamVR could crash on
     pub fn wrong(&self) -> Vec<String> {
         with(|s| s.wrong.clone())
@@ -164,6 +193,10 @@ impl SteamVr {
 impl Drop for SteamVr {
     fn drop(&mut self) {
         self.end();
+        for mut server in with(|s| std::mem::take(&mut s.hung)) {
+            let _ = server.kill();
+            let _ = server.wait();
+        }
         ON.store(false, SeqCst);
     }
 }
@@ -172,10 +205,10 @@ fn server() -> Child {
     Command::new("ping").args(["-n", "600", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap()
 }
 
-/// The id of SteamVR's processes (None: not its, or it is off)
-pub(super) fn process_id(name: &str) -> Option<Option<u32>> {
+/// The ids of SteamVR's processes, the oldest first (None: not its, or it is off)
+pub(super) fn process_ids(name: &str) -> Option<Vec<u32>> {
     (ON.load(SeqCst) && ["vrserver.exe", "vrmonitor.exe"].contains(&name))
-        .then(|| with(|s| s.server.as_ref().map(Child::id)))
+        .then(|| with(|s| s.hung.iter().chain(&s.server).map(Child::id).collect()))
 }
 
 pub(super) fn api() -> Option<&'static Api> {
@@ -189,6 +222,7 @@ unsafe extern "C" fn init(error: *mut i32, _: i32, _: *const c_char) -> u32 {
     if running && CONNECTED.swap(true, SeqCst) {
         wrong("VR_Init while connected".into());
     }
+    with(|s| (s.registrations, s.polled) = (0, false));
     unsafe { *error = if running { 0 } else { 121 } };
     1
 }
@@ -198,6 +232,7 @@ unsafe extern "C" fn init_error_description(_: i32) -> *const c_char {
 }
 
 unsafe extern "C" fn shutdown() {
+    std::thread::sleep(with(|s| s.setup.shutdown));
     if !CONNECTED.swap(false, SeqCst) {
         wrong("VR_Shutdown while not connected".into());
     }
@@ -205,8 +240,10 @@ unsafe extern "C" fn shutdown() {
         wrong("VR_Shutdown during a call".into());
     }
     for (left, what) in [(&MIRRORS, "mirror textures"), (&OVERLAYS, "overlays")] {
-        if left.load(SeqCst) != 0 {
-            wrong(format!("VR_Shutdown with {} {what} left", left.load(SeqCst)));
+        // (counted anew for the next connection)
+        let left = left.swap(0, SeqCst);
+        if left != 0 {
+            wrong(format!("VR_Shutdown with {left} {what} left"));
         }
     }
     with(|s| s.closed_at = Some(Instant::now()));
@@ -237,7 +274,10 @@ unsafe extern "C" fn interface(version: *const c_char, error: *mut i32) -> *mut 
                 (tables::applications::GET_APPLICATION_PROPERTY_STRING, application_property as *const () as usize),
             ]),
             (tables::render_models::VERSION, tables::render_models::LEN, &[]),
-            (input::VERSION, input::LEN, &[]),
+            (input::VERSION, input::LEN, &[
+                (input::SET_ACTION_MANIFEST_PATH, set_action_manifest_path as *const () as usize),
+                (input::UPDATE_ACTION_STATE, update_action_state as *const () as usize),
+            ]),
         ].into_iter().map(|(version, len, functions)| {
             // the rest answer 0: done / false / none
             let mut table = vec![other as *const () as usize; len];
@@ -260,9 +300,33 @@ unsafe extern "C" fn other() -> u64 {
 
 unsafe extern "C" fn poll_next_event(event: *mut super::Event, _: u32) -> bool {
     let _call = Call::new("PollNextEvent");
+    if with(|s| !std::mem::replace(&mut s.polled, true) && s.registrations == 0) {
+        wrong("PollNextEvent before SetActionManifestPath".into());
+    }
     let Some(event_type) = with(|s| s.events.pop_front()) else { return false };
     unsafe { (*event).event_type = event_type };
     true
+}
+
+unsafe extern "C" fn set_action_manifest_path(_: *const c_char) -> i32 {
+    let _call = Call::new("SetActionManifestPath");
+    let (polled, took, error) = with(|s| {
+        s.registrations += 1;
+        (s.polled, s.setup.register, s.setup.register_errors.pop_front())
+    });
+    if polled {
+        wrong("SetActionManifestPath after PollNextEvent".into());
+    }
+    std::thread::sleep(took);
+    error.unwrap_or(0)
+}
+
+unsafe extern "C" fn update_action_state(_: *mut c_void, _: u32, _: u32) -> i32 {
+    let _call = Call::new("UpdateActionState");
+    if with(|s| s.registrations == 0) {
+        wrong("UpdateActionState before SetActionManifestPath".into());
+    }
+    0
 }
 
 unsafe extern "C" fn dxgi_output_info(adapter: *mut i32) {
@@ -272,6 +336,7 @@ unsafe extern "C" fn dxgi_output_info(adapter: *mut i32) {
 
 unsafe extern "C" fn create_overlay(_: *const c_char, _: *const c_char, handle: *mut u64) -> u32 {
     let _call = Call::new("CreateOverlay");
+    std::thread::sleep(with(|s| s.setup.overlay));
     unsafe { *handle = OVERLAYS.fetch_add(1, SeqCst) as u64 + 1 };
     0
 }
