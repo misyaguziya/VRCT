@@ -373,5 +373,5 @@ fn a_steamvr_that_dies_without_a_word_is_let_go() {
     shown(&overlay);
     ocr.reading();
     drop((overlay, ocr));
-    until("the last release", || !steam.connected());
+    clean(steam);
 }
