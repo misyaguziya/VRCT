@@ -109,7 +109,8 @@ cargo xtask stage-sidecar --out target\sidecar-stage --release
 ```
 
 - `run --direct` は、sidecar を起動せずに、バックエンド（`vrct_backend::app::Backend`、`vrct-backend/src/ipc.rs` の要求と応答）を直接呼んで同じケースを流す。`--exe` は `_internal` のあるフォルダーを示すためだけに使う。壊れた base64 のケースは stdio の層（`vrct-backend/src/stdio.rs`）だけの話なので、その層が渡すのと同じ `{}` を渡す。
-- 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。順序だけの違いは表示するだけで、差には数えない。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
+- 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。順序だけの違いは表示するだけで、差には数えない（同じ名前の通知どうしの順序は比べる）。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
+- `vrct-contract/app-bridge/bridge.py` は、バックエンドが中で動く VRCT.exe を、見えないデスクトップで動かし、画面と同じ Tauri コマンドと Channel で同じケースを流す橋。使い方はファイルの先頭にある。画面（JavaScript）を通ると `1.0` は `1` になるので、比べるときは `--screen` を付ける。
 - 差が無ければ終了コード 0。差があれば `DIFF` に、ケース名と基準・今回の応答が出る。
 - 挙動を意図して変えたときは、差が意図どおりか読んでから、基準を取り直す: `.\target\release\vrct-contract.exe accept target\contract\rust.json`（問題のある記録は受け付けない）。
 - 基準には規則で比べるものだけが残る（`shape` の値は形を保って空にし、`status` の結果は捨てる）。デバイス名・GPU・トークンは入らないのでコミットしてよい。
