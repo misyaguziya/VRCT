@@ -10,6 +10,7 @@
 //! (`actions`); while it is open, a thread of its own reads SteamVR's events: once SteamVR quits (or its server has ended), `Session::quitting` tells every
 //! holder to let go. SteamVR ends the processes still connected 5 s after its quit.
 use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -301,7 +302,7 @@ impl Drop for ProcessWatch {
 
 /// How often SteamVR's events are read (the overlay's idle frames did every 62 ms)
 const QUIT_POLL: Duration = Duration::from_millis(50);
-/// Every holder is to have let go this long after SteamVR's quit; those that have not are logged
+/// The connection is to be shut down this long after SteamVR's quit; what it still waits for is logged
 const LET_GO_WITHIN: Duration = Duration::from_secs(2);
 
 /// One connection, from VR_Init to VR_Shutdown: what its holders and its reader share
@@ -312,6 +313,8 @@ struct Connection {
     quit_at: OnceLock<Instant>,
     /// locked while the reader is in OpenVR; true once the connection is shut down: it calls no more
     closed: Mutex<bool>,
+    /// VR_Shutdown has returned
+    shut: AtomicBool,
 }
 
 /// A SteamVR that quit, by its vrserver (None: that was not found, looked for by name)
@@ -432,7 +435,7 @@ fn connect(application_type: ApplicationType) -> Result<(Arc<Connection>, Option
     let server = process_id("vrserver.exe").ok().flatten().and_then(|id| Some((id, ProcessWatch::open(id)?)));
     let gone = || server.as_ref().is_some_and(|(_, watch)| watch.exited());
     let actions = interface(input::VERSION).and_then(|table| actions::register(&Input(table), gone));
-    let connection = Arc::new(Connection { actions, quit_at: OnceLock::new(), closed: Mutex::new(false) });
+    let connection = Arc::new(Connection { actions, quit_at: OnceLock::new(), closed: Mutex::new(false), shut: AtomicBool::new(false) });
     if let Err(e) = read_quit(connection.clone(), server.as_ref().and_then(|(id, _)| ProcessWatch::open(*id))) {
         // no one would know of SteamVR's quit: not connected
         unsafe { (api.shutdown)() };
@@ -463,14 +466,12 @@ fn read_quit(connection: Arc<Connection>, server: Option<ProcessWatch>) -> Resul
             std::thread::sleep(QUIT_POLL);
         };
         log(format!("OpenVR: {reason}。接続を離します"));
-        while at.elapsed() < LET_GO_WITHIN {
-            std::thread::sleep(QUIT_POLL);
-        }
-        // not cut off: what a holder is still using would be pulled from under it
-        while !*connection.closed.lock().unwrap() {
-            let holders = SESSION.lock().unwrap().holders.join(", ");
-            if !holders.is_empty() {
-                return log(format!("OpenVR: {:.1} 秒たってもまだ離していません: {holders}", at.elapsed().as_secs_f64()));
+        while !connection.shut.load(SeqCst) {
+            if at.elapsed() >= LET_GO_WITHIN {
+                // not cut off: what a holder is still using would be pulled from under it
+                let holders = SESSION.lock().unwrap().holders.join(", ");
+                let left = if holders.is_empty() { "接続を閉じる処理 (VR_Shutdown) が終わっていません".into() } else { format!("まだ離していません: {holders}") };
+                return log(format!("OpenVR: {:.1} 秒たっても{left}", at.elapsed().as_secs_f64()));
             }
             std::thread::sleep(QUIT_POLL);
         }
@@ -515,6 +516,7 @@ impl Drop for Session {
         drop(shared);
         if last && let Ok(api) = api() {
             unsafe { (api.shutdown)() };
+            self.connection.shut.store(true, SeqCst);
         }
         drop(connecting);
         if let Some(at) = self.connection.quit_at.get() {
@@ -1304,12 +1306,36 @@ mod session_tests {
         assert_eq!(steam.wrong(), [""; 0]);
     }
 
+    static LINES: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+    fn logged(text: &str) -> bool {
+        LINES.lock().unwrap().iter().any(|line| line.contains(text))
+    }
+
+    /// A VR_Shutdown that does not return in time is logged; whoever asks if SteamVR quits does not wait for it
+    #[test]
+    fn a_slow_shutdown_is_logged() {
+        set_log(|line| LINES.lock().unwrap().push(line));
+        let steam = SteamVr::start(Setup { shutdown: Duration::from_secs(4), ..Setup::default() });
+        let session = acquire(BACKGROUND, "OCR").unwrap();
+        steam.quit();
+        until("the quit", || session.quitting());
+        let letting_go = std::thread::spawn(|| drop(session));
+        std::thread::sleep(Duration::from_millis(100));
+        let asked = Instant::now();
+        assert!(is_quitting() && acquire(BACKGROUND, "OCR").is_err() && acquire_existing("paste").is_none());
+        assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
+        until("the line", || logged("(VR_Shutdown) が終わっていません"));
+        assert!(steam.connected());
+        letting_go.join().unwrap();
+        assert!(!steam.connected());
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
     /// A holder that does not let go in time is named, and the connection is not shut under it
     #[test]
     fn a_late_holder_is_logged_and_not_cut_off() {
-        static LINES: Mutex<Vec<String>> = Mutex::new(vec![]);
         set_log(|line| LINES.lock().unwrap().push(line));
-        let logged = |text: &str| LINES.lock().unwrap().iter().any(|line| line.contains(text));
         let steam = SteamVr::start(Setup::default());
         let late = acquire(BACKGROUND, "a late part").unwrap();
         drop(acquire(BACKGROUND, "a quick part").unwrap());
