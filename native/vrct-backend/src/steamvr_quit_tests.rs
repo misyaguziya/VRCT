@@ -62,11 +62,15 @@ fn mirror(device: *mut c_void) -> *mut c_void {
 }
 
 fn steamvr(frame: Duration, app: Duration) -> SteamVr {
+    SteamVr::start(setup(frame, app))
+}
+
+fn setup(frame: Duration, app: Duration) -> Setup {
     let release = |view| drop(unsafe { ID3D11ShaderResourceView::from_raw(view) });
-    SteamVr::start(Setup {
+    Setup {
         adapter: software_adapter(), renderer: std::process::id(), frame, app,
-        mirror: Some((Box::new(mirror), Box::new(release))),
-    })
+        mirror: Some((Box::new(mirror), Box::new(release))), ..Default::default()
+    }
 }
 
 /// The OCR as ocr_pipeline runs it: a frame, then its text recognition (`recognition`)
@@ -124,9 +128,13 @@ impl Drop for Ocr {
 }
 
 fn overlay() -> Overlay {
+    overlay_logging(|_| {})
+}
+
+fn overlay_logging(log: impl Fn(String) + Send + Sync + 'static) -> Overlay {
     let settings = Settings { position: [0.0; 6], tracker: "HMD".into(), opacity: 1.0, ui_scaling: 1.0, display_duration: 5.0,
                               fadeout_duration: 0.0, panel_size: None, locked: false };
-    let mut overlay = Overlay::new(vec![("small".into(), settings)], Arc::new(|_| {}), Arc::new(|_| {}));
+    let mut overlay = Overlay::new(vec![("small".into(), settings)], Arc::new(log), Arc::new(|_| {}));
     overlay.start();
     overlay
 }
@@ -243,6 +251,26 @@ fn the_overlay_and_a_slow_ocr_let_go() {
     clean(steam);
 }
 
+/// The OCR connects first: the overlay gets its actions all the same. SteamVR not taking them, both go
+/// on, the overlay with the older way to read the hands
+#[test]
+fn the_actions_of_a_connection_the_ocr_made_reach_the_overlay() {
+    for error in [None, Some(4)] {
+        let steam = SteamVr::start(Setup { register_errors: error.into_iter().collect(), ..setup(ms(0), ms(0)) });
+        let ocr = Ocr::start(ms(10));
+        ocr.reading();
+        let lines = Arc::<Mutex<Vec<String>>>::default();
+        let l = lines.clone();
+        let overlay = overlay_logging(move |line| l.lock().unwrap().push(line));
+        shown(&overlay);
+        ocr.reading();
+        assert_eq!(steam.registrations(), 1);
+        assert_eq!(lines.lock().unwrap().iter().any(|l| l.contains("手を古い読み方で読みます")), error.is_some());
+        drop((overlay, ocr));
+        clean(steam);
+    }
+}
+
 #[test]
 fn a_paste_beside_the_quit_lets_go() {
     let steam = steamvr(ms(0), ms(100));
@@ -277,6 +305,26 @@ fn nothing_in_use_stays_so_and_the_next_steamvr_is_joined() {
     let overlay = overlay();
     shown(&overlay);
     takes_settings(&overlay);
+    drop(overlay);
+    clean(steam);
+}
+
+/// SteamVR quits as the overlay gets ready: while its actions are registered, and between its overlays
+#[test]
+fn an_overlay_getting_ready_lets_go() {
+    let steam = SteamVr::start(Setup { register: ms(500), overlay: ms(400), ..setup(ms(0), ms(0)) });
+    let overlay = overlay();
+    until("the registration", || steam.registrations() == 1);
+    let_go(&steam, steam.quit(), "overlay, registering its actions (0.5 s)");
+    stays_off(&steam);
+    assert_eq!(steam.inits(), 1);
+    steam.restart();
+    until("the first overlay", || steam.overlays() >= 1);
+    let_go(&steam, steam.quit(), "overlay, making its overlays (0.4 s each)");
+    stays_off(&steam);
+    assert!(!overlay.shared().initialized);
+    steam.restart();
+    shown(&overlay);
     drop(overlay);
     clean(steam);
 }
@@ -326,4 +374,6 @@ fn a_steamvr_that_dies_without_a_word_is_let_go() {
     ocr.reading();
     drop((overlay, ocr));
     until("the last release", || !steam.connected());
+    // the dead server's picture alone: there is no one left to give it back to (D3d11Mirror::close)
+    assert_eq!(steam.wrong(), ["VR_Shutdown with 1 mirror textures left"]);
 }

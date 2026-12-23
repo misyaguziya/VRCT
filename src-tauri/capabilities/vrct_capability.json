@@ -7,6 +7,7 @@
         "allow-get-font-list",
         "allow-set-vr-panel-window",
         "allow-connect-backend",
+        "allow-wait-for-backend",
         "allow-backend-request",
 
         "core:window:default",

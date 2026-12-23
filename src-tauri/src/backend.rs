@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use vrct_backend::app::{init, overlay, Backend};
 use vrct_backend::ipc::{self, Message, Reply};
 use vrct_backend::{config, logs, platform};
@@ -21,6 +21,8 @@ static PAGE: Mutex<Page> = Mutex::new(Page::new());
 /// 終了処理が済んでから、これを過ぎても残っていたらプロセスを止める。インストーラーは、窓を閉じてから 10 秒しか
 /// 待たないので、終了処理の上限 (init::SHUTDOWN_LIMIT) と足してそれより短くする
 const EXIT_GRACE: Duration = Duration::from_secs(1);
+/// 終了処理が長引いても、窓はここで消す (sidecar の版と同じ)
+const WINDOW_STAYS: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------------------------- 画面へ
 
@@ -65,6 +67,8 @@ impl Page {
                 self.kept.retain(|(kept, _)| kept != name);
                 self.kept.push((name.into(), message.clone()));
             }
+            // バックエンドを開けなかった
+            None if reply.status == 500 => self.kept.push((String::new(), message.clone())),
             _ => {}
         }
         match &self.channel {
@@ -96,17 +100,22 @@ fn page() -> std::sync::MutexGuard<'static, Page> {
 
 // --------------------------------------------------------------------------------- 画面から
 
-/// 画面が読み込まれるたびに呼ぶ。バックエンドが要求を受けられるようになってから戻る。
-/// false なら、この版はバックエンドを持たない (画面が sidecar を起動する)
+/// 画面が読み込まれるたびに呼ぶ。false なら、この版はバックエンドを持たない (画面が sidecar を起動する)。
+/// 同期コマンドなので、読み込み直しが重なっても、後の画面が必ず後につながる
 #[tauri::command]
-pub async fn connect_backend(channel: Channel<Value>) -> bool {
-    let backend = tauri::async_runtime::spawn_blocking(|| BACKEND.wait().clone()).await.ok().flatten();
+pub fn connect_backend(channel: Channel<Value>) -> bool {
     if page().connect(channel) {
-        if let Some(backend) = backend {
+        if let Some(backend) = BACKEND.get().cloned().flatten() {
             std::thread::spawn(move || backend.resend_settings());
         }
     }
     true
+}
+
+/// バックエンドが要求を受けられるようになってから (開けなかったときも) 戻る
+#[tauri::command]
+pub async fn wait_for_backend() {
+    let _ = tauri::async_runtime::spawn_blocking(|| BACKEND.wait().is_some()).await;
 }
 
 /// 要求 {"endpoint", "data"}。受けた順に渡すため同期コマンドにする。返事は Channel に届く
@@ -150,9 +159,7 @@ fn unmark_running(path: &Path, file: Option<File>) {
 /// COM の STA で、音声の処理が使えない
 pub fn start() {
     let local = config::executable_dir();
-    if let Err(error) = platform::prepare_process(&local) {
-        super::startup_log(&format!("The working directory could not be set: {error}"));
-    }
+    let prepared = platform::prepare_process(&local);
     ipc::set_output(|message| {
         // ログは process.log にある (画面は使わない)
         if let Message::Push { endpoint, reply } = message {
@@ -164,12 +171,12 @@ pub fn start() {
     overlay::set_panel_owner(std::process::id());
     let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
     *RUNNING.lock().unwrap() = file;
-    std::thread::Builder::new().name("backend".into()).spawn(move || run(local, unclean)).expect("backend thread");
+    std::thread::Builder::new().name("backend".into()).spawn(move || run(local, prepared, unclean)).expect("backend thread");
 }
 
-fn run(local: PathBuf, unclean: bool) {
+fn run(local: PathBuf, prepared: std::io::Result<()>, unclean: bool) {
     let resources = local.join("_internal");
-    let backend = match Backend::open(local, resources) {
+    let backend = match prepared.map_err(Into::into).and_then(|_| Backend::open(local, resources)) {
         Ok(backend) => backend,
         Err(error) => {
             logs::error("open", &format!("{error:#}"));
@@ -195,37 +202,45 @@ pub fn set_app(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// バックエンドの終了処理。1 回だけ動き、後から呼んだほうは終わるのを待つ。画面のスレッドでは呼ばない
+/// バックエンドの終了処理。画面のスレッドでは呼ばない。何度呼んでもよい: 止めるのは 1 回だけで、その間に呼んだ
+/// ほうは終わるのを待ち、後から変わった設定と統計を残す (init::shutdown)
 fn close() {
-    static CLOSED: Once = Once::new();
-    CLOSED.call_once(|| {
-        // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
-        unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
-        let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
-        // panic は記録されている。ここで止まると VRCT が終わらない
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
-    });
+    // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
+    unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
+    let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
+    // panic は記録されている。ここで止まると VRCT が終わらない
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
+}
+
+/// 自分のプロセスを止める。process::exit は、DLL の後始末で止まることがある
+fn end_process() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
 /// 終了処理をしてから VRCT を終える。すぐに戻る
 pub fn quit(app: &AppHandle) {
     static QUITTING: Once = Once::new();
-    let app = app.clone();
     QUITTING.call_once(|| {
-        std::thread::spawn(|| {
-            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE);
-            std::process::exit(0);
+        let window = app.get_webview_window("main");
+        std::thread::spawn(move || {
+            std::thread::sleep(WINDOW_STAYS);
+            let _ = window.map(|window| window.hide());
+            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE - WINDOW_STAYS);
+            end_process();
         });
+        let app = app.clone();
         std::thread::spawn(move || {
             close();
-            app.exit(0);
+            app.exit(0); // before_exit へ
             std::thread::sleep(EXIT_GRACE);
-            std::process::exit(0);
+            end_process();
         });
     });
 }
 
-/// 画面のスレッドが終わる直前。ここまでに終了処理が済んでいなければ (Windows の終了など) 待つ
+/// 画面のスレッドが終わる直前。Windows の終了では、ここで初めて終了処理をする。ほかでは 2 回目で、1 回目の後に始まった
+/// 統計も正常な終了として残す
 pub fn before_exit() {
     let _ = std::thread::spawn(close).join();
 }
@@ -284,6 +299,71 @@ mod tests {
         told(&mut page, "/run/initialization_complete", json!({}));
         assert_eq!(taken(&got_second), [is("/run/initialization_complete", json!({}))]);
         assert!(page.connect(screen().0));
+    }
+
+    /// 読み込み直しが重なったとき: open が終わる前でも、後からつないだ画面に届く
+    #[test]
+    fn the_last_page_connected_is_the_one_told() {
+        let (old, got_old) = screen();
+        let (new, got_new) = screen();
+        connect_backend(old);
+        connect_backend(new);
+        page().tell(Some("/run/initialization_complete".into()), Reply::ok(true));
+        assert_eq!(taken(&got_new), [is("/run/initialization_complete", json!(true))]);
+        assert_eq!(taken(&got_old), []);
+    }
+
+    #[test]
+    fn a_reloaded_page_is_told_too_that_the_backend_could_not_open() {
+        let mut page = Page::new();
+        page.tell(None, Reply { status: 500, result: json!("Error") });
+        for _ in 0..2 {
+            let (screen, got) = screen();
+            page.connect(screen);
+            assert_eq!(got.lock().unwrap().as_slice(), [json!({"status": 500, "endpoint": null, "result": "Error"})]);
+        }
+    }
+
+    /// 本物のバックエンドを一時フォルダーで開いて閉じる。2 回目は、後から変わった設定も残す
+    #[test]
+    fn closing_saves_the_settings_each_time() {
+        let dir = std::env::temp_dir().join(format!("vrct-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let backend = Backend::open(dir.clone(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data")).unwrap();
+        assert!(BACKEND.set(Some(backend.clone())).is_ok());
+        for transparency in [80, 70] {
+            backend.context.config.set("TRANSPARENCY", json!(transparency)).unwrap();
+            close();
+            let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+            assert_eq!(saved["TRANSPARENCY"], transparency);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// capabilities と build.rs: VRCT のコマンドは main の窓だけが呼べる
+    #[test]
+    fn only_the_main_window_may_call_the_commands() {
+        use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
+        let app = mock_builder().build(tauri::generate_context!()).unwrap();
+        for label in ["main", "vr_panel", "other"] {
+            tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build().unwrap();
+        }
+        for command in ["get_font_list", "set_vr_panel_window", "connect_backend", "wait_for_backend", "backend_request"] {
+            for label in ["main", "vr_panel", "other"] {
+                let request = tauri::webview::InvokeRequest {
+                    cmd: command.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "http://tauri.localhost".parse().unwrap(),
+                    body: Default::default(),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                };
+                // コマンドは登録していないので、許された窓でも「ない」と返る
+                let error = get_ipc_response(&app.get_webview_window(label).unwrap(), request).unwrap_err().to_string();
+                assert_eq!(error.contains("not allowed"), label != "main", "{command} from {label}: {error}");
+            }
+        }
     }
 
     #[test]

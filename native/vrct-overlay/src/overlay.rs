@@ -662,8 +662,14 @@ impl Worker {
                 self.wait(STEAMVR_POLL, None);
                 continue;
             }
+            // SteamVR shutting down still takes a connection that dies with it: wait for its server to go
+            if vrct_openvr::is_quitting() {
+                self.wait(Duration::from_secs(1), None);
+                continue;
+            }
             let session = match vrct_openvr::acquire(ApplicationType::Background, "overlay") {
                 Ok(s) => s,
+                Err(_) if vrct_openvr::is_quitting() => continue,
                 Err(e) => {
                     // SteamVR runs but the headset is not found yet: try again, logging once
                     if !self.connect_failure_logged {
@@ -689,10 +695,6 @@ impl Worker {
                     self.wait(STEAMVR_POLL, None);
                 }
             }
-            // SteamVR shutting down still takes a connection that dies with it: wait for its server to go
-            while !self.stopped && vrct_openvr::is_quitting() {
-                self.wait(Duration::from_secs(1), None);
-            }
         }
         self
     }
@@ -708,11 +710,13 @@ impl Worker {
     fn connected(&mut self, session: &Session) -> anyhow::Result<()> {
         let system = session.system()?;
         let (device, context) = device(system.dxgi_output_info())?;
-        let dir = std::env::temp_dir().join("VRCT").join("input");
-        let actions = match session.input().map_err(anyhow::Error::from).and_then(|input| crate::input::Actions::new(input, &dir)) {
+        if session.quitting() {
+            return Ok(());
+        }
+        let actions = match session.actions_registered().and_then(|()| session.input()).and_then(crate::input::Actions::new) {
             Ok(actions) => Some(actions),
             Err(e) => {
-                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e:#}"));
+                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e}"));
                 None
             }
         };
@@ -725,7 +729,8 @@ impl Worker {
             run.frames(self);
         });
         run.teardown(self);
-        result
+        // (a quit ends `init` half way)
+        if session.quitting() { Ok(()) } else { result }
     }
 }
 
@@ -917,6 +922,12 @@ impl<'s> Run<'s> {
         }
     }
 
+    /// Err as SteamVR quits: between the steps of `init`, which takes a while
+    fn still_on(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.vr.system.quitting(), "SteamVR is quitting");
+        Ok(())
+    }
+
     /// overlay.init: the overlays (VR UI windows hidden until captured), the pointers, the VR UI's
     /// extra overlays if it is on, then each size's settings
     fn init(&mut self, w: &mut Worker) -> anyhow::Result<()> {
@@ -929,6 +940,7 @@ impl<'s> Run<'s> {
             w.launcher_reset_keep_hand = false;
         }
         for (i, size) in w.sizes.iter().enumerate() {
+            self.still_on()?;
             let handle = self.vr.overlay.create_overlay(&format!("VRCT{i}"), &format!("VRCT{i}"))?;
             self.handles.push(handle);
             self.textures.push(None);
@@ -942,6 +954,7 @@ impl<'s> Run<'s> {
             }
         }
         for kind in PointerKind::ALL {
+            self.still_on()?;
             let key = format!("VRCT_pointer_{}", kind.name());
             let handle = self.vr.overlay.create_overlay(&key, &key)?;
             self.vr.overlay.set_overlay_sort_order(handle, 100)?;
@@ -952,6 +965,7 @@ impl<'s> Run<'s> {
         self.vr.overlay.set_overlay_sort_order(handle, 100)?;
         let texture = self.texture(handle, &layout::pointer_image(PointerKind::Dot))?;
         self.other_dot = Some((handle, texture));
+        self.still_on()?;
         // the VR UI's extra overlays only when it is on (no GPU work for subtitle-only users)
         self.vr_resources_tried = false;
         self.apply_vr_panel_enabled(w);
@@ -961,6 +975,7 @@ impl<'s> Run<'s> {
         self.launcher_alpha = if self.launcher_shown { 1.0 } else { 0.0 };
         self.launcher_interactive = self.launcher_shown && w.intro == Intro::Idle;
         for i in 0..w.sizes.len() {
+            self.still_on()?;
             self.update_image(w, i, Image::new(1, 1, [0; 4]));
             self.vr.overlay.set_overlay_color(self.handles[i], 1.0, 1.0, 1.0)?;
             let s = w.sizes[i].settings.clone();
