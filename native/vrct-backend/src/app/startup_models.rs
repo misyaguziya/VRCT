@@ -67,7 +67,6 @@ impl StartupModels {
                 return false;
             }
             if finished() {
-                *state = State::Working;
                 return true;
             }
             let left = open_from.saturating_duration_since(Instant::now());
@@ -79,6 +78,15 @@ impl StartupModels {
                 State::Slow => self.changed.wait(state).unwrap(),
                 _ => self.changed.wait_timeout(state, left).unwrap().0,
             };
+        }
+    }
+
+    /// The models are here: the UI shows the rest of the start-up, not the offer to open without them.
+    fn finish(&self) {
+        let mut state = self.state.lock().unwrap();
+        if *state == State::Slow {
+            *state = State::Working;
+            ipc::print_response(200, Some("/run/startup_download_slow"), &json!(false));
         }
     }
 
@@ -219,6 +227,7 @@ fn prepare_with(app: &App, open_after: Duration, free_space: &dyn Fn() -> Option
             json!({"weight_type": m.id, "kind": m.family.kind(), "reason": reason, "size": size})
         }).collect();
         if failures.is_empty() {
+            startup.finish();
             return true;
         }
         match startup.ask(&json!(failures)) {
@@ -534,6 +543,42 @@ mod tests {
         }
     }
 
+    /// The offer to open goes away when every model is here, not while one is still downloading. After a
+    /// failure the question replaces it, and a retry brings it back.
+    #[test]
+    fn the_offer_to_open_ends_with_the_downloads() {
+        for (open_after, fails, expected) in [(SOON, false, vec![true, false]), (SOON, true, vec![true, true, false]), (OPEN_AFTER, false, vec![])] {
+            let app = new_profile(Http::new().unwrap());
+            let ((release, gate), (tx, rx)) = (mpsc::channel::<()>(), mpsc::channel());
+            let (gate, count, started) = (Mutex::new(gate), AtomicUsize::new(0), app.clone());
+            std::thread::spawn(move || {
+                let opened = prepare_with(&started, open_after, &|| None, Arc::new(move |app: &App, m: &'static CatalogModel| {
+                    if m.id == NLLB {
+                        let _ = gate.lock().unwrap().recv();
+                        if fails && count.fetch_add(1, Ordering::SeqCst) == 0 {
+                            return Outcome::Failed("network");
+                        }
+                    }
+                    arrive(app, m)
+                }));
+                let told: Vec<Value> = ipc::take_printed().into_iter().filter(|p| p["endpoint"] == "/run/startup_download_slow").map(|p| p["result"].clone()).collect();
+                let _ = tx.send((opened, told));
+            });
+            let slow = open_after == SOON;
+            wait_for(|| missing(&app).len() == 1 && state_is(&app, if slow { State::Slow } else { State::Working }));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!slow || state_is(&app, State::Slow), "NLLB is still downloading");
+            release.send(()).unwrap();
+            if fails {
+                wait_for(|| asking(&app));
+                retry_startup_download(&app, None).unwrap();
+                wait_for(|| state_is(&app, State::Slow));
+                release.send(()).unwrap();
+            }
+            assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), (true, json!(expected).as_array().unwrap().clone()));
+        }
+    }
+
     /// Opened once, however often it is pressed; the same downloads go on, and the models work when
     /// they are here. The engines' status is not the one found while they were missing.
     #[test]
@@ -630,15 +675,15 @@ mod tests {
         let app = new_profile(Http::new().unwrap());
         let (release, calls, blocked) = held(arrive);
         let first = AtomicUsize::new(0);
-        let rx = start_with(&app, Duration::from_secs(1), || None, move |app, m| {
+        let rx = start_with(&app, Duration::from_secs(3), || None, move |app, m| {
             if first.fetch_add(1, Ordering::SeqCst) < 2 { Outcome::Failed("network") } else { blocked(app, m) }
         });
         wait_for(|| asking(&app));
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_secs(3));
         let retried = Instant::now();
         retry_startup_download(&app, None).unwrap();
         wait_for(|| state_is(&app, State::Slow));
-        assert!(retried.elapsed() < Duration::from_millis(800), "{:?}", retried.elapsed());
+        assert!(retried.elapsed() < Duration::from_secs(2), "{:?}", retried.elapsed());
         wait_for(|| calls.load(Ordering::SeqCst) == 2);
         open_without_models(&app, None).unwrap();
         assert!(end(&rx).0);

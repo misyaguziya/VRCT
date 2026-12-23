@@ -308,6 +308,7 @@ pub fn accept_plamo_license(app: &App, _: Option<Value>) -> Result<Reply> {
         // accepted only once it is in the file, else the next start asks again
         if let Err(e) = app.config.save_to_file() {
             app.config.put(KEY, json!(false));
+            app.config.request_save(false); // another save may have written it meanwhile
             logs::error("save the PLaMo license acceptance", &e);
             return Ok(unavailable("license_not_saved"));
         }
@@ -463,6 +464,7 @@ mod tests {
     #[test]
     fn a_license_acceptance_that_cannot_be_saved_is_not_one() {
         let app = test_app(9);
+        app.config.request_save(true); // no save of the set-up is left to come
         let tmp = format!("{}.tmp", app.config.path_config().display());
         std::fs::create_dir_all(&tmp).unwrap(); // the file cannot be written
         let refused = accept_plamo_license(&app, None).unwrap();
@@ -470,6 +472,11 @@ mod tests {
         assert_eq!(app.config.get("PLAMO_LICENSE_ACCEPTED"), false);
         assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO))).unwrap().status, 400);
         std::fs::remove_dir(&tmp).unwrap();
+        // a save of another setting that came in between does not leave it in the file
+        let path = app.config.path_config();
+        std::fs::write(&path, r#"{"PLAMO_LICENSE_ACCEPTED": true}"#).unwrap();
+        let saved = || std::fs::read(&path).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        wait_for(|| saved()["PLAMO_LICENSE_ACCEPTED"] == false);
         assert_eq!(accept_plamo_license(&app, None).unwrap().result, true);
     }
 
