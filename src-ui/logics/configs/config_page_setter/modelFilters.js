@@ -4,7 +4,7 @@ import { offlineModelGroups } from "./offlineTranslation.js";
 const defaultValue = key => schema.properties.find(property => property.name === key).default;
 const defaultModels = {
     recognition: defaultValue("WHISPER_WEIGHT_TYPE"),
-    translation: "plamo-3-translate-0.8b",
+    translation: "nllb-200-distilled-600m-q4_k_m",
 };
 const recommendationAudiences = new Map([
     ["small", "cpu"],

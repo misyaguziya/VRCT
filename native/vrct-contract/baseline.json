@@ -5250,7 +5250,7 @@
       "plamo-3-translate-2b": false,
       "nllb-200-distilled-600m-q4_k_m": false
     },
-    "/get/data/selected_llama_model": "plamo-3-translate-0.8b",
+    "/get/data/selected_llama_model": "nllb-200-distilled-600m-q4_k_m",
     "/get/data/llama_server_state": {
       "state": "stopped",
       "reason": null

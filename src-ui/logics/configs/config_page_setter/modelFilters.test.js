@@ -39,8 +39,9 @@ test("the other filters keep the default, lightweight and quality tags", () => {
     assert.equal(rowTag("recognition", "all", "base"), "default_model");
     assert.equal(rowTag("recognition", "light", "small"), "model_priority.light");
     assert.equal(rowTag("recognition", "light", "cohere-transcribe-2.0-nano"), "model_priority.light");
-    assert.equal(rowTag("translation", "all", "plamo-3-translate-0.8b"), "default_model");
-    assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "default_model");
+    assert.equal(rowTag("translation", "all", "nllb-200-distilled-600m-q4_k_m"), "default_model");
+    assert.equal(rowTag("translation", "quality", "nllb-200-distilled-600m-q4_k_m"), "default_model");
+    assert.equal(rowTag("translation", "quality", "plamo-3-translate-0.8b"), "model_priority.quality");
     assert.equal(rowTag("translation", "quality", "plamo-3-translate-2b"), "model_priority.quality");
 });
 

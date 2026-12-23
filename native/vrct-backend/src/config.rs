@@ -12,7 +12,6 @@
 use crate::{logs, pyjson};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -854,18 +853,9 @@ impl Config {
     /// and is left on disk without saving here.
     pub fn load(&self) {
         let path = self.path_config();
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound
-                && path.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) =>
-            {
-                self.put("SELECTED_LLAMA_MODEL", json!("plamo-3-translate-0.8b"));
-                String::new()
-            }
-            Err(_) => String::new(),
-        };
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
         if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
-            // An existing file without a readable model selection had the old implicit offline model.
+            // New profiles, and existing files without a readable model selection.
             self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
         }
         if !text.is_empty() {
@@ -1203,11 +1193,11 @@ mod tests {
     }
 
     #[test]
-    fn fresh_config_selects_and_saves_plamo() {
+    fn fresh_config_selects_and_saves_nllb() {
         let dir = std::env::temp_dir().join(format!("vrct-config-fresh-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let key = "SELECTED_LLAMA_MODEL";
-        let id = "plamo-3-translate-0.8b";
+        let id = NLLB_CPP_MODEL;
 
         let config = Config::new(env(&dir));
         assert!(!config.path_config().exists());
@@ -1238,7 +1228,7 @@ mod tests {
                     "nllb-200-3.3B-ct2-int8", "m2m100_418M-ct2-int8", "m2m100_1.2B-ct2-int8"] {
             cases.push((json!({(key):"", (old_key):old}).to_string(), NLLB_CPP_MODEL));
         }
-        for id in ["hy-mt3-1.8b", "plamo-3-translate-2b", NLLB_CPP_MODEL] {
+        for id in ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b", NLLB_CPP_MODEL] {
             cases.push((json!({(key):id, (old_key):"m2m100_418M-ct2-int8"}).to_string(), id));
         }
         for (i, (raw, expected)) in cases.into_iter().enumerate() {
