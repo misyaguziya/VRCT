@@ -337,9 +337,12 @@ impl Connection {
     }
 }
 
+/// A vrserver: its id and a watch on it
+type Server = (u32, ProcessWatch);
+
 /// A SteamVR that quit, by its vrserver (None: that was not found, looked for by name), and when
 struct Quit {
-    server: Option<(u32, ProcessWatch)>,
+    server: Option<Server>,
     at: Instant,
 }
 
@@ -358,7 +361,7 @@ impl Quit {
 struct Shared {
     holders: Vec<&'static str>,
     connection: Option<Arc<Connection>>,
-    server: Option<(u32, ProcessWatch)>,
+    server: Option<Server>,
     /// the last connection was let go as SteamVR quit
     quit: Option<Quit>,
     /// the vrserver of the last SteamVR that quit, if it hangs: not the one connected to next
@@ -462,7 +465,7 @@ pub fn acquire(application_type: ApplicationType, holder: &'static str) -> Resul
 
 /// VR_Init, VRCT's actions, then the thread that reads the events: the actions come before the first
 /// one. SteamVR not taking them is no reason not to connect (Session::actions_registered)
-fn connect(application_type: ApplicationType, old_server: Option<u32>) -> Result<(Arc<Connection>, Option<(u32, ProcessWatch)>), Error> {
+fn connect(application_type: ApplicationType, old_server: Option<u32>) -> Result<(Arc<Connection>, Option<Server>), Error> {
     let api = api()?;
     let mut error = 0;
     unsafe { (api.init)(&mut error, application_type as i32, std::ptr::null()) };
