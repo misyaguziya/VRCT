@@ -695,16 +695,21 @@ mod tests {
     fn the_ui_feeds_the_watchdog_and_its_shutdown_stops_it() {
         let _alone = alone();
         let dog = Arc::new(Watchdog::default());
-        let (mut stdin, _lines) = piped(backend(true), dog.clone());
-        let calls = counted(&dog);
-        for _ in 0..10 {
-            std::thread::sleep(Duration::from_millis(50));
-            writeln!(stdin, r#"{{"endpoint": "/run/feed_watchdog"}}"#).unwrap();
+        let (mut stdin, mut lines) = piped(backend(true), dog.clone());
+        // seen on the watchdog itself, once answered: no time to keep on a busy PC
+        let mut ask = |endpoint: &str| {
+            writeln!(stdin, r#"{{"endpoint": "{endpoint}"}}"#).unwrap();
+            let answer = lines.find(|l| !l.starts_with("{\"status\": 348")).unwrap();
+            assert_eq!(answer, format!(r#"{{"status": 200, "endpoint": "{endpoint}", "result": null}}"#));
+        };
+        for _ in 0..2 {
+            let before = *dog.last_feed.lock().unwrap();
+            ask("/run/feed_watchdog");
+            assert!(*dog.last_feed.lock().unwrap() > before);
         }
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        writeln!(stdin, r#"{{"endpoint": "/run/shutdown"}}"#).unwrap();
-        std::thread::sleep(TIMEOUT * 3);
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(!dog.stopped.load(Ordering::SeqCst));
+        ask("/run/shutdown");
+        assert!(dog.stopped.load(Ordering::SeqCst));
     }
 
     #[test]

@@ -40,8 +40,10 @@ pub enum Message {
 type Output = Box<dyn Fn(Message) + Send + Sync>;
 static OUTPUT: OnceLock<Output> = OnceLock::new();
 
-/// Where the messages go, once per process and before the backend is made. Called on whichever thread
-/// has something to tell: it must not wait. With no output set (VRCT-Server) they are only logged.
+/// Where the messages go: once per process, before `Backend::open` (what is told earlier is lost).
+/// Called on whichever thread has something to tell (a request's log: the thread that called `request`),
+/// at times with a lock of the backend held. So it must not wait, not call into the backend and not
+/// panic (that thread may be a worker, which would end). With no output set (VRCT-Server) they are only logged.
 pub fn set_output(output: impl Fn(Message) + Send + Sync + 'static) {
     assert!(OUTPUT.set(Box::new(output)).is_ok(), "the output is set once");
 }
@@ -223,7 +225,9 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
         self.ready.notify_one();
     }
 
-    /// A request, handled on another thread; `reply` gets its answer, once (on that thread: it must not wait)
+    /// A request, handled on another thread; ordered endpoints keep the order of these calls. `reply` gets
+    /// its answer, once, on that thread: it must not wait and not panic (the worker would end, and the
+    /// ordered endpoints have only one). The output gets the request's log on the calling thread.
     pub fn request(&self, endpoint: String, data: Option<Value>, reply: impl FnOnce(Reply) + Send + 'static) {
         if logged(Some(&endpoint)) {
             print_log(&endpoint, &json!({"receive_data": data}));

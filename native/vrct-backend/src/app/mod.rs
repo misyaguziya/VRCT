@@ -39,7 +39,9 @@ pub type Backend = Dispatcher<App>;
 
 impl Backend {
     /// Takes requests from here on (those not answered during the start wait for its end). `local`:
-    /// where config.json and the weights are, `resources`: the bundled data and DLLs.
+    /// where config.json and the weights are, `resources`: the bundled data and DLLs. Once per process:
+    /// its threads never end. The caller has set (main.rs) the working directory (the logs are there),
+    /// `resources` in the DLL search path, and the process's DPI awareness to Per-Monitor V2.
     pub fn open(local: PathBuf, resources: PathBuf) -> Result<Arc<Backend>> {
         let transcription_lang: Value = serde_json::from_str(include_str!("../../../data/transcription_languages.json"))?;
         let devices = devices::snapshot();
