@@ -16,7 +16,7 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 |---|---|
 | `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA・ROCm・speech.cpp）と辞書・モデルの版と SHA-256 |
 | `xtask/` | `cargo xtask fetch-native [--cuda \| --amd]` で DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
-| `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで動かし、確認済みの応答 (`baseline.json`) と比べる |
+| `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで（`--direct` では同じプロセスの中で直接呼んで）動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |
 | `vrct-whisper/` | faster-whisper 1.1.1 の `transcribe`（VRCT が通る経路）。メル特徴量は numpy と同じ計算 |
 | `vrct-ocr/` | 吹き出し検出（YOLOX）と RapidOCR 3.9.2 の移植（OpenCV / numpy の該当処理、Clipper、bidi） |
@@ -108,6 +108,8 @@ cargo xtask stage-sidecar --out target\sidecar-stage --release
 .\target\release\vrct-contract.exe run --exe target\sidecar-stage\VRCT-sidecar.exe --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
 ```
 
+- `run --direct` は、sidecar を起動せずに、バックエンド（`vrct_backend::app::Backend`、`vrct-backend/src/ipc.rs` の要求と応答）を直接呼んで同じケースを流す。`--exe` は `_internal` のあるフォルダーを示すためだけに使う。壊れた base64 のケースは stdio の層（`vrct-backend/src/stdio.rs`）だけの話なので、その層が渡すのと同じ `{}` を渡す。
+- 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。順序だけの違いは表示するだけで、差には数えない。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
 - 差が無ければ終了コード 0。差があれば `DIFF` に、ケース名と基準・今回の応答が出る。
 - 挙動を意図して変えたときは、差が意図どおりか読んでから、基準を取り直す: `.\target\release\vrct-contract.exe accept target\contract\rust.json`（問題のある記録は受け付けない）。
 - 基準には規則で比べるものだけが残る（`shape` の値は形を保って空にし、`status` の結果は捨てる）。デバイス名・GPU・トークンは入らないのでコミットしてよい。

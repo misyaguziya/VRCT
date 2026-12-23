@@ -4107,6 +4107,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "vrct-backend",
 ]
 
 [[package]]
