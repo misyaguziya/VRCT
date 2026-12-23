@@ -81,11 +81,12 @@ struct Ocr {
 
 impl Ocr {
     fn start(recognition: Duration) -> Self {
-        let (stop, ticks, frames, lines): (Arc<AtomicBool>, Arc<AtomicU32>, Arc<AtomicU32>, Arc<Mutex<Vec<String>>>) = Default::default();
+        let (stop, ticks, frames) = <(Arc<AtomicBool>, Arc<AtomicU32>, Arc<AtomicU32>)>::default();
+        let lines = Arc::<Mutex<Vec<String>>>::default();
         let (s, t, f, l) = (stop.clone(), ticks.clone(), frames.clone(), lines.clone());
         let thread = std::thread::spawn(move || {
             let mut capture = OcrCapture::new("no window has this title 0a9f3c");
-            let expected: Vec<u8> = pixels().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            let expected: Vec<u8> = pixels().as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
             while !s.load(SeqCst) {
                 let frame = capture.get(&|line| l.lock().unwrap().push(line));
                 if let Some(frame) = frame {
