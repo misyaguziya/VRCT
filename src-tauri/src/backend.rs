@@ -2,6 +2,9 @@
 //! 要求は同期コマンド 1 つ (async のコマンドは呼ばれた順に動くとは限らない)、返事と通知は、出た順のまま
 //! 1 本の Channel に流す。--no-default-features では代わりに sidecar.rs を使う。
 use serde_json::{json, Value};
+use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
@@ -118,6 +121,29 @@ pub fn backend_request(request: Value) -> Result<(), String> {
     Ok(())
 }
 
+// --------------------------------------------------------------------------------- 前回の終わり方
+
+/// 動いている間だけあるファイル (作業フォルダーから)。前からあれば、前回は終了処理を通らずに終わっている。
+/// 統計の記録 (telemetry_state.json の running) は、統計を切っている人にはないので使えない
+const RUNNING_FILE: &str = "logs/running";
+/// 開いたまま持つ: 2 つ目の VRCT は開けないので、動いている 1 つ目を「前回」と取り違えず、消しもしない
+static RUNNING: Mutex<Option<File>> = Mutex::new(None);
+
+/// 前からあったか、と、開いたファイル
+fn mark_running(path: &Path) -> (bool, Option<File>) {
+    let found = path.exists();
+    let _ = path.parent().map(std::fs::create_dir_all);
+    let file = OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(path).ok();
+    (found && file.is_some(), file)
+}
+
+fn unmark_running(path: &Path, file: Option<File>) {
+    if file.is_some() {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 // --------------------------------------------------------------------------------- 始めと終わり
 
 /// Tauri より前に呼ぶ (作業フォルダーと DPI の設定)。バックエンドは自分のスレッドで開く: 画面のスレッドは
@@ -134,10 +160,12 @@ pub fn start() {
         }
     });
     ipc::set_quit(|| if let Some(app) = APP.get() { quit(app) });
-    std::thread::Builder::new().name("backend".into()).spawn(move || run(local)).expect("backend thread");
+    let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
+    *RUNNING.lock().unwrap() = file;
+    std::thread::Builder::new().name("backend".into()).spawn(move || run(local, unclean)).expect("backend thread");
 }
 
-fn run(local: std::path::PathBuf) {
+fn run(local: PathBuf, unclean: bool) {
     let resources = local.join("_internal");
     let backend = match Backend::open(local, resources) {
         Ok(backend) => backend,
@@ -156,6 +184,8 @@ fn run(local: std::path::PathBuf) {
         ipc::log(format!("Initialization failed: {error:#}"));
         backend.context.model.telemetry.track_error("INIT_FAILED");
         close();
+    } else if unclean {
+        page().tell(Some("/run/unclean_exit".into()), Reply::ok(true));
     }
 }
 
@@ -167,6 +197,8 @@ pub fn set_app(app: &AppHandle) {
 fn close() {
     static CLOSED: Once = Once::new();
     CLOSED.call_once(|| {
+        // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
+        unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
         let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
         // panic は記録されている。ここで止まると VRCT が終わらない
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
@@ -246,6 +278,26 @@ mod tests {
         told(&mut page, "/run/initialization_complete", json!({}));
         assert_eq!(taken(&got_second), [is("/run/initialization_complete", json!({}))]);
         assert!(page.connect(screen().0));
+    }
+
+    #[test]
+    fn only_a_run_that_ended_without_closing_is_unclean() {
+        let dir = std::env::temp_dir().join(format!("vrct-running-{}", std::process::id()));
+        let path = dir.join("logs/running");
+        let (unclean, first) = mark_running(&path);
+        assert!(!unclean && first.is_some());
+        // 同時に動く 2 つ目
+        let (unclean, second) = mark_running(&path);
+        assert!(!unclean && second.is_none());
+        unmark_running(&path, second);
+        assert!(path.exists());
+        // 強制終了 (ファイルが残る) の次と、正しく終わった次
+        drop(first);
+        let (unclean, file) = mark_running(&path);
+        assert!(unclean);
+        unmark_running(&path, file);
+        assert!(!mark_running(&path).0);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

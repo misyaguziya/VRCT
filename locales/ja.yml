@@ -56,6 +56,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "OSC IP Address の設定によりOSCデータの受信ができないため、以下の機能が自動的に無効になっています。"
+    unclean_exit: "前回、VRCT は正常に終了しませんでした。原因が記録されていれば、VRCT のフォルダーの error.log にあります。"
 
 main_page:
     translation: "翻訳"

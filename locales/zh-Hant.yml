@@ -56,6 +56,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "由於 OSC IP Address 的設定無法接收 OSC 資料，以下功能已自動停用。"
+    unclean_exit: "上次 VRCT 未正常結束。如果記錄了原因，可在 VRCT 資料夾中的 error.log 裡查看。"
 
 main_page:
     translation: "翻譯"

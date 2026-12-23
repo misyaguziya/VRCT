@@ -25,6 +25,8 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/selected_mic_host", ns: null, hook_name: null, method_name: null },
 
+    { endpoint: "/run/unclean_exit", ns: common, hook_name: "useNotificationStatus", method_name: "showNotification_UncleanExit" },
+
     { endpoint: "/run/update_software", ns: null, hook_name: null, method_name: null },
 
     // VR UI のポインタ位置 (ホバー表示用)。VR ウィンドウへ転送する
