@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useI18n } from "@useI18n";
 import styles from "./DownloadModelsContainer.module.scss";
 import vrct_logo_for_dark_mode from "@images/vrct_logo_for_dark_mode.png";
@@ -17,7 +18,8 @@ export const DownloadModelsContainer = () => {
     const { currentLlamaWeightTypeStatus } = useTranslation();
     const { currentWhisperWeightTypeStatus } = useTranscription();
 
-    const { currentStartupDownloadFailures } = useStartupDownload();
+    const { currentStartupDownloadFailures, currentIsStartupDownloadSlow, openWithoutModels } = useStartupDownload();
+    const isSlow = currentIsStartupDownloadSlow.data;
     const { catalog } = useModels();
     const downloadLabel = (model, name) => {
         const bytes = catalog?.find(entry => entry.id === model.id)?.size;
@@ -29,10 +31,10 @@ export const DownloadModelsContainer = () => {
     const downloadingWhisper = currentWhisperWeightTypeStatus.data.filter(d => d.progress != null);
 
     if (currentStartupDownloadFailures.data.length > 0) return <DownloadFailed failures={currentStartupDownloadFailures.data} />;
-    if (downloadingLlama.length === 0 && downloadingWhisper.length === 0) return null;
+    if (downloadingLlama.length === 0 && downloadingWhisper.length === 0 && !isSlow) return null;
 
     return (
-        <div className={styles.container}>
+        <div className={clsx(styles.container, { [styles.is_slow]: isSlow })}>
             <div className={styles.progress_container}>
                 {downloadingLlama.map((model) => (
                     <DownloadModelsProgress key={model.id} progress={model.progress} type_label={downloadLabel(model, offlineModelName(model.id))} />
@@ -49,6 +51,11 @@ export const DownloadModelsContainer = () => {
                     alt="Now downloading AI models for initialization..."
                 />
             </div>
+            {isSlow && (
+                <button type="button" className={clsx(styles.open_button, styles.slow_button)} onClick={openWithoutModels}>
+                    {t("common.startup_download.open_without_models")}
+                </button>
+            )}
         </div>
     );
 };

@@ -739,7 +739,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
                 }
             }
             let reply = errors::error_response(code, Value::Null, Some(details), None);
-            let _ = app.run(reply.status, &format!("error_{kind}_weight"), reply.result);
+            app.model.startup_models.tell_failure(&app, &format!("error_{kind}_weight"), reply);
         };
         let log = |message: &str, detail: &str| ipc::print_log(message, &json!(detail));
         let loads: &dyn Fn(&std::path::Path) -> bool = match kind {
@@ -761,12 +761,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
                     _ => unreachable!(),
                 };
                 if ok {
-                    if kind == "whisper" && app.config.get_str("WHISPER_WEIGHT_TYPE") == m.id {
-                        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(true));
-                    }
-                    let dict = format!("SELECTABLE_{}_WEIGHT_TYPE_DICT", kind.to_uppercase());
-                    app.config.put_item(&dict, &m.id, json!(true));
-                    let _ = app.run(200, &format!("downloaded_{kind}_weight"), json!(m.id));
+                    downloaded(&app, m);
                 } else {
                     // the catalog's files that do not load
                     failed(None);
@@ -782,6 +777,30 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
     } else {
         std::thread::spawn(job);
         weights::Outcome::Done
+    }
+}
+
+/// The settings that say the weights of `m` are on this PC
+pub(super) fn set_installed(app: &App, m: &weights::CatalogModel) {
+    let kind = m.family.kind();
+    if kind == "whisper" && app.config.get_str("WHISPER_WEIGHT_TYPE") == m.id {
+        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(true));
+    }
+    app.config.put_item(&format!("SELECTABLE_{}_WEIGHT_TYPE_DICT", kind.to_uppercase()), &m.id, json!(true));
+}
+
+/// The weights of `m` have come: told, and what waited for them uses them without a restart
+pub(super) fn downloaded(app: &App, m: &weights::CatalogModel) {
+    let kind = m.family.kind();
+    app.model.startup_models.tell_installed(|| {
+        set_installed(app, m);
+        let _ = app.run(200, &format!("downloaded_{kind}_weight"), json!(m.id));
+    });
+    match kind {
+        "llama" => app.llama.model_arrived(app, &m.id),
+        // a side whose speech.cpp model does not know its language falls back to Whisper
+        "whisper" => super::audio::follow_transcription_plans(app),
+        _ => {}
     }
 }
 

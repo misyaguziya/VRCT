@@ -260,6 +260,18 @@ impl LlamaCpp {
         self.prepare(app, turn_on, self.inner.lock().unwrap())
     }
 
+    /// The selected model was missing and is on this PC now: it starts if translation waits for it.
+    pub(super) fn model_arrived(&self, app: &App, id: &str) {
+        let _selection = self.selection.lock().unwrap();
+        let mut g = self.inner.lock().unwrap();
+        if matches!(g.phase, Phase::Missing) && app.config.get_str("SELECTED_LLAMA_MODEL") == id {
+            g.stop(app);
+            if let Err(e) = self.prepare(app, false, g) {
+                logs::error("start the downloaded model", &format!("{e:#}"));
+            }
+        }
+    }
+
     pub(super) fn shutdown(&self, app: &App) {
         let mut g = self.inner.lock().unwrap();
         g.closed = true;

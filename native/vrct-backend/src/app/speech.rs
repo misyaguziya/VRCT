@@ -132,7 +132,7 @@ pub struct SpeechCpp {
     inner: Mutex<Inner>,
     start: Mutex<StartFn>,
     /// the transcription routes last pushed
-    routes_told: Mutex<Value>,
+    pub(super) routes_told: Mutex<Value>,
     /// the pushes (the printed lines of a test are its thread's; the server is started on another)
     #[cfg(test)]
     pushed: Mutex<Vec<(String, Value)>>,

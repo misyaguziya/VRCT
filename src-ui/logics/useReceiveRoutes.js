@@ -14,6 +14,7 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/feed_watchdog", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/initialization_progress", ns: common, hook_name: "useInitProgress", method_name: "updateInitProgress" },
     { endpoint: "/run/startup_download_failed", ns: common, hook_name: "useStartupDownload", method_name: "updateStartupDownloadFailures" },
+    { endpoint: "/run/startup_download_slow", ns: common, hook_name: "useStartupDownload", method_name: "updateIsStartupDownloadSlow" },
     { endpoint: "/run/retry_startup_download", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/open_without_models", ns: null, hook_name: null, method_name: null },
 

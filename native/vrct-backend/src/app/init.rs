@@ -429,7 +429,7 @@ pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     app.config.revalidate_selected_models();
 
     ipc::log("Update settings");
-    update_config_settings(app);
+    super::startup_models::open_main_window(app, || update_config_settings(app));
     app.model.telemetry.record_startup(started.elapsed());
     ipc::log(format!("End Initialization ({:.2}s)", started.elapsed().as_secs_f64()));
     Ok(())
