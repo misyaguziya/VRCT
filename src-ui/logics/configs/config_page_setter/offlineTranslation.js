@@ -4,7 +4,7 @@ const offlineModelNames = {
     "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
     "plamo-3-translate-2b": "PLaMo 3 Translate 2B",
     "hy-mt3-1.8b": "Hy-MT3 1.8B",
-    "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M (nllb.cpp)",
+    "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M",
 };
 // Keep the recommended 0.8B first, followed by the other PLaMo size.
 const llamaOrder = ["plamo-3-translate-0.8b", "plamo-3-translate-2b", "hy-mt3-1.8b"];

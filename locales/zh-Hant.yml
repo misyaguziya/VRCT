@@ -391,7 +391,7 @@ config_page:
                 speaker: "喇叭"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
-            note: "Vulkan 使用相容的 GPU，無法使用時會改用 CPU。選擇 CPU 將一律使用 CPU。較大的 Whisper 模型在 CPU 上的處理時間可能超過錄音長度。"
+            note: "選擇 GPU 時，語音辨識會使用相容的顯示卡，顯示卡無法使用時改用 CPU。選擇 CPU 將一律使用 CPU。較大的 Whisper 模型在 CPU 上的處理時間可能超過錄音長度。"
         transcription_routes:
             label: "目前的辨識"
             line: "{{side}}：{{target}}"

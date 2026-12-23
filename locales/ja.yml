@@ -391,7 +391,7 @@ config_page:
                 speaker: "スピーカー"
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
-            note: "Vulkan は対応 GPU を使い、利用できない場合は CPU で認識します。CPU を選ぶと常に CPU を使います。大きい Whisper モデルは CPU では発話時間より処理に時間がかかることがあります。"
+            note: "GPU を選ぶと対応 GPU で認識し、利用できない場合は CPU で認識します。CPU を選ぶと常に CPU を使います。大きい Whisper モデルは CPU では発話時間より処理に時間がかかることがあります。"
         transcription_routes:
             label: "今の認識"
             line: "{{side}}: {{target}}"

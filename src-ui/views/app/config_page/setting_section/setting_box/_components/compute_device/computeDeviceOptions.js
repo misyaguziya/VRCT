@@ -1,8 +1,10 @@
 // PC と VR で同じデバイスの識別・表示名・対応精度を使う。
+export const computeDeviceDisplayName = name => name === "Vulkan" ? "GPU" : name;
+
 const transformDeviceArray = (devices = {}) => {
     if (!devices) return {};
     const name_counts = Object.values(devices).reduce((counts, device) => {
-        const name = device?.device_name;
+        const name = computeDeviceDisplayName(device?.device_name);
         if (name) {
             counts[name] = (counts[name] || 0) + 1;
         }
@@ -13,7 +15,7 @@ const transformDeviceArray = (devices = {}) => {
     const result = {};
 
     Object.entries(devices).forEach(([key, device]) => {
-        const name = device?.device_name;
+        const name = computeDeviceDisplayName(device?.device_name);
         if (!name) return;
 
         if (name_counts[name] > 1) {

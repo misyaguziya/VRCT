@@ -20,7 +20,7 @@ import WarningSvg from "@images/warning.svg?react";
 
 import { VrWindow } from "./VrWindow";
 import { Disclosure, Picker, SectionLabel, SegmentRow, SelectRow, StepperRow, ThresholdRow, ToggleRow } from "./VrSettingsRows";
-import { buildComputeDeviceOptions } from "../app/config_page/setting_section/setting_box/_components/compute_device/computeDeviceOptions";
+import { buildComputeDeviceOptions, computeDeviceDisplayName } from "../app/config_page/setting_section/setting_box/_components/compute_device/computeDeviceOptions";
 import { useSpeakerSource } from "@logics_configs/config_page_setter/useSpeakerSource";
 import { speakerOptions } from "@logics_configs/config_page_setter/speakerSource";
 import { transcriptionApis } from "@logics_configs/config_page_setter/transcriptionApis";
@@ -248,7 +248,7 @@ const ComputeSettings = ({ t, openPicker, device_list, device, setDevice, is_pen
     const devices = toOptions(device_labels);
     const device_label = t("config_page.common.compute_device.label_device");
     const is_pending = is_parent_pending || device.state === "pending" || device_list.state === "pending";
-    const selected_device_label = device_labels[selected_device_id] ?? device.data?.device_name;
+    const selected_device_label = device_labels[selected_device_id] ?? computeDeviceDisplayName(device.data?.device_name);
     return (
         <Disclosure label={t("vr_panel.settings.processing")} summary={selected_device_label} is_pending={is_pending}>
             <SelectRow label={device_label} value={selected_device_label}

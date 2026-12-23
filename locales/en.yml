@@ -391,7 +391,7 @@ config_page:
                 speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
-            note: "Vulkan uses a compatible GPU and falls back to the CPU. Select CPU to always use it. Large Whisper models can take longer than the recording on CPU."
+            note: "Select GPU to use a compatible graphics processor for recognition, with CPU as a fallback if none is available. Select CPU to always use it. Large Whisper models can take longer than the recording on CPU."
         transcription_routes:
             label: "Current recognition"
             line: "{{side}}: {{target}}"

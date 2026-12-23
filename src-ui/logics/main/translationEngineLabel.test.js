@@ -33,7 +33,7 @@ test("VR names the active offline model and localizes the same-language warning"
         const strings = yaml.load(readFileSync(new URL(`../../../locales/${locale}.yml`, import.meta.url), "utf8"));
         const t = key => key.split(".").reduce((value, part) => value[part], strings);
         const name = translationEngineName(engine.id, t);
-        for (const [llama, expected] of [["nllb-200-distilled-600m-q4_k_m", "NLLB-200 distilled 600M Q4_K_M (nllb.cpp)"], ["hy-mt3-1.8b", "Hy-MT3 1.8B"]]) {
+        for (const [llama, expected] of [["nllb-200-distilled-600m-q4_k_m", "NLLB-200 distilled 600M Q4_K_M"], ["hy-mt3-1.8b", "Hy-MT3 1.8B"]]) {
             const model = selectedTranslationModel(engine.id, () => llama);
             assert.equal(vrEngineLabel(engine, model, t), `${name} · ${expected}`);
         }
@@ -46,7 +46,7 @@ test("local models retain their distinguishing size and full ID, with the select
         "plamo-3-translate-0.8b": "PLaMo 3 Translate 0.8B",
         "plamo-3-translate-2b": "PLaMo 3 Translate 2B",
         "hy-mt3-1.8b": "Hy-MT3 1.8B",
-        "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M (nllb.cpp)",
+        "nllb-200-distilled-600m-q4_k_m": "NLLB-200 distilled 600M Q4_K_M",
     };
     const selected = llama => selectedTranslationModel("CTranslate2", key => ({
         SelectedLlamaModel: llama,
