@@ -708,11 +708,10 @@ impl Worker {
     fn connected(&mut self, session: &Session) -> anyhow::Result<()> {
         let system = session.system()?;
         let (device, context) = device(system.dxgi_output_info())?;
-        let dir = std::env::temp_dir().join("VRCT").join("input");
-        let actions = match session.input().map_err(anyhow::Error::from).and_then(|input| crate::input::Actions::new(input, &dir)) {
+        let actions = match session.actions_registered().and_then(|()| session.input()).and_then(crate::input::Actions::new) {
             Ok(actions) => Some(actions),
             Err(e) => {
-                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e:#}"));
+                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e}"));
                 None
             }
         };
