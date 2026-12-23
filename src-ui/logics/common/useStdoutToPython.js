@@ -5,15 +5,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { isLanguageMutation, beginLanguageMutation, createLanguageRequestId, getLanguageSnapshot,
     failLanguageMutationBeforeSend, failLanguageRead, languageMutationWriteUnconfirmed } from "../main/languageMutations";
+import { inOrder } from "./inOrder";
 
-// 送った順に届く (invoke も sidecar への書き込みも、Rust 側は同期コマンド)
-const write = (endpoint, value) => {
+const write = (endpoint, value) => inOrder(() => {
     if (store.is_backend_in_app) return invoke("backend_request", { request: { endpoint, data: value } });
 
     const send_object = { endpoint };
     if (value !== undefined) send_object.data = encode(JSON.stringify(value));
     return store.backend_subprocess.write(JSON.stringify(send_object) + "\n");
-};
+});
 
 export const useStdoutToPython = () => {
     const send = async (path, value, languageRequest) => {
