@@ -150,9 +150,7 @@ fn unmark_running(path: &Path, file: Option<File>) {
 /// COM の STA で、音声の処理が使えない
 pub fn start() {
     let local = config::executable_dir();
-    if let Err(error) = platform::prepare_process(&local) {
-        super::startup_log(&format!("The working directory could not be set: {error}"));
-    }
+    let prepared = platform::prepare_process(&local);
     ipc::set_output(|message| {
         // ログは process.log にある (画面は使わない)
         if let Message::Push { endpoint, reply } = message {
@@ -164,12 +162,12 @@ pub fn start() {
     overlay::set_panel_owner(std::process::id());
     let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
     *RUNNING.lock().unwrap() = file;
-    std::thread::Builder::new().name("backend".into()).spawn(move || run(local, unclean)).expect("backend thread");
+    std::thread::Builder::new().name("backend".into()).spawn(move || run(local, prepared, unclean)).expect("backend thread");
 }
 
-fn run(local: PathBuf, unclean: bool) {
+fn run(local: PathBuf, prepared: std::io::Result<()>, unclean: bool) {
     let resources = local.join("_internal");
-    let backend = match Backend::open(local, resources) {
+    let backend = match prepared.map_err(Into::into).and_then(|_| Backend::open(local, resources)) {
         Ok(backend) => backend,
         Err(error) => {
             logs::error("open", &format!("{error:#}"));
