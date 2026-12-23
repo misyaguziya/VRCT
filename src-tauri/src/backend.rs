@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::AppHandle;
-use vrct_backend::app::{init, Backend};
+use vrct_backend::app::{init, overlay, Backend};
 use vrct_backend::ipc::{self, Message, Reply};
 use vrct_backend::{config, logs, platform};
 
@@ -18,8 +18,8 @@ static BACKEND: OnceLock<Option<Arc<Backend>>> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static PAGE: Mutex<Page> = Mutex::new(Page::new());
 
-/// 終わりを頼んでから、これを過ぎても残っていたらプロセスを止める (終了処理はもう済んでいる。インストーラーは、窓を
-/// 閉じてから 10 秒しか待たない)
+/// 終了処理が済んでから、これを過ぎても残っていたらプロセスを止める。インストーラーは、窓を閉じてから 10 秒しか
+/// 待たないので、終了処理の上限 (init::SHUTDOWN_LIMIT) と足してそれより短くする
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 // ------------------------------------------------------------------------------------- 画面へ
@@ -160,6 +160,8 @@ pub fn start() {
         }
     });
     ipc::set_quit(|| if let Some(app) = APP.get() { quit(app) });
+    // VR パネルの窓は、この VRCT.exe が作る (sidecar は親のプロセスから探す)
+    overlay::set_panel_owner(std::process::id());
     let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
     *RUNNING.lock().unwrap() = file;
     std::thread::Builder::new().name("backend".into()).spawn(move || run(local, unclean)).expect("backend thread");
@@ -210,6 +212,10 @@ pub fn quit(app: &AppHandle) {
     static QUITTING: Once = Once::new();
     let app = app.clone();
     QUITTING.call_once(|| {
+        std::thread::spawn(|| {
+            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE);
+            std::process::exit(0);
+        });
         std::thread::spawn(move || {
             close();
             app.exit(0);
