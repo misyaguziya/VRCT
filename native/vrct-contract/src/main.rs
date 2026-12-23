@@ -5,7 +5,7 @@
 //! baseline.json, the checked answers of an earlier build (native/README.md):
 //!
 //!   vrct-contract run --exe <VRCT-sidecar.exe> [--direct] --out <report.json> [--against baseline.json]
-//!   vrct-contract compare <a.json> <b.json> [--pushes]
+//!   vrct-contract compare <a.json> <b.json> [--pushes] [--screen]
 //!   vrct-contract accept <report.json>     (writes baseline.json from a checked report)
 //!
 //! `run` copies the backend into a fresh folder under native/target/contract-run/ (its config.json
@@ -16,7 +16,9 @@
 //! and runs the backend in that process (`drive`), as VRCT-sidecar.exe would.
 //! `compare` checks two reports case by case with each case's rule (exact / shape / status), and with
 //! --pushes also everything pushed from the start to the shutdown (two runs on one PC; baseline.json
-//! has no such record). Pushes come from several threads: another order alone is told, not a difference.
+//! has no such record). Pushes come from several threads: another order alone is told, not a difference,
+//! but those of one name must come in the same order.
+//! --screen: one of the two came through the app's screen (app-bridge/bridge.py), where 1.0 is 1.
 //! `accept` keeps only what the rules compare (a shape's values blanked, a status's result dropped),
 //! so baseline.json holds nothing of the PC it ran on (device names, the GPU, the weights there).
 use anyhow::{bail, Context, Result};
@@ -502,20 +504,57 @@ fn without_new(v: &Value) -> Value {
     }
 }
 
-/// Every push of the two runs, whatever case they came in: how often each came
+/// As JavaScript has it: a whole number is the same with and without ".0"
+fn as_in_js(v: &mut Value) {
+    match v {
+        Value::Object(m) => m.values_mut().for_each(as_in_js),
+        Value::Array(a) => a.iter_mut().for_each(as_in_js),
+        Value::Number(n) => if let Some(f) = n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0 && f.abs() < 9e15) {
+            *v = json!(f as i64);
+        },
+        _ => {}
+    }
+}
+
+fn read_report(path: &Path, screen: bool) -> Result<Report> {
+    let mut report: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    if screen {
+        as_in_js(&mut report);
+    }
+    Ok(serde_json::from_value(report)?)
+}
+
+/// Every push of the two runs, whatever case they came in: how often each came, and each name's order
 fn compare_told(a: &Report, b: &Report) -> Vec<String> {
     let mut times: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let (ta, tb): (Vec<String>, Vec<String>) = (a.told.iter().map(|v| without_new(v).to_string()).collect(), b.told.iter().map(|v| without_new(v).to_string()).collect());
     ta.iter().for_each(|v| times.entry(v.clone()).or_default().0 += 1);
     tb.iter().for_each(|v| times.entry(v.clone()).or_default().1 += 1);
     println!("{} / {} pushes; {}", ta.len(), tb.len(), if ta == tb { "in the same order" } else { "not in the same order" });
-    times.into_iter().filter(|(_, (x, y))| x != y)
-        .map(|(v, (x, y))| format!("push {v}:\n    {}: {x} times\n    {}: {y} times", a.backend, b.backend)).collect()
+    let mut diffs: Vec<String> = times.into_iter().filter(|(_, (x, y))| x != y)
+        .map(|(v, (x, y))| format!("push {v}:\n    {}: {x} times\n    {}: {y} times", a.backend, b.backend)).collect();
+    let (na, nb) = (by_name(&a.told), by_name(&b.told));
+    diffs.extend(na.iter().filter(|(name, x)| nb.get(*name).is_some_and(|y| *x != y && sorted(x) == sorted(y)))
+        .map(|(name, _)| format!("push {name}: not in the same order")));
+    diffs
 }
 
-fn compare(a: &Path, b: &Path, all_pushes: bool) -> Result<bool> {
-    let a: Report = serde_json::from_str(&fs::read_to_string(a)?)?;
-    let b: Report = serde_json::from_str(&fs::read_to_string(b)?)?;
+fn by_name(told: &[Value]) -> BTreeMap<String, Vec<String>> {
+    let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for v in told {
+        names.entry(v["endpoint"].to_string()).or_default().push(without_new(v).to_string());
+    }
+    names
+}
+
+fn sorted(pushes: &[String]) -> Vec<&String> {
+    let mut pushes: Vec<&String> = pushes.iter().collect();
+    pushes.sort();
+    pushes
+}
+
+fn compare(a: &Path, b: &Path, all_pushes: bool, screen: bool) -> Result<bool> {
+    let (a, b) = (read_report(a, screen)?, read_report(b, screen)?);
     let rules: BTreeMap<&str, Rule> = a.cases.iter().map(|c| (c.endpoint.as_str(), c.rule)).collect();
     let mut diffs = Vec::new();
     // the start-up bundle: every /get/data/* value, with the rule of that endpoint's case
@@ -597,7 +636,7 @@ fn main() -> Result<()> {
                 run(&name, Backend::spawn(cmd)?, &out)?;
             }
             if let Some(baseline) = arg(&args, "--against") {
-                if !compare(Path::new(&baseline), &out, false)? {
+                if !compare(Path::new(&baseline), &out, false, false)? {
                     std::process::exit(1);
                 }
             }
@@ -607,12 +646,13 @@ fn main() -> Result<()> {
         Some("drive") => run(&arg(&args, "--name").context("--name")?, Backend::open()?, Path::new(&arg(&args, "--out").context("--out")?)),
         Some("compare") => {
             let (a, b) = (args.get(1).context("a.json")?, args.get(2).context("b.json")?);
-            if !compare(Path::new(a), Path::new(b), args.iter().any(|a| a == "--pushes"))? {
+            let given = |flag: &str| args.iter().any(|a| a == flag);
+            if !compare(Path::new(a), Path::new(b), given("--pushes"), given("--screen"))? {
                 std::process::exit(1);
             }
             Ok(())
         }
         Some("accept") => accept(Path::new(args.get(1).context("report.json")?), &crate_dir().join("baseline.json")),
-        _ => bail!("usage: vrct-contract run --exe <exe> [--direct] [--weights <dir>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes]\n       vrct-contract accept <report.json>"),
+        _ => bail!("usage: vrct-contract run --exe <exe> [--direct] [--weights <dir>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
     }
 }
