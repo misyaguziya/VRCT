@@ -1,5 +1,8 @@
-//! VRCT-sidecar: the backend the UI starts (mainloop.py). Requests come on stdin, answers and
-//! pushes go to stdout; nothing is written to stderr (the UI takes any line there for a fatal error).
+//! VRCT-sidecar: the backend the UI starts (mainloop.py), as a process of its own. Requests come on
+//! stdin, answers and pushes go to stdout (stdio.rs); nothing is written to stderr (the UI takes any
+//! line there for a fatal error).
+mod stdio;
+
 use anyhow::Result;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,6 +60,10 @@ fn main() -> Result<()> {
     if let Some(e) = dpi_error {
         logs::error("SetProcessDpiAwarenessContext", &e);
     }
+    // the UI is gone when nothing can be written any more
+    let output = stdio::Output::start(std::io::stdout(), || std::process::exit(1));
+    let messages = output.clone();
+    ipc::set_output(move |message| messages.message(message));
     let transcription_lang: Value = serde_json::from_str(include_str!("../../data/transcription_languages.json"))?;
     let devices = vrct_backend::devices::snapshot();
     let config = Config::new(Env {
@@ -84,8 +91,8 @@ fn main() -> Result<()> {
     app::register_error_hook(&app);
 
     let dispatcher = Dispatcher::new(app.clone(), routes::all_routes());
-    dispatcher.start_receiver();
     dispatcher.start_workers(WORKERS);
+    stdio::start_receiver(stdio::PolledStdin::new(), dispatcher.clone(), output);
 
     // escalateShutdown: once; the process ends after the shutdown, or WATCHDOG_GRACE at the latest
     let escalated = Arc::new(AtomicBool::new(false));
