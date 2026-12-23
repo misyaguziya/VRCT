@@ -117,6 +117,18 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
     json!({"atlas": [layout.atlas.0, layout.atlas.1], "regions": regions, "tooltip_epoch": tooltip_epoch})
 }
 
+static PANEL_OWNER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// The process whose window the VR panel is: once, before `Backend::open`. Not told: the process that
+/// started this one (VRCT.exe is VRCT-sidecar.exe's); where VRCT.exe runs the backend itself, its own
+pub fn set_panel_owner(pid: u32) {
+    let _ = PANEL_OWNER.set(pid);
+}
+
+fn panel_owner() -> Option<u32> {
+    PANEL_OWNER.get().copied().or_else(crate::platform::parent_process_id)
+}
+
 /// The overlay and the log images (Model.init's part)
 pub struct Overlays {
     pub overlay: Mutex<Overlay>,
@@ -171,7 +183,7 @@ impl Overlays {
             }
         };
         let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
-            .with_panel_owner(crate::platform::parent_process_id());
+            .with_panel_owner(panel_owner());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
