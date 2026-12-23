@@ -2,7 +2,9 @@
 (() => {
     const { cases, answers, told } = window.__report;
     const callbacks = {};
-    let last_id = 0, index = 0, channel, held, step = 0;
+    let last_id = 0, index = 0, channel, held, step = 0, open = false, busy = false;
+    // 要求が着くまでの間 (setTimeout は、見えない画面では遅い)
+    const a_while = () => new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0); });
     // 本物と同じく、番号の順に届くとは限らない: 2 つずつ入れ替えて渡す
     const raw = (message) => {
         const item = { index: index++, message };
@@ -27,7 +29,16 @@
                 start.forEach(raw);
                 return true;
             }
+            if (command === "wait_for_backend") { await a_while(); open = true; return null; }
             if (command !== "backend_request") throw `unknown command ${command}`;
+            if (!open) throw "the backend is not open";
+            // 本物は並行する fetch で、続けて呼ぶと追い越しがある: 前のものが着く前に来たら誤り
+            if (busy) throw "sent before the last one arrived";
+            busy = true;
+            try { this.receive(args); } finally { await a_while(); busy = false; }
+            return null;
+        },
+        receive(args) {
             const { endpoint, data } = args.request;
             const answer = (status, result) => raw({ status, endpoint, result });
             if (["/run/feed_watchdog", "/run/shutdown"].includes(endpoint)) return answer(200, true);

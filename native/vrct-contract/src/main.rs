@@ -14,6 +14,7 @@
 //! /run/initialization_complete, then sends cases/*.toml in order and records every answer.
 //! --direct: nothing of the sidecar runs, only its folder is used. This program copies itself there
 //! and runs the backend in that process (`drive`), as VRCT-sidecar.exe would.
+//! --config: the settings to start with (e.g. an OSC address where no VRChat is); the defaults without it.
 //! `compare` checks two reports case by case with each case's rule (exact / shape / status), and with
 //! --pushes also everything pushed from the start to the shutdown (two runs on one PC; baseline.json
 //! has no such record). Pushes come from several threads: another order alone is told, not a difference,
@@ -618,6 +619,9 @@ fn main() -> Result<()> {
             if let Some(weights) = arg(&args, "--weights") {
                 junction(&dir.join("weights"), Path::new(&weights))?;
             }
+            if let Some(config) = arg(&args, "--config") {
+                fs::copy(config, dir.join("config.json"))?;
+            }
             if args.iter().any(|a| a == "--direct") {
                 let me = dir.join("vrct-contract.exe");
                 fs::copy(std::env::current_exe()?, &me)?;
@@ -653,6 +657,6 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("accept") => accept(Path::new(args.get(1).context("report.json")?), &crate_dir().join("baseline.json")),
-        _ => bail!("usage: vrct-contract run --exe <exe> [--direct] [--weights <dir>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
+        _ => bail!("usage: vrct-contract run --exe <exe> [--direct] [--weights <dir>] [--config <config.json>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
     }
 }

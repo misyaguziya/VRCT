@@ -1,6 +1,7 @@
 // VRCT.exe のメイン画面の中で動く、橋の片側 (bridge.py が文書の始まりに入れる)。
 // 画面と同じ @tauri-apps/api の invoke と Channel で、バックエンドのコマンドを呼ぶ
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { inOrder } from "../../../src-ui/logics/common/inOrder.js";
 
 const tell = (kind, value) => window.__toBridge(JSON.stringify([kind, value]));
 
@@ -11,12 +12,13 @@ window.__bridge = {
     async connect() {
         const channel = new Channel((message) => tell("message", message));
         if (await invoke("connect_backend", { channel }) !== true) throw new Error("this VRCT.exe has no backend");
+        await invoke("wait_for_backend");
         return document.scripts.length; // 0: VRCT の画面は読まれていない
     },
-    // 待たずに続けて送る (useStdoutToPython.js の write と同じ)
+    // 画面の送り口 (useStdoutToPython.js の write) と同じ: 前の要求が着いてから次を送る
     send(requests) {
         for (const request of requests) {
-            invoke("backend_request", { request }).catch((error) => tell("error", `${request.endpoint}: ${error}`));
+            inOrder(() => invoke("backend_request", { request })).catch((error) => tell("error", `${request.endpoint}: ${error}`));
         }
     },
     close() {

@@ -1,11 +1,11 @@
 """vrct-contract と、バックエンドが中で動く VRCT.exe をつなぐ橋。
 
   python bridge.py prepare <VRCT.exe のフォルダー> <新しいフォルダー>   VRCT.exe と _internal を写し、bridge.cmd を置く
-  vrct-contract run --exe <新しいフォルダー>\\bridge.cmd --name app --out app.json
+  vrct-contract run --exe <新しいフォルダー>\\bridge.cmd --name app --out app.json [--config <config.json>]
   vrct-contract compare before.json app.json --pushes --screen
 
 bridge.cmd は sidecar と同じ行を stdin から受け、stdout に返す。その間は、見えないデスクトップの VRCT.exe の画面の中で、
-画面と同じ Tauri コマンド (connect_backend、backend_request) と Channel を使う (page.js)。VRCT の画面は動かさない。
+画面と同じ Tauri コマンド (connect_backend、wait_for_backend、backend_request) と Channel を使う (page.js)。VRCT の画面は動かさない。
 stdin が終わると窓を閉じ、VRCT.exe と子のプロセスが消えるまでを bridge.json に書く。
 
 設定、記録、WebView2 のデータはフォルダーの中だけ、通信は死んだ代理サーバーへ。VRChat か SteamVR が動いている間は始めず、
