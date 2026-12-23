@@ -57,6 +57,7 @@ impl Backend {
         config.load();
         let model = Model::new(net::Http::new()?, Resources { dir: resources }, transcription_lang, &config)?;
         let app = App::new(config, model);
+        report_panics(&app);
         register_error_hook(&app);
         let backend = Dispatcher::new(app, routes::all_routes());
         backend.start_workers(WORKERS);
@@ -68,6 +69,19 @@ impl Backend {
         init::init(&self.context)?;
         self.set_initialized();
         Ok(())
+    }
+
+    /// For a UI that was loaded again after the start: the settings as at the end of the start, then
+    /// which features are on (they are off at a start, so nothing else tells them)
+    pub fn resend_settings(&self) {
+        let app = &*self.context;
+        startup_models::open_main_window(app, || init::update_config_settings(app));
+        for (feature, setting) in [("translation", "ENABLE_TRANSLATION"), ("transcription_send", "ENABLE_TRANSCRIPTION_SEND"),
+                                   ("transcription_receive", "ENABLE_TRANSCRIPTION_RECEIVE"), ("ocr_capture", "ENABLE_OCR_CAPTURE"),
+                                   ("check_mic_threshold", "ENABLE_CHECK_ENERGY_SEND"),
+                                   ("check_speaker_threshold", "ENABLE_CHECK_ENERGY_RECEIVE")] {
+            ipc::print_response(200, Some(&format!("/set/enable/{feature}")), &app.config.get(setting));
+        }
     }
 }
 
@@ -206,6 +220,18 @@ pub(crate) fn test_server(respond: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'sta
         }
     });
     root
+}
+
+/// Every panic goes to telemetry too, after what the process does with it
+fn report_panics(app: &App) {
+    let me = app.me();
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        before(info);
+        if let Some(app) = me.upgrade() {
+            app.model.telemetry.track_panic(info.location().map(|loc| (loc.file(), loc.line())));
+        }
+    }));
 }
 
 /// register_error_report_hook(model.telemetryTrackError): every error code goes to telemetry

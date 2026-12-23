@@ -70,3 +70,17 @@ pub static ERROR: LogFile = LogFile::new("error.log", "error", "ERROR");
 pub fn error(context: &str, error: &dyn std::fmt::Display) {
     ERROR.write(&format!("{context}: {error}"));
 }
+
+/// A panic is logged (error.log, and crash_trace.log as faulthandler did), never printed to stderr
+/// (the UI takes any line of the sidecar's there for a fatal error)
+pub fn log_panics() {
+    std::panic::set_hook(Box::new(|info| {
+        let thread = std::thread::current().name().unwrap_or("?").to_string();
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        let message = format!("panic in thread {thread}: {info}\n{backtrace}");
+        error("panic", &message);
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open("crash_trace.log") {
+            let _ = writeln!(f, "{message}");
+        }
+    }));
+}

@@ -4,6 +4,8 @@ use std::io::{Error, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg_attr(not(feature = "backend"), path = "sidecar.rs")]
+mod backend;
 #[cfg(windows)]
 mod offscreen;
 #[cfg(windows)]
@@ -135,8 +137,10 @@ pub fn run() {
     startup_log("VRCT startup began");
     #[cfg(windows)]
     webview_runtime::use_installed_runtime();
+    backend::start();
     let result = tauri::Builder::default()
         .setup(|app| {
+            backend::set_app(app.handle());
             let main_window = app.get_webview_window("main").ok_or_else(|| {
                 Error::other("main webview window was not created")
             })?;
@@ -152,9 +156,14 @@ pub fn run() {
             Ok(())
         })
         // 画面外の vr_panel ウィンドウが残ることがあるため「最後のウィンドウが閉じたら終了」に頼れない。
-        // main が閉じたらアプリを終了する。
+        // main が閉じたらアプリを終了する。バックエンドを持つ版では、終了処理が済むまで窓を残す
+        // (× のボタン、Alt+F4、タスクバー、インストーラーのどれもここに来る)。
         .on_window_event(|window, event| match event {
-            WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" && cfg!(feature = "backend") => {
+                api.prevent_close();
+                backend::quit(window.app_handle());
+            }
+            WindowEvent::Destroyed if window.label() == "main" => backend::quit(window.app_handle()),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } if window.label() == "vr_panel" => {
                 if let Some(webview_window) = window.app_handle().get_webview_window(window.label()) {
                     ignore_text_scale(&webview_window, *scale_factor);
@@ -164,8 +173,11 @@ pub fn run() {
         })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window])
-        .run(tauri::generate_context!());
+        .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window, backend::connect_backend,
+                                                  backend::backend_request])
+        .build(tauri::generate_context!())
+        // Windows の終了では、窓を閉じる要求が来ずにここへ来る
+        .map(|app| app.run(|_, event| if let tauri::RunEvent::Exit = event { backend::before_exit() }));
     match result {
         Ok(()) => startup_log("VRCT event loop ended"),
         Err(error) => {

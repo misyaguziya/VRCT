@@ -21,7 +21,15 @@ tauri-build = { version = "=2.8.0", features = [] }
 # package.json's version for the exe's version strings (build.rs)
 serde_json = "1"
 
+[features]
+# バックエンドを VRCT.exe の中で動かす (既定)。--no-default-features では、画面が VRCT-sidecar.exe を起動する (utils/tauri.js)
+default = ["backend"]
+backend = ["dep:vrct-backend"]
+
 [dependencies]
+# 読み仮名の結果が変わらないように、sudachi が使う crate は Cargo.lock で native/Cargo.lock と同じ版にしておく (cargo update で
+# 上げない)。regex だけは 1.10.5 (urlpattern が求める。1.10.4 との違いは Debug の表示だけで、regex-automata と regex-syntax は同じ版)
+vrct-backend = { path = "../native/vrct-backend", default-features = false, optional = true }
 tauri = { version = "=2.13.0", features = ["devtools"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"

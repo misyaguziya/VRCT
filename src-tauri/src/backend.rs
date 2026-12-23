@@ -1,0 +1,258 @@
+//! VRCT.exe の中で動くバックエンド (native/vrct-backend) と、メイン画面のつなぎ。
+//! 要求は同期コマンド 1 つ (async のコマンドは呼ばれた順に動くとは限らない)、返事と通知は、出た順のまま
+//! 1 本の Channel に流す。--no-default-features では代わりに sidecar.rs を使う。
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::time::Duration;
+use tauri::ipc::Channel;
+use tauri::AppHandle;
+use vrct_backend::app::{init, Backend};
+use vrct_backend::ipc::{self, Message, Reply};
+use vrct_backend::{config, logs, platform};
+
+/// 開いたバックエンド。開けなかったら None
+static BACKEND: OnceLock<Option<Arc<Backend>>> = OnceLock::new();
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static PAGE: Mutex<Page> = Mutex::new(Page::new());
+
+/// 終わりを頼んでから、これを過ぎても残っていたらプロセスを止める (終了処理はもう済んでいる。インストーラーは、窓を
+/// 閉じてから 10 秒しか待たない)
+const EXIT_GRACE: Duration = Duration::from_secs(1);
+
+// ------------------------------------------------------------------------------------- 画面へ
+
+/// 画面が覚えていて、起動のときか変わったときにしか届かず、設定 (/get/data/*) にもないもの。
+/// 読み込み直した画面には、最後の値を送り直す
+const KEPT: [&str; 9] = [
+    "/run/initialization_progress",
+    "/run/startup_download_failed",
+    "/run/startup_download_slow",
+    "/run/connected_network",
+    "/run/software_update_info",
+    "/run/enable_osc_query",
+    "/run/vr_panel_steamvr",
+    "/run/vr_panel_launcher_intro",
+    "/run/vr_panel_log_out_of_view",
+];
+
+/// メイン画面への 1 本の列
+struct Page {
+    channel: Option<Channel<Value>>,
+    /// 最初の画面がつながる前に出たもの
+    waiting: Vec<Value>,
+    kept: Vec<(String, Value)>,
+    /// /run/initialization_complete を出した
+    opened: bool,
+}
+
+impl Page {
+    const fn new() -> Self {
+        Page { channel: None, waiting: Vec::new(), kept: Vec::new(), opened: false }
+    }
+
+    fn tell(&mut self, endpoint: Option<String>, reply: Reply) {
+        let message = json!({"status": reply.status, "endpoint": endpoint, "result": reply.result});
+        match endpoint.as_deref() {
+            // 失敗した取得への答え: 画面も失敗の表示を消している
+            Some("/run/retry_startup_download" | "/run/open_without_models") => {
+                self.kept.retain(|(name, _)| !name.starts_with("/run/startup_download_"));
+            }
+            Some("/run/initialization_complete") => self.opened = true,
+            Some(name) if reply.status == 200 && KEPT.contains(&name) => {
+                self.kept.retain(|(kept, _)| kept != name);
+                self.kept.push((name.into(), message.clone()));
+            }
+            _ => {}
+        }
+        match &self.channel {
+            // 送れないのは、その画面がもうないとき
+            Some(channel) => drop(channel.send(message)),
+            None => self.waiting.push(message),
+        }
+    }
+
+    /// 戻り値: 起動が終わった後に読み込み直した画面なので、設定も送り直す
+    fn connect(&mut self, channel: Channel<Value>) -> bool {
+        let reloaded = self.channel.is_some();
+        let missed = if reloaded {
+            self.kept.iter().map(|(_, message)| message.clone()).collect()
+        } else {
+            std::mem::take(&mut self.waiting)
+        };
+        for message in missed {
+            let _ = channel.send(message);
+        }
+        self.channel = Some(channel);
+        reloaded && self.opened
+    }
+}
+
+fn page() -> std::sync::MutexGuard<'static, Page> {
+    PAGE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// --------------------------------------------------------------------------------- 画面から
+
+/// 画面が読み込まれるたびに呼ぶ。バックエンドが要求を受けられるようになってから戻る。
+/// false なら、この版はバックエンドを持たない (画面が sidecar を起動する)
+#[tauri::command]
+pub async fn connect_backend(channel: Channel<Value>) -> bool {
+    let backend = tauri::async_runtime::spawn_blocking(|| BACKEND.wait().clone()).await.ok().flatten();
+    if page().connect(channel) {
+        if let Some(backend) = backend {
+            std::thread::spawn(move || backend.resend_settings());
+        }
+    }
+    true
+}
+
+/// 要求 {"endpoint", "data"}。受けた順に渡すため同期コマンドにする。返事は Channel に届く
+#[tauri::command]
+pub fn backend_request(request: Value) -> Result<(), String> {
+    let backend = BACKEND.get().and_then(Option::as_ref).ok_or("the backend is not open")?;
+    let endpoint = request["endpoint"].as_str().ok_or("no endpoint")?.to_string();
+    // data がないことと null は違う
+    let data = request.get("data").cloned();
+    let name = endpoint.clone();
+    backend.request(endpoint, data, move |reply| page().tell(Some(name), reply));
+    Ok(())
+}
+
+// --------------------------------------------------------------------------------- 始めと終わり
+
+/// Tauri より前に呼ぶ (作業フォルダーと DPI の設定)。バックエンドは自分のスレッドで開く: 画面のスレッドは
+/// COM の STA で、音声の処理が使えない
+pub fn start() {
+    let local = config::executable_dir();
+    if let Err(error) = platform::prepare_process(&local) {
+        super::startup_log(&format!("The working directory could not be set: {error}"));
+    }
+    ipc::set_output(|message| {
+        // ログは process.log にある (画面は使わない)
+        if let Message::Push { endpoint, reply } = message {
+            page().tell(endpoint, reply);
+        }
+    });
+    std::thread::Builder::new().name("backend".into()).spawn(move || run(local)).expect("backend thread");
+}
+
+fn run(local: std::path::PathBuf) {
+    let resources = local.join("_internal");
+    let backend = match Backend::open(local, resources) {
+        Ok(backend) => backend,
+        Err(error) => {
+            logs::error("open", &format!("{error:#}"));
+            // 画面には、sidecar が stderr に書いて終わったときと同じ知らせが出る
+            page().tell(None, Reply { status: 500, result: json!(format!("Error: {error:?}")) });
+            let _ = BACKEND.set(None);
+            return;
+        }
+    };
+    let _ = BACKEND.set(Some(backend.clone()));
+    // sidecar はここで終わり、画面だけが残っていた。同じように、画面は残してバックエンドを止める
+    if let Err(error) = backend.initialize() {
+        logs::error("init", &format!("{error:#}"));
+        ipc::log(format!("Initialization failed: {error:#}"));
+        backend.context.model.telemetry.track_error("INIT_FAILED");
+        close();
+    }
+}
+
+pub fn set_app(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+/// バックエンドの終了処理。1 回だけ動き、後から呼んだほうは終わるのを待つ。画面のスレッドでは呼ばない
+fn close() {
+    static CLOSED: Once = Once::new();
+    CLOSED.call_once(|| {
+        let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
+        // panic は記録されている。ここで止まると VRCT が終わらない
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
+    });
+}
+
+/// 終了処理をしてから VRCT を終える。すぐに戻る
+pub fn quit(app: &AppHandle) {
+    static QUITTING: Once = Once::new();
+    let app = app.clone();
+    QUITTING.call_once(|| {
+        std::thread::spawn(move || {
+            close();
+            app.exit(0);
+            std::thread::sleep(EXIT_GRACE);
+            std::process::exit(0);
+        });
+    });
+}
+
+/// 画面のスレッドが終わる直前。ここまでに終了処理が済んでいなければ (Windows の終了など) 待つ
+pub fn before_exit() {
+    let _ = std::thread::spawn(close).join();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::ipc::InvokeResponseBody;
+
+    /// 受け取ったものを並べる画面
+    fn screen() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
+        let got = Arc::new(Mutex::new(vec![]));
+        let to = got.clone();
+        let channel = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(text) = body {
+                to.lock().unwrap().push(serde_json::from_str(&text).unwrap());
+            }
+            Ok(())
+        });
+        (channel, got)
+    }
+
+    fn taken(got: &Arc<Mutex<Vec<Value>>>) -> Vec<(String, Value)> {
+        std::mem::take(&mut *got.lock().unwrap()).into_iter()
+            .map(|m| (m["endpoint"].as_str().unwrap().to_string(), m["result"].clone())).collect()
+    }
+
+    fn told(page: &mut Page, endpoint: &str, result: Value) {
+        page.tell(Some(endpoint.into()), Reply::ok(result));
+    }
+
+    fn is(endpoint: &str, result: Value) -> (String, Value) {
+        (endpoint.into(), result)
+    }
+
+    #[test]
+    fn the_first_page_gets_everything_and_a_reloaded_one_the_state() {
+        let mut page = Page::new();
+        told(&mut page, "/run/initialization_progress", json!(1));
+        told(&mut page, "/run/startup_download_failed", json!(["model"]));
+        let (first, got) = screen();
+        assert!(!page.connect(first));
+        assert_eq!(taken(&got), [is("/run/initialization_progress", json!(1)), is("/run/startup_download_failed", json!(["model"]))]);
+
+        // 起動の途中の読み込み直し: 今の状態だけ。答えた質問は出さない
+        told(&mut page, "/run/retry_startup_download", json!(true));
+        told(&mut page, "/run/initialization_progress", json!(2));
+        told(&mut page, "/run/transcription_send_mic_message", json!("once"));
+        assert_eq!(taken(&got).len(), 3);
+        let (second, got_second) = screen();
+        assert!(!page.connect(second));
+        assert_eq!(taken(&got_second), [is("/run/initialization_progress", json!(2))]);
+        assert_eq!(taken(&got), []);
+
+        // 起動が終わった後の読み込み直し: 設定も送り直す
+        told(&mut page, "/run/initialization_complete", json!({}));
+        assert_eq!(taken(&got_second), [is("/run/initialization_complete", json!({}))]);
+        assert!(page.connect(screen().0));
+    }
+
+    #[test]
+    fn a_start_that_ended_before_the_page_came_is_told_once() {
+        let mut page = Page::new();
+        told(&mut page, "/run/initialization_complete", json!({}));
+        let (first, got) = screen();
+        assert!(!page.connect(first));
+        assert_eq!(taken(&got), [is("/run/initialization_complete", json!({}))]);
+    }
+}
