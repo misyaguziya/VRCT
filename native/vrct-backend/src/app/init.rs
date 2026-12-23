@@ -498,6 +498,8 @@ const SAVED_BY: Duration = Duration::from_secs(2);
 const AUDIO_BY: Duration = Duration::from_secs(5);
 const STOPPED_BY: Duration = Duration::from_secs(7);
 const SAVED_AGAIN_BY: Duration = Duration::from_millis(7800);
+/// VRCT does not stay open for telemetry that is still being sent (the UI ended the sidecar after 2 s)
+const SENT_BY: Duration = Duration::from_secs(2);
 
 /// One part of the shutdown, on a thread of its own
 struct Stop {
@@ -551,7 +553,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         let until = if called < limit { limit } else { called + SAVED_BY };
         if Instant::now() < until {
             wait_for(until, [begin(app, "settings", |a| { save_settings(a); }),
-                             begin(app, "telemetry", |a| a.model.telemetry.shutdown())]);
+                             begin(app, "telemetry state", |a| { a.model.telemetry.begin_shutdown(); })]);
         }
         return Ok(ipc::Reply::ok(true));
     }
@@ -594,8 +596,8 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
         begin(app, "WebSocket server", |a| a.model.servers.stop_websocket()),
         begin(app, "Overlay", super::overlay::shutdown),
-        telemetry,
     ]);
+    wait_for(called + SENT_BY, [telemetry]);
     // what changed meanwhile (or could not be saved at first)
     wait_for(called + SAVED_AGAIN_BY, [begin(app, "settings", move |a| {
         if saved.try_recv().ok() != Some(a.config.serialized()) {
