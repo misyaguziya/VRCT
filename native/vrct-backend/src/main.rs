@@ -27,6 +27,20 @@ fn add_dll_directory(dir: &std::path::Path) {
     }
 }
 
+/// _quitApp: the process that started this one (the UI) is ended
+fn terminate_parent() {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    let Some(pid) = platform::parent_process_id() else { return };
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !process.is_null() {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
+}
+
 fn main() -> Result<()> {
     let local = executable_dir();
     let resources = local.join("_internal");
@@ -36,6 +50,10 @@ fn main() -> Result<()> {
     let output = stdio::Output::start(std::io::stdout(), || std::process::exit(1));
     let messages = output.clone();
     ipc::set_output(move |message| messages.message(message));
+    ipc::set_quit(|| {
+        terminate_parent();
+        std::process::exit(0);
+    });
     let backend = Backend::open(local, resources)?;
     let app = backend.context.clone();
     let watchdog = Arc::<stdio::Watchdog>::default();

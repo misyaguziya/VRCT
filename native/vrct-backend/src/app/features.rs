@@ -594,8 +594,7 @@ fn run_update(app: &App, edition: &'static str, endpoint: &'static str, data: Da
                 Ok(_) => {
                     // a clean exit for telemetry (saves the summary, clears the running flag)
                     let _ = app.model.telemetry.begin_shutdown();
-                    platform::terminate_parent();
-                    std::process::exit(0);
+                    ipc::quit();
                 }
                 Err(e) => logs::error("start the installer", &e),
             }

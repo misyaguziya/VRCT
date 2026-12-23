@@ -152,7 +152,7 @@ pub fn lower_current_thread() {
 }
 
 /// PID of the process that started this sidecar.
-pub(crate) fn parent_process_id() -> Option<u32> {
+pub fn parent_process_id() -> Option<u32> {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
                                                            PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     unsafe {
@@ -174,19 +174,6 @@ pub(crate) fn parent_process_id() -> Option<u32> {
         }
         CloseHandle(snapshot);
         parent.filter(|&pid| pid != 0)
-    }
-}
-
-/// _quitApp: the process that started this one (the UI) is ended
-pub fn terminate_parent() {
-    use windows_sys::Win32::System::Threading::{TerminateProcess, PROCESS_TERMINATE};
-    let Some(pid) = parent_process_id() else { return };
-    unsafe {
-        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !process.is_null() {
-            TerminateProcess(process, 1);
-            CloseHandle(process);
-        }
     }
 }
 

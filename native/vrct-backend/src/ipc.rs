@@ -48,6 +48,20 @@ pub fn set_output(output: impl Fn(Message) + Send + Sync + 'static) {
     assert!(OUTPUT.set(Box::new(output)).is_ok(), "the output is set once");
 }
 
+static QUIT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// How the whole app (UI and backend) ends: once per process, before `Backend::open`. Called when the
+/// backend ends it itself (an update's installer has started), on a thread that may wait.
+pub fn set_quit(quit: impl Fn() + Send + Sync + 'static) {
+    assert!(QUIT.set(Box::new(quit)).is_ok(), "the end is set once");
+}
+
+pub(crate) fn quit() {
+    if let Some(quit) = QUIT.get() {
+        quit();
+    }
+}
+
 #[cfg(not(test))]
 fn tell(message: Message) {
     if let Some(output) = OUTPUT.get() {

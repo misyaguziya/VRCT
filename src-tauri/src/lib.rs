@@ -104,6 +104,35 @@ fn ignore_text_scale<R: Runtime>(window: &tauri::WebviewWindow<R>, scale: f64) {
     let _ = (window, scale);
 }
 
+// メイン画面のプロセスが落ちたら、設定を保存して VRCT を終える (sidecar の版では、画面からの合図が 60 秒来ないと
+// sidecar がそうしていた)。描画の補助のプロセス (GPU など) は WebView2 が自分で起動し直すので数えない
+#[cfg(all(windows, feature = "backend"))]
+fn quit_when_the_page_dies(window: &tauri::WebviewWindow) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let app = window.app_handle().clone();
+    let watched = window.with_webview(move |webview| {
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(args) = args {
+                unsafe { args.ProcessFailedKind(&mut kind)? };
+            }
+            if matches!(kind, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                              | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+                startup_log(&format!("The main window's WebView2 process ended ({}); closing VRCT", kind.0));
+                backend::quit(&app);
+            }
+            Ok(())
+        }));
+        let added = unsafe { webview.controller().CoreWebView2().and_then(|page| page.add_ProcessFailed(&handler, &mut 0)) };
+        if let Err(error) = added {
+            startup_log(&format!("The main window's WebView2 could not be watched: {error}"));
+        }
+    });
+    if let Err(error) = watched {
+        startup_log(&format!("The main window's WebView2 could not be watched: {error}"));
+    }
+}
+
 fn startup_log_path(executable_path: &Path) -> PathBuf {
     executable_path
         .parent()
@@ -149,6 +178,8 @@ pub fn run() {
                 startup_log(&format!("Main window focus failed: {error}"));
             }
             startup_log("Main window is ready");
+            #[cfg(all(windows, feature = "backend"))]
+            quit_when_the_page_dies(&main_window);
 
             #[cfg(debug_assertions)]
             { main_window.open_devtools(); }

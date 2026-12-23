@@ -133,6 +133,7 @@ pub fn start() {
             page().tell(endpoint, reply);
         }
     });
+    ipc::set_quit(|| if let Some(app) = APP.get() { quit(app) });
     std::thread::Builder::new().name("backend".into()).spawn(move || run(local)).expect("backend thread");
 }
 
