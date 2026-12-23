@@ -5,7 +5,7 @@
 use vrct_openvr::*;
 
 fn main() {
-    let session = match acquire(ApplicationType::Background) {
+    let session = match acquire(ApplicationType::Background, "openvr_info") {
         Ok(s) => s,
         Err(e) => return println!("init: {e}"),
     };

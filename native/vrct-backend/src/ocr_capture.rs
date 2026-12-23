@@ -3,6 +3,7 @@
 //! otherwise VRChat's own window (PrintWindow, so windows on top of it do not show). Frames are BGR.
 use crate::platform::{is_steamvr_running, process_name};
 use std::ffi::c_void;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use vrct_ocr::cv::Img;
 use vrct_openvr::{ApplicationType, Session, EYE_LEFT};
@@ -21,12 +22,15 @@ use windows_sys::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
 };
 use windows_sys::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
 use windows_sys::Win32::UI::HiDpi::{GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
 };
 
 const STEAMVR_RECHECK: Duration = Duration::from_secs(5);
+/// How often the mirror's thread looks for SteamVR's quit between frames
+const QUIT_POLL: Duration = Duration::from_millis(50);
 const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = 2;
 
 /// 4-byte pixels in rows of `pitch` bytes to BGR (cv2.cvtColor BGRA2BGR / RGBA2BGR)
@@ -306,15 +310,13 @@ impl D3d11Mirror {
 }
 
 /// OpenVRMirrorCapture: joins the shared session lazily; any failure releases everything so the
-/// next tick reconnects (SteamVR restart)
+/// next tick reconnects (SteamVR restart). On the mirror's thread (MirrorThread) only
 #[derive(Default)]
-pub struct OpenVrMirrorCapture {
+struct OpenVrMirrorCapture {
     session: Option<Session>,
     mirror: Option<D3d11Mirror>,
     failure_logged: bool,
 }
-
-unsafe impl Send for OpenVrMirrorCapture {}
 
 impl OpenVrMirrorCapture {
     fn log_failure(&mut self, message: &str, error: &dyn std::fmt::Display, log: &dyn Fn(String)) {
@@ -338,12 +340,16 @@ impl OpenVrMirrorCapture {
         if renderer == 0 || renderer != compositor.current_scene_focus_process() {
             return Ok(false);
         }
+        #[cfg(test)]
+        if renderer == std::process::id() {
+            return Ok(true);
+        }
         Ok(process_name(renderer).is_some_and(|n| n.to_lowercase() == "vrchat.exe"))
     }
 
-    pub fn capture(&mut self, log: &dyn Fn(String)) -> Option<Img> {
+    fn capture(&mut self, log: &dyn Fn(String)) -> Option<Img> {
         if self.mirror.is_none() {
-            let opened = vrct_openvr::acquire(ApplicationType::Background).map_err(anyhow::Error::from)
+            let opened = vrct_openvr::acquire(ApplicationType::Background, "OCR").map_err(anyhow::Error::from)
                 .and_then(|session| D3d11Mirror::new(&session, EYE_LEFT).map(|m| (session, m)));
             match opened {
                 Ok((session, mirror)) => {
@@ -383,6 +389,73 @@ impl Drop for OpenVrMirrorCapture {
     }
 }
 
+fn set_priority(priority: i32) {
+    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+}
+
+type Lines = Vec<String>;
+
+/// The mirror on a thread of its own, which owns all of it: the text recognition (a second and more)
+/// between two frames does not keep it from letting go as SteamVR quits. Dropped, it has let go
+struct MirrorThread {
+    ask: Option<mpsc::Sender<()>>,
+    frames: mpsc::Receiver<(Option<Img>, Lines)>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MirrorThread {
+    fn start() -> std::io::Result<Self> {
+        let (ask, asked) = mpsc::channel();
+        let (send, frames) = mpsc::channel();
+        let thread = std::thread::Builder::new().name("ocr_mirror".into()).spawn(move || Self::run(&asked, &send))?;
+        Ok(Self { ask: Some(ask), frames, thread: Some(thread) })
+    }
+
+    fn run(asked: &mpsc::Receiver<()>, send: &mpsc::Sender<(Option<Img>, Lines)>) {
+        let mut mirror = OpenVrMirrorCapture::default();
+        loop {
+            if mirror.session.as_ref().is_some_and(Session::quitting) {
+                mirror.reset();
+            }
+            // nothing held: nothing to look for
+            let next = match mirror.session {
+                Some(_) => asked.recv_timeout(QUIT_POLL),
+                None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match next {
+                Ok(()) => {
+                    let lines = std::cell::RefCell::new(vec![]);
+                    // below normal only for the frame (as the OCR): a busy PC does not hold up the letting go
+                    set_priority(THREAD_PRIORITY_BELOW_NORMAL);
+                    let frame = mirror.capture(&|line| lines.borrow_mut().push(line));
+                    set_priority(THREAD_PRIORITY_NORMAL);
+                    if send.send((frame, lines.into_inner())).is_err() {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn capture(&self, log: &dyn Fn(String)) -> Option<Img> {
+        self.ask.as_ref()?.send(()).ok()?;
+        let (frame, lines) = self.frames.recv().ok()?;
+        lines.into_iter().for_each(log);
+        frame
+    }
+}
+
+impl Drop for MirrorThread {
+    fn drop(&mut self) {
+        self.ask = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 // ---------------------------------------------------------------- the facade (ocr_capture.py)
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -406,7 +479,7 @@ impl Backend {
 /// when the mirror gives nothing (VRChat is not the scene) the window until the next recheck
 pub struct OcrCapture {
     hwnd: HwndCapture,
-    openvr: Option<OpenVrMirrorCapture>,
+    openvr: Option<MirrorThread>,
     backend: Backend,
     source: Backend,
     last_check: Option<Instant>,
@@ -426,8 +499,11 @@ impl OcrCapture {
             return self.backend;
         }
         self.last_check = Some(Instant::now());
-        if is_steamvr_running() {
-            self.openvr.get_or_insert_with(OpenVrMirrorCapture::default);
+        // (SteamVR quitting: no connection to be had, the window at once)
+        if is_steamvr_running() && !vrct_openvr::is_quitting() {
+            if self.openvr.is_none() {
+                self.openvr = MirrorThread::start().ok();
+            }
             self.backend = Backend::OpenVrMirror;
             return self.backend;
         }
@@ -499,3 +575,7 @@ mod tests {
         assert_eq!(to_bgr(&raw, 2, 12, false), [3, 2, 1, 6, 5, 4, 9, 8, 7, 12, 11, 10]);
     }
 }
+
+#[cfg(test)]
+#[path = "steamvr_quit_tests.rs"]
+mod steamvr_quit_tests;

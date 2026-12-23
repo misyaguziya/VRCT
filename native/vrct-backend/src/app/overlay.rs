@@ -182,6 +182,7 @@ impl Overlays {
                 }
             }
         };
+        vrct_openvr::set_log(ipc::log);
         let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
             .with_panel_owner(panel_owner());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
@@ -805,7 +806,7 @@ fn binding_status(running: bool, open: impl FnOnce() -> Result<bool>) -> &'stati
 /// Through the overlay's session, once it has set up its actions (else SteamVR would open bindings
 /// of an app without them)
 fn open_bindings() -> Result<bool> {
-    let Some(session) = vrct_openvr::acquire_existing() else { return Ok(false) };
+    let Some(session) = vrct_openvr::acquire_existing("bindings") else { return Ok(false) };
     let input = session.input()?;
     if input.action_set_handle("/actions/main").unwrap_or(0) == 0 {
         return Ok(false);
