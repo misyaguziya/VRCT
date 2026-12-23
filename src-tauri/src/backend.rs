@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use vrct_backend::app::{init, overlay, Backend};
 use vrct_backend::ipc::{self, Message, Reply};
 use vrct_backend::{config, logs, platform};
@@ -21,6 +21,8 @@ static PAGE: Mutex<Page> = Mutex::new(Page::new());
 /// 終了処理が済んでから、これを過ぎても残っていたらプロセスを止める。インストーラーは、窓を閉じてから 10 秒しか
 /// 待たないので、終了処理の上限 (init::SHUTDOWN_LIMIT) と足してそれより短くする
 const EXIT_GRACE: Duration = Duration::from_secs(1);
+/// 終了処理が長引いても、窓はここで消す (sidecar の版と同じ)
+const WINDOW_STAYS: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------------------------- 画面へ
 
@@ -200,37 +202,45 @@ pub fn set_app(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// バックエンドの終了処理。1 回だけ動き、後から呼んだほうは終わるのを待つ。画面のスレッドでは呼ばない
+/// バックエンドの終了処理。画面のスレッドでは呼ばない。何度呼んでもよい: 止めるのは 1 回だけで、その間に呼んだ
+/// ほうは終わるのを待ち、後から変わった設定と統計を残す (init::shutdown)
 fn close() {
-    static CLOSED: Once = Once::new();
-    CLOSED.call_once(|| {
-        // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
-        unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
-        let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
-        // panic は記録されている。ここで止まると VRCT が終わらない
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
-    });
+    // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
+    unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
+    let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
+    // panic は記録されている。ここで止まると VRCT が終わらない
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
+}
+
+/// 自分のプロセスを止める。process::exit は、DLL の後始末で止まることがある
+fn end_process() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
 /// 終了処理をしてから VRCT を終える。すぐに戻る
 pub fn quit(app: &AppHandle) {
     static QUITTING: Once = Once::new();
-    let app = app.clone();
     QUITTING.call_once(|| {
-        std::thread::spawn(|| {
-            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE);
-            std::process::exit(0);
+        let window = app.get_webview_window("main");
+        std::thread::spawn(move || {
+            std::thread::sleep(WINDOW_STAYS);
+            let _ = window.map(|window| window.hide());
+            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE - WINDOW_STAYS);
+            end_process();
         });
+        let app = app.clone();
         std::thread::spawn(move || {
             close();
-            app.exit(0);
+            app.exit(0); // before_exit へ
             std::thread::sleep(EXIT_GRACE);
-            std::process::exit(0);
+            end_process();
         });
     });
 }
 
-/// 画面のスレッドが終わる直前。ここまでに終了処理が済んでいなければ (Windows の終了など) 待つ
+/// 画面のスレッドが終わる直前。Windows の終了では、ここで初めて終了処理をする。ほかでは 2 回目で、1 回目の後に始まった
+/// 統計も正常な終了として残す
 pub fn before_exit() {
     let _ = std::thread::spawn(close).join();
 }
@@ -239,7 +249,6 @@ pub fn before_exit() {
 mod tests {
     use super::*;
     use tauri::ipc::InvokeResponseBody;
-    use tauri::Manager;
 
     /// 受け取ったものを並べる画面
     fn screen() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
@@ -313,6 +322,22 @@ mod tests {
             page.connect(screen);
             assert_eq!(got.lock().unwrap().as_slice(), [json!({"status": 500, "endpoint": null, "result": "Error"})]);
         }
+    }
+
+    /// 本物のバックエンドを一時フォルダーで開いて閉じる。2 回目は、後から変わった設定も残す
+    #[test]
+    fn closing_saves_the_settings_each_time() {
+        let dir = std::env::temp_dir().join(format!("vrct-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let backend = Backend::open(dir.clone(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data")).unwrap();
+        assert!(BACKEND.set(Some(backend.clone())).is_ok());
+        for transparency in [80, 70] {
+            backend.context.config.set("TRANSPARENCY", json!(transparency)).unwrap();
+            close();
+            let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+            assert_eq!(saved["TRANSPARENCY"], transparency);
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// capabilities と build.rs: VRCT のコマンドは main の窓だけが呼べる
