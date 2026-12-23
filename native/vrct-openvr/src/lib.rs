@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -495,6 +496,8 @@ fn connect(application_type: ApplicationType, old_server: Option<u32>) -> Result
 /// ask for states, none waits for an event), and sees its server end
 fn read_quit(connection: Arc<Connection>, server: Option<ProcessWatch>) -> Result<(), Error> {
     std::thread::Builder::new().name("openvr_events".into()).spawn(move || {
+        // as the overlay's, which read them before: the quit is seen on a busy PC too
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
         let (at, reason) = loop {
             {
                 // told under the lock: a holder letting go meanwhile knows whether it is for a quit
