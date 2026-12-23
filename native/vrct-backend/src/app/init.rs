@@ -14,8 +14,6 @@ use std::collections::HashMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const SERVICE_STOP_WAIT: Duration = Duration::from_secs(5);
-
 fn progress(app: &App, step: i64) -> Result<()> {
     app.run(200, "initialization_progress", json!(step))
 }
@@ -491,45 +489,117 @@ pub fn update_config_settings(app: &App) {
 
 // ----------------------------------------------------------------------------------- shutdown
 
-/// _stopServiceForShutdown: on its own thread, given up after 5 s (the process ends anyway)
-fn stop_service(app: &App, label: &str, stop: fn(&App)) {
-    let (done, rx) = mpsc::channel();
+/// From the first call of `shutdown` to its return, whatever does not stop (the installer gives VRCT
+/// 10 s to end)
+pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(8);
+// Within it: by when the settings are saved, the audio is stopped, everything else is, and the settings
+// are saved again. What is late is left behind, so that it takes no time from the rest.
+const SAVED_BY: Duration = Duration::from_secs(2);
+const AUDIO_BY: Duration = Duration::from_secs(5);
+const STOPPED_BY: Duration = Duration::from_secs(7);
+const SAVED_AGAIN_BY: Duration = Duration::from_millis(7800);
+
+/// One part of the shutdown, on a thread of its own
+struct Stop {
+    label: &'static str,
+    done: mpsc::Receiver<()>,
+}
+
+fn begin(app: &App, label: &'static str, stop: impl FnOnce(&App) + Send + 'static) -> Stop {
+    let (ended, done) = mpsc::channel::<()>();
     let me = app.me();
+    #[cfg(test)]
+    let stuck = tests::STUCK.with(|s| s.borrow().contains(&label));
     std::thread::spawn(move || {
+        let _ended = ended; // dropped at the end, after a panic too
+        #[cfg(test)]
+        if stuck {
+            std::thread::sleep(Duration::from_secs(60));
+        }
         if let Some(app) = me.upgrade() {
             stop(&app);
         }
-        let _ = done.send(());
     });
-    if rx.recv_timeout(SERVICE_STOP_WAIT) == Err(mpsc::RecvTimeoutError::Timeout) {
-        ipc::log(format!("shutdown: {label} の停止が {}s でタイムアウトしました(プロセス終了時に破棄されます)",
-                         SERVICE_STOP_WAIT.as_secs()));
+    Stop { label, done }
+}
+
+/// Waits for all of them until `until`; one that is late is named in the log and left behind (the
+/// process ends anyway)
+fn wait_for(until: Instant, stops: impl IntoIterator<Item = Stop>) {
+    for Stop { label, done } in stops {
+        if done.recv_timeout(until.saturating_duration_since(Instant::now())) == Err(mpsc::RecvTimeoutError::Timeout) {
+            ipc::log(format!("shutdown: {label} の停止が時間内に終わりませんでした(プロセス終了時に破棄されます)"));
+        }
     }
 }
 
-/// Controller.shutdown (/run/shutdown, and before the process ends): the audio, the services,
-/// config.json saved, telemetry sent. The UI ends the process 2 s after /run/shutdown.
+fn save_settings(app: &App) -> bool {
+    app.config.save_to_file().map_err(|e| logs::error("save config", &e)).is_ok()
+}
+
+/// Controller.shutdown (/run/shutdown, and before the process ends): config.json saved, then the audio,
+/// the servers and the services stopped. Returns within SHUTDOWN_LIMIT of the first call; the caller
+/// then ends the process (that ends what was left behind, and the child servers with it). A call while
+/// another runs waits for it. It waits, so not on the UI's thread.
 pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
-    // The UI's grace period can expire during service teardown. Save usage and start flushing now.
-    let telemetry = app.model.telemetry.begin_shutdown();
-    // VRChat's typing indicator is not left on
-    super::keyboard::indicator_off(app);
+    let called = Instant::now();
+    let mut closing = app.model.closing.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(first) = *closing {
+        // everything is stopped; what the UI set since is saved
+        let limit = first + SAVED_AGAIN_BY;
+        let until = if called < limit { limit } else { called + SAVED_BY };
+        if Instant::now() < until {
+            wait_for(until, [begin(app, "settings", |a| { save_settings(a); })]);
+        }
+        return Ok(ipc::Reply::ok(true));
+    }
+    *closing = Some(called);
+
+    let (tell_saved, saved) = mpsc::channel();
+    let (tell_telemetry, telemetry) = mpsc::channel();
+    let first = [
+        begin(app, "settings", move |a| {
+            let settings = a.config.serialized();
+            if save_settings(a) {
+                let _ = tell_saved.send(settings);
+            }
+        }),
+        // a clean exit from here on (the usage saved), however the rest goes
+        begin(app, "telemetry state", move |a| {
+            let _ = tell_telemetry.send(a.model.telemetry.begin_shutdown());
+        }),
+    ];
+    // sends while the rest stops
+    let telemetry = begin(app, "telemetry", move |_| if let Ok(sending) = telemetry.recv() { sending.wait() });
+    wait_for(called + SAVED_BY, first);
+
     app.model.startup_models.close();
     // the weight downloads stop at their next chunk (their .part files are kept; not waited for)
     for cancel in app.model.downloads.lock().unwrap().values() {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    audio::shutdown(app);
-    app.llama.shutdown(app);
-    app.speech.stop(app);
-    stop_service(app, "OSC receive server", |a| a.model.osc.stop_receive());
-    stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
-    stop_service(app, "WebSocket server", |a| a.model.servers.stop_websocket());
-    stop_service(app, "Overlay", super::overlay::shutdown);
-    if let Err(e) = app.config.save_to_file() {
-        logs::error("save config", &e);
-    }
-    telemetry.wait();
+    // before the servers: a transcription that ends now still uses them, and would start them again
+    wait_for(called + AUDIO_BY, [
+        // VRChat's typing indicator is not left on
+        begin(app, "typing indicator", super::keyboard::indicator_off),
+        begin(app, "microphone", |a| audio::shutdown(a, audio::Kind::Mic)),
+        begin(app, "speaker", |a| audio::shutdown(a, audio::Kind::Speaker)),
+    ]);
+    wait_for(called + STOPPED_BY, [
+        begin(app, "translation server", |a| a.llama.shutdown(a)),
+        begin(app, "speech server", |a| a.speech.stop(a)),
+        begin(app, "OSC receive server", |a| a.model.osc.stop_receive()),
+        begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
+        begin(app, "WebSocket server", |a| a.model.servers.stop_websocket()),
+        begin(app, "Overlay", super::overlay::shutdown),
+        telemetry,
+    ]);
+    // what changed meanwhile (or could not be saved at first)
+    wait_for(called + SAVED_AGAIN_BY, [begin(app, "settings", move |a| {
+        if saved.try_recv().ok() != Some(a.config.serialized()) {
+            save_settings(a);
+        }
+    })]);
     Ok(ipc::Reply::ok(true))
 }
 
@@ -591,10 +661,123 @@ mod tests {
         app.config.set("TRANSPARENCY", json!(80)).unwrap();
         let started = Instant::now();
         assert_eq!(shutdown(&app, None).unwrap(), ipc::Reply::ok(true));
-        assert!(started.elapsed() < SERVICE_STOP_WAIT, "{:?}", started.elapsed());
+        assert!(started.elapsed() < SAVED_BY, "{:?}", started.elapsed());
         let saved: Value = serde_json::from_slice(&std::fs::read(app.config.path_config()).unwrap()).unwrap();
         assert_eq!(saved["TRANSPARENCY"], json!(80));
         assert_eq!(shutdown(&app, None).unwrap(), ipc::Reply::ok(true));
         ipc::take_printed();
+    }
+
+    thread_local! {
+        /// The parts that never end in a shutdown called on this thread
+        pub(super) static STUCK: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    const PARTS: [&str; 13] = ["settings", "telemetry state", "typing indicator", "microphone", "speaker", "translation server",
+                               "speech server", "OSC receive server", "OBS browser source server", "WebSocket server", "Overlay",
+                               "telemetry", "none"];
+
+    fn on_disk(path: &std::path::Path) -> Value {
+        std::fs::read(path).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default()
+    }
+
+    /// An App whose telemetry runs (nothing is sent: no key), and its state file
+    fn app_with_telemetry() -> (std::sync::Arc<App>, std::path::PathBuf) {
+        let app = super::super::test_app(9);
+        let state = app.config.env().path_local.join("telemetry_state.json");
+        app.model.telemetry.init(true, "test", Some(&state), json!({}));
+        assert_eq!(on_disk(&state)["running"], true);
+        (app, state)
+    }
+
+    /// Whatever hangs, the settings and the clean exit are saved, everything else is stopped, the late
+    /// one is named, and it returns in time; so does a second call made meanwhile
+    #[test]
+    fn shutdown_goes_on_without_what_does_not_stop() {
+        let run = |stuck: Vec<&'static str>| {
+            let (app, state) = app_with_telemetry();
+            app.config.set("TRANSPARENCY", json!(80)).unwrap();
+            STUCK.with(|s| s.replace(stuck.clone()));
+            let second = std::thread::spawn({
+                let app = app.clone();
+                move || {
+                    std::thread::sleep(Duration::from_secs(1));
+                    shutdown(&app, None).unwrap();
+                    Instant::now()
+                }
+            });
+            ipc::take_printed();
+            let started = Instant::now();
+            assert_eq!(shutdown(&app, None).unwrap(), ipc::Reply::ok(true));
+            let took = started.elapsed();
+            let late: Vec<String> = ipc::take_printed().iter().filter_map(|m| m["log"].as_str())
+                .filter_map(|l| Some(l.strip_prefix("shutdown: ")?.split(" の停止").next()?.to_string())).collect();
+            let second = second.join().unwrap() - started;
+            println!("{stuck:?}: {took:.2?}, the second call {second:.2?}, late: {late:?}");
+            let margin = Duration::from_secs(1); // a busy PC
+            assert!(took < SHUTDOWN_LIMIT + margin, "{stuck:?}: {took:?}");
+            assert!(second < SHUTDOWN_LIMIT + margin, "{stuck:?}: the second call {second:?}");
+            assert!(stuck.iter().all(|s| *s == "none" || late.iter().any(|l| l == s)), "{stuck:?}: {late:?}");
+            assert!(late.iter().all(|l| stuck.iter().any(|s| s == l)
+                                    || l == "telemetry" && stuck.contains(&"telemetry state")), "{stuck:?}: {late:?}");
+            if !stuck.contains(&"settings") {
+                assert_eq!(on_disk(&app.config.path_config())["TRANSPARENCY"], json!(80), "{stuck:?}");
+            }
+            assert_eq!(on_disk(&state)["running"], json!(stuck.contains(&"telemetry state")), "{stuck:?}");
+        };
+        std::thread::scope(|s| {
+            for part in PARTS {
+                s.spawn(move || run(vec![part]));
+            }
+            s.spawn(move || run(PARTS.to_vec()));
+        });
+    }
+
+    /// Closed while a transcription does not end: the server it uses is ended all the same
+    #[test]
+    fn shutdown_leaves_no_server_behind_a_stuck_transcription() {
+        use super::super::speech::fake;
+        let app = super::super::test_app(9);
+        let _model = fake::Model::install(&app);
+        app.speech.set_start(fake::starter(&["ok"]).0);
+        let model = crate::weights::model("haas-ja-v1.0").unwrap();
+        let _ = app.speech.serve(&app, model);
+        let started = Instant::now();
+        let pid = loop {
+            if let Some(pid) = app.speech.pid(&model.id) {
+                break pid;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "the server did not start");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(platform::process_name(pid).is_some());
+        let _transcribing = app.audio.mic.lock().unwrap();
+        shutdown(&app, None).unwrap();
+        assert_eq!(platform::process_name(pid), None);
+    }
+
+    /// The settings are saved before the audio stops, and once more when they changed meanwhile
+    #[test]
+    fn shutdown_saves_the_settings_first_and_what_changes_during_it() {
+        let app = super::super::test_app(9);
+        app.config.set("TRANSPARENCY", json!(80)).unwrap();
+        let path = app.config.path_config();
+        let _ = std::fs::remove_file(&path);
+        let mic = app.audio.mic.lock().unwrap(); // a transcription that does not end yet
+        let closing = std::thread::spawn({ let app = app.clone(); move || shutdown(&app, None).unwrap() });
+        let started = Instant::now();
+        while on_disk(&path)["TRANSPARENCY"] != 80 {
+            assert!(started.elapsed() < AUDIO_BY, "not saved first");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!closing.is_finished());
+        app.config.set("TRANSPARENCY", json!(60)).unwrap();
+        drop(mic);
+        closing.join().unwrap();
+        assert_eq!(on_disk(&path)["TRANSPARENCY"], json!(60));
+        // set after the shutdown: the second call (the window that closes) saves it
+        app.config.set("TRANSPARENCY", json!(70)).unwrap();
+        shutdown(&app, None).unwrap();
+        assert_eq!(on_disk(&path)["TRANSPARENCY"], json!(70));
     }
 }

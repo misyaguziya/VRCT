@@ -18,14 +18,12 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vrct_audio::endpoints::{ActiveEndpointTracker, DeviceWatcher, Flow};
 
 type Data = Option<Value>;
 
 const MONITOR_WAIT: Duration = Duration::from_secs(2);
-/// _SHUTDOWN_LIFECYCLE_LOCK_TIMEOUT_SEC
-const SHUTDOWN_WAIT: Duration = Duration::from_secs(20);
 
 // ------------------------------------------------------------------------------------ worker
 
@@ -81,8 +79,8 @@ impl Worker {
         true
     }
 
-    /// No jobs from now on; the ones queued still run. Waits up to `timeout`.
-    fn stop(&self, timeout: Duration) {
+    /// No jobs from now on; the ones queued still run, and are waited for.
+    fn stop(&self) {
         {
             let mut st = self.state.0.lock().unwrap();
             if st.stopped {
@@ -92,12 +90,7 @@ impl Worker {
             self.state.1.notify_all();
         }
         if let Some(thread) = self.thread.lock().unwrap().take() {
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = thread.join();
-                let _ = tx.send(());
-            });
-            let _ = rx.recv_timeout(timeout);
+            let _ = thread.join();
         }
     }
 }
@@ -1275,38 +1268,18 @@ pub fn init_devices(app: &App) -> Result<()> {
     Ok(())
 }
 
-/// lock.acquire(timeout=...): None when it did not come in time
-fn lock_for<'a, T>(mutex: &'a Mutex<T>, timeout: Duration) -> Option<MutexGuard<'a, T>> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Ok(guard) = mutex.try_lock() {
-            return Some(guard);
-        }
-        if Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Controller.shutdown's audio part
-pub fn shutdown(app: &App) {
+/// Controller.shutdown's audio part for one side. It waits for as long as that takes: init::shutdown
+/// calls it on a thread of its own for each side, and goes on without it when it takes too long.
+pub(super) fn shutdown(app: &App, kind: Kind) {
     set_flag(app, |f| *f = Flags::default());
-    app.audio.monitor.tracker.lock().unwrap().take();
-    std::thread::scope(|s| {
-        s.spawn(|| app.audio.mic_worker.stop(SHUTDOWN_WAIT));
-        s.spawn(|| app.audio.speaker_worker.stop(SHUTDOWN_WAIT));
-    });
-    app.audio.avatar_worker.stop(Duration::from_secs(1));
-    for kind in [Kind::Mic, Kind::Speaker] {
-        match lock_for(kind.session(app), SHUTDOWN_WAIT) {
-            Some(mut session) => {
-                session.stop();
-            }
-            None => ipc::log(format!("shutdown: {} のロック取得が {}s でタイムアウトしたため、この停止処理をスキップします",
-                                     kind.label(), SHUTDOWN_WAIT.as_secs())),
+    match kind {
+        Kind::Mic => app.audio.mic_worker.stop(),
+        Kind::Speaker => {
+            app.audio.monitor.tracker.lock().unwrap().take();
+            app.audio.speaker_worker.stop();
         }
     }
+    kind.session(app).lock().unwrap().stop();
 }
 
 // ----------------------------------------------------------------------------------- handlers
@@ -1563,7 +1536,7 @@ mod tests {
         let l = log.clone();
         worker.enqueue(None, move || l.lock().unwrap().push("last"));
         gate_tx.send(()).unwrap();
-        worker.stop(Duration::from_secs(5));
+        worker.stop();
         assert_eq!(*log.lock().unwrap(), ["first", "a", "last"]);
         assert!(!worker.enqueue(None, || {}));
     }
