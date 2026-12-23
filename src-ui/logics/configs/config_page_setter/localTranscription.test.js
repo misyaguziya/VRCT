@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
     speechModelInfo, localModelName, sideModelId, sideModelSelection, localModelChoices, localModelSides, speechModelStatus,
 } from "./localTranscription.js";
-import { speech_weight_type_status } from "../../ui_configs.js";
+import { speech_weight_type_status, whisper_weight_type_status } from "../../ui_configs.js";
 
 test("model info uses the known name and falls back to the id", () => {
     assert.deepEqual(speechModelInfo("qwen3-asr-1.7b", 28), { name: "Qwen3-ASR 1.7B", trait: "multilingual", count: 28 });
@@ -72,6 +72,14 @@ test("choices: installed Whisper weights, then installed speech.cpp models; the 
         { id: "whisper:base", kind: "whisper" }, { id: "haas-ja-v1.0", kind: "speech" }]);
     assert.deepEqual(localModelChoices(whisper, speech, "qwen3-asr-1.7b").at(-1), { id: "qwen3-asr-1.7b", kind: "speech", missing: true });
     assert.deepEqual(localModelChoices([], [], "whisper:tiny"), [{ id: "whisper:tiny", kind: "whisper", missing: true }]);
+});
+
+test("the shared desktop and VR menu offers the supported Whisper weights in order", () => {
+    const ids = ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo-int8", "large-v3-turbo"];
+    assert.deepEqual(whisper_weight_type_status.map(({ id }) => id), ids);
+    const installed = whisper_weight_type_status.map(weight => ({ ...weight, is_downloaded: true }));
+    assert.deepEqual(localModelChoices(installed, [], sideModelId("", "large-v3")),
+        ids.map(id => ({ id: `whisper:${id}`, kind: "whisper" })));
 });
 
 test("the sides each local model is on, from the routes", () => {

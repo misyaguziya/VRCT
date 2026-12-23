@@ -627,6 +627,9 @@ const NLLB_CPP_MODEL: &str = "nllb-200-distilled-600m-q4_k_m";
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    if let Some(weight) = data.get_mut("WHISPER_WEIGHT_TYPE").filter(|v| matches!(v.as_str(), Some("large-v1" | "large-v2"))) {
+        *weight = json!("large-v3");
+    }
     if let Some(precision) = data.get_mut("SELECTED_TRANSCRIPTION_COMPUTE_TYPE") {
         *precision = json!("auto"); // GGML weights determine the precision.
     }
@@ -1318,6 +1321,49 @@ mod tests {
         assert_eq!(config.get("SELECTED_YOUR_LANGUAGES")["1"]["1"]["language"], "English");
         assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"), crate::compute::transcription_device(true));
         assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_TYPE"), "auto");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retired_whisper_weights_are_migrated_and_saved_on_load() {
+        let dir = std::env::temp_dir().join(format!("vrct-whisper-retired-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let key = "WHISPER_WEIGHT_TYPE";
+        for profile in [
+            json!({"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}), // v3.6 / CT2
+            json!({"MIC_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Whisper",
+                   "SPEAKER_SPEECH_MODEL": "haas-ja-v1.0", "TRANSCRIPTION_FALLBACK_ENGINE": "Whisper",
+                   "SELECTED_CUSTOM_WHISPER_MODEL": "large-v2"}),
+        ] {
+            for (saved, expected) in [
+                ("large-v1", "large-v3"), ("large-v2", "large-v3"), ("tiny", "tiny"), ("base", "base"),
+                ("small", "small"), ("medium", "medium"), ("large-v3", "large-v3"),
+                ("large-v3-turbo-int8", "large-v3-turbo-int8"), ("large-v3-turbo", "large-v3-turbo"),
+            ] {
+                let mut settings = profile.clone();
+                settings[key] = json!(saved);
+                std::fs::write(&path, settings.to_string()).unwrap();
+
+                let config = Config::new(env(&dir));
+                config.load();
+                assert_eq!(config.get(key), expected, "loaded {saved}");
+                let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(persisted[key], expected, "saved {saved}");
+
+                let restarted = Config::new(env(&dir));
+                restarted.load();
+                assert_eq!(restarted.get(key), expected, "reloaded {saved}");
+                assert_eq!(restarted.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+                assert_eq!(restarted.get("SPEAKER_TRANSCRIPTION_ENGINE"), "Whisper");
+                assert_eq!(restarted.get("TRANSCRIPTION_FALLBACK_ENGINE"), "Whisper");
+                for key in ["SPEAKER_SPEECH_MODEL", "SELECTED_CUSTOM_WHISPER_MODEL"] {
+                    if let Some(value) = profile.get(key) {
+                        assert_eq!(restarted.get(key), *value);
+                    }
+                }
+            }
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

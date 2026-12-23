@@ -54,32 +54,6 @@
       ]
     },
     {
-      "id": "large-v1",
-      "family": "whisper",
-      "license": "MIT",
-      "commercial_use": "allowed",
-      "author": "OpenAI",
-      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
-      "repo": "ggerganov/whisper.cpp",
-      "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
-      "files": [
-        {"path": "ggml-large-v1.bin", "size": 3094623691, "sha256": "7d99f41a10525d0206bddadd86760181fa920438b6b33237e3118ff6c83bb53d"}
-      ]
-    },
-    {
-      "id": "large-v2",
-      "family": "whisper",
-      "license": "MIT",
-      "commercial_use": "allowed",
-      "author": "OpenAI",
-      "license_url": "https://github.com/openai/whisper/blob/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE",
-      "repo": "ggerganov/whisper.cpp",
-      "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
-      "files": [
-        {"path": "ggml-large-v2.bin", "size": 3094623691, "sha256": "9a423fe4d40c82774b6af34115b8b935f34152246eb19e80e376071d3f999487"}
-      ]
-    },
-    {
       "id": "large-v3",
       "family": "whisper",
       "high_accuracy": true,

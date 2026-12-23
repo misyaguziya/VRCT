@@ -760,10 +760,14 @@ mod tests {
         let legacy = ct2_whisper_catalog();
         assert_eq!(legacy.len(), 9);
         for old in legacy {
+            assert!(old.weights.files.iter().any(|f| f.path == "model.bin"));
+            if matches!(old.id.as_str(), "large-v1" | "large-v2") {
+                assert!(model(&old.id).is_none(), "{} is now Server-only", old.id);
+                continue;
+            }
             let desktop = model(&old.id).unwrap();
             assert!(desktop.is_whisper_ggml());
             assert_eq!(desktop.weights.files.len(), 1);
-            assert!(old.weights.files.iter().any(|f| f.path == "model.bin"));
             assert_ne!(desktop.dir(Path::new("root")), old.dir(Path::new("root")));
         }
     }

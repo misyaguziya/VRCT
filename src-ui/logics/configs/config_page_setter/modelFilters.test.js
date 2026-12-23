@@ -28,7 +28,7 @@ test("each purpose recommends two catalog models and identifies their audiences"
         ["plamo-3-translate-0.8b", "recommendation_audience.japanese_english"],
         ["nllb-200-distilled-600m-q4_k_m", "recommendation_audience.multilingual"],
     ]);
-    for (const [purpose, total] of [["recognition", 19], ["translation", 4]]) {
+    for (const [purpose, total] of [["recognition", 17], ["translation", 4]]) {
         assert.equal(filter(purpose, "all").rows.length, total);
         assert.equal(filter(purpose, "recommended").total, total);
     }
@@ -68,7 +68,7 @@ test("lightweight downloads are sorted by bytes across families and include the 
 test("recognition quality shows the five catalog selections across both engines", () => {
     const result = filter("recognition", "quality");
     assert.deepEqual(new Set(ids(result)), new Set(["large-v3", "haas-ja-v1.0", "qwen3-asr-1.7b", "cohere-transcribe-2.0", "klab-asr-v1.0"]));
-    assert.equal(result.total, 19);
+    assert.equal(result.total, 17);
 });
 
 test("recognition quality follows catalog flags even when some entries are missing", () => {

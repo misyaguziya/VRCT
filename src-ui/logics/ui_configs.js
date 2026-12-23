@@ -85,8 +85,6 @@ export const whisper_weight_type_status = [
     { id: "base", capacity: "141MB", is_default: true},
     { id: "small", capacity: "463MB"},
     { id: "medium", capacity: "1.42GB"},
-    { id: "large-v1", capacity: "2.87GB"},
-    { id: "large-v2", capacity: "2.87GB"},
     { id: "large-v3", capacity: "2.87GB"},
     { id: "large-v3-turbo-int8", capacity: "794MB"},
     { id: "large-v3-turbo", capacity: "1.58GB"},

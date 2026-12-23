@@ -179,8 +179,6 @@
     "base",
     "small",
     "medium",
-    "large-v1",
-    "large-v2",
     "large-v3",
     "large-v3-turbo-int8",
     "large-v3-turbo"
@@ -436,8 +434,6 @@
     "base": false,
     "small": false,
     "medium": false,
-    "large-v1": false,
-    "large-v2": false,
     "large-v3": false,
     "large-v3-turbo-int8": false,
     "large-v3-turbo": false

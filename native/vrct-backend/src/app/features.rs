@@ -1033,6 +1033,25 @@ mod tests {
     }
 
     #[test]
+    fn retired_whisper_files_do_not_appear_in_the_model_inventory() {
+        let app = super::super::test_app(9);
+        let root = &app.config.env().path_local;
+        for id in ["large-v1", "large-v2"] {
+            let dir = root.join("weights/whisper-ggml").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join(format!("ggml-{id}.bin"));
+            std::fs::write(&file, b"old model file").unwrap();
+
+            let list = get_model_list(&app, None).unwrap().result;
+            assert!(list.as_array().unwrap().iter().all(|m| m["id"] != id));
+            let reply = delete_model(&app, Some(json!(id))).unwrap();
+            assert_eq!(reply.result["error_code"], "WEIGHT_UNKNOWN");
+            assert!(file.is_file());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn a_cancel_taken_back_runs_the_download_again_and_one_that_stands_takes_it_out() {
         let downloads: Downloads = Mutex::default();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1112,7 +1131,7 @@ mod tests {
     fn every_downloadable_model_exposes_its_license_and_a_fixed_text_url() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 23);
+        assert_eq!(rows.len(), 21);
         let pinned_file = regex::Regex::new(r"^https://(github\.com|huggingface\.co)/[^/]+/[^/]+/blob/[0-9a-f]{40}/.+$").unwrap();
         for row in rows {
             let id = &row["id"];
@@ -1133,7 +1152,7 @@ mod tests {
     fn the_catalog_answers_the_sizes_and_licenses() {
         let catalog = get_model_catalog(&super::super::test_app(9), None).unwrap().result;
         let rows = catalog.as_array().unwrap();
-        assert_eq!(rows.len(), 23);
+        assert_eq!(rows.len(), 21);
         assert!(rows.iter().all(|m| !matches!(m["family"].as_str(), Some("m2m100" | "nllb"))));
         let nllb_cpp = catalog.as_array().unwrap().iter().find(|m| m["id"] == "nllb-200-distilled-600m-q4_k_m").unwrap();
         assert_eq!(nllb_cpp["family"], "nllb-cpp");
