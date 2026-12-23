@@ -54,6 +54,19 @@ RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書い�
 VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
 `build-sidecar` は [nllb.cpp と whisper.cpp の固定 ZIP](../native/README.md#nllbcpp-と-whispercpp-の取得)も取得します。
 
+### バックエンドの入れ方
+
+バックエンドは `VRCT.exe` の中で動きます (`src-tauri` の既定の feature `backend`)。
+環境変数 `VRCT_SIDECAR=1` を付けると、バックエンドを入れず、`VRCT-sidecar.exe` を起動する版になります。
+下のコマンドはどれも、どちらの版でも同じです。画面のコードも同じで、どちらの版かは起動のときに `VRCT.exe` へ聞きます。
+
+```powershell
+$env:VRCT_SIDECAR = "1"; npm run build
+```
+
+`VRCT-sidecar.exe` は、今は統合版のパッケージにも入ります（起動はしません）。
+配布の CI では、統計の鍵 `VRCT_TELEMETRY_APP_KEY` は環境変数のまま、`VRCT.exe` のビルドにも同じように届きます。
+
 ## 開発ビルド
 
 開発中にアプリケーションを実行・テストするためのビルドです。
@@ -79,16 +92,19 @@ npm run dev-ui
 
 ### 高速開発ビルド（推奨: 日常検証用）
 
-インストーラー用の配置を毎回作らず、dev 用 sidecar ラッパーから、`native/` に配置した
-バックエンド（`native/target/sidecar-stage/VRCT-sidecar.exe`）を直接起動する高速ループです。
-バックエンドを作り直したときも、配置し直してアプリを再起動するだけで反映されます。
+インストーラー用の配置を毎回作らない高速ループです。
+
+- 統合版: バックエンドは `VRCT.exe` と一緒にビルドされます。`native/` で配置した `_internal` を使います。
+  設定ファイルとログは `src-tauri/target/debug/` に書かれます。
+- `VRCT_SIDECAR=1`: dev 用 sidecar ラッパーから、`native/` に配置したバックエンド
+  （`native/target/sidecar-stage/VRCT-sidecar.exe`）を直接起動します。作り直したときは、配置し直して
+  アプリを再起動するだけで反映されます。設定ファイルとログは `native/target/sidecar-stage/` に書かれます。
 
 ```bash
 npm run dev-fast
 ```
 
-`dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます
-設定ファイルとログは `native/target/sidecar-stage/` に書かれます。
+`dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます。
 
 ```bash
 cd native
@@ -101,7 +117,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 
 1. 実行中のプロセスを終了 (`task-kill`)
 2. dev 用 sidecar ラッパー（`utils/dev_sidecar/`, Rust 製の薄いバイナリ）を
-   ビルドして `src-tauri/bin/` に配置 (`sidecar-dev`)
+   ビルドして `src-tauri/bin/` に配置 (`sidecar-dev`)。統合版では `_internal` も写す
 3. Vite と Tauri の開発サーバー起動 (`dev-ui`)
 
 配布形式そのものを確認したい場合は `npm run dev` / `npm run build` を使ってください。
@@ -413,8 +429,8 @@ Hugging Face上に存在しない場合はダウンロードに失敗し、イ�
 ### リリースパッケージの内容
 
 ZIPファイルには以下が含まれます:
-- `VRCT.exe` - メインアプリケーション
-- `VRCT-sidecar.exe` - バックエンド (Rust)
+- `VRCT.exe` - メインアプリケーション (バックエンドを含む)
+- `VRCT-sidecar.exe` - `VRCT_SIDECAR=1` で作った版だけが起動するバックエンド
 - `_internal/` - 必要な依存ファイル
 
 ## ライセンス
