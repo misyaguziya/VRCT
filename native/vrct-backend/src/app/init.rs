@@ -545,11 +545,13 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     let called = Instant::now();
     let mut closing = app.model.closing.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(first) = *closing {
-        // everything is stopped; what the UI set since is saved
+        // everything is stopped; what the UI set since is saved, and the exit is clean also when
+        // telemetry began after the first call (VRCT closed as it started)
         let limit = first + SAVED_AGAIN_BY;
         let until = if called < limit { limit } else { called + SAVED_BY };
         if Instant::now() < until {
-            wait_for(until, [begin(app, "settings", |a| { save_settings(a); })]);
+            wait_for(until, [begin(app, "settings", |a| { save_settings(a); }),
+                             begin(app, "telemetry", |a| a.model.telemetry.shutdown())]);
         }
         return Ok(ipc::Reply::ok(true));
     }
@@ -723,7 +725,8 @@ mod tests {
             if !stuck.contains(&"settings") {
                 assert_eq!(on_disk(&app.config.path_config())["TRANSPARENCY"], json!(80), "{stuck:?}");
             }
-            assert_eq!(on_disk(&state)["running"], json!(stuck.contains(&"telemetry state")), "{stuck:?}");
+            // stuck in the first call, the second one still tells it (unless the first took all the time)
+            assert_eq!(on_disk(&state)["running"], json!(stuck.len() == PARTS.len()), "{stuck:?}");
         };
         std::thread::scope(|s| {
             for part in PARTS {
@@ -779,5 +782,11 @@ mod tests {
         app.config.set("TRANSPARENCY", json!(70)).unwrap();
         shutdown(&app, None).unwrap();
         assert_eq!(on_disk(&path)["TRANSPARENCY"], json!(70));
+        // telemetry that began after the first call ends as a clean exit too
+        let state = app.config.env().path_local.join("telemetry_state.json");
+        app.model.telemetry.init(true, "test", Some(&state), json!({}));
+        assert_eq!(on_disk(&state)["running"], true);
+        shutdown(&app, None).unwrap();
+        assert_eq!(on_disk(&state)["running"], false);
     }
 }
