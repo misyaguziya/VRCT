@@ -71,3 +71,19 @@ test("switching service uses only its own confirmed model, including long server
         assert.equal(selectedTranslationModel(id, () => assert.fail(id)), null);
     }
 });
+
+test("no UI language shows internal engine or model format names outside the license details", () => {
+    const internalName = /(llama|whisper|speech|nllb)\.cpp|ggml|ct2|ctranslate/i;
+    const check = (value, path) => {
+        if (path.endsWith(".config_page.models.license")) return;
+        if (value && typeof value === "object") {
+            for (const [key, child] of Object.entries(value)) check(child, `${path}.${key}`);
+        } else {
+            // placeholder names such as {{ctranslate2}} are replaced before display
+            assert.doesNotMatch(String(value).replace(/\{\{.*?\}\}/g, ""), internalName, path);
+        }
+    };
+    for (const locale of ["ja", "en", "ko", "zh-Hans", "zh-Hant"]) {
+        check(yaml.load(readFileSync(new URL(`../../../locales/${locale}.yml`, import.meta.url), "utf8")), locale);
+    }
+});

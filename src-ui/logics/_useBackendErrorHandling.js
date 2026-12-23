@@ -150,7 +150,7 @@ export const _useBackendErrorHandling = () => {
                 const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
                 const missingWhisper = reason === "model_missing" && result?.details?.engine === "whisper.cpp";
                 const detail = missingWhisper ? t("common_error.whisper_ggml_missing", { model: result.details.model })
-                    : is_known_reason ? t(`common_error.speech_unavailable_${reason}`, { engine: result?.details?.engine ?? "speech.cpp" }) : message;
+                    : is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message;
                 showNotification_Error(detail, { category_id: error_code });
                 return;
             }

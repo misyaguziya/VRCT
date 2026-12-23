@@ -36,7 +36,7 @@ export const TranslatorSelectorOpenButton = () => {
             <button type="button" className={styles.translator_selector_button}
                 data-has-model={localModel ? true : undefined}
                 aria-expanded={open} onClick={() => updateIsOpenedTranslatorSelector(!open)}
-                title={localModel?.backend}>
+                title={localModel?.name}>
                 <span className={styles.label}>
                     <span>{t("main_page.translator")}:</span>
                     <span>{name}</span>

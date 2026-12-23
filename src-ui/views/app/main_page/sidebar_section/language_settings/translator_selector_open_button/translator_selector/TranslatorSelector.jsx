@@ -22,7 +22,7 @@ export const TranslatorSelector = ({ selected_id, translation_engines, is_select
                 <span>{t("main_page.translator")}</span>
                 <strong>{translationEngineName(selected_id, t)}</strong>
                 {model && (model.backend
-                    ? <span className={styles.model} title={model.backend}>{model.name}</span>
+                    ? <span className={styles.model} title={model.name}>{model.name}</span>
                     : <code>{model.name}</code>)}
                 {model?.backend === "llama.cpp" && isPlamoModel(model.id) && <small>Built with PLaMo</small>}
             </div>
