@@ -129,20 +129,6 @@ pub fn thread_ids() -> std::collections::HashSet<u32> {
     ids
 }
 
-/// background_priority: a thread below normal priority (heavy work after VR UI and VRChat)
-pub fn lower_thread(id: u32) -> bool {
-    use windows_sys::Win32::System::Threading::{OpenThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_SET_INFORMATION};
-    unsafe {
-        let handle = OpenThread(THREAD_SET_INFORMATION, 0, id);
-        if handle.is_null() {
-            return false;
-        }
-        let ok = SetThreadPriority(handle, THREAD_PRIORITY_BELOW_NORMAL) != 0;
-        CloseHandle(handle);
-        ok
-    }
-}
-
 /// lowerCurrentThread
 pub fn lower_current_thread() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
