@@ -1,0 +1,112 @@
+@import "@scss_mixins";
+
+.container {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    background-color: var(--dark_888_color);
+}
+
+.progress_container {
+    position: absolute;
+    top: 77%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    gap: 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+.labels_wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+.logo_img {
+    position: absolute;
+    top: 42%;
+    left: 50%;
+    width: 280px;
+    transform: translate(-50%, -50%);
+}
+.vrct_now_downloading_img {
+    position: absolute;
+    bottom: 2px;
+    right: 10px;
+    width: 300px;
+}
+
+.progress_bar_container {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    justify-content: center;
+}
+
+.progress_bar_wrapper {
+    background-color: var(--dark_800_color);
+}
+
+.progress_bar {
+    height: 8px;
+    transition: width 0.3s $progress_ease;
+}
+
+.progress_label {
+    text-align: end;
+    font-size: 12px;
+    color: var(--dark_400_color);
+}
+
+// The start-up window is only 450 x 220 px.
+.failed {
+    height: 100%;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.failed_logo_img { width: 110px; }
+
+.failures {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.failed_model { color: var(--dark_400_color); }
+
+.failed_buttons {
+    display: flex;
+    gap: 10px;
+    > button {
+        padding: 7px 14px;
+        border-radius: 4px;
+        font-size: 12px;
+        &:focus-visible { outline: 2px solid var(--primary_200_color); outline-offset: 2px; }
+    }
+}
+
+.retry_button {
+    background-color: var(--primary_600_color);
+    &:hover { background-color: var(--primary_500_color); }
+}
+
+.open_button {
+    background-color: var(--dark_800_color);
+    &:hover { background-color: var(--dark_750_color); }
+}

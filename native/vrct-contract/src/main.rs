@@ -260,6 +260,8 @@ fn run(backend_name: &str, cmd: Command, out: &Path) -> Result<()> {
     let init = loop {
         match backend.next(deadline)? {
             Some(v) if v["endpoint"] == "/run/initialization_complete" => break v["result"].clone(),
+            // offline the selected models cannot be downloaded: the start goes on without them
+            Some(v) if v["endpoint"] == "/run/startup_download_failed" => send(&backend.stdin, "/run/open_without_models", None, None)?,
             Some(_) => continue,
             None => bail!("no /run/initialization_complete within {INIT_TIMEOUT:?}"),
         }

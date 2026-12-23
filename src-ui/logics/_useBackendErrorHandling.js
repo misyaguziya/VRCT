@@ -1,6 +1,6 @@
 import { useI18n } from "@useI18n";
 import { getDefaultStore } from "jotai";
-import { dynamicStoreRegistry } from "./store";
+import { Atom_IsBackendReady, dynamicStoreRegistry } from "./store";
 import { localModelName } from "./configs/config_page_setter/localTranscription";
 
 import {
@@ -103,6 +103,8 @@ export const _useBackendErrorHandling = () => {
             showNotification_Error(t("config_page.translation.prompt.save_error"));
             return;
         }
+        // At start-up the splash screen shows what failed, with its buttons.
+        if (error_code?.startsWith("WEIGHT_") && !getDefaultStore().get(Atom_IsBackendReady).data) return;
         const connection = speechConnectionEndpoints.get(endpoint);
         const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
         if (connection || provider) {

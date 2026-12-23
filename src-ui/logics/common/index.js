@@ -1,6 +1,7 @@
 export { useSoftwareVersion } from "./useSoftwareVersion";
 export { useAvailableReleases } from "./useAvailableReleases";
 export { useInitProgress } from "./useInitProgress";
+export { useStartupDownload } from "./useStartupDownload";
 export { useIsBackendReady } from "./useIsBackendReady";
 export { useWindow } from "./useWindow";
 export { useIsOpenedConfigPage } from "./useIsOpenedConfigPage";

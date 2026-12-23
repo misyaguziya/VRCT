@@ -16,6 +16,7 @@ pub mod overlay;
 mod pipeline;
 mod services;
 pub(crate) mod speech;
+mod startup_models;
 mod transcription_api;
 mod translation_api;
 pub mod routes;
@@ -42,6 +43,7 @@ pub mod handlers {
     pub use super::ocr::*;
     pub use super::overlay::*;
     pub use super::speech::{get_speech_server_state, get_transcription_routes, set_mic_speech_model, set_speaker_speech_model, set_transcription_fallback_engine};
+    pub use super::startup_models::{open_without_models, retry_startup_download};
     pub use super::pipeline::{send_message_box, set_enable_translation};
     pub use super::getters::*;
     pub use super::transcription_api::*;

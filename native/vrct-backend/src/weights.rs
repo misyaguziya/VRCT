@@ -402,6 +402,12 @@ pub fn write_verified(root: &Path) {
     write_marker(root, None);
 }
 
+/// The marker of a verified download, for a stand-in file
+#[cfg(test)]
+pub(crate) fn write_marker_for_test(root: &Path, m: &CatalogModel) {
+    write_marker(root, Some(&m.weights.files[0].sha256));
+}
+
 fn write_marker(root: &Path, digest: Option<&str>) {
     let stats = file_stats(root);
     if !stats.is_empty() {
@@ -504,8 +510,9 @@ pub(crate) fn download_file(http: &Http, url: &str, path: &Path, progress: Optio
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Done,
-    /// why, for the UI: "network" (not got: the connection, the server or writing the file),
-    /// "sha256" (got, but not the catalog's file) or "disk_space" (not started)
+    /// why, for the UI: "network" (not got: the connection or the server), "not_found" (the source
+    /// does not have it), "write" (the file cannot be written), "sha256" (got, but not the catalog's
+    /// file) or "disk_space". `download_model` tells "not_found" and "write" as "network".
     Failed(&'static str),
     /// stopped (`cancel`): the `.part` files are kept for the next time
     Cancelled,
@@ -629,12 +636,13 @@ pub(crate) fn download_verified(http: &Http, url: &str, path: &Path, size: u64, 
             },
             Err(DownloadError::Status(status @ 400..=499)) if status != 429 => {
                 log(&format!("weight file download failed ({status})"), url);
-                return Outcome::Failed("network");
+                return Outcome::Failed(if matches!(status, 404 | 410) { "not_found" } else { "network" });
             }
             Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData) => {
                 let _ = std::fs::remove_file(&part);
                 return Outcome::Failed("sha256");
             }
+            Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull) => Some("disk_full"),
             Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some() => Some("write"),
             Err(DownloadError::Other(e)) if e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_connect() || e.is_timeout()) => Some("offline"),
             Err(_) => Some("network"),
@@ -661,6 +669,27 @@ pub(crate) fn download_verified(http: &Http, url: &str, path: &Path, size: u64, 
 #[allow(clippy::too_many_arguments)]
 pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
                       cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
+    // The reasons VRCT Server knows
+    match fetch(http, endpoint, root, m, loads, cancel, progress, log) {
+        Outcome::Failed("write" | "disk_full" | "not_found" | "offline") => Outcome::Failed("network"),
+        other => other,
+    }
+}
+
+/// `download_model` with every reason, for the desktop app
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
+                          cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
+    match fetch(http, endpoint, root, m, loads, cancel, progress, log) {
+        Outcome::Failed("disk_full") => Outcome::Failed("disk_space"),
+        Outcome::Failed("offline") => Outcome::Failed("network"),
+        other => other,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
+         cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
     let dir = m.dir(root);
     let tokenizer = m.tokenizer.as_ref().map(|t| (t, dir.join("tokenizer").join(format!("models--{}", t.repo.replace('/', "--")))));
     let tokenizer_there = m.tokenizer.as_ref().is_none_or(|t| {
@@ -687,7 +716,7 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
     if !todo.is_empty() {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log(&format!("cannot make the weights folder: {e}"), &m.id);
-            return Outcome::Failed("network");
+            return Outcome::Failed("write");
         }
         let need = todo.iter().map(|(_, path, f)| f.size.saturating_sub(size_of(&part_of(path)))).sum::<u64>() + DISK_MARGIN;
         if let Some(free) = crate::platform::free_space(&dir) {
@@ -703,7 +732,6 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
             &|got| progress(((done + got) as f64 / total).min(1.0)), &|| {}, log);
         match outcome {
             Outcome::Done => {}
-            Outcome::Failed("write" | "offline") => return Outcome::Failed("network"),
             other => return other,
         }
         done += f.size;
@@ -713,7 +741,7 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
         let named = std::fs::create_dir_all(cache.join("refs")).and_then(|()| std::fs::write(cache.join("refs").join("main"), &t.revision));
         if let Err(e) = named {
             log(&format!("cannot name the tokenizer snapshot: {e}"), &t.repo);
-            return Outcome::Failed("network");
+            return Outcome::Failed("write");
         }
     }
     progress(1.0);
@@ -745,6 +773,30 @@ mod tests {
         let stopped = std::cell::Cell::new(false);
         assert!(get_part(&http, "https://huggingface.co/a/b/resolve/x/model.bin", &part, 100, &cancel, &stopped, &|_| {}).is_ok());
         assert!(!stopped.get());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The desktop app tells why a download failed; VRCT Server keeps the reasons it knows
+    #[test]
+    fn the_desktop_gets_the_reason_of_a_failed_download() {
+        let dir = std::env::temp_dir().join(format!("vrct-weights-reason-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("file");
+        std::fs::write(&file, b"").unwrap();
+        let m = model("base").unwrap();
+        let cancel = AtomicBool::new(false);
+        let both = |status: u16, root: &Path| {
+            let http = Http::redirected(&crate::app::test_server(move |_| (status, vec![]))).unwrap();
+            let loads: &dyn Fn(&Path) -> bool = &|_| false;
+            (fetch_model(&http, "https://huggingface.co", root, m, loads, &cancel, &|_| {}, &|_, _| {}),
+             download_model(&http, "https://huggingface.co", root, m, loads, &cancel, &|_| {}, &|_, _| {}))
+        };
+        let failed = Outcome::Failed;
+        assert_eq!(both(404, &dir), (failed("not_found"), failed("network")));
+        assert_eq!(both(403, &dir), (failed("network"), failed("network")));
+        // the folder cannot be made below a file
+        assert_eq!(both(200, &file), (failed("write"), failed("network")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

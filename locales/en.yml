@@ -6,6 +6,9 @@
 common:
     loading: "Loading…"
     download_size: "about {{size}}"
+    startup_download:
+        retry: "Retry"
+        open_without_models: "Open without models"
     check_status: "Check VRCT status"
     seconds: "{{value}} s"
     close_button_label: "Close"
@@ -532,6 +535,8 @@ config_page:
         error_network: "The download was interrupted. Check your connection and try again."
         error_sha256: "The file failed SHA-256 verification. Check the download source and try again."
         error_disk_space: "There is not enough disk space. Free up {{size}} and try again."
+        error_write: "The file could not be saved. Check that the destination is writable and try again."
+        error_not_found: "The file was not found at the download source. Try again later."
         error_download: "The model could not be loaded. Download it again."
         error_in_use: "Select another model or cancel the download before deleting this model."
         error_delete: "Some files could not be deleted. Close apps using the model and reinstall it if needed."

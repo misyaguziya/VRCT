@@ -745,7 +745,7 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             _ => unreachable!(),
         };
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
-            weights::download_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
+            weights::fetch_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
                                     loads, &cancel, &on_progress, &log)
         });
         match outcome {
@@ -1110,13 +1110,13 @@ mod tests {
                 "a cancel tells nothing: {printed:?}");
         assert!(app.model.downloads.lock().unwrap().is_empty());
         // asked again: it runs, and its end comes (here the failure, with the model and why)
-        assert_eq!(download_weight(&app, "whisper", "tiny", true), weights::Outcome::Failed("network"));
+        assert_eq!(download_weight(&app, "whisper", "tiny", true), weights::Outcome::Failed("not_found"));
         let printed = ipc::take_printed();
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_whisper_weight").unwrap_or_else(|| panic!("{printed:?}"));
         assert_eq!(error["status"], json!(400));
         assert_eq!(error["result"]["error_code"], json!("WEIGHT_WHISPER_DOWNLOAD"));
         assert_eq!(error["result"]["data"], Value::Null);
-        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "network", "source": "huggingface"}));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "tiny", "reason": "not_found", "source": "huggingface"}));
         assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
@@ -1187,7 +1187,7 @@ mod tests {
         let root = super::super::test_server(|_| (404, b"not found".to_vec()));
         let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
         assert_eq!(download_weight(&app, "llama", "base", true), weights::Outcome::Failed("unknown"));
-        assert_eq!(download_weight(&app, "llama", "hy-mt3-1.8b", true), weights::Outcome::Failed("network"));
+        assert_eq!(download_weight(&app, "llama", "hy-mt3-1.8b", true), weights::Outcome::Failed("not_found"));
         let printed = ipc::take_printed();
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_llama_weight").unwrap();
         assert_eq!(error["result"]["error_code"], "WEIGHT_LLAMA_DOWNLOAD");
@@ -1204,11 +1204,11 @@ mod tests {
         assert_eq!(download_weight(&app, "whisper", "haas-ja-v1.0", true), weights::Outcome::Failed("unknown"));
         assert_eq!(download_weight(&app, "ctranslate2", "haas-ja-v1.0", true), weights::Outcome::Failed("unknown"));
         ipc::take_printed();
-        assert_eq!(download_weight(&app, "speech", "haas-ja-v1.0", true), weights::Outcome::Failed("network"));
+        assert_eq!(download_weight(&app, "speech", "haas-ja-v1.0", true), weights::Outcome::Failed("not_found"));
         let printed = ipc::take_printed();
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_speech_weight").unwrap_or_else(|| panic!("{printed:?}"));
         assert_eq!(error["result"]["error_code"], json!("WEIGHT_SPEECH_DOWNLOAD"));
-        assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "network", "source": "huggingface"}));
+        assert_eq!(error["result"]["details"], json!({"weight_type": "haas-ja-v1.0", "reason": "not_found", "source": "huggingface"}));
         let list = model_list(&app);
         let haas = list.as_array().unwrap().iter().find(|m| m["id"] == "haas-ja-v1.0").unwrap();
         assert_eq!((haas["family"].clone(), haas["installed"].clone(), haas["in_use"].clone()), (json!("speech"), json!(false), json!(false)));

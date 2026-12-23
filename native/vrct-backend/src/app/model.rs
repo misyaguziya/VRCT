@@ -76,6 +76,8 @@ pub struct Model {
     pub keyboard: super::keyboard::Keyboard,
     /// the weight downloads running: model id -> its cancel flag
     pub downloads: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
+    /// the start-up's downloads and their question to the user
+    pub startup_models: super::startup_models::StartupModels,
     /// where the overlay's events go (set when the app is made)
     pub overlay_app: Arc<std::sync::OnceLock<std::sync::Weak<super::App>>>,
 }
@@ -110,6 +112,7 @@ impl Model {
             overlay_app,
             keyboard: super::keyboard::Keyboard::new(config),
             downloads: Mutex::default(),
+            startup_models: Default::default(),
             app_name: {
                 crate::ipc::log("Clipboard initialized. Waiting for SteamVR.");
                 AppName::watch(crate::ipc::log)

@@ -26,6 +26,8 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/get/data/keyboard_trigger_level", r(true, h::get_keyboard_trigger_level)));
     all.push(("/get/data/plamo_license_accepted", r(true, h::get_plamo_license_accepted)));
     all.push(("/set/enable/plamo_license_accepted", r(true, h::accept_plamo_license)));
+    all.push(("/run/retry_startup_download", r(true, h::retry_startup_download)));
+    all.push(("/run/open_without_models", r(true, h::open_without_models)));
     all
 }
 

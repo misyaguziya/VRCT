@@ -364,12 +364,16 @@ fn background(app: &App, label: &'static str, job: fn(&App) -> Result<()>) {
 /// Controller.init: `escalate` runs when the UI stops feeding the watchdog
 pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
     ipc::log("Start Initialization");
-    let started = Instant::now();
     app.model.watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
     features::telemetry_init(app, app.config.get_bool("ENABLE_TELEMETRY"));
     // _bootstrapModel: the overlay's callbacks tell their state at once
     super::overlay::push_initial_state(app)?;
 
+    if !super::startup_models::prepare(app) {
+        return Ok(());
+    }
+    // The start-up time does not include the downloads.
+    let started = Instant::now();
     if !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty() {
         app.llama.prepare_translation(app, false)?;
     }
@@ -513,6 +517,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     let telemetry = app.model.telemetry.begin_shutdown();
     // VRChat's typing indicator is not left on
     super::keyboard::indicator_off(app);
+    app.model.startup_models.close();
     // the weight downloads stop at their next chunk (their .part files are kept; not waited for)
     for cancel in app.model.downloads.lock().unwrap().values() {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);

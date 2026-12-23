@@ -140,6 +140,8 @@ impl Dictionary<'_> {
                     &|bytes| progress("downloading", 100 * bytes / self.zip_bytes), &|| progress("verifying", 100),
                     &|msg, _| crate::ipc::log(msg)) {
                     Outcome::Done => {}
+                    Outcome::Failed("disk_full") => return Err(Outcome::Failed("write")),
+                    Outcome::Failed("not_found") => return Err(Outcome::Failed("network")),
                     other => return Err(other),
                 }
                 self.unpack(&archive, &stage, cancel).map_err(failed)?;

@@ -6,6 +6,9 @@
 common:
     loading: "正在加载…"
     download_size: "约 {{size}}"
+    startup_download:
+        retry: "重试"
+        open_without_models: "不使用模型直接打开"
     check_status: "查看 VRCT 状态"
     seconds: "{{value}} 秒"
     close_button_label: "关闭"
@@ -532,6 +535,8 @@ config_page:
         error_network: "下载中断。请检查网络连接后重试。"
         error_sha256: "文件未通过 SHA-256 校验。请检查下载源并重新下载。"
         error_disk_space: "磁盘空间不足。请腾出 {{size}} 后重试。"
+        error_write: "无法保存文件。请确认保存位置可以写入后重试。"
+        error_not_found: "在下载源找不到文件。请稍后重试。"
         error_download: "无法加载模型。请重新下载。"
         error_in_use: "请先选择其他模型或取消下载，再删除此模型。"
         error_delete: "部分文件无法删除。请关闭正在使用模型的应用，必要时重新安装模型。"
