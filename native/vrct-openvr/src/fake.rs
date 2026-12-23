@@ -44,6 +44,8 @@ impl Default for Setup {
 struct State {
     setup: Setup,
     server: Option<Child>,
+    /// servers that hang since before it
+    hung: Vec<Child>,
     events: VecDeque<u32>,
     /// since the last VR_Init: the actions given (or tried to), an event asked for
     registrations: usize,
@@ -101,7 +103,7 @@ impl SteamVr {
         static ONE: Mutex<()> = Mutex::new(());
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         *STATE.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(State { setup, server: Some(server()), events: VecDeque::new(), registrations: 0, polled: false, closed_at: None, wrong: vec![] });
+            Some(State { setup, server: Some(server()), hung: vec![], events: VecDeque::new(), registrations: 0, polled: false, closed_at: None, wrong: vec![] });
         INITS.store(0, SeqCst);
         MIRRORS.store(0, SeqCst);
         OVERLAYS.store(0, SeqCst);
@@ -130,6 +132,15 @@ impl SteamVr {
         with(|s| {
             s.events.clear();
             s.server = Some(server());
+        });
+    }
+
+    /// It is started again beside its old server, which hangs
+    pub fn restart_beside(&self) {
+        with(|s| {
+            s.events.clear();
+            let old = s.server.replace(server());
+            s.hung.extend(old);
         });
     }
 
@@ -180,6 +191,10 @@ impl SteamVr {
 impl Drop for SteamVr {
     fn drop(&mut self) {
         self.end();
+        for mut server in with(|s| std::mem::take(&mut s.hung)) {
+            let _ = server.kill();
+            let _ = server.wait();
+        }
         ON.store(false, SeqCst);
     }
 }
@@ -188,10 +203,10 @@ fn server() -> Child {
     Command::new("ping").args(["-n", "600", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap()
 }
 
-/// The id of SteamVR's processes (None: not its, or it is off)
-pub(super) fn process_id(name: &str) -> Option<Option<u32>> {
+/// The ids of SteamVR's processes, the oldest first (None: not its, or it is off)
+pub(super) fn process_ids(name: &str) -> Option<Vec<u32>> {
     (ON.load(SeqCst) && ["vrserver.exe", "vrmonitor.exe"].contains(&name))
-        .then(|| with(|s| s.server.as_ref().map(Child::id)))
+        .then(|| with(|s| s.hung.iter().chain(&s.server).map(Child::id).collect()))
 }
 
 pub(super) fn api() -> Option<&'static Api> {
