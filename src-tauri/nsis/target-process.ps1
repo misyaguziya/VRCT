@@ -219,7 +219,7 @@ if (!$dev) {
         [IO.Directory]::EnumerateFiles($root, '*.dll')
         if ($SidecarPath -and (Test-Path -LiteralPath $SidecarPath -PathType Leaf)) { $SidecarPath }
         foreach ($tree in '_internal', '_internal.old') {
-            foreach ($engine in 'speech', 'llama') {
+            foreach ($engine in 'speech', 'llama', 'whisper', 'nllb') {
                 $dir = Join-Path $root "$tree\$engine"
                 if (Test-Path -LiteralPath $dir -PathType Container) {
                     Get-ChildItem -LiteralPath $dir -File -Force -Recurse |

@@ -69,6 +69,53 @@ test("a locked backend DLL blocks only its own Unicode installation", {
     }
 });
 
+test("a leftover inference server delays or blocks only its own installation and is never stopped", {
+    skip: process.platform !== "win32",
+}, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), "VRCT leftover server "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const host = path.join(root, "selected", "leftover-server-fixture.exe");
+    for (const relative of ["whisper/whisper-server.exe", "nllb/nllb-server.exe", "nllb/cpu/nllb-server.exe"]) {
+        await t.test(relative, async () => {
+            const servers = [];
+            try {
+                for (const folder of ["other", "selected"]) {
+                    const exe = path.join(root, folder, "_internal", relative);
+                    await mkdir(path.dirname(exe), { recursive: true });
+                    await copyFile(path.join(process.env.SystemRoot, "System32", "ping.exe"), exe);
+                    const child = spawn(exe, ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+                    servers.push({ exe, child, exited: once(child, "exit") });
+                    await once(child, "spawn");
+                }
+                const [other, selected] = servers;
+                const blocked = run("-Mode", "Close", "-ExecutablePath", host);
+                assert.equal(blocked.status, 1, blocked.stderr);
+                // PowerShell wraps long error lines, also inside a path.
+                assert.ok(blocked.stderr.replace(/\r?\n/g, "").includes(path.basename(relative)), blocked.stderr);
+                assert.equal(selected.child.exitCode, null);
+                selected.child.kill();
+                await selected.exited;
+                // This one exits by itself after about two seconds, within the grace period.
+                const waited = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", "$server = Start-Process $env:SERVER_EXE '-n 3 127.0.0.1' -WindowStyle Hidden -PassThru\n" +
+                        "& $env:TARGET_SCRIPT -Mode Close -ExecutablePath $env:FIXTURE_HOST\n" +
+                        "if ($LASTEXITCODE -eq 0 -and !$server.HasExited) { $server.WaitForExit(); exit 3 }\n" +
+                        "exit $LASTEXITCODE"], {
+                    windowsHide: true, encoding: "utf8", timeout: 30000,
+                    env: { ...process.env, SERVER_EXE: selected.exe, TARGET_SCRIPT: script, FIXTURE_HOST: host },
+                });
+                assert.ifError(waited.error);
+                assert.equal(waited.status, 0, waited.stderr);
+                assert.equal(other.child.exitCode, null);
+                assert.equal(other.child.signalCode, null);
+            } finally {
+                for (const { child } of servers) child.kill();
+                await Promise.all(servers.map(({ exited }) => exited));
+            }
+        });
+    }
+});
+
 test("dev and installer distinguish colocated copies by executable path", {
     skip: process.platform !== "win32",
 }, async t => {

@@ -259,6 +259,12 @@ test("installer scopes maintenance and uses one package", { skip: process.platfo
             assert.equal(run(["/APPLY", "/D=" + a]), 0);
             assert.equal(existsSync(path.join(a, "payload.txt")), false);
         });
+        for (const server of ["whisper/whisper-server.exe", "nllb/nllb-server.exe", "nllb/cpu/nllb-server.exe"]) {
+            await withServer("_internal/" + server, async () => {
+                assert.notEqual(run(["/APPLY", "/D=" + b]), 0, server);
+                assert.equal(await readFile(payload, "utf8"), "preserve");
+            });
+        }
         await rm(path.join(b, "app.exe"));
         const uninstaller = path.join(b, "fixture-uninstaller.exe");
         await withServer("_internal.old/speech/speech.exe", async () => {
