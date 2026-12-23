@@ -240,8 +240,10 @@ unsafe extern "C" fn shutdown() {
         wrong("VR_Shutdown during a call".into());
     }
     for (left, what) in [(&MIRRORS, "mirror textures"), (&OVERLAYS, "overlays")] {
-        if left.load(SeqCst) != 0 {
-            wrong(format!("VR_Shutdown with {} {what} left", left.load(SeqCst)));
+        // (counted anew for the next connection)
+        let left = left.swap(0, SeqCst);
+        if left != 0 {
+            wrong(format!("VR_Shutdown with {left} {what} left"));
         }
     }
     with(|s| s.closed_at = Some(Instant::now()));
