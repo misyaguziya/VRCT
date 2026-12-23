@@ -1,6 +1,6 @@
 //! VRCT-sidecar.exe's pipes with the UI, around the backend's requests and messages (ipc.rs). A module
-//! of the executable (main.rs), not of the library: base64, lines and the write queue are only
-//! the sidecar's.
+//! of the executable (main.rs), not of the library: base64, lines, the write queue and the watchdog are
+//! only the sidecar's.
 //!
 //! In: one line of stdin = {"endpoint": str, "data": base64(JSON) | null}. Out: one line of stdout =
 //! {"status", "endpoint", "result"} for answers and pushes, {"status": 348, "log", "data"} for logs
@@ -10,6 +10,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use vrct_backend::ipc::{self, Dispatcher, Message, Reply};
@@ -127,7 +128,7 @@ impl Read for PolledStdin {
 /// receiver: the lines of `input` to the backend, their answers to `output`. At the end of input it
 /// keeps waiting (the watchdog ends the process when the UI is gone).
 pub fn start_receiver<C: Send + Sync + 'static>(input: impl Read + Send + 'static, backend: Arc<Dispatcher<C>>,
-                                                output: Arc<Output>) {
+                                                output: Arc<Output>, watchdog: Arc<Watchdog>) {
     std::thread::Builder::new().name("main_receiver".into()).spawn(move || {
         let mut input = std::io::BufReader::new(input);
         let mut line = String::new();
@@ -135,13 +136,13 @@ pub fn start_receiver<C: Send + Sync + 'static>(input: impl Read + Send + 'stati
             line.clear();
             match input.read_line(&mut line) {
                 Ok(0) | Err(_) => std::thread::sleep(Duration::from_millis(100)),
-                Ok(_) => receive(&line, &backend, &output),
+                Ok(_) => receive(&line, &backend, &output, &watchdog),
             }
         }
     }).expect("receiver thread");
 }
 
-fn receive<C: Send + Sync + 'static>(line: &str, backend: &Dispatcher<C>, output: &Arc<Output>) {
+fn receive<C: Send + Sync + 'static>(line: &str, backend: &Dispatcher<C>, output: &Arc<Output>, watchdog: &Arc<Watchdog>) {
     let received: Value = match serde_json::from_str(line.trim()) {
         Ok(v) => v,
         Err(e) => return logs::error("receiver: JSONDecodeError", &e),
@@ -155,8 +156,16 @@ fn receive<C: Send + Sync + 'static>(line: &str, backend: &Dispatcher<C>, output
         ipc::print_log("None", &json!({"status": 404, "send_data": null}));
         return ipc::print_response(404, None, &Value::Null);
     };
-    let output = output.clone();
-    backend.request(endpoint.clone(), data, move |reply| output.answer(Some(&endpoint), reply));
+    let (output, watchdog) = (output.clone(), watchdog.clone());
+    backend.request(endpoint.clone(), data, move |reply| {
+        match endpoint.as_str() {
+            "/run/feed_watchdog" if reply.status == 200 => watchdog.feed(),
+            // the UI is about to end this process: nobody feeds from here on
+            "/run/shutdown" if reply.status == 200 => watchdog.stop(),
+            _ => {}
+        }
+        output.answer(Some(&endpoint), reply);
+    });
 }
 
 /// encodeBase64: base64 JSON, {} when it is not
@@ -171,9 +180,53 @@ fn decode_data(data: &Value) -> Value {
     })
 }
 
+// ------------------------------------------------------------------------------------ watchdog
+
+/// models/watchdog: the UI feeds it every 20 s; checked every `interval`, a feed older than
+/// `timeout` calls the callback (again at each check until it ends the process)
+pub struct Watchdog {
+    last_feed: Mutex<Instant>,
+    started: AtomicBool,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Default for Watchdog {
+    fn default() -> Self {
+        Self { last_feed: Mutex::new(Instant::now()), started: AtomicBool::new(false), stopped: Arc::new(AtomicBool::new(false)) }
+    }
+}
+
+impl Watchdog {
+    pub fn feed(&self) {
+        *self.last_feed.lock().unwrap() = Instant::now();
+    }
+
+    pub fn start(self: &Arc<Self>, timeout: Duration, interval: Duration, on_timeout: impl Fn() + Send + 'static) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.feed();
+        let me = self.clone();
+        let _ = std::thread::Builder::new().name("watchdog".into()).spawn(move || {
+            while !me.stopped.load(Ordering::SeqCst) {
+                if me.last_feed.lock().unwrap().elapsed() > timeout {
+                    on_timeout();
+                }
+                std::thread::sleep(interval);
+            }
+        });
+    }
+
+    /// The thread ends at its next check (a daemon thread in Python too)
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
     use std::sync::{MutexGuard, Once};
     use vrct_backend::app::routes::all_routes;
@@ -265,18 +318,18 @@ mod tests {
     }
 
     /// The lines typed into a backend's stdin and the lines read from its stdout
-    fn piped<C: Send + Sync + 'static>(backend: Arc<Dispatcher<C>>) -> (Pipe, impl Iterator<Item = String>) {
+    fn piped<C: Send + Sync + 'static>(backend: Arc<Dispatcher<C>>, watchdog: Arc<Watchdog>) -> (Pipe, impl Iterator<Item = String>) {
         let (stdin, input) = pipe();
         let (to, stdout) = pipe();
         let output = Output::start(to, || {});
         let told = output.clone();
         *TOLD.lock().unwrap() = Some(Box::new(move |m| told.message(m)));
-        start_receiver(input, backend, output);
+        start_receiver(input, backend, output, watchdog);
         (stdin, std::io::BufReader::new(stdout).lines().map_while(Result::ok))
     }
 
     fn stdio<C: Send + Sync + 'static>(backend: Arc<Dispatcher<C>>) -> Door {
-        let (stdin, lines) = piped(backend);
+        let (stdin, lines) = piped(backend, Arc::default());
         let (tx, rx) = mpsc::channel();
         let lines = lines.map(|l| serde_json::from_str(&l).unwrap());
         std::thread::spawn(move || lines.for_each(|v| { let _ = tx.send(v); }));
@@ -526,12 +579,12 @@ mod tests {
         assert!(!log.contains(KEY));
     }
 
-    // ---- what only the stdio has: broken lines, the lines' form, the write queue
+    // ---- what only the stdio has: broken lines, the lines' form, the write queue, the watchdog
 
     #[test]
     fn broken_lines_are_dropped_or_answered_as_before() {
         let _alone = alone();
-        let (mut stdin, mut lines) = piped(backend(true));
+        let (mut stdin, mut lines) = piped(backend(true), Arc::default());
         for dropped in ["", "not json", "{", "null", "{}", "[1]", "\"text\"", "\u{0}"] {
             writeln!(stdin, "{dropped}").unwrap();
         }
@@ -624,5 +677,63 @@ mod tests {
         assert!(gone.recv_timeout(Duration::from_millis(500)).is_err());
         output.answer(None, Reply::ok(true));
         gone.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    const TIMEOUT: Duration = Duration::from_millis(150);
+    const INTERVAL: Duration = Duration::from_millis(20);
+
+    fn counted(dog: &Arc<Watchdog>) -> Arc<AtomicUsize> {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        dog.start(TIMEOUT, INTERVAL, move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        calls
+    }
+
+    #[test]
+    fn the_ui_feeds_the_watchdog_and_its_shutdown_stops_it() {
+        let _alone = alone();
+        let dog = Arc::new(Watchdog::default());
+        let (mut stdin, _lines) = piped(backend(true), dog.clone());
+        let calls = counted(&dog);
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            writeln!(stdin, r#"{{"endpoint": "/run/feed_watchdog"}}"#).unwrap();
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        writeln!(stdin, r#"{{"endpoint": "/run/shutdown"}}"#).unwrap();
+        std::thread::sleep(TIMEOUT * 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_fed_watchdog_stays_quiet_and_a_hungry_one_calls() {
+        let dog = Arc::new(Watchdog::default());
+        let calls = counted(&dog);
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            dog.feed();
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        std::thread::sleep(TIMEOUT * 3);
+        // every check after the timeout calls (main.rs's escalate runs once)
+        assert!(calls.load(Ordering::SeqCst) >= 2);
+        dog.stop();
+    }
+
+    #[test]
+    fn starting_twice_watches_once_and_stop_ends_it() {
+        let dog = Arc::new(Watchdog::default());
+        let first = counted(&dog);
+        let second = counted(&dog);
+        std::thread::sleep(TIMEOUT * 2);
+        assert!(first.load(Ordering::SeqCst) >= 1);
+        assert_eq!(second.load(Ordering::SeqCst), 0);
+        dog.stop();
+        std::thread::sleep(INTERVAL * 3);
+        let after_stop = first.load(Ordering::SeqCst);
+        std::thread::sleep(INTERVAL * 5);
+        assert_eq!(first.load(Ordering::SeqCst), after_stop);
     }
 }

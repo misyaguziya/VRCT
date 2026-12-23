@@ -14,8 +14,6 @@ use std::collections::HashMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
-const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
 const SERVICE_STOP_WAIT: Duration = Duration::from_secs(5);
 
 fn progress(app: &App, step: i64) -> Result<()> {
@@ -361,10 +359,9 @@ fn background(app: &App, label: &'static str, job: fn(&App) -> Result<()>) {
 
 // ------------------------------------------------------------------------------------- init
 
-/// Controller.init: `escalate` runs when the UI stops feeding the watchdog
-pub fn init(app: &App, escalate: impl Fn() + Send + 'static) -> Result<()> {
+/// Controller.init
+pub fn init(app: &App) -> Result<()> {
     ipc::log("Start Initialization");
-    app.model.watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
     features::telemetry_init(app, app.config.get_bool("ENABLE_TELEMETRY"));
     // _bootstrapModel: the overlay's callbacks tell their state at once
     super::overlay::push_initial_state(app)?;
@@ -529,7 +526,6 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     stop_service(app, "OBS browser source server", |a| a.model.servers.stop_obs());
     stop_service(app, "WebSocket server", |a| a.model.servers.stop_websocket());
     stop_service(app, "Overlay", super::overlay::shutdown);
-    stop_service(app, "watchdog", |a| a.model.watchdog.stop());
     if let Err(e) = app.config.save_to_file() {
         logs::error("save config", &e);
     }

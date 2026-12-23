@@ -1,6 +1,6 @@
 //! The services behind the handlers (model.py's Model) and the language tables' questions
 //! (which engine speaks which language).
-use super::services::{Osc, Servers, Watchdog};
+use super::services::{Osc, Servers};
 use crate::asr::{self, Languages};
 use crate::clipboard::AppName;
 use crate::config::Config;
@@ -50,7 +50,6 @@ pub struct Model {
     pub transcription_lang: Languages,
     /// read: translations (several targets at once); write: everything that changes it
     pub translator: RwLock<Translator>,
-    pub watchdog: Arc<Watchdog>,
     pub osc: Osc,
     pub servers: Servers,
     pub telemetry: Telemetry,
@@ -95,7 +94,6 @@ impl Model {
             translation_lang,
             transcription_lang: Languages::new(transcription_lang),
             translator: RwLock::new(translator),
-            watchdog: Arc::default(),
             osc: Osc::new(&config.get_str("OSC_IP_ADDRESS"), config.get("OSC_PORT").as_i64().unwrap_or(9000)),
             servers: Servers::default(),
             telemetry: Telemetry::new(option_env!("VRCT_TELEMETRY_APP_KEY").map(String::from)),

@@ -14,6 +14,8 @@ use vrct_backend::ipc::{self, Dispatcher};
 use vrct_backend::{app, logs, net, websocket};
 
 const WORKERS: usize = 3;
+const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
+const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
 /// After the UI stopped feeding the watchdog: the process ends this long after the shutdown began
 const WATCHDOG_GRACE: Duration = Duration::from_secs(30);
 
@@ -92,7 +94,8 @@ fn main() -> Result<()> {
 
     let dispatcher = Dispatcher::new(app.clone(), routes::all_routes());
     dispatcher.start_workers(WORKERS);
-    stdio::start_receiver(stdio::PolledStdin::new(), dispatcher.clone(), output);
+    let watchdog = Arc::<stdio::Watchdog>::default();
+    stdio::start_receiver(stdio::PolledStdin::new(), dispatcher.clone(), output, watchdog.clone());
 
     // escalateShutdown: once; the process ends after the shutdown, or WATCHDOG_GRACE at the latest
     let escalated = Arc::new(AtomicBool::new(false));
@@ -113,8 +116,9 @@ fn main() -> Result<()> {
             std::process::exit(0);
         });
     };
+    watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
     // an exception out of Controller.init ended the Python process (the UI shows it closed)
-    if let Err(e) = init::init(&app, escalate) {
+    if let Err(e) = init::init(&app) {
         logs::error("init", &format!("{e:#}"));
         ipc::log(format!("Initialization failed: {e:#}"));
         app.model.telemetry.track_error("INIT_FAILED");
