@@ -1,9 +1,10 @@
 //! The web translators (Google / Bing / Papago) of `bin/translator_engines.dll`.
 //!
 //! The DLL is a binary of the translator engines, licensed for use in VRCT only (`LICENSE`); its
-//! source is not part of this repository. The sidecar loads it from `_internal` at the first
-//! translation, so a missing DLL fails that translation, not the start.
+//! source is not part of this repository. It is loaded from the executable's folder or its `_internal`
+//! at the first translation, so a missing DLL fails that translation, not the start.
 use std::ffi::{c_char, CStr, CString};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libloading::Library;
@@ -26,7 +27,15 @@ struct Api {
     _lib: Library,
 }
 
-fn load(path: &str) -> Result<Api, String> {
+/// By its full path, as onnxruntime.dll: found whatever the process's DLL search path is. What it
+/// imports itself is all Windows' (and the VC++ runtime) in System32.
+fn dll_path() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("no exe dir")?;
+    Ok([dir.join(DLL), dir.join("_internal").join(DLL)].into_iter().find(|p| p.is_file()).unwrap_or_else(|| dir.join(DLL)))
+}
+
+fn load(path: &Path) -> Result<Api, String> {
     let fail = |e: libloading::Error| format!("{DLL}: {e}");
     // SAFETY: the DLL runs no initialization of its own, and the signatures are capi.rs's
     unsafe {
@@ -39,7 +48,7 @@ fn load(path: &str) -> Result<Api, String> {
 
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(|| load(DLL)).as_ref().map_err(Clone::clone)
+    API.get_or_init(|| load(&dll_path()?)).as_ref().map_err(Clone::clone)
 }
 
 fn call(api: &Api, query_text: Option<&str>, translator: &str, from_language: Option<&str>,
@@ -77,7 +86,7 @@ mod tests {
     use super::*;
 
     fn bundled() -> Api {
-        load(concat!(env!("CARGO_MANIFEST_DIR"), "/bin/translator_engines.dll")).unwrap()
+        load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/bin/translator_engines.dll"))).unwrap()
     }
 
     #[test]
@@ -95,9 +104,21 @@ mod tests {
         assert_eq!(call(&api, Some("a\0b"), "google", None, None, None), Err("text contains NUL".into()));
     }
 
+    /// Three requests to the real services, by the path the app uses: copy this test program to a folder
+    /// whose `_internal` has the DLL and run it there
+    #[test]
+    #[ignore = "network; needs the DLL beside this program"]
+    fn the_installed_dll_translates() {
+        for engine in ["google", "bing", "papago"] {
+            let text = translate_text(Some("Good morning"), engine, Some("en"), Some("ja"), Some(10.0));
+            println!("{engine}: {text:?}");
+            assert!(text.is_ok_and(|t| !t.is_empty()));
+        }
+    }
+
     #[test]
     fn a_missing_dll_is_an_error() {
-        let err = load("no_such_translator_engines.dll").err().unwrap();
+        let err = load(Path::new("no_such_translator_engines.dll")).err().unwrap();
         assert!(err.starts_with(DLL), "{err}");
     }
 }
