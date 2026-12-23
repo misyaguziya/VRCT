@@ -496,6 +496,7 @@ config_page:
             download: "同意並下載"
             use_desc: "PLaMo 依據 PLaMo Community License 提供。請閱讀全文並同意後再使用。"
             use: "同意並使用"
+            agree: "同意"
         license:
             for_model: "{{model}} 支援的語言與授權條款"
             commercial_use: "商業使用"

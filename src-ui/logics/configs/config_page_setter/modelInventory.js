@@ -1,8 +1,8 @@
 // 1024-based like the existing model lists (Whisper base = 141MB), so both screens show the same number
-export const formatModelSize = (bytes, locale) => {
+export const formatModelSize = (bytes, locale, roundingMode = "halfExpand") => {
     const gb = bytes >= 1024 ** 3;
     return new Intl.NumberFormat(locale, { style: "unit", unit: gb ? "gigabyte" : "megabyte",
-        maximumFractionDigits: gb ? 2 : 1 }).format(bytes / (gb ? 1024 ** 3 : 1024 ** 2));
+        maximumFractionDigits: gb ? 2 : 1, roundingMode }).format(bytes / (gb ? 1024 ** 3 : 1024 ** 2));
 };
 
 export const reconcileWeights = (weights, rows) => {

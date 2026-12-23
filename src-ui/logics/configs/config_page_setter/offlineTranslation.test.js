@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-    isPlamoModel, needsPlamoConsent, plamoLicenseUrl, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
+    isPlamoModel, needsPlamoConsent, plamoConsentAction, plamoLicenseUrl, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
 } from "./offlineTranslation.js";
 import { splitModelRows } from "./modelInventory.js";
 import { llama_weight_type_status } from "../../ui_configs.js";
@@ -44,6 +44,15 @@ test("the shown model: a waiting download or the selected model", () => {
     assert.equal(offlineSelectedId("", null), "");
     assert.equal(offlineSelectedId(PLAMO, null), PLAMO);
     assert.equal(offlineSelectedId(PLAMO, HY), HY);
+});
+
+test("the consent button says what agreeing does", () => {
+    const installed = { id: PLAMO, is_downloaded: true };
+    assert.equal(plamoConsentAction({ id: PLAMO }, HY, null), "download");
+    assert.equal(plamoConsentAction(installed, PLAMO, null), "use");
+    assert.equal(plamoConsentAction(installed, HY, null), "agree"); // the selection stays
+    assert.equal(plamoConsentAction(installed, HY, PLAMO), "use"); // chosen in the Translation tab
+    assert.equal(plamoConsentAction(installed, HY, PLAMO_2B), "agree");
 });
 
 test("choosing a model sends only the settings that change", () => {

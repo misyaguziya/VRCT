@@ -31,9 +31,9 @@ export const ToggleRow = ({ label, sub, variable, onToggle, is_disabled = false,
     );
 };
 
-export const SelectRow = ({ label, value, is_pending = false, is_disabled = false, disabled_reason, onOpen }) => {
+export const SelectRow = ({ label, value, is_pending = false, is_disabled = false, disabled_reason, note, onOpen }) => {
     const { t } = useI18n();
-    const reason = is_pending ? t("vr_panel.settings.changing") : is_disabled ? (disabled_reason ?? t("vr_panel.settings.unavailable")) : null;
+    const reason = is_pending ? t("vr_panel.settings.changing") : note || (is_disabled ? (disabled_reason ?? t("vr_panel.settings.unavailable")) : null);
     const is_long = String(value ?? "").length > 24;
     return (
         <button

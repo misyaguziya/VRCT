@@ -15,6 +15,10 @@ export const offlineModelName = id => Object.hasOwn(offlineModelNames, id) ? off
 export const isPlamoModel = id => typeof id === "string" && id.startsWith("plamo-");
 // The models are used only after the license is agreed to (the backend checks the same).
 export const needsPlamoConsent = (id, plamoAccepted) => isPlamoModel(id) && !plamoAccepted;
+// What agreeing in the Models tab does besides saving it, as the button says. `requestedId`: chosen in
+// the Translation tab, so it becomes the selected model; the other models only do if they already are.
+export const plamoConsentAction = (weight, selectedLlama, requestedId) =>
+    !weight.is_downloaded ? "download" : [selectedLlama, requestedId].includes(weight.id) ? "use" : "agree";
 export const plamoLicenseUrl = (licenseUrl, language) => language === "ja" ? licenseUrl.replace(/\/en$/, "/ja") : licenseUrl;
 export const isNllbCppModel = id => id === "nllb-200-distilled-600m-q4_k_m";
 

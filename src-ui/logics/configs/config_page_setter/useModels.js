@@ -115,7 +115,7 @@ export const useModels = () => {
         if (endpoint === "/run/error_whisper_weight" || endpoint === "/run/error_speech_weight"
             || endpoint === "/run/error_llama_weight") {
             const reason = ["network", "sha256", "disk_space", "write", "not_found"].includes(details?.reason) ? details.reason : "download";
-            patchWeight(details?.weight_type, { error: `error_${reason}`, progress: null, is_pending: false, awaiting_idle: true });
+            patchWeight(details?.weight_type, { error: `error_${reason}`, error_size: details?.size, progress: null, is_pending: false, awaiting_idle: true });
             refresh();
             // The existing notification also informs users on other screens.
         }

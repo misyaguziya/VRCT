@@ -496,6 +496,7 @@ config_page:
             download: "Agree and download"
             use_desc: "PLaMo is provided under the PLaMo Community License. Read the full text and agree to it before using it."
             use: "Agree and use"
+            agree: "Agree"
         license:
             for_model: "Supported languages and license for {{model}}"
             commercial_use: "Commercial use"

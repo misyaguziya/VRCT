@@ -56,6 +56,14 @@ test("VR offers an installed PLaMo only after its license is accepted on the des
     assert.deepEqual(writes, [["llama", plamo]]);
 });
 
+test("VR tells that the selected PLaMo waits for its license", () => {
+    const { translation } = setup(plamo);
+    assert.equal(offlineModelPicker(translation).needs_consent, true);
+    translation.currentPlamoLicenseAccepted = ok(true);
+    assert.equal(offlineModelPicker(translation).needs_consent, false);
+    assert.equal(offlineModelPicker(setup(hy).translation).needs_consent, false);
+});
+
 test("VR shows the active model but cannot select unavailable or pending weights", () => {
     const { translation, writes } = setup(plamo);
     const picker = offlineModelPicker(translation);

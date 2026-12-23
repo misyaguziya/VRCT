@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { atom, useAtom, useSetAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { store, useStore_SelectedConfigTabId } from "@store";
 
 import {
     useTranslation,
     useModels,
+    useOfflineModelSelection,
     useRefreshModelListOnOpen,
 
     useSaveButtonLogic,
@@ -14,8 +15,8 @@ import { formatModelSize } from "@logics_configs/config_page_setter/modelInvento
 import { consentRequestAtom } from "@logics_configs/config_page_setter/useModels";
 import { openTranslationPromptFromSearchAtom } from "@logics_configs/config_page_setter/_aux/useConfigSearch";
 import {
-    PLAMO_LICENSE_URL, isPlamoModel, needsPlamoConsent, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions,
-    offlineSelectedId, resolvePendingLlama,
+    PLAMO_LICENSE_URL, isPlamoModel, needsPlamoConsent, offlineModelChoices, offlineModelDetail, offlineModelName,
+    offlineSelectedId,
 } from "@logics_configs/config_page_setter/offlineTranslation";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 import { TranslationPromptPanel } from "./TranslationPromptPanel";
@@ -161,22 +162,18 @@ const TranslationServices_Container = () => {
     );
 };
 
-// llama.cpp model chosen before its download; outside the component so it survives a tab switch
-const pendingLlamaAtom = atom(null);
-// the last llama.cpp model whose download was started here, to show its error after the pending choice is dropped
-const failedLlamaAtom = atom(null);
-
 const OfflineModel_Box = () => {
     const { t, i18n } = useI18n();
     const {
-        currentLlamaWeightTypeStatus, currentSelectedLlamaModel, setSelectedLlamaModel, currentLlamaServerState,
-        pendingLlamaWeightTypeStatus, downloadLlamaWeightTypeStatus, currentPlamoLicenseAccepted,
+        currentLlamaWeightTypeStatus, currentSelectedLlamaModel, currentLlamaServerState, currentPlamoLicenseAccepted,
     } = useTranslation();
     const { catalog } = useModels();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
-    const [pending, setPending] = useAtom(pendingLlamaAtom);
-    const [failed, setFailed] = useAtom(failedLlamaAtom);
     const requestConsent = useSetAtom(consentRequestAtom);
+    const { pending, failed, select } = useOfflineModelSelection(id => {
+        requestConsent(id);
+        updateSelectedConfigTabId("models");
+    });
     const plamoAccepted = currentPlamoLicenseAccepted.data;
     useRefreshModelListOnOpen();
     const prefix = "config_page.translation.offline_model";
@@ -184,14 +181,6 @@ const OfflineModel_Box = () => {
     const llamaWeights = currentLlamaWeightTypeStatus.data;
     const selectedLlama = currentSelectedLlamaModel.data ?? "";
     const choices = offlineModelChoices(llamaWeights);
-
-    // Select a model chosen before its download once it has arrived.
-    useEffect(() => {
-        if (!pending) return;
-        const resolved = resolvePendingLlama(pending, llamaWeights);
-        if (resolved.select) setSelectedLlamaModel(resolved.select);
-        if (resolved.pending !== pending) setPending(resolved.pending);
-    }, [pending, llamaWeights]);
 
     const size = id => {
         const bytes = catalog.find(model => model.id === id)?.size;
@@ -205,23 +194,6 @@ const OfflineModel_Box = () => {
         return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: size(id) });
     };
     const list = Object.fromEntries(choices.map(choice => [choice.id, label(choice)]));
-
-    const selectFunction = ({ selected_id }) => {
-        for (const action of offlineSelectActions(selected_id, choices, { selectedLlama, plamoAccepted })) {
-            if (action.type === "open_consent") {
-                requestConsent(action.id);
-                updateSelectedConfigTabId("models");
-            }
-            if (action.type === "clear_pending") setPending(null);
-            if (action.type === "pending_llama") setPending(action.id);
-            if (action.type === "set_llama") setSelectedLlamaModel(action.id);
-            if (action.type === "download_llama") {
-                setFailed(action.id);
-                pendingLlamaWeightTypeStatus(action.id);
-                downloadLlamaWeightTypeStatus(action.id);
-            }
-        }
-    };
 
     const detail = offlineModelDetail({ selectedLlama, pendingLlama: pending, failedLlama: failed, llamaWeights,
         serverState: currentLlamaServerState.data, plamoAccepted });
@@ -238,7 +210,7 @@ const OfflineModel_Box = () => {
                 placeholder={t("config_page.models.select_model")}
                 selected_id={list[shown] ? shown : ""}
                 list={list}
-                selectFunction={selectFunction}
+                selectFunction={({ selected_id }) => select(selected_id)}
                 state={currentSelectedLlamaModel.state}
                 remove_border_bottom={isPlamoModel(shown)}
             />

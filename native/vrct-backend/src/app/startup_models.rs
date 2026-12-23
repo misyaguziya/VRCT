@@ -4,6 +4,7 @@ use super::features::{download_weight, gguf_model_ok, whisper_weight_ok};
 use super::llama::license_accepted;
 use super::App;
 use crate::ipc::{self, Reply};
+use crate::platform;
 use crate::weights::{self, CatalogModel, Outcome};
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -87,10 +88,15 @@ fn installed(app: &App, m: &CatalogModel) -> bool {
 
 /// false: VRCT is closing
 pub(super) fn prepare(app: &App) -> bool {
-    prepare_with(app, &|m| download_weight(app, m.family.kind(), &m.id, true))
+    prepare_with(app, &|| platform::free_space(&app.config.env().path_local), &|m| download_weight(app, m.family.kind(), &m.id, true))
 }
 
-fn prepare_with(app: &App, download: &(dyn Fn(&'static CatalogModel) -> Outcome + Sync)) -> bool {
+/// The free space the downloads of all these models take together
+fn space_needed(app: &App, models: &[&CatalogModel]) -> u64 {
+    models.iter().map(|m| weights::bytes_left(&app.config.env().path_local, m)).sum::<u64>() + weights::DISK_MARGIN
+}
+
+fn prepare_with(app: &App, free_space: &dyn Fn() -> Option<u64>, download: &(dyn Fn(&'static CatalogModel) -> Outcome + Sync)) -> bool {
     let startup = &app.model.startup_models;
     loop {
         let missing = missing(app);
@@ -105,20 +111,28 @@ fn prepare_with(app: &App, download: &(dyn Fn(&'static CatalogModel) -> Outcome 
             }
             outcome
         };
-        let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
-            let running: Vec<_> = missing.iter().map(|m| scope.spawn(move || get(m))).collect();
-            running.into_iter().map(|r| r.join().unwrap_or(Outcome::Failed("download"))).collect()
-        });
+        // checked for all of them at once: each download only knows its own size
+        let outcomes: Vec<Outcome> = if free_space().is_some_and(|free| free < space_needed(app, &missing)) {
+            missing.iter().map(|_| Outcome::Failed("disk_space")).collect()
+        } else {
+            std::thread::scope(|scope| {
+                let running: Vec<_> = missing.iter().map(|m| scope.spawn(move || get(m))).collect();
+                running.into_iter().map(|r| r.join().unwrap_or(Outcome::Failed("download"))).collect()
+            })
+        };
         if startup.closed() {
             return false;
         }
-        let failures: Vec<Value> = missing.iter().zip(outcomes).filter(|(m, _)| !installed(app, m)).map(|(m, outcome)| {
+        let failed: Vec<_> = missing.into_iter().zip(outcomes).filter(|(m, _)| !installed(app, m)).collect();
+        // what a retry needs: enough for every model still missing
+        let size = space_needed(app, &failed.iter().map(|(m, _)| *m).collect::<Vec<_>>());
+        let failures: Vec<Value> = failed.into_iter().map(|(m, outcome)| {
             let reason = match outcome {
                 Outcome::Failed(reason) => reason,
                 Outcome::Cancelled => "network",
                 Outcome::Done => "download",
             };
-            json!({"weight_type": m.id, "kind": m.family.kind(), "reason": reason, "size": m.size()})
+            json!({"weight_type": m.id, "kind": m.family.kind(), "reason": reason, "size": size})
         }).collect();
         if failures.is_empty() {
             return true;
@@ -174,9 +188,15 @@ mod tests {
     /// `prepare_with` on its own thread: its answer and what it pushed
     fn start(app: &Arc<App>, download: impl Fn(&App, &'static CatalogModel) -> Outcome + Send + Sync + 'static)
              -> mpsc::Receiver<(bool, Vec<Value>)> {
+        start_with(app, || None, download)
+    }
+
+    fn start_with(app: &Arc<App>, free_space: impl Fn() -> Option<u64> + Send + 'static,
+                  download: impl Fn(&App, &'static CatalogModel) -> Outcome + Send + Sync + 'static)
+                  -> mpsc::Receiver<(bool, Vec<Value>)> {
         let (app, (tx, rx)) = (app.clone(), mpsc::channel());
         std::thread::spawn(move || {
-            let opened = prepare_with(&app, &|m| download(&app, m));
+            let opened = prepare_with(&app, &free_space, &|m| download(&app, m));
             let failed = ipc::take_printed().into_iter().filter(|p| p["endpoint"] == "/run/startup_download_failed")
                 .map(|p| p["result"].clone()).collect();
             let _ = tx.send((opened, failed));
@@ -204,7 +224,7 @@ mod tests {
         requested.lock().unwrap().sort();
         assert_eq!(*requested.lock().unwrap(), ["base", NLLB]);
         // the next start: nothing to get
-        assert!(prepare_with(&app, &|m| panic!("{} requested", m.id)));
+        assert!(prepare_with(&app, &|| None, &|m| panic!("{} requested", m.id)));
     }
 
     #[test]
@@ -250,8 +270,39 @@ mod tests {
         let (opened, failed) = end(&rx);
         assert!(opened);
         assert_eq!(failed, [json!([{"weight_type": NLLB, "kind": "llama", "reason": "disk_space",
-                                    "size": weights::model(NLLB).unwrap().size()}])]);
+                                    "size": weights::model(NLLB).unwrap().size() + weights::DISK_MARGIN}])]);
         assert_eq!(calls.lock().unwrap()[2..], [NLLB]);
+    }
+
+    /// Each fits alone, the two do not: nothing starts, and the space it asks for is enough
+    #[test]
+    fn the_space_is_checked_for_both_downloads_together() {
+        use std::sync::atomic::AtomicU64;
+        let app = new_profile(Http::new().unwrap());
+        let [nllb, base] = [NLLB, "base"].map(|id| weights::model(id).unwrap());
+        // 1 MiB of Whisper is already here
+        let dir = base.dir(&app.config.env().path_local);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{}.part", base.weights.files[0].path)), vec![0; 1 << 20]).unwrap();
+        let needed = nllb.size() + base.size() - (1 << 20) + weights::DISK_MARGIN;
+        let (free, calls) = (Arc::new(AtomicU64::new(needed - 1)), Arc::new(AtomicUsize::new(0)));
+        let (now, count) = (free.clone(), calls.clone());
+        let rx = start_with(&app, move || Some(now.load(Ordering::SeqCst)), move |app, m| {
+            count.fetch_add(1, Ordering::SeqCst);
+            install(app, m);
+            Outcome::Done
+        });
+        wait_for(|| asking(&app));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        free.store(needed, Ordering::SeqCst);
+        retry_startup_download(&app, None).unwrap();
+        let (opened, failed) = end(&rx);
+        assert!(opened);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(failed, [json!([
+            {"weight_type": NLLB, "kind": "llama", "reason": "disk_space", "size": needed},
+            {"weight_type": "base", "kind": "whisper", "reason": "disk_space", "size": needed},
+        ])]);
     }
 
     #[test]
@@ -280,7 +331,7 @@ mod tests {
         let shutdown = std::thread::spawn(move || init::shutdown(&closing, None).unwrap());
         assert!(!rx.recv_timeout(Duration::from_secs(3)).unwrap().0);
         shutdown.join().unwrap();
-        assert!(!prepare_with(&app, &|m| panic!("{} requested", m.id)));
+        assert!(!prepare_with(&app, &|| None, &|m| panic!("{} requested", m.id)));
     }
 
     #[test]

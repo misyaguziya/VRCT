@@ -496,6 +496,7 @@ config_page:
             download: "동의하고 다운로드"
             use_desc: "PLaMo는 PLaMo Community License에 따라 제공됩니다. 전문을 읽고 동의한 후 사용하세요."
             use: "동의하고 사용"
+            agree: "동의"
         license:
             for_model: "{{model}}의 지원 언어 및 라이선스"
             commercial_use: "상업적 이용"

@@ -65,7 +65,7 @@ const DownloadFailed = ({ failures }) => {
                     {failures.map(({ weight_type, kind, reason, size }) => (
                         <div key={weight_type}>
                             <p className={styles.failed_model}>{kind === "whisper" ? `Whisper ${weight_type}` : offlineModelName(weight_type)}</p>
-                            <p>{t([`config_page.models.error_${reason}`, "config_page.models.error_download"], { size: formatModelSize(size, i18n.language) })}</p>
+                            <p>{t([`config_page.models.error_${reason}`, "config_page.models.error_download"], { size: formatModelSize(size, i18n.language, "ceil") })}</p>
                         </div>
                     ))}
                 </div>

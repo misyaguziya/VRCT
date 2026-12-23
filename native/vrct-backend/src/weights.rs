@@ -676,6 +676,12 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
     }
 }
 
+/// The bytes of a desktop app's model still to get: a stopped download goes on from its `.part`
+pub(crate) fn bytes_left(root: &Path, m: &CatalogModel) -> u64 {
+    let dir = m.dir(root);
+    m.weights.files.iter().map(|f| f.size.saturating_sub(size_of(&part_of(&dir.join(&f.path))))).sum()
+}
+
 /// `download_model` with every reason, for the desktop app
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,

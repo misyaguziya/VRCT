@@ -18,6 +18,7 @@ export function offlineModelPicker(translation) {
         selected_id,
         value: offlineModelName(selected_id),
         pending,
+        needs_consent: needsPlamoConsent(selected_id, plamoAccepted),
         options: installed.map(({ id }) => {
             const name = offlineModelName(id);
             const capacity = capacities.get(id);

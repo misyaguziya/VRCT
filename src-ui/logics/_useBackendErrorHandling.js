@@ -71,6 +71,7 @@ export const _useBackendErrorHandling = () => {
         updateSelectedOllamaModel,
         updateTranslationPromptSettings,
         updateSelectedLlamaModel,
+        updatePlamoLicenseAccepted,
     } = useTranslation();
 
     const { updateEnableVrcMicMuteSync } = useOthers();
@@ -169,6 +170,11 @@ export const _useBackendErrorHandling = () => {
                 return;
             }
             case "TRANSLATION_LLAMA_UNAVAILABLE": {
+                if (endpoint === "/set/enable/plamo_license_accepted") {
+                    updatePlamoLicenseAccepted(previous => previous.data);
+                    showNotification_Error(t("config_page.models.error_write"), { category_id: error_code });
+                    return;
+                }
                 // llama.cpp のオフライン翻訳が使えない (理由は設定の翻訳タブにも出る)
                 const reason = result?.details?.reason;
                 const is_known_reason = ["model_missing", "start_failed", "crashed", "license_required"].includes(reason);

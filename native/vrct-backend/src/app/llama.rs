@@ -291,7 +291,15 @@ pub(super) fn update_selection(app: &App, key: &str, update: impl FnOnce() -> Re
 pub fn accept_plamo_license(app: &App, _: Option<Value>) -> Result<Reply> {
     const KEY: &str = "PLAMO_LICENSE_ACCEPTED";
     let _selection = app.llama.selection.lock().unwrap();
-    app.config.set(KEY, json!(true))?;
+    if !app.config.get_bool(KEY) {
+        app.config.put(KEY, json!(true));
+        // accepted only once it is in the file, else the next start asks again
+        if let Err(e) = app.config.save_to_file() {
+            app.config.put(KEY, json!(false));
+            logs::error("save the PLaMo license acceptance", &e);
+            return Ok(unavailable("license_not_saved"));
+        }
+    }
     let mut g = app.llama.inner.lock().unwrap();
     if matches!(g.phase, Phase::Unlicensed) {
         g.stop(app);
@@ -438,6 +446,19 @@ mod tests {
         assert_eq!(super::super::features::download_llama_weight(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
         wait_for(|| requests.load(Ordering::SeqCst) > 0);
         app.llama.shutdown(&app);
+    }
+
+    #[test]
+    fn a_license_acceptance_that_cannot_be_saved_is_not_one() {
+        let app = test_app(9);
+        let tmp = format!("{}.tmp", app.config.path_config().display());
+        std::fs::create_dir_all(&tmp).unwrap(); // the file cannot be written
+        let refused = accept_plamo_license(&app, None).unwrap();
+        assert_eq!((refused.status, refused.result["details"]["reason"].clone()), (400, json!("license_not_saved")));
+        assert_eq!(app.config.get("PLAMO_LICENSE_ACCEPTED"), false);
+        assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO))).unwrap().status, 400);
+        std::fs::remove_dir(&tmp).unwrap();
+        assert_eq!(accept_plamo_license(&app, None).unwrap().result, true);
     }
 
     #[test]

@@ -369,6 +369,7 @@ const TranslationSettings = ({ t, openPicker }) => {
         <>
             <SelectRow label={label} value={model.value} is_pending={model.pending}
                 is_disabled={model.options.length === 0} disabled_reason={t("vr_panel.settings.prepare_model")}
+                note={model.needs_consent && t("config_page.translation.offline_model.reason.license_required")}
                 onOpen={() => openPicker(label, { Component: OfflineTranslationPicker })} />
             <ComputeSettings t={t} openPicker={openPicker}
                 device_list={tl.currentSelectableTranslationComputeDeviceList}

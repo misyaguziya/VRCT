@@ -734,6 +734,9 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             let mut details = json!({"weight_type": m.id, "source": download_source(m.local_endpoint.as_deref().unwrap_or(&endpoint))});
             if let Some(reason) = reason {
                 details["reason"] = json!(reason);
+                if reason == "disk_space" {
+                    details["size"] = json!(weights::bytes_left(&app.config.env().path_local, m) + weights::DISK_MARGIN);
+                }
             }
             let reply = errors::error_response(code, Value::Null, Some(details), None);
             let _ = app.run(reply.status, &format!("error_{kind}_weight"), reply.result);
@@ -744,6 +747,8 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
             "speech" | "llama" => &|p| weights::gguf_loads(m, p),
             _ => unreachable!(),
         };
+        // shown before the first data, which can take minutes to come
+        on_progress(1.0 - weights::bytes_left(&app.config.env().path_local, m) as f64 / m.size().max(1) as f64);
         let outcome = run_until_settled(&app.model.downloads, &m.id, &cancel, || {
             weights::fetch_model(&app.model.http, endpoint.trim_end_matches('/'), &app.config.env().path_local, m,
                                     loads, &cancel, &on_progress, &log)
@@ -1192,6 +1197,24 @@ mod tests {
         let error = printed.iter().find(|p| p["endpoint"] == "/run/error_llama_weight").unwrap();
         assert_eq!(error["result"]["error_code"], "WEIGHT_LLAMA_DOWNLOAD");
         assert_eq!(error["result"]["details"]["weight_type"], "hy-mt3-1.8b");
+    }
+
+    /// A source that never answers must not look like an ordinary start
+    #[test]
+    fn a_download_shows_how_far_it_is_before_any_data() {
+        let root = super::super::test_server(|_| (404, vec![]));
+        let app = super::super::test_app_with(9, crate::net::Http::redirected(&root).unwrap());
+        let m = weights::model("tiny").unwrap();
+        let first = || {
+            download_weight(&app, "whisper", "tiny", true);
+            ipc::take_printed().into_iter().find(|p| p["endpoint"] == "/run/download_progress_whisper_weight").map(|p| p["result"].clone())
+        };
+        assert_eq!(first(), Some(json!({"weight_type": "tiny", "progress": 0.0})));
+        let dir = m.dir(&app.config.env().path_local);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{}.part", m.weights.files[0].path)), vec![0; m.size() as usize / 10]).unwrap();
+        let progress = first().unwrap()["progress"].as_f64().unwrap();
+        assert!((progress - 0.1).abs() < 1e-6, "{progress}");
     }
 
     /// A speech.cpp model is its own family: the other families' ids are refused, a failure is told
