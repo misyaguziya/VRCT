@@ -65,6 +65,8 @@ impl Page {
                 self.kept.retain(|(kept, _)| kept != name);
                 self.kept.push((name.into(), message.clone()));
             }
+            // バックエンドを開けなかった
+            None if reply.status == 500 => self.kept.push((String::new(), message.clone())),
             _ => {}
         }
         match &self.channel {
@@ -96,17 +98,22 @@ fn page() -> std::sync::MutexGuard<'static, Page> {
 
 // --------------------------------------------------------------------------------- 画面から
 
-/// 画面が読み込まれるたびに呼ぶ。バックエンドが要求を受けられるようになってから戻る。
-/// false なら、この版はバックエンドを持たない (画面が sidecar を起動する)
+/// 画面が読み込まれるたびに呼ぶ。false なら、この版はバックエンドを持たない (画面が sidecar を起動する)。
+/// 同期コマンドなので、読み込み直しが重なっても、後の画面が必ず後につながる
 #[tauri::command]
-pub async fn connect_backend(channel: Channel<Value>) -> bool {
-    let backend = tauri::async_runtime::spawn_blocking(|| BACKEND.wait().clone()).await.ok().flatten();
+pub fn connect_backend(channel: Channel<Value>) -> bool {
     if page().connect(channel) {
-        if let Some(backend) = backend {
+        if let Some(backend) = BACKEND.get().cloned().flatten() {
             std::thread::spawn(move || backend.resend_settings());
         }
     }
     true
+}
+
+/// バックエンドが要求を受けられるようになってから (開けなかったときも) 戻る
+#[tauri::command]
+pub async fn wait_for_backend() {
+    let _ = tauri::async_runtime::spawn_blocking(|| BACKEND.wait().is_some()).await;
 }
 
 /// 要求 {"endpoint", "data"}。受けた順に渡すため同期コマンドにする。返事は Channel に届く
@@ -232,6 +239,7 @@ pub fn before_exit() {
 mod tests {
     use super::*;
     use tauri::ipc::InvokeResponseBody;
+    use tauri::Manager;
 
     /// 受け取ったものを並べる画面
     fn screen() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
@@ -282,6 +290,55 @@ mod tests {
         told(&mut page, "/run/initialization_complete", json!({}));
         assert_eq!(taken(&got_second), [is("/run/initialization_complete", json!({}))]);
         assert!(page.connect(screen().0));
+    }
+
+    /// 読み込み直しが重なったとき: open が終わる前でも、後からつないだ画面に届く
+    #[test]
+    fn the_last_page_connected_is_the_one_told() {
+        let (old, got_old) = screen();
+        let (new, got_new) = screen();
+        connect_backend(old);
+        connect_backend(new);
+        page().tell(Some("/run/initialization_complete".into()), Reply::ok(true));
+        assert_eq!(taken(&got_new), [is("/run/initialization_complete", json!(true))]);
+        assert_eq!(taken(&got_old), []);
+    }
+
+    #[test]
+    fn a_reloaded_page_is_told_too_that_the_backend_could_not_open() {
+        let mut page = Page::new();
+        page.tell(None, Reply { status: 500, result: json!("Error") });
+        for _ in 0..2 {
+            let (screen, got) = screen();
+            page.connect(screen);
+            assert_eq!(got.lock().unwrap().as_slice(), [json!({"status": 500, "endpoint": null, "result": "Error"})]);
+        }
+    }
+
+    /// capabilities と build.rs: VRCT のコマンドは main の窓だけが呼べる
+    #[test]
+    fn only_the_main_window_may_call_the_commands() {
+        use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
+        let app = mock_builder().build(tauri::generate_context!()).unwrap();
+        for label in ["main", "vr_panel", "other"] {
+            tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build().unwrap();
+        }
+        for command in ["get_font_list", "set_vr_panel_window", "connect_backend", "wait_for_backend", "backend_request"] {
+            for label in ["main", "vr_panel", "other"] {
+                let request = tauri::webview::InvokeRequest {
+                    cmd: command.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "http://tauri.localhost".parse().unwrap(),
+                    body: Default::default(),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                };
+                // コマンドは登録していないので、許された窓でも「ない」と返る
+                let error = get_ipc_response(&app.get_webview_window(label).unwrap(), request).unwrap_err().to_string();
+                assert_eq!(error.contains("not allowed"), label != "main", "{command} from {label}: {error}");
+            }
+        }
     }
 
     #[test]

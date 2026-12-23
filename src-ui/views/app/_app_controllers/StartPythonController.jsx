@@ -75,7 +75,7 @@ const useStartPython = () => {
             }
         });
         store.is_backend_in_app = await invoke("connect_backend", { channel });
-        if (store.is_backend_in_app) return;
+        if (store.is_backend_in_app) return invoke("wait_for_backend");
 
         const command = Command.sidecar("bin/VRCT-sidecar");
         command.on("error", error => console.error(`error: "${error}"`));

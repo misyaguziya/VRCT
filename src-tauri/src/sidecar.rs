@@ -4,9 +4,12 @@ use tauri::ipc::Channel;
 use tauri::AppHandle;
 
 #[tauri::command]
-pub async fn connect_backend(_channel: Channel<Value>) -> bool {
+pub fn connect_backend(_channel: Channel<Value>) -> bool {
     false
 }
+
+#[tauri::command]
+pub async fn wait_for_backend() {}
 
 #[tauri::command]
 pub fn backend_request(_request: Value) -> Result<(), String> {

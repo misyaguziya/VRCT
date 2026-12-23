@@ -36,6 +36,9 @@ serde_json = "=1.0.154"
 tauri-plugin-shell = "=2.6.0"
 font-kit = "=0.14.2"
 
+[dev-dependencies]
+tauri = { version = "=2.13.0", features = ["test"] }
+
 [target.'cfg(windows)'.dependencies]
 # tauri (wry) が使っているのと同じ版。WebView2 の描画倍率を設定するため (lib.rs の ignore_text_scale)
 webview2-com = "=0.39.1"

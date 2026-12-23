@@ -205,7 +205,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window, backend::connect_backend,
-                                                  backend::backend_request])
+                                                  backend::wait_for_backend, backend::backend_request])
         .build(tauri::generate_context!())
         // Windows の終了では、窓を閉じる要求が来ずにここへ来る
         .map(|app| app.run(|_, event| if let tauri::RunEvent::Exit = event { backend::before_exit() }));
