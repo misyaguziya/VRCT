@@ -384,7 +384,17 @@ fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
     while backend.next(end)?.is_some() {}
     send(&backend.way, "/run/shutdown", None, None)?;
     let end = Instant::now() + Duration::from_secs(30);
-    while matches!(backend.next(end), Ok(Some(v)) if !backend.is_answer(&v, "/run/shutdown")) {}
+    let stopped = loop {
+        match backend.next(end) {
+            Ok(Some(v)) if backend.is_answer(&v, "/run/shutdown") => break format!("{} {}", v["status"], v["result"]),
+            Ok(Some(_)) => {}
+            Ok(None) => break "no answer".into(),
+            Err(e) => break format!("{e:#}"),
+        }
+    };
+    if stopped != "200 true" {
+        problems.push(format!("/run/shutdown: {stopped}, expected 200 true"));
+    }
     if let Some(mut child) = backend.child {
         child.kill().ok(); // as the UI does, 2 s after /run/shutdown
         child.wait()?;
@@ -538,6 +548,9 @@ fn compare(a: &Path, b: &Path, all_pushes: bool) -> Result<bool> {
         diffs.push(format!("answer count {} / {}", a.answers.len(), b.answers.len()));
     }
     if all_pushes {
+        if let Some(r) = [&a, &b].into_iter().find(|r| r.told.is_empty()) {
+            bail!("{} has no record of the pushes", r.backend);
+        }
         diffs.extend(compare_told(&a, &b));
     }
     for d in &diffs {
