@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-    isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
+    isPlamoModel, needsPlamoConsent, plamoLicenseUrl, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions, offlineSelectedId, resolvePendingLlama,
 } from "./offlineTranslation.js";
 import { splitModelRows } from "./modelInventory.js";
 import { llama_weight_type_status } from "../../ui_configs.js";
@@ -47,8 +48,8 @@ test("the shown model: a waiting download or the selected model", () => {
 
 test("choosing a model sends only the settings that change", () => {
     const choices = offlineModelChoices(llama({ is_downloaded: true }));
-    const unselected = { selectedLlama: "" };
-    const plamoSelected = { selectedLlama: PLAMO };
+    const unselected = { selectedLlama: "", plamoAccepted: true };
+    const plamoSelected = { selectedLlama: PLAMO, plamoAccepted: true };
     assert.deepEqual(offlineSelectActions(PLAMO, choices, unselected), [{ type: "clear_pending" }, { type: "set_llama", id: PLAMO }]);
     assert.deepEqual(offlineSelectActions(PLAMO, choices, plamoSelected), [{ type: "clear_pending" }]);
     assert.deepEqual(offlineSelectActions(HY, choices, unselected), [{ type: "download_llama", id: HY }, { type: "pending_llama", id: HY }]);
@@ -67,7 +68,7 @@ test("a model chosen before its download is selected when installed and dropped 
 });
 
 test("the status line follows the download, then the llama.cpp server", () => {
-    const base = { selectedLlama: PLAMO, pendingLlama: null, failedLlama: null, llamaWeights: llama({ is_downloaded: true }) };
+    const base = { selectedLlama: PLAMO, pendingLlama: null, failedLlama: null, llamaWeights: llama({ is_downloaded: true }), plamoAccepted: true };
     const detail = serverState => offlineModelDetail({ ...base, serverState })?.key;
     assert.equal(detail({ state: "stopped", reason: null }), "config_page.translation.offline_model.state.stopped");
     assert.equal(detail({ state: "starting", reason: null }), "config_page.translation.offline_model.state.starting");
@@ -78,6 +79,28 @@ test("the status line follows the download, then the llama.cpp server", () => {
     assert.deepEqual(progress, { key: "config_page.models.downloading_model", values: { model: "Hy-MT3 1.8B", progress: "42%" } });
     const failed = offlineModelDetail({ ...base, failedLlama: HY, llamaWeights: [{ id: HY, error: "error_disk_space" }] });
     assert.equal(failed.key, "config_page.models.error_disk_space");
+});
+
+test("an unaccepted PLaMo opens its license place without a download or a selection", () => {
+    for (const patch of [{}, { is_pending: true }, { is_downloaded: true }]) {
+        const choices = offlineModelChoices(llama(patch));
+        assert.deepEqual(offlineSelectActions(PLAMO, choices, { selectedLlama: HY, plamoAccepted: false }), [{ type: "open_consent", id: PLAMO }]);
+        assert.deepEqual(offlineSelectActions(HY, choices, { selectedLlama: "", plamoAccepted: false })[0], { type: "download_llama", id: HY });
+    }
+    const status = { selectedLlama: PLAMO, llamaWeights: llama({ is_downloaded: true }), serverState: { state: "stopped" } };
+    assert.equal(offlineModelDetail({ ...status, plamoAccepted: false }).key, "config_page.translation.offline_model.reason.license_required");
+    assert.equal(offlineModelDetail({ ...status, plamoAccepted: true }).key, "config_page.translation.offline_model.state.stopped");
+});
+
+test("the consent covers exactly the catalog's PLaMo Community License models", () => {
+    const { models } = JSON.parse(readFileSync(new URL("../../../../native/data/model_catalog.json", import.meta.url), "utf8"));
+    for (const model of models) {
+        assert.equal(needsPlamoConsent(model.id, false), model.license === "PLaMo Community License", model.id);
+        assert.equal(needsPlamoConsent(model.id, true), false);
+        if (!isPlamoModel(model.id)) continue;
+        assert.match(plamoLicenseUrl(model.license_url, "ja"), /\/[0-9a-f]{40}\/LICENSE\/ja$/);
+        assert.match(plamoLicenseUrl(model.license_url, "ko"), /\/[0-9a-f]{40}\/LICENSE\/en$/);
+    }
 });
 
 test("only PLaMo models need the PLaMo attribution", () => {

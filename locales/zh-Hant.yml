@@ -26,6 +26,7 @@ common_error:
     failed_download_weight_speech: "本機 AI 語音辨識模型下載失敗。"
     failed_download_weight_llama: "本機 AI 翻譯模型下載失敗。"
     llama_unavailable_model_missing: "尚未下載離線翻譯模型。請在設定的「模型」中下載。"
+    llama_unavailable_license_required: "要在本機 AI 翻譯中使用 PLaMo，需要同意 PLaMo Community License。請在設定的「模型」分頁中同意。"
     llama_unavailable_start_failed: "無法啟動本機 AI 翻譯。將 AI 翻譯的處理裝置改為 CPU 可能會解決。"
     llama_unavailable_crashed: "本機 AI 翻譯已停止，且無法重新啟動。"
     whisper_ggml_missing: "請在模型分頁下載 Whisper {{model}}。以前版本的 VRCT 下載的檔案不再使用，但會保留在磁碟上。"
@@ -256,12 +257,14 @@ config_page:
                 light: "輕量（CPU 上也很快）"
             option_not_installed: "{{label}}（未下載 {{size}}，選擇即下載）"
             option_downloading: "{{label}}（下載中）"
+            option_license_required: "{{label}}（需要同意授權條款）"
             state:
                 stopped: "需要翻譯時啟動"
                 starting: "啟動中…"
                 ready: "可以使用"
             reason:
                 model_missing: "模型未下載"
+                license_required: "需要同意 PLaMo Community License（「模型」分頁）"
                 start_failed: "無法啟動（可嘗試將處理裝置改為 CPU）"
                 crashed: "已停止"
                 unknown: "無法使用"
@@ -485,6 +488,11 @@ config_page:
         total_size: "這台電腦上已安裝模型的總大小：{{size}}"
         select_model: "選擇模型"
         non_commercial: "非商用"
+        plamo_consent:
+            download_desc: "PLaMo 依據 PLaMo Community License 提供。請閱讀全文並同意後再下載。"
+            download: "同意並下載"
+            use_desc: "PLaMo 依據 PLaMo Community License 提供。請閱讀全文並同意後再使用。"
+            use: "同意並使用"
         license:
             for_model: "{{model}} 支援的語言與授權條款"
             commercial_use: "商業使用"

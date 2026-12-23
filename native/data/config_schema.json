@@ -2511,6 +2511,19 @@
    "immediate_save": false,
    "mutable_tracking": false,
    "default": "https://huggingface.co"
+  },
+  {
+   "name": "PLAMO_LICENSE_ACCEPTED",
+   "kind": "managed",
+   "type": [
+    "bool"
+   ],
+   "allowed": null,
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": true,
+   "mutable_tracking": false,
+   "default": false
   }
  ],
  "serialized_order": [
@@ -2643,6 +2656,7 @@
   "KEYBOARD_TRIGGER_DEPTH",
   "OVERLAY_VR_PANEL_FORM",
   "OVERLAY_VR_SUBTITLE_SETTINGS",
-  "HF_ENDPOINT"
+  "HF_ENDPOINT",
+  "PLAMO_LICENSE_ACCEPTED"
  ]
 }

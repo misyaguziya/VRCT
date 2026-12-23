@@ -70,6 +70,7 @@ export const _useBackendErrorHandling = () => {
 
         updateSelectedOllamaModel,
         updateTranslationPromptSettings,
+        updateSelectedLlamaModel,
     } = useTranslation();
 
     const { updateEnableVrcMicMuteSync } = useOthers();
@@ -168,7 +169,8 @@ export const _useBackendErrorHandling = () => {
             case "TRANSLATION_LLAMA_UNAVAILABLE": {
                 // llama.cpp のオフライン翻訳が使えない (理由は設定の翻訳タブにも出る)
                 const reason = result?.details?.reason;
-                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                const is_known_reason = ["model_missing", "start_failed", "crashed", "license_required"].includes(reason);
+                if (endpoint === "/set/data/selected_llama_model") updateSelectedLlamaModel(previous => previous.data);
                 showNotification_Error(is_known_reason ? t(`common_error.llama_unavailable_${reason}`) : message, { category_id: error_code });
                 return;
             }

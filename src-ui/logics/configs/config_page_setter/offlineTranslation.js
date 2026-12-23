@@ -13,6 +13,9 @@ export const offlineModelName = id => Object.hasOwn(offlineModelNames, id) ? off
 
 // The PLaMo Community License asks for "Built with PLaMo" wherever a PLaMo model is used.
 export const isPlamoModel = id => typeof id === "string" && id.startsWith("plamo-");
+// The models are used only after the license is agreed to (the backend checks the same).
+export const needsPlamoConsent = (id, plamoAccepted) => isPlamoModel(id) && !plamoAccepted;
+export const plamoLicenseUrl = (licenseUrl, language) => language === "ja" ? licenseUrl.replace(/\/en$/, "/ja") : licenseUrl;
 export const isNllbCppModel = id => id === "nllb-200-distilled-600m-q4_k_m";
 
 const weightStatus = weight => weight?.is_downloaded ? "installed"
@@ -31,9 +34,10 @@ const rank = id => {
 
 export const offlineSelectedId = (selectedLlama, pendingLlama) => pendingLlama || selectedLlama || "";
 
-export const offlineSelectActions = (id, choices, { selectedLlama }) => {
+export const offlineSelectActions = (id, choices, { selectedLlama, plamoAccepted }) => {
     const choice = choices.find(item => item.id === id);
     if (!choice) return [];
+    if (needsPlamoConsent(id, plamoAccepted)) return [{ type: "open_consent", id }];
     if (choice.status === "missing") return [{ type: "download_llama", id }, { type: "pending_llama", id }];
     if (choice.status === "downloading") return [{ type: "pending_llama", id }];
     return id === selectedLlama ? [{ type: "clear_pending" }] : [{ type: "clear_pending" }, { type: "set_llama", id }];
@@ -51,12 +55,13 @@ export const resolvePendingLlama = (pendingId, llamaWeights) => {
 // Status line for the menu as an i18n key and its values; null when there is nothing to say.
 // A failed download keeps its weight error (the Models tab's wording) even after the pending choice is dropped.
 const prefix = "config_page.translation.offline_model";
-export const offlineModelDetail = ({ selectedLlama, pendingLlama, failedLlama, llamaWeights, serverState }) => {
+export const offlineModelDetail = ({ selectedLlama, pendingLlama, failedLlama, llamaWeights, serverState, plamoAccepted }) => {
     const failed = failedLlama && llamaWeights.find(item => item.id === failedLlama && item.error);
     if (failed) return { key: `config_page.models.${failed.error}`, values: {} };
     const waiting = pendingLlama && llamaWeights.find(item => item.id === pendingLlama);
     if (waiting) return { key: "config_page.models.downloading_model", values: { model: offlineModelName(waiting.id), progress: `${Math.round(waiting.progress ?? 0)}%` } };
     if (!selectedLlama) return null;
+    if (needsPlamoConsent(selectedLlama, plamoAccepted)) return { key: `${prefix}.reason.license_required`, values: {} };
     const { state, reason } = serverState ?? {};
     if (state === "unavailable") return { key: `${prefix}.reason.${reason ?? "unknown"}`, values: {} };
     if (state === "starting" || state === "ready") return { key: `${prefix}.state.${state}`, values: {} };

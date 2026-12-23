@@ -143,6 +143,11 @@ impl CatalogModel {
         self.family == Family::Whisper && self.weights.repo == "ggerganov/whisper.cpp"
     }
 
+    /// The PLaMo Community License has to be accepted before the desktop app gets or uses the model.
+    pub fn is_plamo_licensed(&self) -> bool {
+        self.license == "PLaMo Community License"
+    }
+
     pub fn verifies_weight_hash(&self) -> bool {
         self.is_whisper_ggml() || self.family == Family::NllbCpp
     }

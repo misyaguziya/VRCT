@@ -1,6 +1,7 @@
 //! The handlers of the features that are not the pipeline (controller.py): OSC, the WebSocket
 //! and OBS browser source servers, the word filter, the chat log, transliteration, telemetry, the
 //! folders, software updates and weight downloads.
+use super::llama::{license_accepted, license_required};
 use super::{current, App};
 use crate::config::py_eq;
 use crate::errors;
@@ -701,6 +702,9 @@ pub fn download_weight(app: &App, kind: &'static str, weight_type: &str, wait: b
         logs::error(&format!("download {title} weight"), &format!("unknown weight type {weight_type}"));
         return weights::Outcome::Failed("unknown");
     };
+    if !license_accepted(app, m) {
+        return weights::Outcome::Failed("license");
+    }
     let title = if m.family == weights::Family::NllbCpp { "nllb.cpp" } else { title };
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -788,8 +792,10 @@ pub fn download_speech_weight(app: &App, data: Data) -> Result<Reply> {
 }
 
 pub fn download_llama_weight(app: &App, data: Data) -> Result<Reply> {
-    download_weight(app, "llama", &py_str(&data_or_null(data)), false);
-    Ok(Reply::ok(true))
+    Ok(match download_weight(app, "llama", &py_str(&data_or_null(data)), false) {
+        weights::Outcome::Failed("license") => license_required(),
+        _ => Reply::ok(true),
+    })
 }
 
 /// The catalog: the models that can be downloaded (`size`: the bytes of all their files; `languages`:

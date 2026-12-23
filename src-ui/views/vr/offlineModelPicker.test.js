@@ -12,6 +12,7 @@ function setup(selectedLlama = hy) {
     const writes = [];
     const translation = {
         currentSelectedLlamaModel: ok(selectedLlama),
+        currentPlamoLicenseAccepted: ok(false),
         currentLlamaWeightTypeStatus: ok([{ id: plamo, progress: 60 }, { id: hy, is_downloaded: true, capacity: "1.26GB" }, { id: nllb, is_downloaded: true }]),
         setSelectedLlamaModel: id => writes.push(["llama", id]),
     };
@@ -41,6 +42,18 @@ test("VR selects the model in one update and skips redundant writes", () => {
         offlineModelPicker(translation).select(choice);
         assert.deepEqual(writes, expected);
     }
+});
+
+test("VR offers an installed PLaMo only after its license is accepted on the desktop", () => {
+    const { translation, writes } = setup(hy);
+    translation.currentLlamaWeightTypeStatus.data[0].is_downloaded = true;
+    const picker = offlineModelPicker(translation);
+    assert.deepEqual(picker.options.map(option => option.id), [hy, nllb]);
+    picker.select(plamo);
+    assert.deepEqual(writes, []);
+    translation.currentPlamoLicenseAccepted = ok(true);
+    offlineModelPicker(translation).select(plamo);
+    assert.deepEqual(writes, [["llama", plamo]]);
 });
 
 test("VR shows the active model but cannot select unavailable or pending weights", () => {

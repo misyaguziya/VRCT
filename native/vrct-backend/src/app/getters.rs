@@ -78,6 +78,7 @@ getters! {
     get_selectable_llama_models => "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
     get_selectable_llama_weight_type_dict => "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
     get_selected_llama_model => "SELECTED_LLAMA_MODEL",
+    get_plamo_license_accepted => "PLAMO_LICENSE_ACCEPTED",
     get_mic_speech_model => "MIC_SPEECH_MODEL",
     get_speaker_speech_model => "SPEAKER_SPEECH_MODEL",
     get_transcription_fallback_engine => "TRANSCRIPTION_FALLBACK_ENGINE",

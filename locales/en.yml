@@ -26,6 +26,7 @@ common_error:
     failed_download_weight_speech: "Local AI transcription model download error."
     failed_download_weight_llama: "Local AI translation model download error."
     llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
+    llama_unavailable_license_required: "Local AI translation with PLaMo requires agreeing to the PLaMo Community License. Agree in Settings > Models."
     llama_unavailable_start_failed: "Local AI translation could not be started. Try setting the AI translation device to CPU."
     llama_unavailable_crashed: "Local AI translation stopped and could not be restarted."
     whisper_ggml_missing: "Download Whisper {{model}} in the Models tab. Files downloaded by earlier versions of VRCT are no longer used, but they stay on disk."
@@ -256,12 +257,14 @@ config_page:
                 light: "Light (fast on CPU)"
             option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
             option_downloading: "{{label}} (downloading)"
+            option_license_required: "{{label}} (license agreement required)"
             state:
                 stopped: "Starts when translation is needed"
                 starting: "Starting…"
                 ready: "Ready"
             reason:
                 model_missing: "Not downloaded"
+                license_required: "You need to agree to the PLaMo Community License (Models tab)"
                 start_failed: "Could not start (try CPU as the device)"
                 crashed: "Stopped unexpectedly"
                 unknown: "Not available"
@@ -485,6 +488,11 @@ config_page:
         total_size: "Total size of models on this PC: {{size}}"
         select_model: "Select a model"
         non_commercial: "Non-commercial"
+        plamo_consent:
+            download_desc: "PLaMo is provided under the PLaMo Community License. Read the full text and agree to it before downloading."
+            download: "Agree and download"
+            use_desc: "PLaMo is provided under the PLaMo Community License. Read the full text and agree to it before using it."
+            use: "Agree and use"
         license:
             for_model: "Supported languages and license for {{model}}"
             commercial_use: "Commercial use"

@@ -38,7 +38,7 @@ pub mod handlers {
     pub use super::dictionary::{get_sudachi_dictionary, get_convert_message_to_romaji, get_convert_message_to_hiragana};
     pub use super::init::shutdown;
     pub use super::keyboard::*;
-    pub use super::llama::{get_llama_server_state, set_selected_llama_model};
+    pub use super::llama::{accept_plamo_license, get_llama_server_state, set_selected_llama_model};
     pub use super::ocr::*;
     pub use super::overlay::*;
     pub use super::speech::{get_speech_server_state, get_transcription_routes, set_mic_speech_model, set_speaker_speech_model, set_transcription_fallback_engine};

@@ -26,6 +26,7 @@ common_error:
     failed_download_weight_speech: "ローカル AI 音声認識モデルのダウンロードに失敗しました。"
     failed_download_weight_llama: "ローカル AI 翻訳モデルのダウンロードに失敗しました。"
     llama_unavailable_model_missing: "オフライン翻訳のモデルが取得されていません。設定の「モデル」で取得してください。"
+    llama_unavailable_license_required: "ローカル AI 翻訳の PLaMo を使うには、PLaMo Community License への同意が必要です。設定の「モデル」タブで同意してください。"
     llama_unavailable_start_failed: "ローカル AI 翻訳を起動できませんでした。AI翻訳の処理デバイスを CPU にすると直ることがあります。"
     llama_unavailable_crashed: "ローカル AI 翻訳が停止し、起動し直せませんでした。"
     whisper_ggml_missing: "「モデル」タブで Whisper {{model}} をダウンロードしてください。以前のバージョンの VRCT でダウンロードしたファイルは使われませんが、削除されずに残ります。"
@@ -256,12 +257,14 @@ config_page:
                 light: "軽い（CPU でも速い）"
             option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
             option_downloading: "{{label}}（取得中）"
+            option_license_required: "{{label}}（ライセンスへの同意が必要）"
             state:
                 stopped: "翻訳が必要になると起動します"
                 starting: "起動中…"
                 ready: "使用できます"
             reason:
                 model_missing: "モデルが未取得です"
+                license_required: "PLaMo Community License への同意が必要です（「モデル」タブ）"
                 start_failed: "起動できませんでした（処理デバイスを CPU にすると直ることがあります）"
                 crashed: "停止しました"
                 unknown: "使用できません"
@@ -485,6 +488,11 @@ config_page:
         total_size: "この PC のモデルの合計：{{size}}"
         select_model: "モデルを選択"
         non_commercial: "非商用"
+        plamo_consent:
+            download_desc: "PLaMo は PLaMo Community License で提供されています。全文を読み、同意してからダウンロードしてください。"
+            download: "同意してダウンロード"
+            use_desc: "PLaMo は PLaMo Community License で提供されています。全文を読み、同意してから使ってください。"
+            use: "同意して使う"
         license:
             for_model: "{{model}} の対応言語とライセンス"
             commercial_use: "商用利用"

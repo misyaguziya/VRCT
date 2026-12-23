@@ -6040,6 +6040,7 @@
       }
     },
     "/get/data/keyboard_trigger_depth": 0,
+    "/get/data/plamo_license_accepted": false,
     "/get/data/speaker_source": {
       "app": "",
       "device": "",

@@ -1213,6 +1213,22 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Models from before the consent existed are no exception: a missing key is not accepted
+    #[test]
+    fn the_plamo_license_is_unaccepted_by_default_and_survives_a_reload() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-plamo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"SELECTED_LLAMA_MODEL":"plamo-3-translate-0.8b"}"#).unwrap();
+        for accepted in [false, true] {
+            let config = Config::new(env(&dir));
+            config.load();
+            assert_eq!(config.get("PLAMO_LICENSE_ACCEPTED"), accepted);
+            assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), "plamo-3-translate-0.8b");
+            config.set("PLAMO_LICENSE_ACCEPTED", json!(true)).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn existing_ct2_and_implicit_defaults_migrate_once() {
         let root = std::env::temp_dir().join(format!("vrct-config-existing-{}", std::process::id()));

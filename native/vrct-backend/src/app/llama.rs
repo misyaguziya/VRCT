@@ -1,5 +1,5 @@
 //! The selected GGUF is shared by offline translation and the online engines’ fallback.
-use super::{basic::validated, engines, features::gguf_model_ok, App};
+use super::{basic::validated, current, engines, features::gguf_model_ok, App};
 use crate::errors;
 use crate::ipc::Reply;
 use crate::local_server::{start_llama_server, start_nllb_server, LocalServer, LLAMA_READY_TIMEOUT};
@@ -15,11 +15,29 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 type StartFn = dyn Fn(&Path, &Path, &str, &Path, &dyn Fn() -> bool) -> Result<LocalServer> + Send + Sync;
 
+const LICENSE_REQUIRED: &str = "license_required";
+
+/// Whether the desktop app may get, select and run the model: a PLaMo model only once the user has
+/// accepted its license. Models already on this PC are no exception.
+pub(super) fn license_accepted(app: &App, model: &CatalogModel) -> bool {
+    !model.is_plamo_licensed() || app.config.get_bool("PLAMO_LICENSE_ACCEPTED")
+}
+
+fn unavailable(reason: &str) -> Reply {
+    errors::error_response("TRANSLATION_LLAMA_UNAVAILABLE", Value::Null, Some(json!({"reason": reason})), None)
+}
+
+pub(super) fn license_required() -> Reply {
+    unavailable(LICENSE_REQUIRED)
+}
+
 #[derive(Default)]
 enum Phase {
     #[default]
     Stopped,
     Missing,
+    /// PLaMo selected without its license accepted
+    Unlicensed,
     Starting,
     Running(LocalServer, Http),
     Failed(&'static str),
@@ -30,6 +48,7 @@ impl Phase {
         let (state, reason) = match self {
             Self::Stopped => ("stopped", None),
             Self::Missing => ("unavailable", Some("model_missing")),
+            Self::Unlicensed => ("unavailable", Some(LICENSE_REQUIRED)),
             Self::Starting => ("starting", None),
             Self::Running(..) => ("ready", None),
             Self::Failed(reason) => ("unavailable", Some(*reason)),
@@ -56,7 +75,7 @@ impl Inner {
             app.llama.ready.notify_all();
             let _ = app.run(200, "llama_server_state", state.clone());
             if let Some(reason) = state["reason"].as_str() {
-                let reply = errors::error_response("TRANSLATION_LLAMA_UNAVAILABLE", Value::Null, Some(json!({"reason": reason})), None);
+                let reply = unavailable(reason);
                 let _ = app.run(reply.status, "error_llama_server", reply.result);
             }
         }
@@ -135,8 +154,10 @@ impl LlamaCpp {
     fn ensure_started(&self, g: &mut Inner, app: &App, model: &'static CatalogModel) {
         if g.closed { return; }
         match &mut g.phase {
-            Phase::Stopped | Phase::Missing => {
-                if gguf_model_ok(app, model) {
+            Phase::Stopped | Phase::Missing | Phase::Unlicensed => {
+                if !license_accepted(app, model) {
+                    g.set(app, Phase::Unlicensed);
+                } else if gguf_model_ok(app, model) {
                     self.start(g, app, model);
                 } else {
                     g.set(app, Phase::Missing);
@@ -191,6 +212,7 @@ impl LlamaCpp {
             Phase::Running(server, http) => (http.clone(), if is_nllb { server.origin() } else { server.base_url() }),
             Phase::Starting => return Translation::Failed("start_timeout".into()),
             Phase::Missing => return Translation::Failed("model_missing".into()),
+            Phase::Unlicensed => return Translation::Failed(LICENSE_REQUIRED.into()),
             Phase::Failed(reason) => return Translation::Failed((*reason).into()),
             Phase::Stopped => return Translation::Failed("stopped".into()),
         };
@@ -219,6 +241,9 @@ impl LlamaCpp {
 
     fn prepare(&self, app: &App, turn_on: bool, mut g: MutexGuard<'_, Inner>) -> Result<()> {
         let enabled = app.config.get_bool("ENABLE_TRANSLATION");
+        if turn_on && !enabled && matches!(g.phase, Phase::Unlicensed) {
+            g.stop(app); // tell again why nothing is translated
+        }
         if turn_on || enabled {
             if let Some(model) = weights::model(&app.config.get_str("SELECTED_LLAMA_MODEL")) {
                 self.ensure_started(&mut g, app, model);
@@ -262,8 +287,26 @@ pub(super) fn update_selection(app: &App, key: &str, update: impl FnOnce() -> Re
     Ok((reply?, changed))
 }
 
+/// The user accepted the PLaMo Community License. If it held back a model on this PC, that starts now.
+pub fn accept_plamo_license(app: &App, _: Option<Value>) -> Result<Reply> {
+    const KEY: &str = "PLAMO_LICENSE_ACCEPTED";
+    let _selection = app.llama.selection.lock().unwrap();
+    app.config.set(KEY, json!(true))?;
+    let mut g = app.llama.inner.lock().unwrap();
+    if matches!(g.phase, Phase::Unlicensed) {
+        g.stop(app);
+        if weights::model(&app.config.get_str("SELECTED_LLAMA_MODEL")).is_some_and(|m| gguf_model_ok(app, m)) {
+            app.llama.prepare(app, false, g)?;
+        }
+    }
+    current(app, KEY)
+}
+
 pub fn set_selected_llama_model(app: &App, data: Option<Value>) -> Result<Reply> {
     const KEY: &str = "SELECTED_LLAMA_MODEL";
+    if data.as_ref().and_then(Value::as_str).and_then(weights::model).is_some_and(|m| !license_accepted(app, m)) {
+        return Ok(license_required());
+    }
     let (reply, changed) = update_selection(app, KEY, || validated(app, KEY, data.unwrap_or(Value::Null)))?;
     if changed {
         engines::offline_model_changed(app)?;
@@ -304,6 +347,7 @@ mod tests {
     #[test]
     fn settings_and_language_tables() {
         let app = test_app(9);
+        accept_plamo_license(&app, None).unwrap();
         assert_eq!(getters::get_selectable_llama_models(&app, None).unwrap().result, json!([HY, PLAMO, PLAMO_2B, NLLB]));
         assert_eq!(getters::get_selected_llama_model(&app, None).unwrap().result, "");
         assert_eq!(set_selected_llama_model(&app, Some(json!(HY))).unwrap().status, 200);
@@ -335,6 +379,79 @@ mod tests {
         assert_eq!(app.llama.translate(&app, "English", "Tibetan", "hello"), Translation::Unsupported);
         assert_eq!(app.llama.translate(&app, "Tibetan", "English", "hello"), Translation::Unsupported);
         assert_eq!(state(&app)["state"], "stopped");
+    }
+
+    #[test]
+    fn plamo_is_not_selected_downloaded_or_started_until_its_license_is_accepted() {
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = requests.clone();
+        let root = super::super::test_server(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            (404, vec![])
+        });
+        let app = super::super::test_app_with(9, Http::redirected(&root).unwrap());
+        let starts = fake_server(&app, "ok");
+        let refused = |r: Reply| assert_eq!((r.status, &r.result["error_code"], &r.result["details"]["reason"]),
+            (400, &json!("TRANSLATION_LLAMA_UNAVAILABLE"), &json!("license_required")));
+        let notices = || crate::ipc::take_printed().iter()
+            .filter(|p| p["endpoint"] == "/run/error_llama_server" && p["result"]["details"]["reason"] == "license_required").count();
+        assert_eq!(app.config.get("PLAMO_LICENSE_ACCEPTED"), false);
+        for id in [PLAMO, PLAMO_2B] {
+            refused(set_selected_llama_model(&app, Some(json!(id))).unwrap());
+            refused(super::super::features::download_llama_weight(&app, Some(json!(id))).unwrap());
+        }
+        assert_eq!(app.config.get_str("SELECTED_LLAMA_MODEL"), "");
+        assert_eq!(set_selected_llama_model(&app, Some(json!(NLLB))).unwrap().status, 200);
+
+        // the model an earlier version selected and downloaded: kept, but not run
+        app.config.set("SELECTED_LLAMA_MODEL", json!(PLAMO)).unwrap();
+        let _installed = Model::install_of(&app, weights::model(PLAMO).unwrap());
+        app.model.translator.write().unwrap().fake = Some(|_, _, _| panic!("unexpected web engine fallback"));
+        crate::ipc::take_printed();
+        assert_eq!(set_enable_translation(&app, None).unwrap().result, true);
+        assert_eq!(notices(), 1);
+        let engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
+        for _ in 0..2 {
+            assert_eq!(translate_one(&app, "CTranslate2", "Japanese", "English", "", "こんにちは"),
+                       Translation::Failed(LICENSE_REQUIRED.into()));
+        }
+        assert_eq!(notices(), 0, "once, not for every utterance");
+        assert_eq!(app.config.get("SELECTED_TRANSLATION_ENGINES"), engines);
+        assert_eq!(app.config.get_str("SELECTED_LLAMA_MODEL"), PLAMO);
+        assert_eq!(state(&app), json!({"state":"unavailable","reason":"license_required"}));
+        // turning translation on once more tells it again
+        set_disable_translation(&app, None).unwrap();
+        crate::ipc::take_printed();
+        set_enable_translation(&app, None).unwrap();
+        assert_eq!(notices(), 1);
+        assert!(starts.lock().unwrap().is_empty());
+
+        // accepted: the model on this PC starts without a restart or a request
+        assert_eq!(accept_plamo_license(&app, None).unwrap().result, true);
+        wait_for(|| state(&app)["state"] == "ready");
+        assert_eq!(translate(&app), Translation::Text("hello".into()));
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        // for both sizes, and saved at once
+        assert_eq!(set_selected_llama_model(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
+        let saved: Value = serde_json::from_slice(&std::fs::read(app.config.path_config()).unwrap()).unwrap();
+        assert_eq!(saved["PLAMO_LICENSE_ACCEPTED"], true);
+        assert_eq!(super::super::features::download_llama_weight(&app, Some(json!(PLAMO_2B))).unwrap().status, 200);
+        wait_for(|| requests.load(Ordering::SeqCst) > 0);
+        app.llama.shutdown(&app);
+    }
+
+    #[test]
+    fn accepting_the_license_does_not_restart_another_running_model() {
+        let app = test_app(9);
+        let _installed = Model::install_of(&app, weights::model(HY).unwrap());
+        let starts = fake_server(&app, "ok");
+        set_selected_llama_model(&app, Some(json!(HY))).unwrap();
+        set_enable_translation(&app, None).unwrap();
+        wait_for(|| state(&app)["state"] == "ready");
+        accept_plamo_license(&app, None).unwrap();
+        assert_eq!(state(&app)["state"], "ready");
+        assert_eq!(starts.lock().unwrap().len(), 1);
+        app.llama.shutdown(&app);
     }
 
     #[test]
@@ -410,6 +527,7 @@ mod tests {
     #[test]
     fn changing_selection_stops_the_server() {
         let app = test_app_with_gpu();
+        accept_plamo_license(&app, None).unwrap();
         let _hy = Model::install_of(&app, weights::model(HY).unwrap());
         let _plamo = Model::install_of(&app, weights::model(PLAMO).unwrap());
         let starts = fake_server(&app, "ok");
@@ -498,6 +616,7 @@ mod tests {
         let models = PathBuf::from(std::env::var_os("VRCT_LLAMA_MODELS").unwrap());
         let devices = [crate::compute::transcription_device(true), crate::compute::transcription_device(false)];
         let app = test_app_with_resources(9, Http::local().unwrap(), resources, devices.to_vec());
+        accept_plamo_license(&app, None).unwrap();
         let offline = || super::super::pipeline::translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
         for model in weights::catalog().iter().filter(|m| m.family == weights::Family::Llama) {
             let id = model.id.as_str();

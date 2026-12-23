@@ -209,6 +209,14 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Translation",
+        Base_Name: "PlamoLicenseAccepted",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "plamo_license_accepted",
+    },
+    {
+        Category: "Translation",
         Base_Name: "SelectableLlamaModels",
         default_value: [],
         ui_template_id: "list",

@@ -24,6 +24,8 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/get/data/keyboard_trigger_depth", r(true, h::get_keyboard_trigger_depth)));
     all.push(("/set/data/keyboard_trigger_depth", r(true, h::set_keyboard_trigger_depth)));
     all.push(("/get/data/keyboard_trigger_level", r(true, h::get_keyboard_trigger_level)));
+    all.push(("/get/data/plamo_license_accepted", r(true, h::get_plamo_license_accepted)));
+    all.push(("/set/enable/plamo_license_accepted", r(true, h::accept_plamo_license)));
     all
 }
 

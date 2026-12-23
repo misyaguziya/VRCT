@@ -14,6 +14,8 @@ const queues = { [deletePath]: [], [cancelPath]: [] };
 
 const catalogAtom = atom([]);
 const listAtom = atom([]);
+// a model whose license place the Models tab opens at
+export const consentRequestAtom = atom(null);
 const sourceAtom = atom({ value: "", state: "loading" });
 
 export const useRefreshModelListOnOpen = () => {

@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { useModels, useRefreshModelListOnOpen, useTranscription, useTranslation } from "@logics_configs";
 import { formatModelSize, getInstalledModelBytes, getModelStatus } from "@logics_configs/config_page_setter/modelInventory";
 import { filterModels } from "@logics_configs/config_page_setter/modelFilters";
 import { createModelLanguageFormatter, getModelLanguages } from "@logics_configs/config_page_setter/modelLanguages";
 import { localModelName, localModelSides } from "@logics_configs/config_page_setter/localTranscription";
-import { isPlamoModel, offlineModelName } from "@logics_configs/config_page_setter/offlineTranslation";
+import { consentRequestAtom } from "@logics_configs/config_page_setter/useModels";
+import { isPlamoModel, needsPlamoConsent, offlineModelName, plamoLicenseUrl } from "@logics_configs/config_page_setter/offlineTranslation";
 import translationLanguages from "@root/native/data/translation_settings/languages/languages.yml";
 import { EntryWithSaveButton, LabelComponent, RadioButton, SectionLabelComponent } from "../_components";
 import { _DownloadButton } from "../_components/_atoms/_download_button/_DownloadButton";
 import { TemplatesContainerWrapper } from "../_templates/Templates";
+import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 import styles from "./Models.module.scss";
 
 const noSelection = { data: undefined, state: "ok" };
@@ -21,7 +24,10 @@ export const Models = () => {
     const whisper = useTranscription();
     const translation = useTranslation();
     useRefreshModelListOnOpen();
-    const [purpose, setPurpose] = useState("recognition");
+    const [consentRequest, setConsentRequest] = useAtom(consentRequestAtom);
+    const [purpose, setPurpose] = useState(consentRequest ? "translation" : "recognition");
+    const plamoLicense = translation.currentPlamoLicenseAccepted;
+    const [downloadOnConsent, setDownloadOnConsent] = useState(null);
     const [priority, setPriority] = useState("all");
     const [expandedId, setExpandedId] = useState(null);
     const formatLanguages = useMemo(() => createModelLanguageFormatter(i18n.language, t), [i18n.language, t]);
@@ -44,6 +50,23 @@ export const Models = () => {
         download(id);
     };
 
+    // Requests are handled in parallel, so the download waits until the consent is saved.
+    useEffect(() => {
+        if (!plamoLicense.data || !downloadOnConsent) return;
+        setDownloadOnConsent(null);
+        startDownload("llama", downloadOnConsent);
+    }, [plamoLicense.data, downloadOnConsent]);
+    const consent = {
+        accepted: plamoLicense.data,
+        busy: plamoLicense.state === "pending",
+        requested: consentRequest,
+        clearRequest: () => setConsentRequest(null),
+        agree: weight => {
+            if (!weight.is_downloaded) setDownloadOnConsent(weight.id);
+            translation.togglePlamoLicenseAccepted();
+        },
+    };
+
     return (
         <div className={styles.container}>
             <p className={styles.lead}>{t(`${prefix}.lead`)}</p>
@@ -64,7 +87,7 @@ export const Models = () => {
                             assigned={purpose === "recognition" && assigned[row.weight.id]} selected={selected}
                             formatLanguages={formatLanguages} expanded={expandedId === row.weight.id}
                             toggle={() => setExpandedId(expandedId === row.weight.id ? null : row.weight.id)}
-                            startDownload={startDownload} cancel={cancel} remove={remove} />
+                            startDownload={startDownload} cancel={cancel} remove={remove} consent={consent} />
                     ))}
                 </ul>
             </section>
@@ -88,7 +111,7 @@ const ModelFilter = ({ id, options, value, onChange }) => {
     );
 };
 
-const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, toggle, startDownload, cancel, remove }) => {
+const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, toggle, startDownload, cancel, remove, consent }) => {
     const { t, i18n } = useI18n();
     const { weight, model, kind, tag } = row;
     const size = model ? formatModelSize(model.size, i18n.language) : weight.capacity;
@@ -97,6 +120,7 @@ const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, 
         : kind === "speech" ? localModelName(weight.id) : offlineModelName(weight.id);
     const languages = getModelLanguages(row, translationLanguages);
     const summary = formatLanguages(languages);
+    const needsConsent = kind === "llama" && needsPlamoConsent(weight.id, consent.accepted);
 
     return (
         <li className={styles.row}>
@@ -122,10 +146,34 @@ const ModelRow = ({ row, status, assigned, selected, formatLanguages, expanded, 
             <span className={styles.size}>{size}</span>
             <span className={state === "in_use" ? styles.in_use : styles.status}>{t(`${prefix}.${state}`)}</span>
             <_DownloadButton option={weight} status={status} selected={selected}
-                downloadStartFunction={id => startDownload(kind, id)} cancel={cancel} remove={remove} />
+                downloadStartFunction={id => startDownload(kind, id)} cancel={cancel} remove={remove} needsConsent={needsConsent} />
+            {needsConsent && model && <PlamoConsent weight={weight} model={model} consent={consent} />}
             {expanded && model && <ModelLicense model={model} languages={formatLanguages(languages, true)} />}
             {weight.error && <p className={styles.error} role="alert">{t(`${prefix}.${weight.error}`, { size })}</p>}
         </li>
+    );
+};
+
+const PlamoConsent = ({ weight, model, consent }) => {
+    const { t, i18n } = useI18n();
+    const panel = useRef(null);
+    const requested = consent.requested === weight.id;
+    useEffect(() => {
+        if (!requested) return;
+        panel.current.scrollIntoView({ block: "center" });
+        consent.clearRequest();
+    }, [requested]);
+    const action = weight.is_downloaded ? "use" : "download";
+    return (
+        <div className={styles.consent} ref={panel}>
+            <p>
+                {t(`${prefix}.plamo_consent.${action}_desc`)}
+                <a href={plamoLicenseUrl(model.license_url, i18n.language)} target="_blank" rel="noreferrer">{t(`${prefix}.license.full_text`)}</a>
+            </p>
+            <button type="button" className={modelSelectorStyles.primary} disabled={consent.busy} onClick={() => consent.agree(weight)}>
+                {t(`${prefix}.plamo_consent.${action}`)}
+            </button>
+        </div>
     );
 };
 
