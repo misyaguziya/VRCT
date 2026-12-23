@@ -309,6 +309,26 @@ fn nothing_in_use_stays_so_and_the_next_steamvr_is_joined() {
     clean(steam);
 }
 
+/// SteamVR quits as the overlay gets ready: while its actions are registered, and between its overlays
+#[test]
+fn an_overlay_getting_ready_lets_go() {
+    let steam = SteamVr::start(Setup { register: ms(500), overlay: ms(400), ..setup(ms(0), ms(0)) });
+    let overlay = overlay();
+    until("the registration", || steam.registrations() == 1);
+    let_go(&steam, steam.quit(), "overlay, registering its actions (0.5 s)");
+    stays_off(&steam);
+    assert_eq!(steam.inits(), 1);
+    steam.restart();
+    until("the first overlay", || steam.overlays() >= 1);
+    let_go(&steam, steam.quit(), "overlay, making its overlays (0.4 s each)");
+    stays_off(&steam);
+    assert!(!overlay.shared().initialized);
+    steam.restart();
+    shown(&overlay);
+    drop(overlay);
+    clean(steam);
+}
+
 #[test]
 fn an_overlay_turned_off_beside_the_quit_lets_go() {
     let steam = steamvr(ms(0), ms(0));

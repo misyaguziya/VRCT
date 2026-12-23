@@ -434,7 +434,7 @@ const QUITTING: &str = "SteamVR is quitting";
 pub fn acquire(application_type: ApplicationType, holder: &'static str) -> Result<Session, Error> {
     // (refused before the wait for another one connecting or shutting down, and after it)
     SESSION.lock().unwrap().refused()?;
-    let _connecting = CONNECTING.lock().unwrap();
+    let connecting = CONNECTING.lock().unwrap();
     let mut shared = SESSION.lock().unwrap();
     shared.refused()?;
     let connection = match shared.connection.clone() {
@@ -450,7 +450,13 @@ pub fn acquire(application_type: ApplicationType, holder: &'static str) -> Resul
         }
     };
     shared.holders.push(holder);
-    Ok(Session { holder, connection })
+    drop((shared, connecting));
+    let session = Session { holder, connection };
+    // SteamVR quit while the actions were registered: let go at once
+    if session.quitting() {
+        return Err(err(-1, QUITTING));
+    }
+    Ok(session)
 }
 
 /// VR_Init, VRCT's actions, then the thread that reads the events: the actions come before the first
@@ -475,6 +481,8 @@ fn connect(application_type: ApplicationType, old_server: Option<u32>) -> Result
     let gone = || server.as_ref().is_some_and(|(_, watch)| watch.exited());
     let actions = interface(input::VERSION).and_then(|table| actions::register(&Input(table), gone));
     let connection = Arc::new(Connection { system, actions, quit_at: OnceLock::new(), closed: Mutex::new(false), shut: AtomicBool::new(false) });
+    // (what came during the registration)
+    connection.read();
     if let Err(e) = read_quit(connection.clone(), server.as_ref().and_then(|(id, _)| ProcessWatch::open(*id))) {
         // no one would know of SteamVR's quit: not connected
         unsafe { (api.shutdown)() };
@@ -491,8 +499,8 @@ fn read_quit(connection: Arc<Connection>, server: Option<ProcessWatch>) -> Resul
             {
                 // told under the lock: a holder letting go meanwhile knows whether it is for a quit
                 let closed = connection.closed.lock().unwrap();
-                // (closed: the last holder read the last events)
-                let quit = if *closed { connection.quit_at.get().is_some() } else { connection.read() };
+                // (seen already as the connection was made, or by the last holder as it closed it)
+                let quit = connection.quit_at.get().is_some() || (!*closed && connection.read());
                 if !quit && *closed {
                     return;
                 }

@@ -26,6 +26,8 @@ pub struct Setup {
     pub app: Duration,
     /// the mirror texture's view made on a device, and its release
     pub mirror: Option<(Mirror, Release)>,
+    /// each overlay made takes this long
+    pub overlay: Duration,
     /// each registration of the actions takes this long
     pub register: Duration,
     /// and fails with these (EVRInputError), one each, before it is done
@@ -36,7 +38,7 @@ pub struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { adapter: 0, renderer: 0, frame: Duration::ZERO, app: Duration::ZERO, mirror: None,
+        Self { adapter: 0, renderer: 0, frame: Duration::ZERO, app: Duration::ZERO, mirror: None, overlay: Duration::ZERO,
                register: Duration::ZERO, register_errors: VecDeque::new(), shutdown: Duration::ZERO }
     }
 }
@@ -332,6 +334,7 @@ unsafe extern "C" fn dxgi_output_info(adapter: *mut i32) {
 
 unsafe extern "C" fn create_overlay(_: *const c_char, _: *const c_char, handle: *mut u64) -> u32 {
     let _call = Call::new("CreateOverlay");
+    std::thread::sleep(with(|s| s.setup.overlay));
     unsafe { *handle = OVERLAYS.fetch_add(1, SeqCst) as u64 + 1 };
     0
 }
