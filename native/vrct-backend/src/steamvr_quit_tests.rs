@@ -138,8 +138,12 @@ fn shown(overlay: &Overlay) {
 fn takes_settings(overlay: &Overlay) {
     static OPACITY: AtomicU32 = AtomicU32::new(1);
     let opacity = OPACITY.fetch_add(1, SeqCst) as f64 / 100.0;
-    overlay.update_opacity("small", opacity, false);
-    until("the overlay's settings", || overlay.shared().settings[0].1.opacity == opacity);
+    until("the overlay's settings", || {
+        // (again: those its start finds waiting are taken, but published with the next only)
+        overlay.update_opacity("small", opacity, false);
+        sleep(ms(20));
+        overlay.shared().settings[0].1.opacity == opacity
+    });
 }
 
 /// SteamVR told to quit at `quit`: all have let go in time. It is still there, shutting down
