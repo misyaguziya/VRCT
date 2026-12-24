@@ -1422,7 +1422,6 @@ Section Install
     ${EnableX64FSRedirection}
     ${If} $0 == 0
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\${MAINBINARYNAME}.exe"
-    ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\VRCT-sidecar.exe"
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\_internal\*.*"
       Goto install_ready
     ${EndIf}
@@ -1745,6 +1744,9 @@ Section Uninstall
   {{#each binaries}}
     !insertmacro RemoveInstalled Delete "{{this}}"
   {{/each}}
+  ; Only a VRCT_SIDECAR=1 build lists it above. Another one finds it when a
+  ; newer ZIP was unpacked by hand over a release that had it.
+  !insertmacro RemoveInstalled Delete "VRCT-sidecar.exe"
   ${If} $DeleteAppDataCheckboxState == 1
     !insertmacro RemoveInstalled Delete "config.json"
     !insertmacro RemoveInstalled Delete "process.log"
