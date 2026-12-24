@@ -3,7 +3,7 @@
 //! (VrPanelSyncController)。落ちずに固まったものは見つけられない。
 //! 描画の補助のプロセス (GPU など) は WebView2 が自分で起動し直すので数えない
 use crate::{backend, startup_log};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
@@ -13,11 +13,27 @@ use windows::core::Result;
 /// この時間にこの回数まで作り直す。超えたら、設定を保存して VRCT を終える
 const LIMIT: (usize, Duration) = (3, Duration::from_secs(600));
 static FAILURES: Mutex<Failures> = Mutex::new(Failures { times: Vec::new(), given_up: false });
-/// メインの窓を入れ替えている間。窓がなくなっても VRCT を終えない
-static REPLACING: AtomicBool = AtomicBool::new(false);
+/// 進んでいるメインの窓の入れ替えの数。ある間は、窓がなくなっても VRCT を終えない
+static REPLACING: AtomicUsize = AtomicUsize::new(0);
 
 pub fn is_replacing() -> bool {
-    REPLACING.load(SeqCst)
+    REPLACING.load(SeqCst) > 0
+}
+
+/// 入れ替えの間だけ持つ。重なっても、最後の 1 つが終わるまで続く
+struct Replacing;
+
+impl Replacing {
+    fn begin() -> Self {
+        REPLACING.fetch_add(1, SeqCst);
+        Self
+    }
+}
+
+impl Drop for Replacing {
+    fn drop(&mut self) {
+        REPLACING.fetch_sub(1, SeqCst);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,7 +120,7 @@ pub fn watch(window: &WebviewWindow) {
 
 /// メインの窓を、同じ場所に新しく作る
 fn replace(app: &AppHandle) {
-    REPLACING.store(true, SeqCst);
+    let replacing = Replacing::begin();
     let app = app.clone();
     std::thread::spawn(move || {
         let replaced = tauri::async_runtime::block_on(async {
@@ -118,9 +134,10 @@ fn replace(app: &AppHandle) {
             }
             replace_main(&app)
         });
-        REPLACING.store(false, SeqCst);
+        drop(replacing);
         match replaced {
-            Ok(()) => startup_log("The main window was made again"),
+            Ok(true) => startup_log("The main window was made again"),
+            Ok(false) => {}
             Err(error) => {
                 startup_log(&format!("The main window could not be made again: {error}; closing VRCT"));
                 backend::quit(&app);
@@ -129,13 +146,20 @@ fn replace(app: &AppHandle) {
     });
 }
 
-fn replace_main(app: &AppHandle) -> tauri::Result<()> {
+/// VRCT を終えているところなら作らない (false)
+fn replace_main(app: &AppHandle) -> tauri::Result<bool> {
+    if backend::is_quitting() {
+        return Ok(false);
+    }
     let config = app.config().app.windows.first().ok_or(tauri::Error::WindowNotFound)?.clone();
     let mut state = None;
     if let Some(old) = app.get_webview_window(&config.label) {
         state = Some((old.outer_position()?, old.inner_size()?, old.is_maximized()?, old.is_minimized()?, old.is_focused()?));
         old.destroy()?;
         crate::wait_until_gone(app, &config.label);
+    }
+    if backend::is_quitting() {
+        return Ok(false);
     }
     let focused = state.is_some_and(|(.., focused)| focused);
     let window = WebviewWindowBuilder::from_config(app, &config)?.visible(false).focused(focused).build()?;
@@ -152,7 +176,10 @@ fn replace_main(app: &AppHandle) -> tauri::Result<()> {
             }
         }
     }
-    window.show()
+    if !backend::is_quitting() {
+        window.show()?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -181,5 +208,14 @@ mod tests {
         // browser の終わりは 1 回だけ数える。GPU などの終わりは数えない
         let gpu = COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
         assert_eq!(answers(&[(0, VrPanel, BROWSER), (0, Main, BROWSER), (1, Main, gpu), (1, VrPanel, gpu)]), [Nothing, Replace, Nothing, Nothing]);
+    }
+
+    #[test]
+    fn overlapping_replacements_last_until_the_last_one() {
+        let (first, second) = (Replacing::begin(), Replacing::begin());
+        drop(first);
+        assert!(is_replacing());
+        drop(second);
+        assert!(!is_replacing());
     }
 }

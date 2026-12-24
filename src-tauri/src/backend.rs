@@ -220,9 +220,16 @@ fn end_process() {
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
+static QUITTING: Once = Once::new();
+
+/// quit が呼ばれた後か
+#[cfg(windows)]
+pub fn is_quitting() -> bool {
+    QUITTING.is_completed()
+}
+
 /// 終了処理をしてから VRCT を終える。すぐに戻る
 pub fn quit(app: &AppHandle) {
-    static QUITTING: Once = Once::new();
     QUITTING.call_once(|| {
         let window = app.get_webview_window("main");
         std::thread::spawn(move || {
