@@ -535,8 +535,11 @@ fn wait_for(until: Instant, stops: impl IntoIterator<Item = Stop>) {
     }
 }
 
-fn save_settings(app: &App) -> bool {
-    app.config.save_to_file().map_err(|e| logs::error("save config", &e)).is_ok()
+/// What changed since the last save, or could not be saved then
+fn save_changes(app: &App) {
+    if let Err(e) = app.config.save_changes() {
+        logs::error("save config", &e);
+    }
 }
 
 /// Controller.shutdown (/run/shutdown, and before the process ends): config.json saved, then the audio,
@@ -552,22 +555,16 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         let limit = first + SAVED_AGAIN_BY;
         let until = if called < limit { limit } else { called + SAVED_BY };
         if Instant::now() < until {
-            wait_for(until, [begin(app, "settings", |a| { save_settings(a); }),
+            wait_for(until, [begin(app, "settings", save_changes),
                              begin(app, "telemetry state", |a| { a.model.telemetry.begin_shutdown(); })]);
         }
         return Ok(ipc::Reply::ok(true));
     }
     *closing = Some(called);
 
-    let (tell_saved, saved) = mpsc::channel();
     let (tell_telemetry, telemetry) = mpsc::channel();
     let first = [
-        begin(app, "settings", move |a| {
-            let settings = a.config.serialized();
-            if save_settings(a) {
-                let _ = tell_saved.send(settings);
-            }
-        }),
+        begin(app, "settings", |a| if let Err(e) = a.config.save_to_file() { logs::error("save config", &e) }),
         // a clean exit from here on (the usage saved), however the rest goes
         begin(app, "telemetry state", move |a| {
             let _ = tell_telemetry.send(a.model.telemetry.begin_shutdown());
@@ -582,7 +579,13 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     for cancel in app.model.downloads.lock().unwrap().values() {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    // before the servers: a transcription that ends now still uses them, and would start them again
+    // their ports are free at once for a VRCT started meanwhile; what a transcription still hears is not
+    // sent there, and starts neither again
+    let ports = [
+        begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
+        begin(app, "WebSocket server", |a| a.model.servers.stop_websocket()),
+    ];
+    // before the local servers: a transcription that ends now still uses them, and would start them again
     wait_for(called + AUDIO_BY, [
         // VRChat's typing indicator is not left on
         begin(app, "typing indicator", super::keyboard::indicator_off),
@@ -593,17 +596,10 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         begin(app, "translation server", |a| a.llama.shutdown(a)),
         begin(app, "speech server", |a| a.speech.stop(a)),
         begin(app, "OSC receive server", |a| a.model.osc.stop_receive()),
-        begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
-        begin(app, "WebSocket server", |a| a.model.servers.stop_websocket()),
         begin(app, "Overlay", super::overlay::shutdown),
-    ]);
+    ].into_iter().chain(ports));
     wait_for(called + SENT_BY, [telemetry]);
-    // what changed meanwhile (or could not be saved at first)
-    wait_for(called + SAVED_AGAIN_BY, [begin(app, "settings", move |a| {
-        if saved.try_recv().ok() != Some(a.config.serialized()) {
-            save_settings(a);
-        }
-    })]);
+    wait_for(called + SAVED_AGAIN_BY, [begin(app, "settings", save_changes)]);
     Ok(ipc::Reply::ok(true))
 }
 
@@ -805,5 +801,67 @@ mod tests {
         assert_eq!(on_disk(&state)["running"], true);
         shutdown(&app, None).unwrap();
         assert_eq!(on_disk(&state)["running"], false);
+    }
+
+    /// VRCT started again while this one still closes: what the new one saved is not written over by a call
+    /// that has nothing new, nor by the save of the last change that was still due
+    #[test]
+    fn a_later_shutdown_saves_only_what_changed() {
+        let app = super::super::test_app(9);
+        let path = app.config.path_config();
+        // (nothing can be read just as it is written)
+        let saved = || (0..100).find_map(|_| {
+            let value = on_disk(&path)["TRANSPARENCY"].as_i64();
+            if value.is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            value
+        }).expect("nothing saved");
+        app.config.set("TRANSPARENCY", json!(80)).unwrap(); // its save is due in 2 s
+        shutdown(&app, None).unwrap();
+        assert_eq!(saved(), 80);
+        std::fs::write(&path, r#"{"TRANSPARENCY": 50}"#).unwrap(); // the new VRCT
+        shutdown(&app, None).unwrap();
+        assert_eq!(saved(), 50);
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(saved(), 50, "the save that was due");
+        // changed since: saved, and tried again when that failed
+        app.config.put("TRANSPARENCY", json!(70));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap(); // cannot be written
+        shutdown(&app, None).unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        shutdown(&app, None).unwrap();
+        assert_eq!(saved(), 70);
+    }
+
+    /// The ports of the WebSocket and OBS servers are free for the next VRCT while a transcription does
+    /// not end, and what it still hears neither fails, nor waits for a client, nor starts them again
+    #[test]
+    fn shutdown_frees_the_ports_before_a_transcription_ends() {
+        let app = super::super::test_app(9);
+        app.config.put("SEND_MESSAGE_TO_VRC", json!(false));
+        let free = |port| std::net::TcpListener::bind(("127.0.0.1", port));
+        let [ws, obs] = [free(0), free(0)].map(|l| l.unwrap().local_addr().unwrap().port());
+        app.model.servers.start_websocket(&app.config, "127.0.0.1", ws.into());
+        app.model.servers.start_obs(&app.config, "127.0.0.1", obs.into());
+        assert!(app.model.servers.websocket_alive() && app.model.servers.obs_alive());
+        let _client = std::net::TcpStream::connect(("127.0.0.1", ws)).unwrap(); // says nothing: closed after 5 s
+        std::thread::sleep(Duration::from_millis(200));
+        let transcribing = app.audio.mic.lock().unwrap();
+        let started = Instant::now();
+        let closing = std::thread::spawn({ let app = app.clone(); move || shutdown(&app, None).unwrap() });
+        while (free(ws).is_err() || free(obs).is_err()) && started.elapsed() < AUDIO_BY {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(started.elapsed() < AUDIO_BY, "the ports are still taken");
+        let heard = Instant::now();
+        let reply = super::super::pipeline::send_message_box(&app, Some(json!({"id": "1", "message": "the last one"}))).unwrap();
+        assert_eq!((reply.status, &reply.result["original"]["message"]), (200, &json!("the last one")));
+        assert!(heard.elapsed() < Duration::from_secs(2), "waited {:?}", heard.elapsed());
+        drop(transcribing);
+        closing.join().unwrap();
+        assert!(!app.model.servers.websocket_alive() && !app.model.servers.obs_alive());
+        assert!(free(ws).is_ok() && free(obs).is_ok());
     }
 }

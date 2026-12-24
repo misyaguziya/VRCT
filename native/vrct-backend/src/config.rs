@@ -135,7 +135,8 @@ struct Inner {
     /// when the debounced save is due
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
-    file_lock: Mutex<()>,
+    /// what config.json has, as saved last (None: nothing yet, or it failed); held while it is written
+    saved: Mutex<Option<Value>>,
 }
 
 /// The settings (cheap to clone, shared)
@@ -716,7 +717,7 @@ impl Config {
             values: Mutex::new(values),
             save_at: Mutex::new(None),
             save_due: Condvar::new(),
-            file_lock: Mutex::new(()),
+            saved: Mutex::new(None),
         }));
         let weak = Arc::downgrade(&config.0);
         std::thread::Builder::new().name("config_save".into()).spawn(move || Config::saver(weak)).expect("config saver");
@@ -732,7 +733,7 @@ impl Config {
                 Some(due) if Instant::now() >= due => {
                     *at = None;
                     drop(at);
-                    if let Err(e) = Config(inner).save_to_file() {
+                    if let Err(e) = Config(inner).save_changes() {
                         logs::error("saveConfigToFile", &e);
                     }
                 }
@@ -834,8 +835,23 @@ impl Config {
 
     /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json
     pub fn save_to_file(&self) -> std::io::Result<()> {
-        let _guard = self.0.file_lock.lock().unwrap();
-        let text = pyjson::dump_config(&Value::Object(self.serialized()));
+        self.save(true)
+    }
+
+    /// save_to_file, unless the last save has it all already: a VRCT that closes while the next one runs
+    /// does not write over what that one saved
+    pub fn save_changes(&self) -> std::io::Result<()> {
+        self.save(false)
+    }
+
+    fn save(&self, unchanged_too: bool) -> std::io::Result<()> {
+        let mut saved = self.0.saved.lock().unwrap();
+        let settings = Value::Object(self.serialized());
+        if !unchanged_too && saved.as_ref() == Some(&settings) {
+            return Ok(());
+        }
+        *saved = None;
+        let text = pyjson::dump_config(&settings);
         let path = self.path_config();
         let tmp = PathBuf::from(format!("{}.tmp", path.display()));
         {
@@ -844,7 +860,9 @@ impl Config {
             f.write_all(text.as_bytes())?;
             f.sync_all()?;
         }
-        std::fs::rename(&tmp, &path)
+        std::fs::rename(&tmp, &path)?;
+        *saved = Some(settings);
+        Ok(())
     }
 
     /// load_config(): config.json's known, saved properties through their checks (a rejected one
