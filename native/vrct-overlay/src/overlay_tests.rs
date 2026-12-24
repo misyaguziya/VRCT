@@ -2164,7 +2164,6 @@ fn the_view_can_be_pressed_once_its_new_picture_was_given_to_steamvr() {
         *host.view.lock().unwrap() = Some(picture.view(id, size));
         assert!(until(&mut r, 10_000, &|r| r.run.panel.hwnd == Some(id as crate::window::Hwnd) && r.run.panel.probe.is_some_and(|n| n > last)));
         let number = r.run.panel.probe.unwrap();
-        last = number;
         assert!(host.asked.lock().unwrap().contains(&format!("draw {number}")));
         // pictures from before the number was drawn are not given to SteamVR
         let before = calls(&r);
@@ -2178,5 +2177,14 @@ fn the_view_can_be_pressed_once_its_new_picture_was_given_to_steamvr() {
         r.steam.0.borrow_mut().refuses_textures = false;
         assert!(until(&mut r, 10_000, &|r| r.run.panel.probe.is_none()));
         assert_eq!(press(&mut r), 1);
+        // the capture ends while a key is held: it is let go, and nothing is pressed until a new number
+        host.asked.lock().unwrap().clear();
+        r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(ControllerState { button_pressed: TRIGGER, ..Default::default() }), true);
+        r.run.panel.gpu.as_mut().unwrap().stop();
+        assert!(until(&mut r, 10_000, &|r| r.run.panel.probe.is_some_and(|n| n > number)));
+        let asked = host.asked.lock().unwrap().clone();
+        assert!(asked.iter().any(|e| e.contains("Up")), "{asked:?}");
+        assert_eq!(press(&mut r), 0);
+        last = r.run.panel.probe.unwrap();
     }
 }

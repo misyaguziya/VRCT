@@ -178,7 +178,7 @@ pub(crate) struct Panel {
     errors: u32,
     pub error: Option<String>,
     stopped: bool,
-    gpu: Option<Gpu>,
+    pub gpu: Option<Gpu>,
     /// textures SteamVR may still read: released at the end
     gpu_retired: Vec<Gpu>,
     gpu_failed: bool,
