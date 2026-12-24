@@ -132,7 +132,7 @@ fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) -> Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if skip.contains(&name.as_str()) || name.ends_with(".log") || name == "config.json" {
+        if skip.contains(&name.as_str()) || name.ends_with(".log") || name == "config.json" || name.starts_with("config.old-") {
             continue;
         }
         let (from, to) = (entry.path(), dst.join(&name));
