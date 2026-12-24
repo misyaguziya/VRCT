@@ -444,12 +444,12 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.ok(registration().includes(a));
         await pack("v1");
     });
-    await t.test("Delete AppData also removes the settings kept as config.old-1 to 10.json, nothing else does", async () => {
+    await t.test("Delete AppData also removes config.json.tmp and the settings kept as config.old-1 to 10.json, nothing else does", async () => {
         const target = path.join(dir, "kept settings");
         const setupInTarget = path.join(target, "VRCT_setup.exe");
         await install(target, ["/NS"]);
         await copyFile(setup, setupInTarget);
-        const kept = ["config.json", ...Array.from({ length: 10 }, (_, i) => "config.old-" + (i + 1) + ".json")];
+        const kept = ["config.json", "config.json.tmp", ...Array.from({ length: 10 }, (_, i) => "config.old-" + (i + 1) + ".json")];
         // Names a user can have given, and a config.json that was a folder when it was kept
         const own = ["config.old-mine.json", "config.old-0.json", "config.old-01.json", "config.old-11.json", "config.old-1.json.bak", "config.old.json"];
         const folder = "config.old-2.json";
@@ -464,11 +464,16 @@ test("two independent placements can update, repair and uninstall through NSIS",
         await write();
         await pack("v2");
         await install(null, updateFlags, setupInTarget);
+        assert.equal(await version(target), "v2");
         await same(files, "an update");
+        await rm(path.join(target, "_internal", "version")); // back only if the package goes in again
         await install(target, ["/P", "/NS"]);
+        assert.equal(await version(target), "v2");
         await same(files, "an install over it");
         await pack("v1", withSidecar);
         await install(target, ["/NS"]);
+        assert.equal(await version(target), "v1");
+        assert.ok(existsSync(sidecar(target)));
         await same(files, "going back");
         await uninstall(target);
         assert.equal(existsSync(path.join(target, main)), false);
