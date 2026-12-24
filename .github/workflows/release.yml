@@ -60,7 +60,8 @@ jobs:
             Write-Host "::error::TELEMETRY_KEY_STABLE / TELEMETRY_KEY_BETA must be PostHog project keys (phc_...); a build with another key sends nothing."
             exit 1
           }
-          # the PostHog project key (phc_...); the Rust backend takes it at build time (option_env!("VRCT_TELEMETRY_APP_KEY"))
+          # the PostHog project key (phc_...); the Rust backend takes it at build time (option_env!("VRCT_TELEMETRY_APP_KEY")),
+          # which is when `npm run tauri build` builds VRCT.exe
           $key = if ("${{ steps.channel.outputs.is_beta }}" -eq "true") { $env:TELEMETRY_KEY_BETA } else { $env:TELEMETRY_KEY_STABLE }
           echo "VRCT_TELEMETRY_APP_KEY=$key" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -77,7 +78,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Fetch native dependencies, build and stage the sidecar
+      - name: Fetch and stage what the backend reads (DLLs, data, models)
         run: |
           npm run clean-soft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
