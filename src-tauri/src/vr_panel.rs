@@ -344,6 +344,7 @@ fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: Contain
         let settings = webview.Settings()?;
         settings.SetIsStatusBarEnabled(false)?;
         settings.SetIsZoomControlEnabled(false)?;
+        settings.SetAreDevToolsEnabled(cfg!(debug_assertions))?;
 
         let dev = app.config().build.dev_url.as_ref().filter(|_| tauri::is_dev()).and_then(|url| url.join("vr.html").ok());
         let page = dev.as_ref().map_or_else(|| format!("{ORIGIN}/vr.html"), |url| url.to_string());
@@ -419,6 +420,12 @@ fn guard(webview: &ICoreWebView2, page: &str) -> Result<()> {
     }
 }
 
+/// Tauri の窓に返すものと同じヘッダー (tauri の protocol/tauri.rs)
+fn headers(mime_type: &str, csp: Option<&str>) -> String {
+    let csp = csp.map(|csp| format!("\r\nContent-Security-Policy: {csp}")).unwrap_or_default();
+    format!("Content-Type: {mime_type}\r\nAccess-Control-Allow-Origin: {ORIGIN}{csp}")
+}
+
 /// 画面のファイルを、Tauri の窓と同じ所 (exe に埋め込んだもの) から出す
 fn serve_assets(app: &AppHandle, environment: &ICoreWebView2Environment, webview: &ICoreWebView2) -> Result<()> {
     let (app, environment) = (app.clone(), environment.clone());
@@ -433,7 +440,7 @@ fn serve_assets(app: &AppHandle, environment: &ICoreWebView2Environment, webview
             let response = match app.asset_resolver().get(path) {
                 Some(asset) => {
                     let body = SHCreateMemStream(Some(&asset.bytes)).ok_or_else(|| Error::from(E_FAIL))?;
-                    environment.CreateWebResourceResponse(&body, 200, w!("OK"), &HSTRING::from(format!("Content-Type: {}", asset.mime_type)))?
+                    environment.CreateWebResourceResponse(&body, 200, w!("OK"), &HSTRING::from(headers(&asset.mime_type, asset.csp_header.as_deref())))?
                 }
                 None => environment.CreateWebResourceResponse(None, 404, w!("Not Found"), w!(""))?,
             };
@@ -525,6 +532,15 @@ mod tests {
         for other in [None, Some(""), Some("1")] {
             assert_eq!(window_wanted(other), WINDOW_BY_DEFAULT);
         }
+    }
+
+    #[test]
+    fn files_come_with_the_headers_of_tauris_windows() {
+        assert_eq!(headers("text/html", None), "Content-Type: text/html\r\nAccess-Control-Allow-Origin: http://tauri.localhost");
+        assert!(headers("text/html", Some("default-src 'self'")).ends_with("\r\nContent-Security-Policy: default-src 'self'"));
+        // Tauri は、ここに書いたヘッダーも付ける。書くときは headers にも足す
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert!(config["app"]["security"]["headers"].is_null());
     }
 
     fn emit(event: &str, payload: Value) -> Value {
