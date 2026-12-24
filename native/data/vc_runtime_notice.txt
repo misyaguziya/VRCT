@@ -4,9 +4,9 @@ Copyright (c) Microsoft Corporation. All rights reserved.
 VRCT includes these files of the Microsoft Visual C++ Runtime, unmodified, as they come with
 Microsoft Visual Studio 2022 (VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT):
 
-- beside VRCT.exe: msvcp140.dll, vcruntime140.dll and vcruntime140_1.dll;
-- when VRCT was installed with its setup, also the other DLLs of that folder, and the same DLLs in
-  _internal\llama.
+- beside VRCT.exe: msvcp140.dll, msvcp140_1.dll, vcruntime140.dll and vcruntime140_1.dll;
+- in _internal\llama: msvcp140.dll, vcruntime140.dll and vcruntime140_1.dll;
+- when VRCT was installed with its setup, also the other DLLs of that folder, in both places.
 
 VRCT's MIT License does not cover them. They are "Distributable Code" of Visual Studio 2022, and
 Microsoft licenses them, not sells them. By using or passing on VRCT you agree to use and pass them

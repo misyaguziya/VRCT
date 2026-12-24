@@ -433,7 +433,7 @@ Hugging Face上に存在しない場合はダウンロードに失敗し、イ�
 
 ZIPファイルには以下が含まれます:
 - `VRCT.exe` - メインアプリケーション (バックエンドを含む)
-- `msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` - Visual C++ のランタイム（インストーラーと同じもの）
+- `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` - Visual C++ のランタイム（インストーラーと同じもの。`_internal/llama/` にも、`msvcp140_1.dll` のほかの 3 つが入る）
 - `_internal/` - 必要な依存ファイル
 - `VRCT-sidecar.exe` - `VRCT_SIDECAR=1` で作った版だけに入るバックエンド
 
