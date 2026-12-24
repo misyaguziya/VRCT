@@ -15,10 +15,11 @@
 //! --direct: nothing of the sidecar runs, only its folder is used. This program copies itself there
 //! and runs the backend in that process (`drive`), as VRCT-sidecar.exe would.
 //! --config: the settings to start with (e.g. an OSC address where no VRChat is); the defaults without it.
-//! `compare` checks two reports case by case with each case's rule (exact / shape / status), and with
-//! --pushes also everything pushed from the start to the shutdown (two runs on one PC; baseline.json
-//! has no such record). Pushes come from several threads: another order alone is told, not a difference,
-//! but those of one name must come in the same order.
+//! `compare` checks two reports case by case with each case's rule (exact / shape / status); one with
+//! problems or stderr lines is a difference too. --pushes, for two runs on one PC: also everything pushed
+//! from the start to the shutdown (baseline.json has no such record), and the values of the shape cases.
+//! Pushes come from several threads: another order alone is told, not a difference, but those of one
+//! name must come in the same order.
 //! --screen: one of the two came through the app's screen (app-bridge/bridge.py), where 1.0 is 1.
 //! `accept` keeps only what the rules compare (a shape's values blanked, a status's result dropped),
 //! so baseline.json holds nothing of the PC it ran on (device names, the GPU, the weights there).
@@ -494,7 +495,7 @@ fn accept(report: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Made anew at every start: not compared in the pushes
+/// Made anew at every start: not compared between two runs on one PC
 const NEW_AT_EVERY_START: [&str; 2] = ["tooltip_epoch", "/get/data/websocket_auth_token"];
 
 fn without_new(v: &Value) -> Value {
@@ -554,17 +555,29 @@ fn sorted(pushes: &[String]) -> Vec<&String> {
     pushes
 }
 
+/// `all_pushes`: two runs on one PC, where a shape's values are the same too, but the ones made anew
 fn compare(a: &Path, b: &Path, all_pushes: bool, screen: bool) -> Result<bool> {
     let (a, b) = (read_report(a, screen)?, read_report(b, screen)?);
     let rules: BTreeMap<&str, Rule> = a.cases.iter().map(|c| (c.endpoint.as_str(), c.rule)).collect();
     let mut diffs = Vec::new();
+    for r in [&a, &b] {
+        diffs.extend(r.problems.iter().map(|p| format!("{} has a problem: {p}", r.backend)));
+        diffs.extend(r.stderr.iter().map(|l| format!("{} wrote to stderr: {l}", r.backend)));
+    }
+    let same_here = |endpoint: &str, rule: Rule, a: (Option<i64>, &Value), b: (Option<i64>, &Value)| {
+        if all_pushes && rule == Rule::Shape && !NEW_AT_EVERY_START.contains(&endpoint) {
+            same(Rule::Exact, (a.0, &without_new(a.1)), (b.0, &without_new(b.1)))
+        } else {
+            same(rule, a, b)
+        }
+    };
     // the start-up bundle: every /get/data/* value, with the rule of that endpoint's case
     let (ia, ib) = (a.init.as_object(), b.init.as_object());
     if let (Some(ia), Some(ib)) = (ia, ib) {
         for key in ia.keys().chain(ib.keys().filter(|k| !ia.contains_key(*k))) {
             let rule = rules.get(key.as_str()).copied().unwrap_or_default();
             let (va, vb) = (ia.get(key).unwrap_or(&Value::Null), ib.get(key).unwrap_or(&Value::Null));
-            if !ia.contains_key(key) || !ib.contains_key(key) || !same(rule, (Some(200), va), (Some(200), vb)) {
+            if !ia.contains_key(key) || !ib.contains_key(key) || !same_here(key, rule, (Some(200), va), (Some(200), vb)) {
                 diffs.push(format!("init {key}:\n    {}: {va}\n    {}: {vb}", a.backend, b.backend));
             }
         }
@@ -579,7 +592,7 @@ fn compare(a: &Path, b: &Path, all_pushes: bool, screen: bool) -> Result<bool> {
         if x.name != y.name {
             bail!("the reports ran different cases ({} / {})", x.name, y.name);
         }
-        if !same(rule, (x.status, &x.result), (y.status, &y.result)) {
+        if !same_here(&x.endpoint, rule, (x.status, &x.result), (y.status, &y.result)) {
             diffs.push(format!("{} [{rule:?}]:\n    {}: {:?} {}\n    {}: {:?} {}", x.name, a.backend, x.status, x.result,
                                b.backend, y.status, y.result));
         }
