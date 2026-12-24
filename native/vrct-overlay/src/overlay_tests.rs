@@ -2013,3 +2013,57 @@ fn a_blocked_trigger_held_over_the_keyboard_presses_nothing_elsewhere() {
     step(&mut r, 1.0, true, Some((10, 600)), false);
     assert_eq!(r.run.mouse.events.iter().filter(|e| e.0 == "down").count(), 2);
 }
+
+/// The VR view without a window, as told of by the app; what it was asked is kept
+#[derive(Default)]
+struct Host {
+    asked: Mutex<Vec<String>>,
+}
+
+impl crate::host::PanelHost for Host {
+    fn view(&self) -> Option<crate::host::View> { None }
+    fn resize(&self, width: u32, height: u32) { self.asked.lock().unwrap().push(format!("size {width} {height}")); }
+    fn mouse(&self, view: u64, event: crate::host::MouseEvent) { self.asked.lock().unwrap().push(format!("{view} {event:?}")); }
+    fn probe(&self, number: u64) { self.asked.lock().unwrap().push(format!("draw {number}")); }
+}
+
+#[test]
+fn nothing_is_pressed_until_the_view_is_pictured_anew() {
+    let mut r = vr_ui();
+    r.run.panel.hwnd = Some(0);
+    let pressed = ControllerState { button_pressed: TRIGGER, ..Default::default() };
+    let rest = ControllerState::default();
+    let downs = |r: &Rig| r.run.mouse.events.iter().filter(|e| e.0 == "down").count();
+    // the capture stops while a key is held: the key is let go
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    r.run.panel.probe = Some(7);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(r.run.mouse.events.last(), Some(&("up", -30000, -30000)));
+    // pressing meanwhile does nothing, also a press that began while it was closed and goes on after
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(rest), true);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    r.run.panel.probe = None;
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(downs(&r), 1);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(rest), true);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(downs(&r), 2);
+}
+
+#[test]
+fn a_view_that_went_away_lets_go_and_is_told_nothing_more() {
+    let mut r = vr_ui();
+    let host = Arc::new(Host::default());
+    r.w.panel_source = Some(PanelSource::View(host.clone()));
+    r.run.mouse.host = Some(host.clone());
+    r.run.panel.hwnd = Some(3);
+    let pressed = ControllerState { button_pressed: TRIGGER, ..Default::default() };
+    r.run.handle_panel_input(RIGHT, Some((10, 20)), Some(pressed), true);
+    let asked = std::mem::take(&mut *host.asked.lock().unwrap());
+    assert_eq!(asked.last().unwrap(), "3 Down { x: 10, y: 20 }");
+    // its page started anew: `view` has nothing now
+    r.run.validate_panel_window(&mut r.w);
+    assert_eq!((r.run.panel.hwnd, r.run.mouse_owner), (None, None));
+    r.run.handle_panel_input(RIGHT, Some((10, 20)), Some(pressed), true);
+    assert_eq!(host.asked.lock().unwrap().as_slice(), [] as [String; 0]);
+}

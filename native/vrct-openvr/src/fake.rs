@@ -34,12 +34,15 @@ pub struct Setup {
     pub register_errors: VecDeque<i32>,
     /// VR_Shutdown takes this long
     pub shutdown: Duration,
+    /// functions the caller answers itself: (the interface's version, the index in its table, the
+    /// address). Those of the first made-up SteamVR of the process
+    pub functions: Vec<(&'static str, usize, usize)>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
         Self { adapter: 0, renderer: 0, frame: Duration::ZERO, app: Duration::ZERO, mirror: None, overlay: Duration::ZERO,
-               register: Duration::ZERO, register_errors: VecDeque::new(), shutdown: Duration::ZERO }
+               register: Duration::ZERO, register_errors: VecDeque::new(), shutdown: Duration::ZERO, functions: vec![] }
     }
 }
 
@@ -253,6 +256,7 @@ unsafe extern "C" fn interface(version: *const c_char, error: *mut i32) -> *mut 
     let _call = Call::new("VR_GetGenericInterface");
     static TABLES: OnceLock<Vec<(String, Vec<usize>)>> = OnceLock::new();
     let tables = TABLES.get_or_init(|| {
+        let own = with(|s| s.setup.functions.clone());
         [
             (tables::system::VERSION, tables::system::LEN, &[
                 (tables::system::POLL_NEXT_EVENT, poll_next_event as *const () as usize),
@@ -282,6 +286,9 @@ unsafe extern "C" fn interface(version: *const c_char, error: *mut i32) -> *mut 
             // the rest answer 0: done / false / none
             let mut table = vec![other as *const () as usize; len];
             for &(index, function) in functions {
+                table[index] = function;
+            }
+            for &(_, index, function) in own.iter().filter(|(of, ..)| *of == version) {
                 table[index] = function;
             }
             (format!("FnTable:{version}"), table)

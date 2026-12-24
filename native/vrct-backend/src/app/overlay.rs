@@ -8,6 +8,8 @@ use crate::pyjson::py_float;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
+pub use vrct_overlay::host;
+use vrct_overlay::host::PanelSource;
 use vrct_overlay::image::{Image, OverlayImage, Token};
 use vrct_overlay::layout::{validate_tooltip, Layout, Region};
 use vrct_overlay::overlay::{Event, Overlay, Settings, PANEL_FORM_HISTORY as HISTORY};
@@ -117,16 +119,16 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
     json!({"atlas": [layout.atlas.0, layout.atlas.1], "regions": regions, "tooltip_epoch": tooltip_epoch})
 }
 
-static PANEL_OWNER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+static PANEL_SOURCE: std::sync::OnceLock<PanelSource> = std::sync::OnceLock::new();
 
-/// The process whose window the VR panel is: once, before `Backend::open`. Not told: the process that
-/// started this one (VRCT.exe is VRCT-sidecar.exe's); where VRCT.exe runs the backend itself, its own
-pub fn set_panel_owner(pid: u32) {
-    let _ = PANEL_OWNER.set(pid);
+/// Where the VR panel is: once, before `Backend::open`. Not told: in a window of the process that
+/// started this one (VRCT.exe is VRCT-sidecar.exe's); VRCT.exe running the backend itself tells it
+pub fn set_panel_source(source: PanelSource) {
+    let _ = PANEL_SOURCE.set(source);
 }
 
-fn panel_owner() -> Option<u32> {
-    PANEL_OWNER.get().copied().or_else(crate::platform::parent_process_id)
+fn panel_source() -> Option<PanelSource> {
+    PANEL_SOURCE.get().cloned().or_else(|| crate::platform::parent_process_id().map(PanelSource::Window))
 }
 
 /// The overlay and the log images (Model.init's part)
@@ -184,7 +186,7 @@ impl Overlays {
         };
         vrct_openvr::set_log(ipc::log);
         let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
-            .with_panel_owner(panel_owner());
+            .with_panel_source(panel_source());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
