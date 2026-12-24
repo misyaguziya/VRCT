@@ -1,8 +1,10 @@
 //! cargo xtask fetch-native [--desktop | --cuda | --amd]
-//! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <weights folder>]
-//!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
-//! cargo xtask release-zip --out <zip>
-//!   (VRCT.exe, VRCT-sidecar.exe and _internal/ of src-tauri/target/release, for the updater: the layout of the installed folder)
+//! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name> | --no-exe] [--weights <weights folder>]
+//!   (the installed layout; --no-exe: only _internal, VRCT.exe has the backend; --weights makes a junction:
+//!   the sidecar reads the weights from beside it)
+//! cargo xtask release-zip --out <zip>   (after `npm run tauri build`)
+//!   (VRCT.exe and _internal/ for the updater: the layout of the installed folder.
+//!   With VRCT_SIDECAR=1, as the build, also VRCT-sidecar.exe)
 //! cargo xtask model-catalog-files <repo> [--revision <branch or commit>] [--only a,b]
 //!   (a repo's files with their sizes and SHA-256 at a commit, for native/data/model_catalog.json)
 //!
@@ -334,10 +336,10 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The sidecar as installed: `<exe_name>` and `_internal`,
+/// The sidecar as installed: `<exe_name>` (none: VRCT.exe has the backend) and `_internal`,
 /// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
 /// the local inference servers and the OCR models.
-fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
+fn stage_sidecar(out: &Path, release: bool, exe_name: Option<&str>, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| native.join("target"));
     let built = target.join(if release { "release" } else { "debug" });
@@ -370,7 +372,9 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
         }
     }
     fs::create_dir_all(&internal)?;
-    fs::copy(built.join("VRCT-sidecar.exe"), out.join(exe_name)).context("build VRCT-sidecar first")?;
+    if let Some(exe_name) = exe_name {
+        fs::copy(built.join("VRCT-sidecar.exe"), out.join(exe_name)).context("build VRCT-sidecar first")?;
+    }
     for dir in ["onnxruntime", "openvr", "librime"] {
         copy_dlls(&third_party.join(dir), &internal)?;
     }
@@ -416,7 +420,8 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
             }
         }
     }
-    // the notices: each third_party entry's licenses, the Rust crates', and those of the code ported
+    // the notices: each third_party entry's licenses, the Rust crates' (the sidecar's: release-zip and
+    // tauri.conf.json add VRCT.exe's), and those of the code ported
     let licenses = internal.join("licenses");
     for entry in fs::read_dir(&third_party)? {
         let path = entry?.path();
@@ -431,8 +436,10 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     copy_dir(&data.join("sudachidict_licenses"), &licenses.join("sudachidict-full"))?;
     copy_dir(&native.join("data/llama_licenses"), &licenses.join("llama-cpp"))?;
     fs::create_dir_all(&licenses)?;
-    for (from, to) in [("vrct-backend/THIRD_PARTY_LICENSES.txt", "rust-crates.txt"),
-                       ("vrct-audio/SPEECH_RECOGNITION_LICENSE.txt", "speech_recognition.txt"),
+    if exe_name.is_some() {
+        fs::copy(native.join("vrct-backend/THIRD_PARTY_LICENSES.txt"), licenses.join("rust-crates.txt"))?;
+    }
+    for (from, to) in [("vrct-audio/SPEECH_RECOGNITION_LICENSE.txt", "speech_recognition.txt"),
                        ("vrct-backend/GOOGLE_SPEECH_LICENSE.txt", "google_speech.txt"),
                        ("vrct-ocr/LICENSE-APACHE-2.0", "rapidocr-port-apache-2.0.txt"),
                        ("vrct-ime/RIME_THIRD_PARTY_NOTICES.txt", "rime.txt"),
@@ -455,8 +462,9 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     Ok(())
 }
 
-/// The two Tauri release executables, the current sidecar stage and the app's Rust license.
-fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
+/// The Tauri release executable (and the sidecar of a VRCT_SIDECAR=1 build), the current stage
+/// and the app's Rust license.
+fn release_zip(tauri: &Path, out: &Path, sidecar: bool) -> Result<()> {
     fn collect(dir: &Path, prefix: &str, files: &mut Vec<(PathBuf, String)>) -> Result<()> {
         let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
@@ -469,9 +477,9 @@ fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
         Ok(())
     }
     let release = tauri.join("target/release");
-    let mut files = Vec::new();
-    for exe in ["VRCT.exe", "VRCT-sidecar.exe"] {
-        files.push((release.join(exe), exe.to_string()));
+    let mut files = vec![(release.join("VRCT.exe"), "VRCT.exe".to_string())];
+    if sidecar {
+        files.push((release.join("VRCT-sidecar.exe"), "VRCT-sidecar.exe".into()));
     }
     // Tauri copies resources into target/release without removing obsolete files.
     collect(&tauri.join("bin/_internal"), "_internal", &mut files)?;
@@ -584,21 +592,25 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(desktop, cuda, amd),
-        Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
-                                               args.iter().any(|a| a == "--release"),
-                                               &arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into()),
-                                               arg(&args, "--weights").map(PathBuf::from)),
+        Some("stage-sidecar") => {
+            let exe_name = arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into());
+            stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
+                          args.iter().any(|a| a == "--release"),
+                          (!args.iter().any(|a| a == "--no-exe")).then_some(exe_name.as_str()),
+                          arg(&args, "--weights").map(PathBuf::from))
+        }
         Some("release-zip") => {
             let out = PathBuf::from(arg(&args, "--out").context("--out <zip>")?);
             let tauri = native_dir().parent().context("repo root")?.join("src-tauri");
             // a zip that stopped half way is not left behind (never shipped with files missing)
-            release_zip(&tauri, &out).inspect_err(|_| { let _ = fs::remove_file(&out); })
+            let sidecar = std::env::var("VRCT_SIDECAR").is_ok_and(|v| v == "1");
+            release_zip(&tauri, &out, sidecar).inspect_err(|_| { let _ = fs::remove_file(&out); })
         }
         Some("model-catalog-files") => model_catalog_files(
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-sidecar --out <dir> [--release] [--exe-name <name> | --no-exe] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }
 
@@ -621,13 +633,14 @@ mod tests {
         fs::write(root.join("THIRD_PARTY_LICENSES.txt"), "app license")?;
 
         let out = root.join("VRCT.zip");
-        release_zip(&root, &out)?;
-        {
+        // The sidecar left in target/release by an earlier build goes only into its own package
+        for (sidecar, expected) in [(false, vec![]), (true, vec!["VRCT-sidecar.exe"])] {
+            release_zip(&root, &out, sidecar)?;
             let mut zip = zip::ZipArchive::new(fs::File::open(&out)?)?;
             let mut names: Vec<_> = zip.file_names().collect();
             names.sort_unstable();
-            assert_eq!(names, ["VRCT-sidecar.exe", "VRCT.exe", "_internal/licenses/rust-crates-app.txt",
-                               "_internal/whisper/whisper.dll"]);
+            assert_eq!(names, [expected, vec!["VRCT.exe", "_internal/licenses/rust-crates-app.txt",
+                "_internal/whisper/whisper.dll"]].concat());
             let mut content = String::new();
             zip.by_name("_internal/whisper/whisper.dll")?.read_to_string(&mut content)?;
             assert_eq!(content, "current stage");

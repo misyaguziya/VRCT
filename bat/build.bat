@@ -1,8 +1,9 @@
 @echo off
 setlocal
 pushd "%~dp0.." || exit /b 1
-REM The Rust backend: VRCT-sidecar.exe and _internal (DLLs, data, models) into
-REM src-tauri\bin, where tauri.conf.json takes them (externalBin bin/VRCT-sidecar, resources bin/_internal).
+REM What the Rust backend in VRCT.exe reads: _internal (DLLs, data, models) into src-tauri\bin, where
+REM tauri.conf.json takes it (resources bin/_internal). With VRCT_SIDECAR=1 also the backend as an exe,
+REM VRCT-sidecar.exe (externalBin bin/VRCT-sidecar in sidecar.conf.json).
 REM The DLLs and the data come from native\third_party.toml (fetch-native checks their SHA-256).
 if exist src-tauri\bin\_internal\.vrct-dev-placeholder (
     echo Removing the dev-fast placeholder before the production build...
@@ -25,9 +26,13 @@ cd native
 if errorlevel 1 goto failed
 cargo xtask fetch-native --desktop
 if errorlevel 1 goto failed
-cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
-if errorlevel 1 goto failed
-cargo xtask stage-sidecar --release --out ..\src-tauri\bin --exe-name VRCT-sidecar-x86_64-pc-windows-msvc.exe
+set "VRCT_STAGE_EXE=--no-exe"
+if "%VRCT_SIDECAR%"=="1" (
+    set "VRCT_STAGE_EXE=--exe-name VRCT-sidecar-x86_64-pc-windows-msvc.exe"
+    cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
+    if errorlevel 1 goto failed
+)
+cargo xtask stage-sidecar --release --out ..\src-tauri\bin %VRCT_STAGE_EXE%
 if errorlevel 1 goto failed
 popd
 endlocal
