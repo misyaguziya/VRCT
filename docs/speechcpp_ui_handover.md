@@ -1,6 +1,6 @@
 # speech.cpp（言語ごとの音声認識）の UI の引き継ぎ資料
 
-VRCT は speech.cpp v0.18.1 を同梱し、以下の7モデルをカタログに収録している。本資料の言語ごとの割り当て手順と API 例は、2026-12-09 時点の `rust-full-backend` の仕様に基づく。
+VRCT は speech.cpp v0.20.0 を同梱し、以下の7モデルをカタログに収録している。本資料の言語ごとの割り当て手順と API 例は、2026-12-09 時点の `rust-full-backend` の仕様に基づく。
 
 モデル管理の共通仕様は[モデルカタログの引き継ぎ資料](model_catalog_ui_handover.md)、採用までの調査は[設計資料の P5 節](rust_next_design_2026-11-15.md)と[音声認識の比較結果](p5_engine_eval_vrchat_2026-12-01.md)を参照。
 

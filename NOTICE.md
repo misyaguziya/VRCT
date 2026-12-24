@@ -97,7 +97,7 @@ Silero VAD, RapidOCR's models) are listed with their versions and
 licenses in `native/third_party.toml`. All of these notices are included in the
 built application under `_internal/licenses/`.
 
-VRCT bundles the Windows Vulkan build of speech.cpp v0.18.1 (MIT). Since
+VRCT bundles the Windows Vulkan build of speech.cpp v0.20.0 (MIT). Since
 v0.18.1 the ggml backends ship as separate DLLs beside `speech.exe`
 (`ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll` and the CPU variants
 `ggml-cpu-*.dll`). The speech.cpp, ggml (MIT), cpp-httplib (MIT) and miniaudio
