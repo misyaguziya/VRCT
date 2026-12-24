@@ -444,6 +444,64 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.ok(registration().includes(a));
         await pack("v1");
     });
+    await t.test("Delete AppData also removes the settings kept as config.old-1 to 10.json, nothing else does", async () => {
+        const target = path.join(dir, "kept settings");
+        const setupInTarget = path.join(target, "VRCT_setup.exe");
+        await install(target, ["/NS"]);
+        await copyFile(setup, setupInTarget);
+        const kept = ["config.json", ...Array.from({ length: 10 }, (_, i) => "config.old-" + (i + 1) + ".json")];
+        // Names a user can have given, and a config.json that was a folder when it was kept
+        const own = ["config.old-mine.json", "config.old-0.json", "config.old-01.json", "config.old-11.json", "config.old-1.json.bak", "config.old.json"];
+        const folder = "config.old-2.json";
+        const files = [...kept.filter(name => name !== folder), ...own, path.join(folder, "mine.txt")];
+        const write = async () => {
+            await mkdir(path.join(target, folder), { recursive: true });
+            for (const file of files) await writeFile(path.join(target, file), "dummy " + file);
+        };
+        const same = async (names, after) => {
+            for (const file of names) assert.equal(await readFile(path.join(target, file), "utf8"), "dummy " + file, file + " after " + after);
+        };
+        await write();
+        await pack("v2");
+        await install(null, updateFlags, setupInTarget);
+        await same(files, "an update");
+        await install(target, ["/P", "/NS"]);
+        await same(files, "an install over it");
+        await pack("v1", withSidecar);
+        await install(target, ["/NS"]);
+        await same(files, "going back");
+        await uninstall(target);
+        assert.equal(existsSync(path.join(target, main)), false);
+        await same(files, "an uninstall that keeps the data");
+
+        await pack("v1");
+        await install(target, ["/NS"]);
+        // One in use stops the uninstall, which can be run again
+        const held = path.join(target, "config.old-3.json");
+        await copyFile(dummy, held);
+        const holder = spawn(held, ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+        const released = once(holder, "exit");
+        await once(holder, "spawn");
+        try {
+            await assert.rejects(uninstall(target, ["/DELETELOCAL"]), { code: 2 });
+            assert.ok(existsSync(path.join(target, "uninstall.exe")));
+        } finally {
+            holder.kill();
+            await released;
+        }
+        await uninstall(target, ["/DELETELOCAL"]);
+        assert.deepEqual((await readdir(target)).sort(), [...own, folder, "VRCT_setup.exe", "vrct-maintenance.ini"].sort());
+        await same([...own, path.join(folder, "mine.txt")], "Delete AppData");
+
+        // A folder stays, as one named config.json does, and does not stop the uninstall
+        await install(target, ["/NS"]);
+        await mkdir(path.join(target, "config.json"));
+        await writeFile(path.join(target, "config.json", "mine.txt"), "dummy");
+        await uninstall(target, ["/DELETELOCAL"]);
+        assert.equal(existsSync(path.join(target, "uninstall.exe")), false);
+        assert.equal(await readFile(path.join(target, "config.json", "mine.txt"), "utf8"), "dummy");
+        assert.ok(registration().includes(a));
+    });
     const linkedDll = path.join(b, "fixture.dll");
     await rm(linkedDll);
     await link(path.join(a, "fixture.dll"), linkedDll);

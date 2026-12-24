@@ -1749,6 +1749,11 @@ Section Uninstall
   !insertmacro RemoveInstalled Delete "VRCT-sidecar.exe"
   ${If} $DeleteAppDataCheckboxState == 1
     !insertmacro RemoveInstalled Delete "config.json"
+    ; What VRCT could not read it keeps under these names (KEPT_CONFIGS in
+    ; config.rs). They can hold API keys too. A folder stays, as config.json does.
+    ${For} $2 1 10
+      !insertmacro RemoveInstalled Delete "config.old-$2.json"
+    ${Next}
     !insertmacro RemoveInstalled Delete "process.log"
     !insertmacro RemoveInstalled Delete "error.log"
     !insertmacro RemoveInstalled Delete "crash_trace.log"
