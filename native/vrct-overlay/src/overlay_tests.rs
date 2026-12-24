@@ -2181,7 +2181,12 @@ fn the_view_can_be_pressed_once_its_new_picture_was_given_to_steamvr() {
         host.asked.lock().unwrap().clear();
         r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(ControllerState { button_pressed: TRIGGER, ..Default::default() }), true);
         r.run.panel.gpu.as_mut().unwrap().stop();
-        assert!(until(&mut r, 10_000, &|r| r.run.panel.probe.is_some_and(|n| n > number)));
+        // (seen when the end is noticed: the restart a second later asks for a number too)
+        let noticed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = noticed.clone();
+        r.w.log = Arc::new(move |line| if line.contains("止まった") { flag.store(true, std::sync::atomic::Ordering::Relaxed) });
+        assert!(until(&mut r, 10_000, &|_| noticed.load(std::sync::atomic::Ordering::Relaxed)));
+        assert!(r.run.panel.probe.is_some_and(|n| n > number));
         let asked = host.asked.lock().unwrap().clone();
         assert!(asked.iter().any(|e| e.contains("Up")), "{asked:?}");
         assert_eq!(press(&mut r), 0);
