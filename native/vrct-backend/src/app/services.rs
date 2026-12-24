@@ -43,7 +43,14 @@ impl Servers {
     }
 
     pub fn stop_websocket(&self) {
-        // (not locked while the clients are closed: a transcription does not wait for them)
+        if let Some(server) = self.websocket.lock().unwrap().take() {
+            server.stop();
+        }
+    }
+
+    /// stop_websocket for the shutdown: not locked while the clients are closed, so that a transcription
+    /// does not wait for them. (A start meanwhile would not wait either: the settings use stop_websocket)
+    pub fn close_websocket(&self) {
         let server = self.websocket.lock().unwrap().take();
         if let Some(server) = server {
             server.stop();

@@ -583,7 +583,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     // sent there, and starts neither again
     let ports = [
         begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
-        begin(app, "WebSocket server", |a| a.model.servers.stop_websocket()),
+        begin(app, "WebSocket server", |a| a.model.servers.close_websocket()),
     ];
     // before the local servers: a transcription that ends now still uses them, and would start them again
     wait_for(called + AUDIO_BY, [
