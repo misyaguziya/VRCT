@@ -1,8 +1,10 @@
 //! cargo xtask fetch-native [--desktop | --cuda | --amd]
-//! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <weights folder>]
-//!   (the installed layout; --weights makes a junction: the sidecar reads the weights from beside it)
-//! cargo xtask release-zip --out <zip>
-//!   (VRCT.exe, VRCT-sidecar.exe and _internal/ of src-tauri/target/release, for the updater: the layout of the installed folder)
+//! cargo xtask stage-sidecar --out <dir> [--release] [--exe-name <name> | --no-exe] [--weights <weights folder>]
+//!   (the installed layout; --no-exe: only _internal, VRCT.exe has the backend; --weights makes a junction:
+//!   the sidecar reads the weights from beside it)
+//! cargo xtask release-zip --out <zip>   (after `npm run tauri build`)
+//!   (VRCT.exe, the Visual C++ runtime and _internal/ for the updater: the layout of the installed folder.
+//!   With VRCT_SIDECAR=1, as the build, also VRCT-sidecar.exe)
 //! cargo xtask model-catalog-files <repo> [--revision <branch or commit>] [--only a,b]
 //!   (a repo's files with their sizes and SHA-256 at a commit, for native/data/model_catalog.json)
 //!
@@ -10,9 +12,10 @@
 //! SHA-256 を照合し、指定のファイルだけを native/third_party/<name>/ に取り出す。ダウンロードは
 //! native/third_party/.cache/ に残し、次回は照合だけする。
 use anyhow::{bail, Context, Result};
+use object::Object;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -334,10 +337,10 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The sidecar as installed: `<exe_name>` and `_internal`,
+/// The sidecar as installed: `<exe_name>` (none: VRCT.exe has the backend) and `_internal`,
 /// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
 /// the local inference servers and the OCR models.
-fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<PathBuf>) -> Result<()> {
+fn stage_sidecar(out: &Path, release: bool, exe_name: Option<&str>, weights: Option<PathBuf>) -> Result<()> {
     let native = native_dir();
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| native.join("target"));
     let built = target.join(if release { "release" } else { "debug" });
@@ -370,7 +373,9 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
         }
     }
     fs::create_dir_all(&internal)?;
-    fs::copy(built.join("VRCT-sidecar.exe"), out.join(exe_name)).context("build VRCT-sidecar first")?;
+    if let Some(exe_name) = exe_name {
+        fs::copy(built.join("VRCT-sidecar.exe"), out.join(exe_name)).context("build VRCT-sidecar first")?;
+    }
     for dir in ["onnxruntime", "openvr", "librime"] {
         copy_dlls(&third_party.join(dir), &internal)?;
     }
@@ -416,7 +421,8 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
             }
         }
     }
-    // the notices: each third_party entry's licenses, the Rust crates', and those of the code ported
+    // the notices: each third_party entry's licenses, the Rust crates' (the sidecar's: release-zip and
+    // tauri.conf.json add VRCT.exe's), and those of the code ported
     let licenses = internal.join("licenses");
     for entry in fs::read_dir(&third_party)? {
         let path = entry?.path();
@@ -431,7 +437,10 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     copy_dir(&data.join("sudachidict_licenses"), &licenses.join("sudachidict-full"))?;
     copy_dir(&native.join("data/llama_licenses"), &licenses.join("llama-cpp"))?;
     fs::create_dir_all(&licenses)?;
-    for (from, to) in [("vrct-backend/THIRD_PARTY_LICENSES.txt", "rust-crates.txt"),
+    if exe_name.is_some() {
+        fs::copy(native.join("vrct-backend/THIRD_PARTY_LICENSES.txt"), licenses.join("rust-crates.txt"))?;
+    }
+    for (from, to) in [("data/vc_runtime_notice.txt", "microsoft-visual-cpp-runtime.txt"),
                        ("vrct-audio/SPEECH_RECOGNITION_LICENSE.txt", "speech_recognition.txt"),
                        ("vrct-backend/GOOGLE_SPEECH_LICENSE.txt", "google_speech.txt"),
                        ("vrct-ocr/LICENSE-APACHE-2.0", "rapidocr-port-apache-2.0.txt"),
@@ -455,8 +464,53 @@ fn stage_sidecar(out: &Path, release: bool, exe_name: &str, weights: Option<Path
     Ok(())
 }
 
-/// The two Tauri release executables, the current sidecar stage and the app's Rust license.
-fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
+/// The Visual C++ runtime for the ZIP: what VRCT.exe and the DLLs it loads need, beside it, and what llama.cpp's
+/// need, beside llama-server.exe (its working folder, and Windows does not look beside VRCT.exe for it). From
+/// where Tauri took the installer's (`bundleVCRuntime`): the script it wrote for the installer names each file.
+fn vc_runtime(tauri: &Path) -> Result<Vec<(PathBuf, String)>> {
+    let script = tauri.join("target/release/nsis/x64/installer.nsi");
+    let text = fs::read_to_string(&script).with_context(|| format!("{}: run `npm run tauri build` first", script.display()))?;
+    ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+     "_internal/llama/msvcp140.dll", "_internal/llama/vcruntime140.dll", "_internal/llama/vcruntime140_1.dll"].into_iter().map(|dest| {
+        let name = dest.rsplit('/').next().unwrap();
+        let file = format!("File \"/oname={name}\" \"");
+        let path = text.lines().find_map(|line| line.trim().strip_prefix(&file)?.strip_suffix('"'))
+            .with_context(|| format!("{name} is not in {}", script.display()))?;
+        Ok((path.into(), dest.to_string()))
+    }).collect()
+}
+
+/// Every Visual C++ runtime DLL that an exe or a DLL of the ZIP imports is where Windows looks for it: beside the
+/// exe that loads it. That is the exe in the file's own folder or, without one, in the nearest folder above
+/// (_internal's DLLs: VRCT.exe). A PC that has the runtime, as every build PC, does not show that one is missing.
+fn check_vc_runtime(zip: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(fs::File::open(zip)?))?;
+    let names: Vec<String> = (0..zip.len()).filter_map(|i| zip.name_for_index(i)).map(str::to_ascii_lowercase).collect();
+    let folder = |name: &str| name.rfind('/').map_or(0, |i| i + 1);
+    let exe_folders: BTreeSet<&str> = names.iter().filter(|n| n.ends_with(".exe")).map(|n| &n[..folder(n)]).collect();
+    let mut missing = vec![];
+    for (index, name) in names.iter().enumerate().filter(|(_, n)| n.ends_with(".exe") || n.ends_with(".dll")) {
+        let mut data = vec![];
+        zip.by_index(index)?.read_to_end(&mut data)?;
+        let file = object::File::parse(&*data).with_context(|| name.clone())?;
+        let mut home = &name[..folder(name)];
+        while !home.is_empty() && !exe_folders.contains(home) {
+            home = &home[..folder(home.trim_end_matches('/'))];
+        }
+        let libraries: BTreeSet<String> = file.imports().with_context(|| name.clone())?.iter()
+            .map(|i| String::from_utf8_lossy(i.library()).to_ascii_lowercase()).collect();
+        missing.extend(libraries.iter()
+            .filter(|l| ["msvcp140", "vcruntime140", "concrt140", "vccorlib140", "vcomp140"].iter().any(|r| l.starts_with(r)))
+            .filter(|l| !names.contains(&format!("{home}{l}")))
+            .map(|l| format!("{home}{l} (for {name})")));
+    }
+    anyhow::ensure!(missing.is_empty(), "the ZIP lacks Visual C++ runtime DLLs: {}", missing.join(", "));
+    Ok(())
+}
+
+/// The Tauri release executable (and the sidecar of a VRCT_SIDECAR=1 build), the Visual C++ runtime, the current
+/// stage and the app's Rust license.
+fn release_zip(tauri: &Path, out: &Path, sidecar: bool) -> Result<()> {
     fn collect(dir: &Path, prefix: &str, files: &mut Vec<(PathBuf, String)>) -> Result<()> {
         let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
@@ -469,10 +523,11 @@ fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
         Ok(())
     }
     let release = tauri.join("target/release");
-    let mut files = Vec::new();
-    for exe in ["VRCT.exe", "VRCT-sidecar.exe"] {
-        files.push((release.join(exe), exe.to_string()));
+    let mut files = vec![(release.join("VRCT.exe"), "VRCT.exe".to_string())];
+    if sidecar {
+        files.push((release.join("VRCT-sidecar.exe"), "VRCT-sidecar.exe".into()));
     }
+    files.extend(vc_runtime(tauri)?);
     // Tauri copies resources into target/release without removing obsolete files.
     collect(&tauri.join("bin/_internal"), "_internal", &mut files)?;
     files.push((tauri.join("THIRD_PARTY_LICENSES.txt"), "_internal/licenses/rust-crates-app.txt".into()));
@@ -584,21 +639,25 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(desktop, cuda, amd),
-        Some("stage-sidecar") => stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
-                                               args.iter().any(|a| a == "--release"),
-                                               &arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into()),
-                                               arg(&args, "--weights").map(PathBuf::from)),
+        Some("stage-sidecar") => {
+            let exe_name = arg(&args, "--exe-name").unwrap_or_else(|| "VRCT-sidecar.exe".into());
+            stage_sidecar(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
+                          args.iter().any(|a| a == "--release"),
+                          (!args.iter().any(|a| a == "--no-exe")).then_some(exe_name.as_str()),
+                          arg(&args, "--weights").map(PathBuf::from))
+        }
         Some("release-zip") => {
             let out = PathBuf::from(arg(&args, "--out").context("--out <zip>")?);
             let tauri = native_dir().parent().context("repo root")?.join("src-tauri");
             // a zip that stopped half way is not left behind (never shipped with files missing)
-            release_zip(&tauri, &out).inspect_err(|_| { let _ = fs::remove_file(&out); })
+            let sidecar = std::env::var("VRCT_SIDECAR").is_ok_and(|v| v == "1");
+            release_zip(&tauri, &out, sidecar).and_then(|()| check_vc_runtime(&out)).inspect_err(|_| { let _ = fs::remove_file(&out); })
         }
         Some("model-catalog-files") => model_catalog_files(
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-sidecar --out <dir> [--release] [--exe-name <name>] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-sidecar --out <dir> [--release] [--exe-name <name> | --no-exe] [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }
 
@@ -613,6 +672,14 @@ mod tests {
         let release = root.join("target/release");
         fs::create_dir_all(staged.join("whisper"))?;
         fs::create_dir_all(release.join("_internal/ct2-rocm"))?;
+        fs::create_dir_all(release.join("nsis/x64"))?;
+        fs::create_dir_all(root.join("VC Redist"))?;
+        let mut script = String::from("Section Install\r\n");
+        for name in ["concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+            let dll = root.join("VC Redist").join(name);
+            fs::write(&dll, name)?;
+            script += &format!("      File \"/oname={name}\" \"{}\"\r\n", dll.display());
+        }
         for name in ["VRCT.exe", "VRCT-sidecar.exe", "_internal/ctranslate2.dll",
                      "_internal/cublas64_12.dll", "_internal/ct2-rocm/ctranslate2.dll"] {
             fs::write(release.join(name), name)?;
@@ -621,18 +688,49 @@ mod tests {
         fs::write(root.join("THIRD_PARTY_LICENSES.txt"), "app license")?;
 
         let out = root.join("VRCT.zip");
-        release_zip(&root, &out)?;
-        {
+        assert!(release_zip(&root, &out, false).is_err(), "no Visual C++ runtime");
+        fs::write(release.join("nsis/x64/installer.nsi"), script)?;
+        // The sidecar left in target/release by an earlier build goes only into its own package
+        for (sidecar, expected) in [(false, vec![]), (true, vec!["VRCT-sidecar.exe"])] {
+            release_zip(&root, &out, sidecar)?;
             let mut zip = zip::ZipArchive::new(fs::File::open(&out)?)?;
             let mut names: Vec<_> = zip.file_names().collect();
             names.sort_unstable();
-            assert_eq!(names, ["VRCT-sidecar.exe", "VRCT.exe", "_internal/licenses/rust-crates-app.txt",
-                               "_internal/whisper/whisper.dll"]);
+            assert_eq!(names, [expected, vec!["VRCT.exe", "_internal/licenses/rust-crates-app.txt",
+                "_internal/llama/msvcp140.dll", "_internal/llama/vcruntime140.dll", "_internal/llama/vcruntime140_1.dll",
+                "_internal/whisper/whisper.dll", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"]].concat());
             let mut content = String::new();
             zip.by_name("_internal/whisper/whisper.dll")?.read_to_string(&mut content)?;
-            assert_eq!(content, "current stage");
+            zip.by_name("msvcp140.dll")?.read_to_string(&mut content)?;
+            assert_eq!(content, "current stagemsvcp140.dll");
         }
         fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_without_the_visual_cpp_runtime_beside_the_exe_that_needs_it_is_refused() -> Result<()> {
+        // This test's own exe is one that imports vcruntime140.dll
+        let needs_it = fs::read(std::env::current_exe()?)?;
+        let path = std::env::temp_dir().join(format!("vrct-vc-runtime-{}.zip", std::process::id()));
+        let check = |files: &[&str]| -> Result<()> {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&path)?);
+            for name in files {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored))?;
+                zip.write_all(&needs_it)?;
+            }
+            zip.finish()?;
+            check_vc_runtime(&path)
+        };
+        let missing = |files: &[&str]| check(files).unwrap_err().to_string();
+        assert!(missing(&["VRCT.exe"]).contains(" vcruntime140.dll (for vrct.exe)"));
+        // VRCT.exe loads _internal's DLLs: the runtime is looked for beside it, not beside them
+        assert!(missing(&["VRCT.exe", "_internal/a.dll", "_internal/VCRUNTIME140.dll"]).contains("for _internal/a.dll"));
+        // a server loads its own: beside VRCT.exe is not enough
+        let server = ["VRCT.exe", "VCRUNTIME140.dll", "_internal/a.dll", "_internal/llama/llama-server.exe", "_internal/llama/backends/b.dll"];
+        assert!(missing(&server).contains("_internal/llama/vcruntime140.dll (for _internal/llama/backends/b.dll)"));
+        check(&[&server[..], &["_internal/llama/vcruntime140.dll"]].concat())?;
+        fs::remove_file(&path)?;
         Ok(())
     }
 }

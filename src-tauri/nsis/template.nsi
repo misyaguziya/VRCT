@@ -1422,7 +1422,6 @@ Section Install
     ${EnableX64FSRedirection}
     ${If} $0 == 0
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\${MAINBINARYNAME}.exe"
-    ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\VRCT-sidecar.exe"
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\_internal\*.*"
       Goto install_ready
     ${EndIf}
@@ -1745,8 +1744,17 @@ Section Uninstall
   {{#each binaries}}
     !insertmacro RemoveInstalled Delete "{{this}}"
   {{/each}}
+  ; Only a VRCT_SIDECAR=1 build lists it above. Another one finds it when a
+  ; newer ZIP was unpacked by hand over a release that had it.
+  !insertmacro RemoveInstalled Delete "VRCT-sidecar.exe"
   ${If} $DeleteAppDataCheckboxState == 1
     !insertmacro RemoveInstalled Delete "config.json"
+    !insertmacro RemoveInstalled Delete "config.json.tmp" ; left when a save was cut off
+    ; What VRCT could not read it keeps under these names (KEPT_CONFIGS in
+    ; config.rs). They can hold API keys too. A folder stays, as config.json does.
+    ${For} $2 1 10
+      !insertmacro RemoveInstalled Delete "config.old-$2.json"
+    ${Next}
     !insertmacro RemoveInstalled Delete "process.log"
     !insertmacro RemoveInstalled Delete "error.log"
     !insertmacro RemoveInstalled Delete "crash_trace.log"

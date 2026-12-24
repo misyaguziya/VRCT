@@ -384,21 +384,27 @@ mod tests {
         for label in ["main", "vr_panel", "other"] {
             tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build().unwrap();
         }
+        let refused = |command: &str, label: &str| {
+            let request = tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: Default::default(),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            };
+            // コマンドは登録していないので、許された窓でも「ない」と返る
+            get_ipc_response(&app.get_webview_window(label).unwrap(), request).unwrap_err().to_string().contains("not allowed")
+        };
         for command in ["get_font_list", "set_vr_panel_window", "connect_backend", "wait_for_backend", "backend_request"] {
             for label in ["main", "vr_panel", "other"] {
-                let request = tauri::webview::InvokeRequest {
-                    cmd: command.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: "http://tauri.localhost".parse().unwrap(),
-                    body: Default::default(),
-                    headers: Default::default(),
-                    invoke_key: INVOKE_KEY.into(),
-                };
-                // コマンドは登録していないので、許された窓でも「ない」と返る
-                let error = get_ipc_response(&app.get_webview_window(label).unwrap(), request).unwrap_err().to_string();
-                assert_eq!(error.contains("not allowed"), label != "main", "{command} from {label}: {error}");
+                assert_eq!(refused(command, label), label != "main", "{command} from {label}");
             }
+        }
+        // プロセスの起動は、sidecar の版 (sidecar.conf.json) だけ
+        for (command, expected) in [("open", false), ("spawn", true), ("execute", true), ("stdin_write", true)] {
+            assert_eq!(refused(&format!("plugin:shell|{command}"), "main"), expected, "{command}");
         }
     }
 

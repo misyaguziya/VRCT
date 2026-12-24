@@ -6,6 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../src-tauri/nsis/target-process.ps1", import.meta.url));
@@ -132,12 +133,14 @@ test("dev and installer distinguish colocated copies by executable path", {
         return { child, exited, exe };
     }
     try {
-        const ours = await start("worktree/src-tauri/target/debug/VRCT-sidecar.exe");
-        const release = await start("worktree/src-tauri/target/release/VRCT-sidecar.exe");
-        const staged = await start("worktree/native/target/sidecar-stage/VRCT-sidecar.exe");
-        const nested = await start("worktree/other/src-tauri/target/debug/VRCT-sidecar.exe");
-        const sibling = await start("worktree-2/src-tauri/target/debug/VRCT-sidecar.exe");
-        const installedSidecar = await start("installed/VRCT-sidecar.exe");
+        const ours = [], others = [];
+        for (const name of ["VRCT.exe", "VRCT-sidecar.exe"]) {
+            for (const folder of ["debug", "release"]) ours.push(await start(`worktree/src-tauri/target/${folder}/${name}`));
+            for (const root of ["worktree/other", "worktree-2"]) others.push(await start(`${root}/src-tauri/target/debug/${name}`));
+            others.push(await start("installed/" + name));
+        }
+        ours.push(await start("worktree/native/target/sidecar-stage/VRCT-sidecar.exe"));
+        const installedSidecar = others.at(-1);
         const worktree = path.join(root, "worktree");
         const wrapper = path.join(worktree, "utils", "kill_sidecar.js");
         await mkdir(path.dirname(wrapper), { recursive: true });
@@ -150,11 +153,11 @@ test("dev and installer distinguish colocated copies by executable path", {
         });
         assert.ifError(dev.error);
         assert.equal(dev.status, 0, dev.stderr);
-        for (const target of [ours, release, staged]) {
-            assert.equal(run("-Mode", "Check", "-ExecutablePath", target.exe).status, 0);
-            await target.exited;
-        }
-        for (const other of [nested, sibling, installedSidecar]) {
+        assert.ok(await Promise.race([Promise.all(ours.map(({ exited }) => exited)), delay(10_000, false)]), "one of ours still runs");
+        // A stopped copy can be replaced, the others go on running.
+        assert.equal(run("-Mode", "Check", "-ExecutablePath", ours[0].exe).status, 0);
+        for (const { child } of others) assert.equal(child.exitCode ?? child.signalCode, null);
+        for (const other of others.filter(({ exe }) => exe.endsWith("VRCT.exe"))) {
             assert.equal(run("-Mode", "Check", "-ExecutablePath", other.exe).status, 2);
         }
 

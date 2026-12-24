@@ -1,5 +1,6 @@
-# The release ZIP contains the desktop, sidecar and _internal. Build that
-# tree, the CRTs and the uninstaller on the destination volume before swapping.
+# The release ZIP contains the desktop, the CRTs and _internal. Build that
+# tree and the uninstaller on the destination volume before swapping. Earlier
+# releases, and a VRCT_SIDECAR=1 build, also have VRCT-sidecar.exe.
 param(
     [Parameter(Mandatory)][ValidateSet('Prepare', 'Commit', 'Recover', 'FinishUninstall')][string] $Action,
     [Parameter(Mandatory)][string] $Root,
@@ -83,7 +84,7 @@ if ($Action -eq 'Prepare') {
     return
 }
 
-foreach ($file in $MainBinary, 'VRCT-sidecar.exe', 'uninstall.exe') {
+foreach ($file in $MainBinary, 'uninstall.exe') {
     if (![IO.File]::Exists((Join-Path $stage $file))) { throw "Incomplete package: $file" }
 }
 if (![IO.Directory]::Exists((Join-Path $stage '_internal'))) { throw 'Missing package runtime' }
@@ -93,6 +94,9 @@ $names = @(foreach ($entry in $entries) {
     Assert-PackageName $name
     $name
 })
+# Nothing starts a sidecar the new package lacks. It leaves with the package it
+# belongs to, and comes back with it if this one cannot be published.
+if ('VRCT-sidecar.exe' -notin $names) { $names += 'VRCT-sidecar.exe' }
 if ($RemovePrevious) { $names += $obsolete }
 $manifest = foreach ($name in $names) {
     $live = Join-Path $Root $name
@@ -114,7 +118,8 @@ try {
     foreach ($name in $names) {
         $live = Join-Path $Root $name
         if (Test-Path -LiteralPath $live) { Move-Entry $live (Join-Path $backup $name) }
-        if ($name -notin $obsolete) { Move-Entry (Join-Path $stage $name) $live }
+        $staged = Join-Path $stage $name
+        if (Test-Path -LiteralPath $staged) { Move-Entry $staged $live }
     }
     [IO.File]::Delete($pending)
 } catch {

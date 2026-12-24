@@ -1,0 +1,16 @@
+{
+    "app": {
+        "security": {
+            "capabilities": [
+                "default",
+                "vrct-capability",
+                "sidecar-capability"
+            ]
+        }
+    },
+    "bundle": {
+        "externalBin": [
+            "bin/VRCT-sidecar"
+        ]
+    }
+}

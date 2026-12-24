@@ -3,7 +3,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -66,10 +66,9 @@ test("two independent placements can update, repair and uninstall through NSIS",
     let source = template.replaceAll("..\\..\\..\\..\\nsis\\", nsis)
         .replace(/\{\{#each languages\}\}[\s\S]*?\{\{\/each\}\}/g, ["English", "Japanese", "Korean", "TradChinese", "SimpChinese"]
             .map(lang => '!insertmacro MUI_LANGUAGE "' + lang + '"').join("\n"))
-        .replace(/\{\{#each language_files\}\}[\s\S]*?\{\{\/each\}\}/g, "")
+        .replace(/\{\{#each (?:language_files|binaries)\}\}[\s\S]*?\{\{\/each\}\}/g, "")
         .replace(/\{\{#(?:each resources|unless this\.\[0\])\}\}|\{\{\/unless\}\}|\{\{\/each\}\}/g, "")
         .replaceAll("{{@key}}", bundledDll).replaceAll("{{this.[1]}}", "fixture.dll")
-        .replaceAll("{{#each binaries}}", "").replaceAll("{{this}}", "VRCT-sidecar.exe")
         .replace(/\{\{(\w+)\}\}/g, (_, name) => fields[name] ?? "")
         .replaceAll("$SMPROGRAMS", menu).replaceAll("$DESKTOP", desktop)
         .replaceAll("$LOCALAPPDATA", local).replaceAll("$APPDATA", roaming);
@@ -142,11 +141,13 @@ test("two independent placements can update, repair and uninstall through NSIS",
     source = source.replace('  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}\nSectionEnd',
         exitWizard(0) + '  ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}\nSectionEnd');
     await compile();
-    async function pack(version, includeSidecar = true) {
+    // A release: the desktop and _internal. Earlier ones also have the sidecar.
+    async function pack(version, members = [main, "_internal"]) {
         await writeFile(path.join(payload, "_internal", "version"), version);
-        const members = [main, "_internal", ...(includeSidecar ? ["VRCT-sidecar.exe"] : [])];
         await execute("tar.exe", ["-acf", archive, ...members], { ...options, cwd: payload });
     }
+    const withSidecar = [main, "_internal", "VRCT-sidecar.exe"];
+    const sidecar = target => path.join(target, "VRCT-sidecar.exe");
     const version = target => readFile(path.join(target, "_internal", "version"), "utf8");
     const desktopLink = path.join(desktop, id + ".lnk");
     const menuLink = path.join(menu, "custom", id + ".lnk");
@@ -375,7 +376,7 @@ test("two independent placements can update, repair and uninstall through NSIS",
             assert.ok(registration().includes(a));
             assert.deepEqual(await readFile(menuLink), links[0]);
             assert.deepEqual(await readFile(desktopLink), links[1]);
-            await pack("incomplete", false);
+            await pack("incomplete", ["_internal"]);
         } finally {
             await rm(hold, { force: true });
             await update;
@@ -397,6 +398,115 @@ test("two independent placements can update, repair and uninstall through NSIS",
         assert.equal(await readFile(shownMenu, "utf16le"), "custom");
         assert.deepEqual(await readFile(menuLink), links[0]);
     });
+    await t.test("an update removes the sidecar of an earlier release, a failed one keeps it, and going back returns it", async () => {
+        const old = path.join(dir, "earlier release");
+        await mkdir(path.join(old, "_internal"), { recursive: true });
+        // Releases before 4.0.0 have no vrct-maintenance.ini or uninstall.exe of this kind.
+        await copyFile(dummy, path.join(old, main));
+        await copyFile(dummy, sidecar(old));
+        for (const [file, text] of [["_internal/old.dll", "old runtime"], ["update.exe", "old updater"],
+            ["installer_language.txt", "ja"], ["config.json", "settings"]]) await writeFile(path.join(old, file), text);
+        const setupInOld = path.join(old, "VRCT_setup.exe");
+        await copyFile(setup, setupInOld);
+        await pack("incomplete", ["_internal"]);
+        await assert.rejects(install(null, updateFlags, setupInOld));
+        assert.ok(existsSync(sidecar(old)));
+        assert.equal(await readFile(path.join(old, "_internal", "old.dll"), "utf8"), "old runtime");
+        await pack("v2");
+        // Its sidecar can outlive the desktop. The update waits, then stops without changing anything.
+        const left = spawn(sidecar(old), ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+        const ended = once(left, "exit");
+        await once(left, "spawn");
+        try {
+            await assert.rejects(install(null, updateFlags, setupInOld));
+            assert.equal(left.exitCode, null);
+            assert.equal(await readFile(path.join(old, "_internal", "old.dll"), "utf8"), "old runtime");
+        } finally {
+            left.kill();
+            await ended;
+        }
+        await install(null, updateFlags, setupInOld);
+        assert.equal(await version(old), "v2");
+        assert.equal(existsSync(sidecar(old)), false);
+        assert.equal(existsSync(path.join(old, "_internal", "old.dll")), false);
+        assert.equal(await readFile(path.join(old, "config.json"), "utf8"), "settings");
+        await pack("v1", withSidecar);
+        await install(old, ["/NS"]);
+        assert.equal(await version(old), "v1");
+        assert.equal(await readFile(sidecar(old), "utf8"), "fixture sidecar");
+        await pack("v2");
+        await install(old, ["/NS"]);
+        assert.equal(existsSync(sidecar(old)), false);
+        // The new ZIP unpacked by hand over an earlier release leaves its sidecar.
+        await writeFile(sidecar(old), "left behind");
+        await uninstall(old, ["/DELETELOCAL"]);
+        assert.deepEqual((await readdir(old)).sort(), ["VRCT_setup.exe", "vrct-maintenance.ini"]);
+        assert.ok(registration().includes(a));
+        await pack("v1");
+    });
+    await t.test("Delete AppData also removes config.json.tmp and the settings kept as config.old-1 to 10.json, nothing else does", async () => {
+        const target = path.join(dir, "kept settings");
+        const setupInTarget = path.join(target, "VRCT_setup.exe");
+        await install(target, ["/NS"]);
+        await copyFile(setup, setupInTarget);
+        const kept = ["config.json", "config.json.tmp", ...Array.from({ length: 10 }, (_, i) => "config.old-" + (i + 1) + ".json")];
+        // Names a user can have given, and a config.json that was a folder when it was kept
+        const own = ["config.old-mine.json", "config.old-0.json", "config.old-01.json", "config.old-11.json", "config.old-1.json.bak", "config.old.json"];
+        const folder = "config.old-2.json";
+        const files = [...kept.filter(name => name !== folder), ...own, path.join(folder, "mine.txt")];
+        const write = async () => {
+            await mkdir(path.join(target, folder), { recursive: true });
+            for (const file of files) await writeFile(path.join(target, file), "dummy " + file);
+        };
+        const same = async (names, after) => {
+            for (const file of names) assert.equal(await readFile(path.join(target, file), "utf8"), "dummy " + file, file + " after " + after);
+        };
+        await write();
+        await pack("v2");
+        await install(null, updateFlags, setupInTarget);
+        assert.equal(await version(target), "v2");
+        await same(files, "an update");
+        await rm(path.join(target, "_internal", "version")); // back only if the package goes in again
+        await install(target, ["/P", "/NS"]);
+        assert.equal(await version(target), "v2");
+        await same(files, "an install over it");
+        await pack("v1", withSidecar);
+        await install(target, ["/NS"]);
+        assert.equal(await version(target), "v1");
+        assert.ok(existsSync(sidecar(target)));
+        await same(files, "going back");
+        await uninstall(target);
+        assert.equal(existsSync(path.join(target, main)), false);
+        await same(files, "an uninstall that keeps the data");
+
+        await pack("v1");
+        await install(target, ["/NS"]);
+        // One in use stops the uninstall, which can be run again
+        const held = path.join(target, "config.old-3.json");
+        await copyFile(dummy, held);
+        const holder = spawn(held, ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+        const released = once(holder, "exit");
+        await once(holder, "spawn");
+        try {
+            await assert.rejects(uninstall(target, ["/DELETELOCAL"]), { code: 2 });
+            assert.ok(existsSync(path.join(target, "uninstall.exe")));
+        } finally {
+            holder.kill();
+            await released;
+        }
+        await uninstall(target, ["/DELETELOCAL"]);
+        assert.deepEqual((await readdir(target)).sort(), [...own, folder, "VRCT_setup.exe", "vrct-maintenance.ini"].sort());
+        await same([...own, path.join(folder, "mine.txt")], "Delete AppData");
+
+        // A folder stays, as one named config.json does, and does not stop the uninstall
+        await install(target, ["/NS"]);
+        await mkdir(path.join(target, "config.json"));
+        await writeFile(path.join(target, "config.json", "mine.txt"), "dummy");
+        await uninstall(target, ["/DELETELOCAL"]);
+        assert.equal(existsSync(path.join(target, "uninstall.exe")), false);
+        assert.equal(await readFile(path.join(target, "config.json", "mine.txt"), "utf8"), "dummy");
+        assert.ok(registration().includes(a));
+    });
     const linkedDll = path.join(b, "fixture.dll");
     await rm(linkedDll);
     await link(path.join(a, "fixture.dll"), linkedDll);
@@ -405,7 +515,7 @@ test("two independent placements can update, repair and uninstall through NSIS",
     await writeFile(otherUninstaller, "neighbor uninstaller");
     await rm(path.join(b, "uninstall.exe"));
     await link(otherUninstaller, path.join(b, "uninstall.exe"));
-    await pack("incomplete", false);
+    await pack("incomplete", ["_internal"]);
     await assert.rejects(install(a));
     assert.equal(await version(a), "v1");
     await pack("v2");
@@ -520,4 +630,43 @@ test("a partially published package rolls back to its previous files on retry", 
     assert.equal(await readFile(path.join(dir, "VRCT-sidecar.exe"), "utf8"), "untouched sidecar");
     assert.equal(existsSync(path.join(dir, "fixture.dll")), false);
     assert.equal(existsSync(work), false);
+});
+
+test("a failed or interrupted update returns the earlier release with its sidecar", { skip: process.platform !== "win32" }, async t => {
+    const dir = await mkdtemp(path.join(tmpdir(), "VRCT sidecar recovery "));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const work = path.join(dir, ".vrct-update");
+    const before = { "VRCT-sidecar.exe": "old sidecar", "previous.exe": "old desktop", "update.exe": "old updater", "_internal/version": "old" };
+    // Hold update.exe, the last entry to move, so that the swap fails after the sidecar has left.
+    const transact = (action, held = "") => execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+        "$ErrorActionPreference = 'Stop'\nif ($env:HELD) { $lock = [IO.File]::OpenRead($env:HELD) }\n" +
+        "try { & $env:SCRIPT -Action $env:ACTION -Root $env:ROOT -MainBinary previous.exe -RemovePrevious } finally { if ($lock) { $lock.Dispose() } }"],
+    { windowsHide: true, env: { ...process.env, HELD: held, SCRIPT: path.join(nsis, "package-transaction.ps1"), ACTION: action, ROOT: dir } });
+    async function write(root, files) {
+        await mkdir(path.join(root, "_internal"), { recursive: true });
+        for (const [file, text] of Object.entries(files)) await writeFile(path.join(root, file), text);
+    }
+    async function isBefore() {
+        for (const [file, text] of Object.entries(before)) assert.equal(await readFile(path.join(dir, file), "utf8"), text);
+    }
+    await write(dir, before);
+    const next = { "previous.exe": "new desktop", "uninstall.exe": "new uninstaller", "msvcp140.dll": "new CRT", "_internal/version": "new" };
+    await transact("Prepare");
+    await write(path.join(work, "new"), next);
+    await assert.rejects(transact("Commit", path.join(dir, "update.exe")));
+    await isBefore();
+    assert.equal(existsSync(path.join(dir, "uninstall.exe")), false);
+    // The setup was killed after the sidecar had left.
+    await transact("Prepare");
+    await writeFile(path.join(work, "pending"), "1|VRCT-sidecar.exe\n0|msvcp140.dll");
+    await rename(path.join(dir, "VRCT-sidecar.exe"), path.join(work, "old", "VRCT-sidecar.exe"));
+    await writeFile(path.join(dir, "msvcp140.dll"), "new CRT");
+    await transact("Recover");
+    await isBefore();
+    assert.equal(existsSync(path.join(dir, "msvcp140.dll")), false);
+    await transact("Prepare");
+    await write(path.join(work, "new"), next);
+    await transact("Commit");
+    assert.deepEqual((await readdir(dir)).sort(), ["_internal", "msvcp140.dll", "previous.exe", "uninstall.exe"]);
+    assert.equal(await readFile(path.join(dir, "_internal", "version"), "utf8"), "new");
 });
