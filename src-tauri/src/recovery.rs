@@ -8,10 +8,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+use windows::core::Result;
 
 /// この時間にこの回数まで作り直す。超えたら、設定を保存して VRCT を終える
 const LIMIT: (usize, Duration) = (3, Duration::from_secs(600));
-static TIMES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+static FAILURES: Mutex<Failures> = Mutex::new(Failures { times: Vec::new(), given_up: false });
 /// メインの窓を入れ替えている間。窓がなくなっても VRCT を終えない
 static REPLACING: AtomicBool = AtomicBool::new(false);
 
@@ -19,48 +20,79 @@ pub fn is_replacing() -> bool {
     REPLACING.load(SeqCst)
 }
 
-/// 作り直してよいか (よければ 1 回と数える)
-pub fn again(what: &str) -> bool {
-    let yes = count(&mut TIMES.lock().unwrap_or_else(|e| e.into_inner()), Instant::now());
-    startup_log(&format!("{what}; {}", if yes { "making it again" } else { "too often, giving up" }));
-    yes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    Main,
+    VrPanel,
 }
 
-fn count(times: &mut Vec<Instant>, now: Instant) -> bool {
-    times.retain(|&at| now.duration_since(at) < LIMIT.1);
-    let yes = times.len() < LIMIT.0;
-    if yes {
-        times.push(now);
+#[derive(Debug, PartialEq)]
+enum Answer {
+    Nothing,
+    Reload,
+    /// メインの窓を作り直す
+    Replace,
+    Quit,
+}
+
+/// 両方の画面を一緒に数える
+struct Failures {
+    times: Vec<Instant>,
+    given_up: bool,
+}
+
+impl Failures {
+    fn answer(&mut self, page: Page, kind: COREWEBVIEW2_PROCESS_FAILED_KIND, now: Instant) -> Answer {
+        let answer = match (page, kind) {
+            (_, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) => Answer::Reload,
+            // 同じ WebView2 の環境の画面は全部閉じている。知らせは画面ごとに来るので、メインの分だけ見る
+            (Page::Main, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) => Answer::Replace,
+            _ => return Answer::Nothing,
+        };
+        if self.given_up {
+            return Answer::Nothing;
+        }
+        self.times.retain(|&at| now.duration_since(at) < LIMIT.1);
+        if self.times.len() >= LIMIT.0 {
+            self.given_up = true;
+            return Answer::Quit;
+        }
+        self.times.push(now);
+        answer
     }
-    yes
+}
+
+/// 画面の WebView2 を見張る
+pub fn watch_page(app: &AppHandle, webview: &ICoreWebView2, page: Page) -> Result<()> {
+    let app = app.clone();
+    let handler = ProcessFailedEventHandler::create(Box::new(move |webview, args| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        if let Some(args) = args {
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+        }
+        if page == Page::VrPanel && (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+            crate::vr_panel::page_ended();
+        }
+        let answer = FAILURES.lock().unwrap_or_else(|e| e.into_inner()).answer(page, kind, Instant::now());
+        if answer != Answer::Nothing {
+            startup_log(&format!("A WebView2 process of {page:?} ended ({}): {answer:?}", kind.0));
+        }
+        match answer {
+            Answer::Nothing => {}
+            Answer::Reload => webview.map_or(Ok(()), |webview| unsafe { webview.Reload() })?,
+            Answer::Replace => replace(&app),
+            Answer::Quit => backend::quit(&app),
+        }
+        Ok(())
+    }));
+    unsafe { webview.add_ProcessFailed(&handler, &mut 0) }
 }
 
 /// メインの窓の WebView2 を見張る
 pub fn watch(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     let watched = window.with_webview(move |webview| {
-        let handler = ProcessFailedEventHandler::create(Box::new(move |page, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-            }
-            match kind {
-                // 同じ WebView2 の環境の画面は、VR 画面も含めて全部閉じている
-                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
-                    if again("WebView2's browser process ended") { replace(&app) } else { backend::quit(&app) }
-                }
-                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
-                    if !again("The main window's WebView2 process ended") {
-                        backend::quit(&app);
-                    } else if let Some(page) = page {
-                        unsafe { page.Reload()? };
-                    }
-                }
-                _ => {}
-            }
-            Ok(())
-        }));
-        let added = unsafe { webview.controller().CoreWebView2().and_then(|page| page.add_ProcessFailed(&handler, &mut 0)) };
+        let added = unsafe { webview.controller().CoreWebView2() }.and_then(|page| watch_page(&app, &page, Page::Main));
         if let Err(error) = added {
             startup_log(&format!("The main window's WebView2 could not be watched: {error}"));
         }
@@ -127,12 +159,27 @@ fn replace_main(app: &AppHandle) -> tauri::Result<()> {
 mod tests {
     use super::*;
 
+    const RENDERER: COREWEBVIEW2_PROCESS_FAILED_KIND = COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+    const BROWSER: COREWEBVIEW2_PROCESS_FAILED_KIND = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+
     #[test]
-    fn a_page_that_keeps_dying_is_given_up() {
-        let (mut times, start) = (vec![], Instant::now());
-        let at = |seconds| start + Duration::from_secs(seconds);
-        assert_eq!([0, 1, 2, 3, 599].map(|s| count(&mut times, at(s))), [true, true, true, false, false]);
-        // 10 分前のものは数えない。断った分も数えない
-        assert_eq!([600, 600, 601].map(|s| count(&mut times, at(s))), [true, false, true]);
+    fn past_the_limit_either_page_quits_vrct_once() {
+        use {Answer::*, Page::*};
+        let start = Instant::now();
+        let answers = |failed: &[(u64, Page, COREWEBVIEW2_PROCESS_FAILED_KIND)]| {
+            let mut failures = Failures { times: vec![], given_up: false };
+            failed.iter().map(|&(s, page, kind)| failures.answer(page, kind, start + Duration::from_secs(s))).collect::<Vec<_>>()
+        };
+        for (last, other) in [(Main, VrPanel), (VrPanel, Main)] {
+            assert_eq!(answers(&[(0, last, RENDERER), (1, other, RENDERER), (2, Main, BROWSER), (3, last, RENDERER),
+                                 (3, other, RENDERER), (4, Main, BROWSER), (700, last, RENDERER)]),
+                       [Reload, Reload, Replace, Quit, Nothing, Nothing, Nothing]);
+        }
+        // 10 分前のものは数えない
+        assert_eq!(answers(&[(0, Main, RENDERER), (300, VrPanel, RENDERER), (301, VrPanel, RENDERER), (600, VrPanel, RENDERER), (601, Main, RENDERER)]),
+                   [Reload, Reload, Reload, Reload, Quit]);
+        // browser の終わりは 1 回だけ数える。GPU などの終わりは数えない
+        let gpu = COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
+        assert_eq!(answers(&[(0, VrPanel, BROWSER), (0, Main, BROWSER), (1, Main, gpu), (1, VrPanel, gpu)]), [Nothing, Replace, Nothing, Nothing]);
     }
 }

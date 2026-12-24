@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, EventId, Listener, Manager};
 use vrct_backend::app::overlay::host::{Item, MouseEvent, PanelHost, PanelSource, View as Shown};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    take_pwstr, ProcessFailedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler, ContentLoadingEventHandler,
+    take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler, ContentLoadingEventHandler,
     CreateCoreWebView2CompositionControllerCompletedHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
     WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
@@ -176,6 +176,11 @@ fn next() -> u64 {
 fn with_view<T>(run: impl FnOnce(&View) -> T) -> Option<T> {
     let view = VIEW.with(|view| view.borrow().clone())?;
     Some(run(&view))
+}
+
+/// ページのプロセスが終わった (recovery.rs)。最後の絵は残り、次のページの絵が出るまで触れない
+pub fn page_ended() {
+    with_view(View::new_page);
 }
 
 /// 親の窓を動かした後に呼ぶ (offscreen.rs)
@@ -424,7 +429,7 @@ fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: Contain
         if dev.is_none() {
             serve_assets(app, environment, &webview)?;
         }
-        guard(&webview, &page)?;
+        guard(app, &webview, &page)?;
         let (receiver, own) = (app.clone(), page.clone());
         webview.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -450,7 +455,7 @@ fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: Contain
 }
 
 /// VR 画面のほかは開かない
-fn guard(webview: &ICoreWebView2, page: &str) -> Result<()> {
+fn guard(app: &AppHandle, webview: &ICoreWebView2, page: &str) -> Result<()> {
     let page = page.to_string();
     unsafe {
         webview.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
@@ -465,20 +470,7 @@ fn guard(webview: &ICoreWebView2, page: &str) -> Result<()> {
         webview.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(|_, args| {
             args.map_or(Ok(()), |args| args.SetHandled(true))
         })), &mut 0)?;
-        // メイン画面も閉じるもの (browser) は recovery.rs が作り直す
-        webview.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(|webview, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                args.ProcessFailedKind(&mut kind)?;
-            }
-            if matches!(kind, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
-                with_view(View::new_page);
-            }
-            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED && crate::recovery::again("The VR panel's WebView2 process ended") {
-                webview.map_or(Ok(()), |webview| webview.Reload())?;
-            }
-            Ok(())
-        })), &mut 0)?;
+        crate::recovery::watch_page(app, webview, crate::recovery::Page::VrPanel)?;
         // SHIM より前。前のページからの要求は、もう来ない
         webview.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(|_, _| {
             with_view(View::new_page);
