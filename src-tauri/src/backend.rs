@@ -212,7 +212,7 @@ fn close() {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
 }
 
-/// 自分のプロセスを止める。process::exit は、DLL の後始末で止まることがある
+/// 自分のプロセスを止める。process::exit は、ほかのスレッドを止めてから DLL の後始末をし、そこで止まることがある
 fn end_process() {
     use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
@@ -239,15 +239,19 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
-/// 画面のスレッドが終わる直前。Windows の終了では、ここで初めて終了処理をする。ほかでは 2 回目で、1 回目の後に始まった
-/// 統計も正常な終了として残す
+/// 画面のスレッドの終わり (RunEvent::Exit)。戻らず、ここで終わる: この後にあるのは、窓と画面の資源の片付けと、
+/// tao の process::exit だけ (プラグインは先に済んでいる)。Windows の終了では、ここで初めて終了処理をする。ほかでは
+/// 2 回目で、1 回目の後に始まった統計も正常な終了として残す
 pub fn before_exit() {
     let _ = std::thread::spawn(close).join();
+    end_process();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     use tauri::ipc::InvokeResponseBody;
 
     /// 受け取ったものを並べる画面
@@ -338,6 +342,38 @@ mod tests {
             assert_eq!(saved["TRANSPARENCY"], transparency);
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// DLL の後始末と同じ所で止まる: ExitProcess は、ほかのスレッドを止めた後に、これも呼ぶ
+    #[used]
+    #[link_section = ".CRT$XLC"]
+    static AT_EXIT: extern "system" fn(*mut c_void, u32, *mut c_void) = hang_at_exit;
+    static HANG: AtomicBool = AtomicBool::new(false);
+
+    extern "system" fn hang_at_exit(_: *mut c_void, reason: u32, _: *mut c_void) {
+        const DLL_PROCESS_DETACH: u32 = 0;
+        while reason == DLL_PROCESS_DETACH && HANG.load(SeqCst) {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    }
+
+    /// 後始末が戻らなくても、プロセスは終わり、コードは 0。(このテストをもう 1 つ起動して、そちらを終わらせる)
+    #[test]
+    fn the_process_ends_though_its_exit_would_hang() {
+        const CHILD: &str = "VRCT_TEST_EXIT";
+        if std::env::var_os(CHILD).is_some() {
+            HANG.store(true, SeqCst);
+            before_exit();
+            std::process::exit(0); // tao
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap()).env(CHILD, "1")
+            .args(["--exact", "backend::tests::the_process_ends_though_its_exit_would_hang"]).spawn().unwrap();
+        let ended = (0..300).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            child.try_wait().unwrap()
+        });
+        let _ = child.kill();
+        assert_eq!(ended.expect("still there").code(), Some(0));
     }
 
     /// capabilities と build.rs: VRCT のコマンドは main の窓だけが呼べる
