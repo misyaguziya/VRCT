@@ -112,6 +112,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage --release
 - 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。`shape` のケースも値まで比べる。順序だけの違いは表示するだけで、差には数えない（同じ名前の通知どうしの順序は比べる）。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
 - `vrct-contract/app-bridge/bridge.py` は、バックエンドが中で動く VRCT.exe を、見えないデスクトップで動かし、画面と同じ Tauri コマンドと Channel で同じケースを流す橋。使い方はファイルの先頭にある。画面（JavaScript）を通ると `1.0` は `1` になるので、比べるときは `--screen` を付ける。
 - `run --config <config.json>` は、その設定から始める（既定では製品の初期値）。`OSC_IP_ADDRESS` を VRChat のない番地にすれば、VRChat へは何も届かず、OSCQuery も始まらない。
+- 要求が送った順に届くことは、この 465 件では確かめられない（返事をもらってから次を送るため）。待たずに続けて送る別の確認 `order` で確かめる（実際の画面から、順番を守る操作を 483 件続けて送る。台本は作業用で、リポジトリには入れていない）。
 - 記録に `problems` か stderr の行があれば、それも差に数える。
 - 差が無ければ終了コード 0。差があれば `DIFF` に、ケース名と基準・今回の応答が出る。
 - 挙動を意図して変えたときは、差が意図どおりか読んでから、基準を取り直す: `.\target\release\vrct-contract.exe accept target\contract\rust.json`（問題のある記録は受け付けない）。
