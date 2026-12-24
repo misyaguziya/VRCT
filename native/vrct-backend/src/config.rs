@@ -120,15 +120,41 @@ pub struct Env {
 }
 
 /// A value the check rejected (ConfigValidationError): which property and the value
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Rejected {
     pub name: String,
     pub value: Value,
 }
 
+impl Rejected {
+    fn is_secret(&self) -> bool {
+        matches!(self.name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS")
+    }
+
+    /// The existing message for an IPC response whose secret data is masked separately in logs.
+    pub(crate) fn response_message(&self) -> String {
+        format!("Invalid value for {}: {}", self.name, pyjson::repr(&self.value))
+    }
+}
+
 impl std::fmt::Display for Rejected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Invalid value for {}: {}", self.name, pyjson::repr(&self.value))
+        if self.is_secret() {
+            write!(f, "Invalid value for {}", self.name)
+        } else {
+            f.write_str(&self.response_message())
+        }
+    }
+}
+
+impl std::fmt::Debug for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut debug = f.debug_struct("Rejected");
+        debug.field("name", &self.name);
+        if !self.is_secret() {
+            debug.field("value", &self.value);
+        }
+        debug.finish()
     }
 }
 
@@ -1552,6 +1578,43 @@ mod tests {
             let logged = json_error(&error);
             assert!(!logged.contains("my-key") && logged.contains("line 1"), "{logged}");
         }
+    }
+
+    fn reject_setting(name: &str, value: Value) -> Rejected {
+        let dir = folder(name, b"");
+        let config = Config::new(env(&dir));
+        let rejected = config.set(name, value).unwrap_err();
+        drop(config);
+        std::fs::remove_dir_all(dir).unwrap();
+        rejected
+    }
+
+    fn check_secret_rejection(name: &str, value: Value) {
+        let rejected = reject_setting(name, value);
+        let wrapped = anyhow::Error::from(rejected.clone()).context("loading config");
+        for text in [rejected.to_string(), format!("{rejected:?}"), format!("{rejected:#?}"),
+            format!("{wrapped:#}"), format!("{wrapped:?}"), format!("{wrapped:#?}")]
+        {
+            assert!(text.contains(name), "{text}");
+            assert!(!text.contains("dummy-config-secret"), "{text}");
+        }
+    }
+
+    #[test]
+    fn translation_key_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("AUTH_KEYS", json!("dummy-config-secret"));
+    }
+
+    #[test]
+    fn transcription_key_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("TRANSCRIPTION_AUTH_KEYS", json!("dummy-config-secret"));
+    }
+
+    #[test]
+    fn ordinary_rejection_formats_keep_the_property_and_value() {
+        let rejected = reject_setting("UI_LANGUAGE", json!("not a language"));
+        assert_eq!(rejected.to_string(), "Invalid value for UI_LANGUAGE: 'not a language'");
+        assert_eq!(format!("{rejected:?}"), "Rejected { name: \"UI_LANGUAGE\", value: String(\"not a language\") }");
     }
 
     #[test]

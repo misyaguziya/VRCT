@@ -164,7 +164,14 @@ fn use_selected_model(app: &App, engine: Engine, x: &str) -> Result<bool> {
 /// create_exception_error_response: "Error: {e}", the exception's type
 pub fn exception(error: &anyhow::Error, data: Value) -> Reply {
     let kind = if error.downcast_ref::<Rejected>().is_some() { "ConfigValidationError" } else { "Exception" };
-    errors::exception_response(error, kind, data, "GENERAL_EXCEPTION")
+    // anyhow's Display uses the outermost error; keep that message in the IPC response.
+    let original = error.chain().next().and_then(|cause| cause.downcast_ref::<Rejected>())
+        .map(Rejected::response_message);
+    let message: &dyn std::fmt::Display = match &original {
+        Some(text) => text,
+        None => error,
+    };
+    errors::exception_response(message, kind, data, "GENERAL_EXCEPTION")
 }
 
 // ------------------------------------------------------------------------------------- the key + model list engines
@@ -525,6 +532,19 @@ pub fn set_open_ai_compatible_model(app: &App, data: Data) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_config_validation_reply_keeps_its_existing_message() {
+        let error = anyhow::Error::from(Rejected { name: "AUTH_KEYS".into(), value: json!("dummy-rejected-key") });
+        let reply = exception(&error, Value::Null);
+        assert_eq!(reply.status, 400);
+        assert_eq!(reply.result["message"], "Error: Invalid value for AUTH_KEYS: 'dummy-rejected-key'");
+        assert_eq!(reply.result["details"]["exception_type"], "ConfigValidationError");
+
+        let reply = exception(&error.context("could not set the key"), Value::Null);
+        assert_eq!(reply.result["message"], "Error: could not set the key");
+        assert_eq!(reply.result["details"]["exception_type"], "ConfigValidationError");
+    }
 
     #[test]
     fn prompt_instructions_are_saved_per_service_and_can_be_cleared() {
