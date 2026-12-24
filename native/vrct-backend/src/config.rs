@@ -128,7 +128,7 @@ pub struct Rejected {
 
 impl Rejected {
     fn is_secret(&self) -> bool {
-        matches!(self.name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS")
+        matches!(self.name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS" | "WEBSOCKET_AUTH_TOKEN")
     }
 
     /// The existing message for an IPC response whose secret data is masked separately in logs.
@@ -1608,6 +1608,11 @@ mod tests {
     #[test]
     fn transcription_key_rejections_omit_values_from_error_formats() {
         check_secret_rejection("TRANSCRIPTION_AUTH_KEYS", json!("dummy-config-secret"));
+    }
+
+    #[test]
+    fn websocket_token_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("WEBSOCKET_AUTH_TOKEN", json!(["dummy-config-secret"]));
     }
 
     #[test]
