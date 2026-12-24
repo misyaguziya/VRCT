@@ -13,11 +13,16 @@ use crate::{logs, pyjson};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const SCHEMA: &str = include_str!("../../data/config_schema.json");
 const DEBOUNCE: Duration = Duration::from_secs(2);
+/// How long a config.json that another program holds (a virus scanner) is tried again at the start
+const READ_AGAIN_FOR: Duration = Duration::from_secs(2);
+/// How many config.old-<n>.json there can be
+const KEPT_CONFIGS: usize = 10;
 /// The suffixes a beta / release-candidate version has (the installer's .onInit decides the same way)
 const BETA_MARKERS: [&str; 2] = ["-beta", "-rc"];
 /// The audio hosts of the Python backend's PortAudio: the Rust backend has WASAPI only, they move there
@@ -132,6 +137,8 @@ impl std::error::Error for Rejected {}
 struct Inner {
     env: Env,
     values: Mutex<Vec<Value>>,
+    /// config.json is there but was not read: it is kept (keep_config) before the next save
+    unread: AtomicBool,
     /// when the debounced save is due
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
@@ -715,6 +722,7 @@ impl Config {
         let config = Config(Arc::new(Inner {
             env,
             values: Mutex::new(values),
+            unread: AtomicBool::new(false),
             save_at: Mutex::new(None),
             save_due: Condvar::new(),
             saved: Mutex::new(None),
@@ -791,7 +799,8 @@ impl Config {
         };
         values[index] = stored;
         drop(values);
-        if prop.serialize {
+        // `load` saves once at its end: before it, the settings not read yet are still the defaults
+        if prop.serialize && !loading {
             self.request_save(prop.immediate_save);
         }
         Ok(())
@@ -833,7 +842,8 @@ impl Config {
         PathBuf::from(self.get_str("PATH_CONFIG"))
     }
 
-    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json
+    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json. One that
+    /// `load` could not read is kept first; until that works nothing is saved.
     pub fn save_to_file(&self) -> std::io::Result<()> {
         self.save(true)
     }
@@ -860,6 +870,10 @@ impl Config {
             f.write_all(text.as_bytes())?;
             f.sync_all()?;
         }
+        if self.0.unread.load(Ordering::SeqCst) {
+            keep_config(&path)?;
+            self.0.unread.store(false, Ordering::SeqCst);
+        }
         std::fs::rename(&tmp, &path)?;
         *saved = Some(settings);
         Ok(())
@@ -868,10 +882,15 @@ impl Config {
     /// load_config(): config.json's known, saved properties through their checks (a rejected one
     /// keeps its default, logged), the release channel from the running version, the installer's
     /// UI language, then saved. A config.json that does not parse keeps the in-memory defaults
-    /// and is left on disk without saving here.
+    /// and is left on disk without saving here. It, or one that cannot be read, is kept under another
+    /// name by the next save.
     pub fn load(&self) {
         let path = self.path_config();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = read_config(&path).unwrap_or_else(|e| {
+            logs::error("read config.json", &e);
+            self.0.unread.store(true, Ordering::SeqCst);
+            String::new()
+        });
         if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
             // New profiles, and existing files without a readable model selection.
             self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
@@ -880,7 +899,8 @@ impl Config {
             let mut data: Map<String, Value> = match serde_json::from_str(&text) {
                 Ok(d) => d,
                 Err(e) => {
-                    logs::error("load_config", &e);
+                    logs::error("load_config", &json_error(&e));
+                    self.0.unread.store(true, Ordering::SeqCst);
                     return;
                 }
             };
@@ -942,6 +962,40 @@ impl Config {
                     logs::error("revalidate_selected_models", &e);
                 }
             }
+        }
+    }
+}
+
+/// config.json's text, "" when there is none
+fn read_config(path: &Path) -> std::io::Result<String> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let until = Instant::now() + READ_AGAIN_FOR;
+    loop {
+        match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == NotFound => return Ok(String::new()),
+            // InvalidData: not UTF-8
+            Err(e) if e.kind() != InvalidData && Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            result => return result,
+        }
+    }
+}
+
+/// Where a config.json does not parse. Not serde_json's own message: it can quote a value (an API key).
+fn json_error(e: &serde_json::Error) -> String {
+    format!("config.json: {:?} error at line {} column {}", e.classify(), e.line(), e.column())
+}
+
+/// Renames config.json to the first free config.old-<n>.json (it needs no reading and no space). With
+/// all of them taken the last is replaced: the first ones, more likely the user's own settings, stay.
+fn keep_config(path: &Path) -> std::io::Result<()> {
+    let name = |n: usize| path.with_file_name(format!("config.old-{n}.json"));
+    let kept = (1..KEPT_CONFIGS).map(name).find(|p| matches!(p.try_exists(), Ok(false))).unwrap_or_else(|| name(KEPT_CONFIGS));
+    match std::fs::rename(path, &kept) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), // removed meanwhile
+        Err(e) => Err(e),
+        Ok(()) => {
+            logs::PROCESS.write(&format!("config.json could not be read: kept as {}", kept.file_name().unwrap_or_default().display()));
+            Ok(())
         }
     }
 }
@@ -1305,6 +1359,207 @@ mod tests {
         config.save_to_file().unwrap();
         let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["SELECTED_LLAMA_MODEL"], NLLB_CPP_MODEL);
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), malformed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An empty folder for one test, with this config.json
+    fn folder(name: &str, config: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vrct-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), config).unwrap();
+        dir
+    }
+
+    /// Another program has the file open: nobody else can read it, `share` says what they can do
+    fn hold(path: &Path, share: u32) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap()
+    }
+
+    fn kept(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("config.old-")).collect();
+        names.sort();
+        names
+    }
+
+    const MINE: &[u8] = br#"{"UI_LANGUAGE": "ko", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+
+    /// A start that ends while the settings are read leaves them all in config.json, not the first ones
+    /// with the defaults of the others
+    #[test]
+    fn the_settings_read_so_far_are_not_saved() {
+        // the properties saved at once come first; the microphone and the speaker ask for the devices
+        let text = r#"{"MESSAGE_BOX_RATIO": 20, "MAIN_WINDOW_GEOMETRY": {"x_pos": 1, "y_pos": 2, "width": 900, "height": 700},
+            "HOTKEYS": {"toggle_vrct_visibility": null, "toggle_translation": null, "toggle_transcription_send": null, "toggle_transcription_receive": null},
+            "PLAMO_LICENSE_ACCEPTED": true, "SELECTED_MIC_HOST": "Windows WASAPI", "SELECTED_SPEAKER_DEVICE": "Speaker A",
+            "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+        let at_once: Vec<&str> = props().iter().filter(|p| p.serialize && p.immediate_save).map(|p| p.name.as_str()).collect();
+        let first: Map<String, Value> = serde_json::from_str(text).unwrap();
+        assert!(at_once.iter().all(|name| first.keys().take(4).any(|k| k == name)), "{at_once:?}");
+        let dir = folder("part", text.as_bytes());
+        let path = dir.join("config.json");
+        let seen = Arc::new(Mutex::new(vec![]));
+        let mut env = env(&dir);
+        env.devices = Arc::new({
+            let (devices, path, seen) = (env.devices, path.clone(), seen.clone());
+            move || {
+                seen.lock().unwrap().push(std::fs::read_to_string(&path).unwrap());
+                devices()
+            }
+        });
+        let config = Config::new(env);
+        config.load();
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty() && seen.iter().all(|s| s == text), "config.json was written while it was read");
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((&saved["MESSAGE_BOX_RATIO"], &saved["AUTH_KEYS"]["DeepL_API"]), (&json!(20), &json!("my-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_save_of_a_start_is_tried_again() {
+        let dir = folder("again", MINE);
+        std::fs::create_dir(dir.join("config.json.tmp")).unwrap(); // nothing can be saved
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), MINE);
+        std::fs::remove_dir(dir.join("config.json.tmp")).unwrap();
+        let saved = || std::fs::read(dir.join("config.json")).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        let until = Instant::now() + Duration::from_secs(20);
+        while saved().get("SELECTED_RELEASE_CHANNEL").is_none() {
+            assert!(Instant::now() < until, "not saved again");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(saved()["AUTH_KEYS"]["DeepL_API"], "my-key");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_config_is_kept_before_the_defaults_are_saved() {
+        const FILE_SHARE_DELETE: u32 = 4; // it can be renamed, not read
+        let dir = folder("unreadable", MINE);
+        let held = hold(&dir.join("config.json"), FILE_SHARE_DELETE);
+        let config = Config::new(env(&dir));
+        config.load();
+        drop(held);
+        config.save_to_file().unwrap();
+        assert_eq!(kept(&dir), ["config.old-1.json"]);
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), MINE);
+        // the new one is read, and moved by no later save
+        let next = Config::new(env(&dir));
+        next.load();
+        next.save_to_file().unwrap();
+        assert_eq!(kept(&dir), ["config.old-1.json"]);
+        std::fs::remove_dir_all(dir).unwrap();
+
+        // text in another encoding, a folder
+        let dir = folder("encoding", b"{\"UI_LANGUAGE\": \"\xff\"}");
+        Config::new(env(&dir)).load();
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), b"{\"UI_LANGUAGE\": \"\xff\"}");
+        std::fs::remove_file(dir.join("config.json")).unwrap();
+        std::fs::create_dir(dir.join("config.json")).unwrap();
+        std::fs::write(dir.join("config.json").join("mine.txt"), "mine").unwrap();
+        Config::new(env(&dir)).load();
+        assert_eq!(std::fs::read(dir.join("config.old-2.json").join("mine.txt")).unwrap(), b"mine");
+        assert!(dir.join("config.json").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_kept_is_not_overwritten() {
+        let dir = folder("held", MINE);
+        let path = dir.join("config.json");
+        let held = hold(&path, 0);
+        let config = Config::new(env(&dir));
+        config.load();
+        assert!(config.save_to_file().is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), MINE);
+        assert!(kept(&dir).is_empty());
+        // once it can be, the settings of this run are saved
+        config.set("UI_LANGUAGE", json!("ja")).unwrap();
+        config.save_to_file().unwrap();
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), MINE);
+        let next = Config::new(env(&dir));
+        next.load();
+        assert_eq!(next.get_str("UI_LANGUAGE"), "ja");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Nothing holds config.json here: Windows would let it be replaced, and only the failed rename says no
+    #[test]
+    fn a_config_with_no_name_left_to_keep_it_is_not_overwritten() {
+        let dir = folder("names", b"broken");
+        let path = dir.join("config.json");
+        let taken = |n: usize| dir.join(format!("config.old-{n}.json"));
+        for n in 1..=KEPT_CONFIGS {
+            std::fs::create_dir_all(taken(n).join("full")).unwrap(); // a file cannot replace it
+        }
+        let config = Config::new(env(&dir));
+        config.load();
+        assert!(config.save_to_file().is_err());
+        assert!(config.save_changes().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+        std::fs::remove_dir_all(taken(3)).unwrap();
+        config.save_changes().unwrap();
+        assert_eq!(std::fs::read(taken(3)).unwrap(), b"broken");
+        assert!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_held_for_a_moment_is_read() {
+        let dir = folder("moment", MINE);
+        let held = hold(&dir.join("config.json"), 0);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let config = Config::new(env(&dir));
+        config.load();
+        release.join().unwrap();
+        assert_eq!(config.get_str("UI_LANGUAGE"), "ko");
+        assert!(kept(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn kept_configs_are_limited_and_the_first_ones_stay() {
+        let dir = folder("limit", b"");
+        for n in 1..=KEPT_CONFIGS + 2 {
+            std::fs::write(dir.join("config.json"), format!("broken {n}")).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            config.save_to_file().unwrap();
+        }
+        assert_eq!(kept(&dir).len(), KEPT_CONFIGS);
+        for n in 1..KEPT_CONFIGS {
+            assert_eq!(std::fs::read_to_string(dir.join(format!("config.old-{n}.json"))).unwrap(), format!("broken {n}"));
+        }
+        let last = std::fs::read_to_string(dir.join(format!("config.old-{KEPT_CONFIGS}.json"))).unwrap();
+        assert_eq!(last, format!("broken {}", KEPT_CONFIGS + 2));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_of_a_broken_config_has_none_of_it() {
+        // serde_json quotes a value of the wrong type: the first is such a file
+        for text in [r#""my-key""#, r#"{"AUTH_KEYS": {"DeepL_API": "my-key"#, r#"{"AUTH_KEYS": my-key}"#] {
+            let error = serde_json::from_str::<Map<String, Value>>(text).unwrap_err();
+            let logged = json_error(&error);
+            assert!(!logged.contains("my-key") && logged.contains("line 1"), "{logged}");
+        }
+    }
+
+    #[test]
+    fn a_first_start_keeps_nothing() {
+        let dir = folder("first", b"");
+        std::fs::remove_file(dir.join("config.json")).unwrap();
+        Config::new(env(&dir)).load();
+        assert!(dir.join("config.json").is_file() && kept(&dir).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
