@@ -248,6 +248,24 @@ mod tests {
     }
 
     #[test]
+    fn saving_succeeds_with_the_fixed_temp_name_already_taken() {
+        let dir = std::env::temp_dir().join(format!("vrct-server-occupied-temp-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let fixed_temp = dir.join("config.json.tmp");
+        std::fs::create_dir_all(&fixed_temp).unwrap();
+        let config = Config { api_key: "dummy-occupied-temp-test".into(), ..Config::default() };
+
+        let result = config.save(&path);
+        let saved = std::fs::read(&path);
+        let fixed_temp_is_untouched = fixed_temp.is_dir();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        result.expect("saving must succeed even when config.json.tmp is already taken");
+        assert_eq!(saved.unwrap(), serde_json::to_vec_pretty(&config).unwrap());
+        assert!(fixed_temp_is_untouched);
+    }
+
+    #[test]
     fn concurrent_saves_leave_one_complete_config() {
         let dir = std::env::temp_dir().join(format!("vrct-server-concurrent-save-{}", std::process::id()));
         let path = dir.join("config.json");
