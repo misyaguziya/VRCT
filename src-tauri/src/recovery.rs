@@ -82,6 +82,9 @@ impl Failures {
 pub fn watch_page(app: &AppHandle, webview: &ICoreWebView2, page: Page) -> Result<()> {
     let app = app.clone();
     let handler = ProcessFailedEventHandler::create(Box::new(move |webview, args| {
+        if page == Page::VrPanel && !crate::vr_panel::is_current(webview.as_ref()) {
+            return Ok(());
+        }
         let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
         if let Some(args) = args {
             unsafe { args.ProcessFailedKind(&mut kind)? };

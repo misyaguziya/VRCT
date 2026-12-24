@@ -155,8 +155,8 @@ struct View {
     page: Cell<u64>,
     /// ページが listen したもの: (番号, 知らせ, handler)
     listeners: RefCell<Vec<(u64, String, u64)>>,
-    /// メイン画面からの知らせの受け口 (閉じるときに外す)
-    forwards: Vec<EventId>,
+    /// メイン画面からの知らせの受け口 (今のパネルにしたときに付け、閉じるときに外す)
+    forwards: RefCell<Vec<EventId>>,
 }
 
 thread_local! {
@@ -177,6 +177,12 @@ fn next() -> u64 {
 fn with_view<T>(run: impl FnOnce(&View) -> T) -> Option<T> {
     let view = VIEW.with(|view| view.borrow().clone())?;
     Some(run(&view))
+}
+
+/// 今のパネルからの知らせか。時間切れで使わないもの、閉じたものからの知らせで、今のパネルに触らないため
+pub fn is_current(sender: Option<&ICoreWebView2>) -> bool {
+    let Some(Ok(sender)) = sender.map(|sender| sender.cast::<IUnknown>()) else { return false };
+    with_view(|view| view.webview.cast::<IUnknown>().is_ok_and(|current| current == sender)) == Some(true)
 }
 
 /// ページのプロセスが終わった (recovery.rs)。最後の絵は残り、次のページの絵が出るまで触れない
@@ -250,9 +256,19 @@ impl View {
         }
     }
 
+    /// メイン画面からの知らせをページへ。出したスレッドで呼ばれる
+    fn forward(&self, app: &AppHandle) {
+        self.forwards.replace(LISTENED.iter().filter(|&&event| event != PROBE_EVENT).map(|&event| {
+            app.listen_any(event, move |message| {
+                let payload = if message.payload().is_empty() { "null".into() } else { message.payload().to_string() };
+                on_main(move || { with_view(|view| view.tell(event, &payload)); });
+            })
+        }).collect());
+    }
+
     fn close(&self, app: &AppHandle) {
-        for id in &self.forwards {
-            app.unlisten(*id);
+        for id in self.forwards.take() {
+            app.unlisten(id);
         }
         let _ = unsafe { self.controller.Close() };
     }
@@ -278,6 +294,15 @@ impl Handover {
     fn give_up(&self) -> bool {
         self.settle(2)
     }
+
+    /// 答えを待つ。時間切れのときにもうできていれば、答えが届くのは待たない
+    fn wait(&self, answer: &mpsc::Receiver<Result<()>>, limit: Duration) -> std::result::Result<(), String> {
+        match answer.recv_timeout(limit) {
+            Ok(result) => result.map_err(|error| error.to_string()),
+            Err(_) if self.give_up() => Err("WebView2 did not answer".into()),
+            Err(_) => Ok(()),
+        }
+    }
 }
 
 /// VR 画面を作る。できるまで待つので、メインスレッドで呼ばない
@@ -294,29 +319,23 @@ pub fn open(app: &AppHandle) -> std::result::Result<(), String> {
         }
         let app = handle.clone();
         create(&handle, &webview.environment(), Box::new(move |made| {
-            // 遅れて届いたものは、自分だけを片付ける。今のパネルには触らない
-            let wanted = given.deliver();
-            let _ = tx.send(match made {
-                Ok(view) if wanted => {
-                    // 作っている間に大きさが変わっていても合わせる
-                    view.resize();
-                    VIEW.with(|now| *now.borrow_mut() = Some(view));
-                    Ok(())
+            let view = match made {
+                Ok(view) if given.deliver() => view,
+                // 遅れて届いたものは、自分だけを片付ける。今のパネルには触らない
+                Ok(view) => return view.close(&app),
+                Err(error) => {
+                    let _ = tx.send(Err(error));
+                    return;
                 }
-                Ok(view) => {
-                    view.close(&app);
-                    Ok(())
-                }
-                Err(error) => Err(error),
-            });
+            };
+            VIEW.with(|now| *now.borrow_mut() = Some(view.clone()));
+            let _ = tx.send(Ok(()));
+            view.forward(&app);
+            // 作っている間に大きさが変わっていても合わせる
+            view.resize();
         }));
     }).map_err(|error| error.to_string())?;
-    match rx.recv_timeout(CREATION_LIMIT) {
-        Err(_) if handover.give_up() => Err("WebView2 did not answer".into()),
-        // 時間切れと同時にできた
-        Err(_) => rx.recv().map_err(|error| error.to_string())?.map_err(|error| error.to_string()),
-        Ok(result) => result.map_err(|error| error.to_string()),
-    }
+    handover.wait(&rx, CREATION_LIMIT)
 }
 
 /// VR 画面を消す
@@ -432,25 +451,18 @@ fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: Contain
         }
         guard(app, &webview, &page)?;
         let (receiver, own) = (app.clone(), page.clone());
-        webview.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        webview.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
             let Some(args) = args else { return Ok(()) };
             let (mut source, mut message) = (PWSTR::null(), PWSTR::null());
             args.Source(&mut source)?;
             args.WebMessageAsJson(&mut message)?;
             let (source, message) = (take_pwstr(source), take_pwstr(message));
-            if source == own {
+            if source == own && is_current(sender.as_ref()) {
                 receive(&receiver, &message);
             }
             Ok(())
         })), &mut 0)?;
-        // メイン画面からの知らせ。出したスレッドで呼ばれる
-        let forwards = LISTENED.iter().filter(|&&event| event != PROBE_EVENT).map(|&event| {
-            app.listen_any(event, move |message| {
-                let payload = if message.payload().is_empty() { "null".into() } else { message.payload().to_string() };
-                on_main(move || { with_view(|view| view.tell(event, &payload)); });
-            })
-        }).collect();
-        let view = View { root, comp, controller, webview, page: Cell::new(0), listeners: RefCell::default(), forwards };
+        let view = View { root, comp, controller, webview, page: Cell::new(0), listeners: RefCell::default(), forwards: RefCell::default() };
         Ok((Rc::new(view), page))
     }
 }
@@ -473,8 +485,10 @@ fn guard(app: &AppHandle, webview: &ICoreWebView2, page: &str) -> Result<()> {
         })), &mut 0)?;
         crate::recovery::watch_page(app, webview, crate::recovery::Page::VrPanel)?;
         // SHIM より前。前のページからの要求は、もう来ない
-        webview.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(|_, _| {
-            with_view(View::new_page);
+        webview.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(|sender, _| {
+            if is_current(sender.as_ref()) {
+                with_view(View::new_page);
+            }
             Ok(())
         })), &mut 0)
     }
@@ -600,6 +614,17 @@ mod tests {
         assert!(late.give_up() && !late.deliver());
         let in_time = Handover::default();
         assert!(in_time.deliver() && !in_time.give_up());
+    }
+
+    #[test]
+    fn a_panel_made_just_before_the_limit_is_not_waited_for_without_an_end() {
+        // できたと決まり、答えはまだ (残した tx からは、いつまでも来ない)
+        let (_tx, answer) = mpsc::channel();
+        let made = Handover::default();
+        assert!(made.deliver());
+        let (done, waited) = mpsc::channel();
+        std::thread::spawn(move || done.send(made.wait(&answer, Duration::ZERO)));
+        assert_eq!(waited.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
     }
 
     #[test]
