@@ -86,7 +86,28 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_vec_pretty(self)?).with_context(|| path.display().to_string())
+        use std::io::Write;
+
+        let bytes = serde_json::to_vec_pretty(self)?;
+        let mut suffix = [0; 8];
+        getrandom::getrandom(&mut suffix)
+            .map_err(|e| anyhow::anyhow!("could not name temporary settings file: {e}"))?;
+        // GUI callbacks and a CLI process may save the same file at the same time.
+        let mut name = path.file_name().context("settings file name")?.to_os_string();
+        name.push(format!(".tmp-{:016x}", u64::from_le_bytes(suffix)));
+        let tmp = path.with_file_name(name);
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)
+            .with_context(|| path.display().to_string())?;
+        let result = (|| {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result.with_context(|| path.display().to_string())
     }
 
     pub fn check(&self) -> Result<()> {
@@ -198,6 +219,59 @@ impl Log {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_config_replacement_leaves_the_original_bytes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let dir = std::env::temp_dir().join(format!("vrct-server-save-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let mut config = Config { api_key: "dummy-save-test".into(), ..Config::default() };
+        config.save(&path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        // Direct writes are allowed, but replacing the destination requires FILE_SHARE_DELETE.
+        let existing = std::fs::OpenOptions::new().read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&path).unwrap();
+        config.port += 1;
+        let result = config.save(&path);
+        let contents = std::fs::read(&path).unwrap();
+        let entries = std::fs::read_dir(&dir).unwrap().count();
+        drop(existing);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_ne!(contents, serde_json::to_vec_pretty(&config).unwrap());
+        assert_eq!(contents, original);
+        assert!(result.is_err());
+        assert_eq!(entries, 1, "the failed save removes its temporary file");
+    }
+
+    #[test]
+    fn concurrent_saves_leave_one_complete_config() {
+        let dir = std::env::temp_dir().join(format!("vrct-server-concurrent-save-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let first = Config { api_key: "dummy-first-save".into(), ..Config::default() };
+        let second = Config { api_key: "dummy-second-save".repeat(64), ..first.clone() };
+        first.save(&path).unwrap();
+        let ready = std::sync::Barrier::new(2);
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                ready.wait();
+                first.save(&path).unwrap();
+            });
+            ready.wait();
+            second.save(&path).unwrap();
+        });
+
+        let contents = std::fs::read(&path).unwrap();
+        let entries = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(contents == serde_json::to_vec_pretty(&first).unwrap()
+            || contents == serde_json::to_vec_pretty(&second).unwrap());
+        assert_eq!(entries, 1);
+    }
 
     #[test]
     fn the_settings_get_a_key_and_are_checked() {

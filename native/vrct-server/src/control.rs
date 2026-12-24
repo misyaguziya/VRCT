@@ -182,12 +182,12 @@ impl Controller {
         config.check()?;
         // the server's own memory, not the screen's (its copy may be a second old)
         {
-            let current = self.config.lock().unwrap();
+            let mut current = self.config.lock().unwrap();
             (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
             config.steps_hidden = current.steps_hidden;
+            config.save(&self.config_path)?;
+            *current = config;
         }
-        config.save(&self.config_path)?;
-        *self.config.lock().unwrap() = config;
         if self.running.lock().unwrap().is_some() {
             self.stop();
             self.start()?;
