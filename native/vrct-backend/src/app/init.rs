@@ -837,6 +837,29 @@ mod tests {
 
     /// The ports of the WebSocket and OBS servers are free for the next VRCT while a transcription does
     /// not end, and what it still hears neither fails, nor waits for a client, nor starts them again
+    /// None of the saves (the debounced one, the first and the last of a shutdown) writes over a
+    /// config.json that was not read and cannot be kept; the next one after it can be keeps it.
+    #[test]
+    fn no_save_loses_a_config_that_was_not_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const BROKEN: &str = r#"{"AUTH_KEYS": {"DeepL_API": "#;
+        let app = super::super::test_app(9);
+        let path = app.config.path_config();
+        std::fs::write(&path, BROKEN).unwrap();
+        app.config.load();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap(); // others can only read it
+        let intact = || std::fs::read_to_string(&path).unwrap() == BROKEN;
+        app.config.set("TRANSPARENCY", json!(71)).unwrap(); // its save is due in 2 s
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(intact(), "the debounced save");
+        shutdown(&app, None).unwrap();
+        assert!(intact(), "the shutdown");
+        drop(held);
+        shutdown(&app, None).unwrap();
+        assert_eq!(std::fs::read_to_string(path.with_file_name("config.old-1.json")).unwrap(), BROKEN);
+        assert_eq!(on_disk(&path)["TRANSPARENCY"], 71);
+    }
+
     #[test]
     fn shutdown_frees_the_ports_before_a_transcription_ends() {
         let app = super::super::test_app(9);
