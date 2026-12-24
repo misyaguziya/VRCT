@@ -78,6 +78,8 @@ fn replace(app: &AppHandle) {
         let replaced = tauri::async_runtime::block_on(async {
             // VR 画面を作る・消すのと重ねない
             let _guard = crate::VR_PANEL_LOCK.lock().await;
+            let _ = crate::vr_panel::close(&app);
+            // 窓を撮る方式 (開発者用) では、VR 画面も窓
             if let Some(panel) = app.get_webview_window("vr_panel") {
                 let _ = panel.destroy();
                 crate::wait_until_gone(&app, "vr_panel");

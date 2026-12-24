@@ -95,6 +95,8 @@ export const MessageContainer = ({ messages, status, category, created_at, sourc
 
 // className: 段落の見た目 (VR の字幕が大きさと色を変えるため)
 export const MessageWithTransliteration = ({ item, className = styles.message_main }) => {
+    // VR 画面では title の吹き出しを出さない: 撮った絵には入らず、デスクトップに窓として出る
+    const title = hepburn => (store.is_vr_panel ? undefined : hepburn);
     const renderTokenNode = (token, key) => {
         const orig = token.orig ?? "";
         const hira = token.hira ?? "";
@@ -103,7 +105,7 @@ export const MessageWithTransliteration = ({ item, className = styles.message_ma
         // Only hovered romaji if it exists. (No ruby cuz 'orig' and 'hira' are same.)
         if (hira && hira === orig && hepburn) {
             return (
-                <span key={key} title={hepburn} className={styles.with_hepburn}>
+                <span key={key} title={title(hepburn)} className={styles.with_hepburn}>
                     {orig}
                 </span>
             );
@@ -112,7 +114,7 @@ export const MessageWithTransliteration = ({ item, className = styles.message_ma
         // Ruby hiragana and hovered romaji.
         if (hira && hepburn) {
             return (
-                <ruby key={key} title={hepburn} className={styles.with_hepburn}>
+                <ruby key={key} title={title(hepburn)} className={styles.with_hepburn}>
                     {orig}
                     <rt>{hira}</rt>
                 </ruby>

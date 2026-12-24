@@ -9,6 +9,8 @@ import "../app/_index_css/root.css";
 import { store } from "@store";
 
 store.is_vr_panel = true;
+// 本物のマウスの :hover を効かなくする所 (MessageContainer.module.scss) の目印
+document.documentElement.dataset.vrPanel = "";
 
 import { VrApp } from "./VrApp";
 

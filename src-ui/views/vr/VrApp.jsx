@@ -18,7 +18,8 @@ import { VrKeyboardWindow } from "./VrKeyboardWindow";
 import { VrPopupWindow } from "./VrPopupWindow";
 import { VrToolbar } from "./VrToolbar";
 import { VrTooltip } from "./VrTooltip";
-import { keepNewestVrLayout } from "../../logics/common/vrPanelTooltip";
+import tooltip_styles from "./VrTooltip.module.scss";
+import { keepNewestVrLayout, tooltipMarker } from "../../logics/common/vrPanelTooltip";
 import { decodeOrdered } from "../../logics/common/vrPanelWire";
 import { VR_WINDOWS_PATH, isUntouchedVrWindows, restoreVrWindows } from "../../logics/common/vrPanelWindows";
 
@@ -141,8 +142,24 @@ export const VrApp = () => {
             <Region layout={layout} name="toolbar"><VrToolbar /></Region>
             <Region layout={layout} name="keyboard">{windows.keyboard && <VrKeyboardWindow onClose={toggleKeyboard} />}</Region>
             <Region layout={layout} name="tooltip"><VrTooltip atlasRef={atlas} layout={layout} /></Region>
+            {is_synced && <VrProbe region={layout.regions.keyboard} />}
         </div>
     );
+};
+
+// 窓を撮らない方式 (src-tauri/src/vr_panel.rs) で、撮った絵が今の画面のものかをバックエンドが確かめるための番号。
+// メインの状態が届いてから、吹き出しと同じ目印で、キーボードのすぐ上のどの窓にも入らない所 (VR では透明) に描く。
+// 目印を読む場所は native/vrct-overlay/src/layout.rs の probe_points
+const VrProbe = ({ region: [x, y] }) => {
+    const [number, setNumber] = useState(null);
+    useEffect(() => {
+        const unlisten = listen("vr-panel-probe", ({ payload }) => setNumber(payload));
+        return () => { unlisten.then(f => f()); };
+    }, []);
+    if (number === null) return null;
+    return <div className={tooltip_styles.marker} style={{ left: x, top: y - 8 }} data-vr-probe aria-hidden="true">
+        {tooltipMarker(number, 0).map((bit, i) => <span key={i} style={{ background: bit ? "#fff" : "#000" }} />)}
+    </div>;
 };
 
 // WebView2 はOSの本物のカーソル位置でホバーを判定するため、VRのポインタでは :hover が付かない。

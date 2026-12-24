@@ -10,6 +10,8 @@ mod backend;
 mod offscreen;
 #[cfg(all(windows, feature = "backend"))]
 mod recovery;
+#[cfg(all(windows, feature = "backend"))]
+mod vr_panel;
 #[cfg(windows)]
 mod webview_runtime;
 
@@ -161,6 +163,8 @@ pub fn run() {
     let result = tauri::Builder::default()
         .setup(|app| {
             backend::set_app(app.handle());
+            #[cfg(all(windows, feature = "backend"))]
+            vr_panel::set_app(app.handle());
             let main_window = app.get_webview_window("main").ok_or_else(|| {
                 Error::other("main webview window was not created")
             })?;
@@ -225,6 +229,12 @@ pub(crate) static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_
 #[tauri::command]
 async fn set_vr_panel_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
     let _guard = VR_PANEL_LOCK.lock().await;
+    #[cfg(all(windows, feature = "backend"))]
+    if !vr_panel::in_a_window() {
+        return tauri::async_runtime::spawn_blocking(move || if open { vr_panel::open(&app) } else { vr_panel::close(&app) })
+            .await.map_err(|error| error.to_string())?
+            .inspect_err(|error| startup_log(&format!("VR panel creation failed: {error}")));
+    }
     match (open, app.get_webview_window("vr_panel")) {
         (true, None) => create_vr_panel_window(&app).map_err(|error| {
             startup_log(&format!("VR panel window creation failed: {error}"));

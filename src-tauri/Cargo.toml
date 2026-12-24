@@ -40,11 +40,12 @@ font-kit = "=0.14.2"
 tauri = { version = "=2.13.0", features = ["test"] }
 
 [target.'cfg(windows)'.dependencies]
-# tauri (wry) が使っているのと同じ版。WebView2 の描画倍率を設定するため (lib.rs の ignore_text_scale)
+# tauri (wry) が使っているのと同じ版。WebView2 の描画倍率を設定するため (lib.rs の ignore_text_scale) と、窓を持たない VR 画面 (vr_panel.rs)
 webview2-com = "=0.39.1"
 windows-core = "=0.62.2"
-# tauri が使っているのと同じ版。VR 画面の窓をデスクトップの外に置き直すため (offscreen.rs)
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# tauri が使っているのと同じ版。VR 画面の窓をデスクトップの外に置き直すため (offscreen.rs) と、窓を持たない VR 画面 (vr_panel.rs)
+windows = { version = "=0.62.2", features = ["Graphics_Capture", "System", "UI_Composition", "Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-numerics = "=0.3.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "=2.4.1"
