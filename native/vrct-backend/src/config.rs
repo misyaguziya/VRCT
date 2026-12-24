@@ -799,7 +799,8 @@ impl Config {
         };
         values[index] = stored;
         drop(values);
-        if prop.serialize {
+        // `load` saves once at its end: before it, the settings not read yet are still the defaults
+        if prop.serialize && !loading {
             self.request_save(prop.immediate_save);
         }
         Ok(())
@@ -1385,6 +1386,56 @@ mod tests {
     }
 
     const MINE: &[u8] = br#"{"UI_LANGUAGE": "ko", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+
+    /// A start that ends while the settings are read leaves them all in config.json, not the first ones
+    /// with the defaults of the others
+    #[test]
+    fn the_settings_read_so_far_are_not_saved() {
+        // the properties saved at once come first; the microphone and the speaker ask for the devices
+        let text = r#"{"MESSAGE_BOX_RATIO": 20, "MAIN_WINDOW_GEOMETRY": {"x_pos": 1, "y_pos": 2, "width": 900, "height": 700},
+            "HOTKEYS": {"toggle_vrct_visibility": null, "toggle_translation": null, "toggle_transcription_send": null, "toggle_transcription_receive": null},
+            "PLAMO_LICENSE_ACCEPTED": true, "SELECTED_MIC_HOST": "Windows WASAPI", "SELECTED_SPEAKER_DEVICE": "Speaker A",
+            "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+        let at_once: Vec<&str> = props().iter().filter(|p| p.serialize && p.immediate_save).map(|p| p.name.as_str()).collect();
+        let first: Map<String, Value> = serde_json::from_str(text).unwrap();
+        assert!(at_once.iter().all(|name| first.keys().take(4).any(|k| k == name)), "{at_once:?}");
+        let dir = folder("part", text.as_bytes());
+        let path = dir.join("config.json");
+        let seen = Arc::new(Mutex::new(vec![]));
+        let mut env = env(&dir);
+        env.devices = Arc::new({
+            let (devices, path, seen) = (env.devices, path.clone(), seen.clone());
+            move || {
+                seen.lock().unwrap().push(std::fs::read_to_string(&path).unwrap());
+                devices()
+            }
+        });
+        let config = Config::new(env);
+        config.load();
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty() && seen.iter().all(|s| s == text), "config.json was written while it was read");
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((&saved["MESSAGE_BOX_RATIO"], &saved["AUTH_KEYS"]["DeepL_API"]), (&json!(20), &json!("my-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_save_of_a_start_is_tried_again() {
+        let dir = folder("again", MINE);
+        std::fs::create_dir(dir.join("config.json.tmp")).unwrap(); // nothing can be saved
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), MINE);
+        std::fs::remove_dir(dir.join("config.json.tmp")).unwrap();
+        let saved = || std::fs::read(dir.join("config.json")).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        let until = Instant::now() + Duration::from_secs(20);
+        while saved().get("SELECTED_RELEASE_CHANNEL").is_none() {
+            assert!(Instant::now() < until, "not saved again");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(saved()["AUTH_KEYS"]["DeepL_API"], "my-key");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn an_unreadable_config_is_kept_before_the_defaults_are_saved() {
