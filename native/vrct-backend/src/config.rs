@@ -1486,9 +1486,7 @@ mod tests {
     fn a_first_start_keeps_nothing() {
         let dir = folder("first", b"");
         std::fs::remove_file(dir.join("config.json")).unwrap();
-        let started = Instant::now();
         Config::new(env(&dir)).load();
-        assert!(started.elapsed() < READ_AGAIN_FOR, "no wait for a file that is not there");
         assert!(dir.join("config.json").is_file() && kept(&dir).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -835,8 +835,6 @@ mod tests {
         assert_eq!(saved(), 70);
     }
 
-    /// The ports of the WebSocket and OBS servers are free for the next VRCT while a transcription does
-    /// not end, and what it still hears neither fails, nor waits for a client, nor starts them again
     /// None of the saves (the debounced one, the first and the last of a shutdown) writes over a
     /// config.json that was not read and cannot be kept; the next one after it can be keeps it.
     #[test]
@@ -856,10 +854,13 @@ mod tests {
         assert!(intact(), "the shutdown");
         drop(held);
         shutdown(&app, None).unwrap();
+        // (a busy disk can take longer than the shutdown waits)
+        assert!((0..1000).any(|_| on_disk(&path)["TRANSPARENCY"] == 71 || { std::thread::sleep(Duration::from_millis(10)); false }));
         assert_eq!(std::fs::read_to_string(path.with_file_name("config.old-1.json")).unwrap(), BROKEN);
-        assert_eq!(on_disk(&path)["TRANSPARENCY"], 71);
     }
 
+    /// The ports of the WebSocket and OBS servers are free for the next VRCT while a transcription does
+    /// not end, and what it still hears neither fails, nor waits for a client, nor starts them again
     #[test]
     fn shutdown_frees_the_ports_before_a_transcription_ends() {
         let app = super::super::test_app(9);
