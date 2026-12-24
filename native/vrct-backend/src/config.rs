@@ -1489,6 +1489,27 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Nothing holds config.json here: Windows would let it be replaced, and only the failed rename says no
+    #[test]
+    fn a_config_with_no_name_left_to_keep_it_is_not_overwritten() {
+        let dir = folder("names", b"broken");
+        let path = dir.join("config.json");
+        let taken = |n: usize| dir.join(format!("config.old-{n}.json"));
+        for n in 1..=KEPT_CONFIGS {
+            std::fs::create_dir_all(taken(n).join("full")).unwrap(); // a file cannot replace it
+        }
+        let config = Config::new(env(&dir));
+        config.load();
+        assert!(config.save_to_file().is_err());
+        assert!(config.save_changes().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+        std::fs::remove_dir_all(taken(3)).unwrap();
+        config.save_changes().unwrap();
+        assert_eq!(std::fs::read(taken(3)).unwrap(), b"broken");
+        assert!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_config_held_for_a_moment_is_read() {
         let dir = folder("moment", MINE);
