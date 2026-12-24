@@ -1,9 +1,19 @@
 import { getDefaultStore } from "jotai";
 import { dynamicStoreRegistry, store } from "@store";
 import { encode } from "js-base64";
+import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { isLanguageMutation, beginLanguageMutation, createLanguageRequestId, getLanguageSnapshot,
     failLanguageMutationBeforeSend, failLanguageRead, languageMutationWriteUnconfirmed } from "../main/languageMutations";
+import { inOrder } from "./inOrder";
+
+const write = (endpoint, value) => inOrder(() => {
+    if (store.is_backend_in_app) return invoke("backend_request", { request: { endpoint, data: value } });
+
+    const send_object = { endpoint };
+    if (value !== undefined) send_object.data = encode(JSON.stringify(value));
+    return store.backend_subprocess.write(JSON.stringify(send_object) + "\n");
+});
 
 export const useStdoutToPython = () => {
     const send = async (path, value, languageRequest) => {
@@ -20,13 +30,10 @@ export const useStdoutToPython = () => {
 
         if (is_language_write && !beginLanguageMutation(request)) return false;
 
-        const send_object = { endpoint: path };
-        if (value !== undefined) send_object.data = encode(JSON.stringify(value));
-
         // send to python
         const backend_subprocess = store.backend_subprocess;
-        if (backend_subprocess) {
-            return await backend_subprocess.write(JSON.stringify(send_object) + "\n").then(() => {
+        if (store.is_backend_in_app || backend_subprocess) {
+            return await write(path, value).then(() => {
                 return true;
             }).catch((err) => {
                 console.log(err);

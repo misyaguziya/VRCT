@@ -1,5 +1,5 @@
 import { useI18n } from "@useI18n";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { Command } from "@tauri-apps/plugin-shell";
 import { useEffect, useRef } from "react";
 
@@ -36,7 +36,7 @@ export const StartPythonController = () => {
         const startPython = async () => {
             try {
                 await asyncStartPython();
-                if (watchdogIntervalIdRef.current === null) {
+                if (!store.is_backend_in_app && watchdogIntervalIdRef.current === null) {
                     watchdogIntervalIdRef.current = startFeedingToWatchDogController(asyncStdoutToPython);
                 }
                 asyncStdoutToPython("/get/data/ui_language");
@@ -65,6 +65,18 @@ const useStartPython = () => {
     const { showNotification_Success, showNotification_Error } = useNotificationStatus();
 
     const asyncStartPython = async () => {
+        // バックエンドが VRCT.exe の中にある版: 返事と通知が、出た順のまま 1 本の Channel に届く
+        const channel = new Channel((message) => {
+            store.is_backend_in_app = true; // 最初の通知は、下の返事より先に届くことがある
+            try {
+                receiveRoutes(message);
+            } catch (error) {
+                console.log(error, message);
+            }
+        });
+        store.is_backend_in_app = await invoke("connect_backend", { channel });
+        if (store.is_backend_in_app) return invoke("wait_for_backend");
+
         const command = Command.sidecar("bin/VRCT-sidecar");
         command.on("error", error => console.error(`error: "${error}"`));
         command.stdout.on("data", (line) => {

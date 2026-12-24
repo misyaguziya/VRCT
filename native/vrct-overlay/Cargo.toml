@@ -36,5 +36,6 @@ windows = { version = "=0.61.1", features = [
 ] }
 
 [dev-dependencies]
+vrct-openvr = { path = "../vrct-openvr", features = ["fake"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }

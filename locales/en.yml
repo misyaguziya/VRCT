@@ -56,6 +56,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "The following functions have been automatically disabled due to the OSC IP Address settings preventing OSC data from being received."
+    unclean_exit: "VRCT did not close properly last time. If the cause was recorded, it is in error.log in the VRCT folder."
 
 main_page:
     translation: "Translation"

@@ -4,6 +4,12 @@
     "description": "VRCT main window capabilities",
     "windows": ["main"],
     "permissions": [
+        "allow-get-font-list",
+        "allow-set-vr-panel-window",
+        "allow-connect-backend",
+        "allow-wait-for-backend",
+        "allow-backend-request",
+
         "core:window:default",
         "core:window:allow-start-dragging",
         "core:window:allow-close",

@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "IPC contract tests: drive a backend over stdin/stdout and compare two backends' answers"
+description = "IPC contract tests: drive a backend over stdin/stdout or in-process and compare two backends' answers"
 
 [dependencies]
 anyhow = "1"
@@ -12,3 +12,5 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
+# `run --direct`. Without the CT2 of VRCT-Server, as the desktop build
+vrct-backend = { path = "../vrct-backend", default-features = false }

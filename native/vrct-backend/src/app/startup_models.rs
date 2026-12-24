@@ -249,7 +249,7 @@ mod tests {
     const NLLB: &str = "nllb-200-distilled-600m-q4_k_m";
     const PLAMO: &str = "plamo-3-translate-0.8b";
 
-    /// A new profile, as main.rs makes it
+    /// A new profile, as Backend::open makes it
     fn new_profile(http: Http) -> Arc<App> {
         let app = test_app_with(9, http);
         app.config.load();

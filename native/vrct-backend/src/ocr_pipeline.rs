@@ -1,10 +1,11 @@
 //! The chat-bubble OCR (models/ocr/ocr_pipeline.py): on its own thread, every poll interval, the
 //! VRChat frame → the bubbles (YOLOX) → their text (RapidOCR) → the lines joined → a text not seen
-//! lately goes to the callback. Below normal priority, so VR UI and VRChat come first.
+//! lately goes to the callback. Below normal priority (onnxruntime's threads too: vrct_ocr's
+//! cpu_session), so VR UI and VRChat come first.
 use crate::ocr_capture::OcrCapture;
 use crate::ocr_timing::{Bubble, OcrTiming, Tick};
 use crate::platform;
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -185,15 +186,6 @@ pub struct OcrPipeline {
 type OnText = Box<dyn Fn(String, Option<String>) + Send>;
 type Log = Arc<dyn Fn(String) + Send + Sync>;
 
-/// BackgroundThreads: the native threads made since `before` (onnxruntime's) below normal priority
-fn lower_new_threads(before: &HashSet<u32>, done: &mut HashSet<u32>) {
-    for id in platform::thread_ids() {
-        if !before.contains(&id) && done.insert(id) {
-            platform::lower_thread(id);
-        }
-    }
-}
-
 fn load_reader(models: &Models, language: &str, log: &Log) -> Option<RapidOcr> {
     let spec = resolve_model_spec(language)?;
     match reader(&models.rapidocr, spec) {
@@ -218,14 +210,11 @@ impl OcrPipeline {
             log(format!("OCR pipeline: language {:?} is not supported by the OCR engine", settings.source_language));
             return Err("OCR_DISABLED_UNSUPPORTED_LANGUAGE");
         }
-        let before = platform::thread_ids();
         let reader = load_reader(&models, &settings.source_language, &log).ok_or("OCR_DISABLED_MODEL_LOAD_FAILED")?;
         let detector = BubbleDetector::new(&models.detector).map_err(|e| {
             log(format!("OCR pipeline: bubble detector model load failed: {e}"));
             "OCR_DISABLED_MODEL_LOAD_FAILED"
         })?;
-        let mut lowered = HashSet::new();
-        lower_new_threads(&before, &mut lowered);
         let control = Arc::new((Mutex::new(Control { stopped: false, pending: None }), Condvar::new()));
         let c = control.clone();
         let thread = std::thread::Builder::new().name("ocr_pipeline".into()).spawn(move || {
@@ -234,7 +223,7 @@ impl OcrPipeline {
             let mut worker = Worker { models, settings, reader, detector, on_text, log, dedup: Dedup::default(),
                                       counts: [0; 6], counts_since: None, last_tick: None, capture: None,
                                       started: Instant::now(), timing, row: Tick::default() };
-            worker.run(&c, &before, &mut lowered);
+            worker.run(&c);
         }).map_err(|_| "OCR_DISABLED_UNKNOWN")?;
         Ok(Self { control, thread: Some(thread) })
     }
@@ -292,9 +281,8 @@ impl Worker {
         Duration::from_secs_f64((self.settings.poll_interval_ms as f64 / 1000.0).max(0.1))
     }
 
-    fn run(&mut self, control: &(Mutex<Control>, Condvar), before: &HashSet<u32>, lowered: &mut HashSet<u32>) {
+    fn run(&mut self, control: &(Mutex<Control>, Condvar)) {
         self.capture = Some(OcrCapture::new(&self.settings.window_title));
-        let mut ticks = 0;
         loop {
             let started = Instant::now();
             let pending = {
@@ -310,11 +298,6 @@ impl Worker {
             self.row = Tick::default();
             self.tick(control);
             self.row.total_ms = ms(started);
-            ticks += 1;
-            // the threads onnxruntime starts on the first runs
-            if ticks <= 2 {
-                lower_new_threads(before, lowered);
-            }
             let wait = self.poll_interval().saturating_sub(started.elapsed());
             if let Some(timing) = self.timing.as_mut() {
                 timing.write(&self.row, wait.as_secs_f64() * 1000.0);

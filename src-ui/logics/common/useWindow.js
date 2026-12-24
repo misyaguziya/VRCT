@@ -154,8 +154,11 @@ export const useWindow = () => {
     };
 
     const asyncCloseApp = async () => {
-        asyncStdoutToPython("/run/shutdown");
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        // バックエンドが VRCT.exe の中にあれば、窓を閉じる要求で終了処理が動く (src-tauri/src/backend.rs)
+        if (!store.is_backend_in_app) {
+            asyncStdoutToPython("/run/shutdown");
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
         await appWindow.close();
     };
 

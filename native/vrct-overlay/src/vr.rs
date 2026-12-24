@@ -1,6 +1,6 @@
 //! The OpenVR calls the overlay makes while connected, as traits: SteamVR's (vrct_openvr) in the
 //! app, a made-up SteamVR in the tests (tests.rs).
-use vrct_openvr::{ComponentState, ControllerModeState, ControllerState, Error, Event, HmdMatrix34, IntersectionParams,
+use vrct_openvr::{ComponentState, ControllerModeState, ControllerState, Error, HmdMatrix34, IntersectionParams,
                   IntersectionResults, Texture, TextureBounds, TrackedDevicePose};
 
 pub(crate) trait VrSystem {
@@ -13,7 +13,8 @@ pub(crate) trait VrSystem {
     fn is_input_available(&self) -> bool { true }
     fn invalidate_input(&self) {}
     fn trigger_haptic_pulse(&self, index: u32, duration_us: u16);
-    fn poll_next_event(&self) -> Option<Event>;
+    /// SteamVR quits or its server has ended (told by vrct_openvr, which reads its events)
+    fn quitting(&self) -> bool { false }
     fn string_tracked_device_property(&self, index: u32, property: u32) -> String;
     fn tracked_device_activity_level(&self, index: u32) -> i32;
     fn is_tracked_device_connected(&self, index: u32) -> bool;
@@ -46,6 +47,7 @@ pub(crate) trait VrRenderModels {
 /// SteamVR's system, its hands read through SteamVR Input (the legacy controller state when the
 /// actions could not be set up)
 pub(crate) struct SteamVrSystem<'s> {
+    pub session: &'s vrct_openvr::Session,
     pub system: vrct_openvr::System<'s>,
     pub actions: Option<crate::input::Actions<vrct_openvr::Input<'s>>>,
 }
@@ -90,8 +92,8 @@ impl VrSystem for SteamVrSystem<'_> {
     fn trigger_haptic_pulse(&self, index: u32, duration_us: u16) {
         self.system.trigger_haptic_pulse(index, 0, duration_us)
     }
-    fn poll_next_event(&self) -> Option<Event> {
-        self.system.poll_next_event()
+    fn quitting(&self) -> bool {
+        self.session.quitting()
     }
     fn string_tracked_device_property(&self, index: u32, property: u32) -> String {
         self.system.string_tracked_device_property(index, property)

@@ -15,6 +15,7 @@ import { keepNewestVrLayout } from "./common/vrPanelTooltip";
 
 export const store = {
     backend_subprocess: null,
+    is_backend_in_app: false, // バックエンドが VRCT.exe の中で動いている (sidecar を起動しない)
     setting_box_scroll_container: null,
     log_box_ref: null,
     text_area_ref: null,

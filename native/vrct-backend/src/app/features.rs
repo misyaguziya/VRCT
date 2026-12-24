@@ -29,8 +29,8 @@ fn int_of(app: &App, name: &str) -> i64 {
     app.config.get(name).as_i64().unwrap_or_default()
 }
 
-pub fn feed_watchdog(app: &App, _: Data) -> Result<Reply> {
-    app.model.watchdog.feed();
+/// Only answered: the watchdog fed is the one of whoever sends this (VRCT-sidecar.exe's, stdio.rs)
+pub fn feed_watchdog(_: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(true))
 }
 
@@ -594,8 +594,7 @@ fn run_update(app: &App, edition: &'static str, endpoint: &'static str, data: Da
                 Ok(_) => {
                     // a clean exit for telemetry (saves the summary, clears the running flag)
                     let _ = app.model.telemetry.begin_shutdown();
-                    platform::terminate_parent();
-                    std::process::exit(0);
+                    ipc::quit();
                 }
                 Err(e) => logs::error("start the installer", &e),
             }

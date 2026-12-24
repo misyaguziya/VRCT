@@ -5,8 +5,29 @@ use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNa
 
 pub use vrct_openvr::{is_process_running, is_steamvr_running};
 
+use crate::logs;
 use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+
+/// What the backend expects of its process, before `Backend::open`: its DPI awareness, the working
+/// directory (config.json, the logs and the weights are beside the executable, as the frozen Python
+/// build) and the panics in the logs
+pub fn prepare_process(local: &std::path::Path) -> std::io::Result<()> {
+    // Physical px in every window API (vrct-overlay's window.rs: the VR panel's size, capture and
+    // input). DPI-unaware, Windows would scale them to 96 DPI at any display scale but 100%.
+    // A failure is logged once the working directory (where error.log is) is set
+    let dpi_error = unsafe {
+        use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0).then(std::io::Error::last_os_error)
+    };
+    std::env::set_current_dir(local)?;
+    logs::PROCESS.clear();
+    logs::log_panics();
+    if let Some(e) = dpi_error {
+        logs::error("SetProcessDpiAwarenessContext", &e);
+    }
+    Ok(())
+}
 
 /// Bytes waiting in a pipe; None when `file` is not a pipe or the pipe is closed
 pub fn pipe_available(file: &std::fs::File) -> Option<u32> {
@@ -108,20 +129,6 @@ pub fn thread_ids() -> std::collections::HashSet<u32> {
     ids
 }
 
-/// background_priority: a thread below normal priority (heavy work after VR UI and VRChat)
-pub fn lower_thread(id: u32) -> bool {
-    use windows_sys::Win32::System::Threading::{OpenThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_SET_INFORMATION};
-    unsafe {
-        let handle = OpenThread(THREAD_SET_INFORMATION, 0, id);
-        if handle.is_null() {
-            return false;
-        }
-        let ok = SetThreadPriority(handle, THREAD_PRIORITY_BELOW_NORMAL) != 0;
-        CloseHandle(handle);
-        ok
-    }
-}
-
 /// lowerCurrentThread
 pub fn lower_current_thread() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
@@ -131,7 +138,7 @@ pub fn lower_current_thread() {
 }
 
 /// PID of the process that started this sidecar.
-pub(crate) fn parent_process_id() -> Option<u32> {
+pub fn parent_process_id() -> Option<u32> {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
                                                            PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     unsafe {
@@ -153,19 +160,6 @@ pub(crate) fn parent_process_id() -> Option<u32> {
         }
         CloseHandle(snapshot);
         parent.filter(|&pid| pid != 0)
-    }
-}
-
-/// _quitApp: the process that started this one (the UI) is ended
-pub fn terminate_parent() {
-    use windows_sys::Win32::System::Threading::{TerminateProcess, PROCESS_TERMINATE};
-    let Some(pid) = parent_process_id() else { return };
-    unsafe {
-        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !process.is_null() {
-            TerminateProcess(process, 1);
-            CloseHandle(process);
-        }
     }
 }
 

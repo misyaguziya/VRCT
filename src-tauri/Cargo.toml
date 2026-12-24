@@ -21,19 +21,30 @@ tauri-build = { version = "=2.8.0", features = [] }
 # package.json's version for the exe's version strings (build.rs)
 serde_json = "1"
 
+[features]
+# バックエンドを VRCT.exe の中で動かす (既定)。--no-default-features では、画面が VRCT-sidecar.exe を起動する (utils/tauri.js)
+default = ["backend"]
+backend = ["dep:vrct-backend"]
+
 [dependencies]
+# 読み仮名の結果が変わらないように、sudachi が使う crate は Cargo.lock で native/Cargo.lock と同じ版にしておく (cargo update で
+# 上げない)。regex だけは 1.10.5 (urlpattern が求める。1.10.4 との違いは Debug の表示だけで、regex-automata と regex-syntax は同じ版)
+vrct-backend = { path = "../native/vrct-backend", default-features = false, optional = true }
 tauri = { version = "=2.13.0", features = ["devtools"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 tauri-plugin-shell = "=2.6.0"
 font-kit = "=0.14.2"
 
+[dev-dependencies]
+tauri = { version = "=2.13.0", features = ["test"] }
+
 [target.'cfg(windows)'.dependencies]
 # tauri (wry) が使っているのと同じ版。WebView2 の描画倍率を設定するため (lib.rs の ignore_text_scale)
 webview2-com = "=0.39.1"
 windows-core = "=0.62.2"
 # tauri が使っているのと同じ版。VR 画面の窓をデスクトップの外に置き直すため (offscreen.rs)
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "=2.4.1"
