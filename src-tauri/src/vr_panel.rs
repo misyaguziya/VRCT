@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, EventId, Listener, Manager};
@@ -253,22 +254,62 @@ impl View {
 
 // ------------------------------------------------------------------------------------- 作る・消す
 
+/// 作ったものを、待っている側が受け取るか、時間切れであきらめるか。先に決めた方だけが通る
+#[derive(Clone, Default)]
+struct Handover(Arc<AtomicU8>);
+
+impl Handover {
+    fn settle(&self, as_: u8) -> bool {
+        self.0.compare_exchange(0, as_, SeqCst, SeqCst).is_ok()
+    }
+
+    /// できた。false なら、もう待っていない
+    fn deliver(&self) -> bool {
+        self.settle(1)
+    }
+
+    /// あきらめる。false なら、もうできている
+    fn give_up(&self) -> bool {
+        self.settle(2)
+    }
+}
+
 /// VR 画面を作る。できるまで待つので、メインスレッドで呼ばない
 pub fn open(app: &AppHandle) -> std::result::Result<(), String> {
     let (tx, rx) = mpsc::channel();
+    let handover = Handover::default();
     let main = app.get_webview_window("main").ok_or("there is no main window")?;
-    let handle = app.clone();
+    let (handle, given) = (app.clone(), handover.clone());
     main.with_webview(move |webview| {
         if with_view(|_| ()).is_some() {
+            given.deliver();
             let _ = tx.send(Ok(()));
-        } else if let Err(error) = create(&handle, &webview.environment(), tx.clone()) {
-            let _ = tx.send(Err(error));
+            return;
         }
+        let app = handle.clone();
+        create(&handle, &webview.environment(), Box::new(move |made| {
+            // 遅れて届いたものは、自分だけを片付ける。今のパネルには触らない
+            let wanted = given.deliver();
+            let _ = tx.send(match made {
+                Ok(view) if wanted => {
+                    // 作っている間に大きさが変わっていても合わせる
+                    view.resize();
+                    VIEW.with(|now| *now.borrow_mut() = Some(view));
+                    Ok(())
+                }
+                Ok(view) => {
+                    view.close(&app);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            });
+        }));
     }).map_err(|error| error.to_string())?;
     match rx.recv_timeout(CREATION_LIMIT) {
+        Err(_) if handover.give_up() => Err("WebView2 did not answer".into()),
+        // 時間切れと同時にできた
+        Err(_) => rx.recv().map_err(|error| error.to_string())?.map_err(|error| error.to_string()),
         Ok(result) => result.map_err(|error| error.to_string()),
-        // 後から届いても、受け取り手がないので閉じる (create)
-        Err(_) => Err("WebView2 did not answer".into()),
     }
 }
 
@@ -309,27 +350,59 @@ fn stage() -> Result<(Compositor, HWND)> {
     })
 }
 
-fn create(app: &AppHandle, environment: &ICoreWebView2Environment, done: mpsc::Sender<Result<()>>) -> Result<()> {
-    let (compositor, parent) = stage()?;
-    let root = compositor.CreateContainerVisual()?;
-    let (app, assets) = (app.clone(), environment.clone());
-    unsafe {
-        environment.cast::<ICoreWebView2Environment3>()?.CreateCoreWebView2CompositionController(parent,
-            &CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |error, comp| {
-                let comp = error.and_then(|_| comp.ok_or_else(|| Error::from(E_POINTER)));
-                let result = comp.and_then(|comp| {
-                    let controller: ICoreWebView2Controller = comp.cast()?;
-                    set_up(&app, &assets, root, comp).inspect_err(|_| drop(controller.Close()))
-                });
-                if done.send(result).is_err() {
-                    let _ = close(&app);
-                }
-                Ok(())
-            })))
+type Made = Box<dyn FnOnce(Result<Rc<View>>)>;
+
+/// 1 回だけ、できたもの (ページを開き始めたところ) か、できなかった理由を `done` に渡す。できなかったものは閉じてある
+fn create(app: &AppHandle, environment: &ICoreWebView2Environment, done: Made) {
+    let done = Rc::new(Cell::new(Some(done)));
+    let finish = move |made| if let Some(done) = done.take() { done(made) };
+    let started = stage().and_then(|(compositor, parent)| {
+        let root = compositor.CreateContainerVisual()?;
+        let (app, assets, finish) = (app.clone(), environment.clone(), finish.clone());
+        let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |error, comp| {
+            let view = error.and_then(|_| comp.ok_or_else(|| Error::from(E_POINTER))).and_then(|comp| {
+                let controller: ICoreWebView2Controller = comp.cast()?;
+                set_up(&app, &assets, root, comp).inspect_err(|_| drop(unsafe { controller.Close() }))
+            });
+            match view {
+                Ok((view, page)) => navigate(&app, view, page, finish),
+                Err(error) => finish(Err(error)),
+            }
+            Ok(())
+        }));
+        unsafe { environment.cast::<ICoreWebView2Environment3>()?.CreateCoreWebView2CompositionController(parent, &handler) }
+    });
+    if let Err(error) = started {
+        finish(Err(error));
     }
 }
 
-fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: ContainerVisual, comp: ICoreWebView2CompositionController) -> Result<()> {
+/// SHIM を入れてからページを開く
+fn navigate(app: &AppHandle, view: Rc<View>, page: String, finish: impl FnOnce(Result<Rc<View>>) + Clone + 'static) {
+    let (app, made, then) = (app.clone(), view.clone(), finish.clone());
+    let failed = {
+        let app = app.clone();
+        move |view: &View, error| {
+            view.close(&app);
+            Err(error)
+        }
+    };
+    let late = failed.clone();
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |error, _| {
+        let opened = error.and_then(|_| unsafe { made.webview.Navigate(&HSTRING::from(&page)) });
+        then(match opened {
+            Ok(()) => Ok(made),
+            Err(error) => late(&made, error),
+        });
+        Ok(())
+    }));
+    if let Err(error) = unsafe { view.webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(SHIM), &handler) } {
+        finish(failed(&view, error));
+    }
+}
+
+/// ページを開く手前まで。戻すのは、開くページの URL も
+fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: ContainerVisual, comp: ICoreWebView2CompositionController) -> Result<(Rc<View>, String)> {
     unsafe {
         comp.SetRootVisualTarget(&root.cast::<IUnknown>()?)?;
         let controller: ICoreWebView2Controller = comp.cast()?;
@@ -371,14 +444,8 @@ fn set_up(app: &AppHandle, environment: &ICoreWebView2Environment, root: Contain
                 on_main(move || { with_view(|view| view.tell(event, &payload)); });
             })
         }).collect();
-        let view = Rc::new(View { root, comp, controller, webview: webview.clone(), page: Cell::new(0), listeners: RefCell::default(), forwards });
-        view.resize();
-        VIEW.with(|now| *now.borrow_mut() = Some(view));
-        let start = webview.clone();
-        webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(SHIM),
-            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |error, _| {
-                error.and_then(|_| start.Navigate(&HSTRING::from(&page)))
-            })))
+        let view = View { root, comp, controller, webview, page: Cell::new(0), listeners: RefCell::default(), forwards };
+        Ok((Rc::new(view), page))
     }
 }
 
@@ -532,6 +599,14 @@ mod tests {
         for other in [None, Some(""), Some("1")] {
             assert_eq!(window_wanted(other), WINDOW_BY_DEFAULT);
         }
+    }
+
+    #[test]
+    fn a_panel_made_too_late_is_not_taken_and_one_made_in_time_is_not_given_up() {
+        let late = Handover::default();
+        assert!(late.give_up() && !late.deliver());
+        let in_time = Handover::default();
+        assert!(in_time.deliver() && !in_time.give_up());
     }
 
     #[test]
