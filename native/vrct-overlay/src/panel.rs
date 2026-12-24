@@ -644,14 +644,11 @@ impl Run<'_> {
     }
 
     /// The capture just taken has the number asked for (or none is waited for)
-    fn proved(&mut self, w: &Worker, width: u32) -> anyhow::Result<bool> {
+    fn proved(&self, w: &Worker, width: u32) -> anyhow::Result<bool> {
         let (Some(number), Some(gpu)) = (self.panel.probe, self.panel.gpu.as_ref()) else { return Ok(true) };
         let (row, columns) = layout::probe_points(width, &w.layout);
         let pixels = gpu.read_row(row)?;
-        if layout::marker_row_matches(&pixels, &columns, number, 0) {
-            self.panel.probe = None;
-        }
-        Ok(self.panel.probe.is_none())
+        Ok(layout::marker_row_matches(&pixels, &columns, number, 0))
     }
 
     /// streamFailed: retried with growing waits; past STREAM_START_ATTEMPTS, PrintWindow until turned on again
@@ -735,7 +732,15 @@ impl Run<'_> {
         }
         self.panel.last_raw = Some(capture.frame.clone());
         self.panel.last_change = now;
-        self.transfer_gpu(w, &capture)
+        let sent = self.transfer_gpu(w, &capture);
+        if matches!(sent, Ok(true)) {
+            // SteamVR has the picture with the number: the VR UI can be pressed
+            self.panel.probe = None;
+        } else {
+            // a still screen gives the same picture again: it is to be sent then
+            self.panel.last_raw = None;
+        }
+        sent.map(drop)
     }
 
     /// The VR UI overlays sharing the texture: the windows, the bar and the tooltip
@@ -748,7 +753,8 @@ impl Run<'_> {
     }
 
     /// transferGpu: the capture composed with the mask on the GPU and given to every VR UI overlay
-    fn transfer_gpu(&mut self, w: &mut Worker, capture: &Capture) -> anyhow::Result<()> {
+    /// (false: this one was dropped)
+    fn transfer_gpu(&mut self, w: &mut Worker, capture: &Capture) -> anyhow::Result<bool> {
         let size = capture.client_size();
         let texture_size = self.panel.gpu.as_ref().unwrap().size();
         if size.0 > texture_size.0 || size.1 > texture_size.1 {
@@ -761,10 +767,9 @@ impl Run<'_> {
             p.close_stream();
             p.gpu_retired.extend(p.gpu.take());
             p.window_size = Some(size);
-            p.last_raw = None;
             p.layout_applied = None;
             p.job = None;
-            return Ok(());
+            return Ok(false);
         }
         let state = self.tooltip_state.clone();
         let p = &mut self.panel;
@@ -774,7 +779,7 @@ impl Run<'_> {
                 // the window changed size while printed: this frame only is dropped
                 Err(capture::Error::Invalid(reason)) => {
                     (w.log)(format!("overlay: VR画面の撮影を捨てました: {reason}"));
-                    return Ok(());
+                    return Ok(false);
                 }
                 Err(e) => return Err(e.into()),
                 Ok(_) => {}
@@ -823,7 +828,7 @@ impl Run<'_> {
         // SteamVR's copy is queued on this device: without a flush it shows with the next frame
         self.panel.gpu.as_ref().unwrap().flush();
         self.finish_transfer(w, size, tooltip_matches);
-        Ok(())
+        Ok(true)
     }
 
     /// finishTransfer: the bounds set again when the layout or the capture's size changed

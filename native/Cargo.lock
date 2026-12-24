@@ -4167,6 +4167,7 @@ dependencies = [
  "vrct-graphics",
  "vrct-openvr",
  "windows 0.61.1",
+ "windows-numerics",
  "windows-sys 0.61.2",
 ]
 
