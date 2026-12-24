@@ -32,7 +32,8 @@ use windows_numerics::Vector2;
 const WINDOW_BY_DEFAULT: bool = false;
 /// 既定の並びの大きさ (src-ui/views/vr/vr_layout.json の atlas)。オーバーレイが並びに合わせて変える
 const INITIAL_SIZE: (u32, u32) = (1690, 1448);
-/// 同じ量のホイールで、窓を撮る方式と同じだけ動かすための倍率
+/// 同じ量のホイールで、窓を撮る方式と同じだけ動かすための倍率。窓へ送ると、使っているデスクトップでは 1 通で 2 回動いた
+/// (試作で測った。入力を受けていないデスクトップでは 1 回)。HMD で今の方式より速ければ 1 にする
 const WHEEL: i32 = 2;
 /// Tauri の窓が画面のファイルを読むのと同じ場所
 const ORIGIN: &str = "http://tauri.localhost";
