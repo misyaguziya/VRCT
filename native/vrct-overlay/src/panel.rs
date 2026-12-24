@@ -40,7 +40,8 @@ const STREAM_RETRY_SEC: f64 = 1.0;
 const GPU_FIRST_FRAME_TIMEOUT_SEC: f64 = 5.0;
 // A capture taking this long is logged (the VRCT window may be hung)
 const STALL_REPORT_SEC: f64 = 2.0;
-// Capture or transfer failing this many times in a row stops capturing (not on one failure)
+// Capture or transfer failing this many times in a row stops capturing (not on one failure), or
+// makes the retries of the view without a window slower
 const PANEL_ERROR_LIMIT: u32 = 30;
 const THREAD_PRIORITY_ABOVE_NORMAL: i32 = 1;
 
@@ -827,24 +828,25 @@ impl Run<'_> {
         }
         // SteamVR's copy is queued on this device: without a flush it shows with the next frame
         self.panel.gpu.as_ref().unwrap().flush();
-        self.finish_transfer(w, size, tooltip_matches);
+        self.finish_transfer(w, size, tooltip_matches)?;
         Ok(true)
     }
 
     /// finishTransfer: the bounds set again when the layout or the capture's size changed
-    fn finish_transfer(&mut self, w: &mut Worker, size: (u32, u32), tooltip_matches: bool) {
+    fn finish_transfer(&mut self, w: &mut Worker, size: (u32, u32), tooltip_matches: bool) -> anyhow::Result<()> {
         let changed = Some(size) != self.panel.image_size;
         self.panel.image_size = Some(size);
         if !self.panel.layout_applied_is(w) || changed {
-            self.apply_layout(w);
+            self.apply_layout(w)?;
         }
         self.tooltip_ready = tooltip_matches;
         self.update_tooltip(w);
+        Ok(())
     }
 
     /// applyLayout: each region's bounds (the capture is the top left part of the texture), and
     /// the log's width and place
-    fn apply_layout(&mut self, w: &mut Worker) {
+    fn apply_layout(&mut self, w: &mut Worker) -> anyhow::Result<()> {
         let (fu, fv) = match (self.panel.gpu.as_ref().map(Gpu::size), self.panel.image_size) {
             (Some(t), Some(i)) => (i.0 as f64 / t.0 as f64, i.1 as f64 / t.1 as f64),
             _ => (1.0, 1.0),
@@ -855,7 +857,14 @@ impl Run<'_> {
                 continue;
             }
             let [u_min, u_max, v_min, v_max] = w.layout.region_bounds(region, fu, fv);
-            let _ = self.vr.overlay.set_overlay_texture_bounds(handle, &TextureBounds { u_min, v_min, u_max, v_max });
+            let set = self.vr.overlay.set_overlay_texture_bounds(handle, &TextureBounds { u_min, v_min, u_max, v_max });
+            if let (Err(e), Some(PanelSource::View(_))) = (set, &w.panel_source) {
+                // not applied (nothing is pressed): set again with the next capture
+                if self.panel.layout_applied_is(w) {
+                    self.panel.layout_applied = None;
+                }
+                return Err(e.into());
+            }
         }
         if let Some(pi) = w.region_index(Region::Panel) {
             let width = w.sizes[pi].settings.ui_scaling;
@@ -870,6 +879,7 @@ impl Run<'_> {
         if self.resizing.is_none() {
             self.hide_resize_ghost();
         }
+        Ok(())
     }
 
     /// retryOrRevertLayout: the window resized again, then the size undone when the new one is not captured
@@ -943,7 +953,8 @@ impl Run<'_> {
         }
     }
 
-    /// onPanelError: retried next frame; stops capturing only when it keeps failing
+    /// onPanelError: retried next frame; when it keeps failing, stops capturing, or (the view without
+    /// a window) tries with growing waits and nothing pressed meanwhile
     pub fn on_panel_error(&mut self, w: &mut Worker, error: anyhow::Error) {
         self.panel.errors += 1;
         // every frame: logged once while the same error goes on
@@ -951,6 +962,23 @@ impl Run<'_> {
         if self.panel.error.as_deref() != Some(message.as_str()) {
             (w.log)(format!("overlay: VR画面の撮影・転送に失敗しました: {message}"));
             self.panel.error = Some(message);
+        }
+        if let Some(PanelSource::View(_)) = w.panel_source {
+            if self.panel.errors < PANEL_ERROR_LIMIT {
+                return;
+            }
+            if self.panel.errors == PANEL_ERROR_LIMIT {
+                (w.log)(format!("overlay: VR画面の撮影が続けて失敗したので、間を空けて試し直します (errors {})", self.panel.errors));
+                self.reset_tooltip_epoch(w, true);
+                if self.panel.probe.is_none() {
+                    // what shows is old by now
+                    self.ask_for_proof(w);
+                }
+            }
+            // as in stream_failed: tried again without an end
+            let wait = STREAM_RETRY_SEC * (self.panel.errors - PANEL_ERROR_LIMIT + 1).min(STREAM_START_ATTEMPTS) as f64;
+            self.panel.stream_retry_at = Some(Instant::now() + secs(wait));
+            return;
         }
         if self.panel.errors >= PANEL_ERROR_LIMIT && !self.panel.stopped {
             (w.log)(format!("overlay: VR画面の撮影が続けて失敗したので止めます (errors {})", self.panel.errors));

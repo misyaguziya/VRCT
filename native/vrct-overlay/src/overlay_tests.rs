@@ -43,6 +43,9 @@ struct Steam {
     /// SetOverlayTexture fails; how often it was called
     refuses_textures: bool,
     texture_calls: usize,
+    /// the same for SetOverlayTextureBounds
+    refuses_bounds: bool,
+    bounds_calls: usize,
     tip: Option<Mat4>,
 }
 
@@ -169,6 +172,10 @@ impl VrOverlay for SteamVr {
         self.with(handle, |o| o.place = Some((Some(device), from_hmd(transform))))
     }
     fn set_overlay_texture_bounds(&self, handle: u64, bounds: &TextureBounds) -> Result<(), Error> {
+        let mut steam = self.0.borrow_mut();
+        steam.bounds_calls += 1;
+        if steam.refuses_bounds { return Err(Error { code: 1, message: "test failure".into() }); }
+        drop(steam);
         self.with(handle, |o| o.bounds = Some(*bounds))
     }
     /// Where the ray meets the overlay's rectangle (its height from the texture's shape), with
@@ -2174,8 +2181,32 @@ fn the_view_can_be_pressed_once_its_new_picture_was_given_to_steamvr() {
         picture.draw(&r.w.layout, number);
         assert!(until(&mut r, 10_000, &|r| calls(r) >= before + 3));
         assert_eq!((r.run.panel.probe, press(&mut r)), (Some(number), 0));
+        // ... also after so many failures that it is given only now and then
+        assert!(until(&mut r, 20_000, &|r| calls(r) >= before + 31));
+        let slow = calls(&r);
+        until(&mut r, 500, &|_| false);
+        assert!(calls(&r) <= slow + 1);
+        assert_eq!((r.run.panel.probe, press(&mut r)), (Some(number), 0));
+        // taken, but not the bounds of the layout: not applied, nothing can be pressed, set again
+        r.run.panel.layout_applied = None;
+        r.steam.0.borrow_mut().refuses_bounds = true;
         r.steam.0.borrow_mut().refuses_textures = false;
-        assert!(until(&mut r, 10_000, &|r| r.run.panel.probe.is_none()));
+        let bounds = r.steam.0.borrow().bounds_calls;
+        assert!(until(&mut r, 20_000, &|r| r.steam.0.borrow().bounds_calls >= bounds + 2));
+        assert_eq!((r.run.panel.probe, r.run.panel.layout_applied, press(&mut r)), (Some(number), None, 0));
+        r.steam.0.borrow_mut().refuses_bounds = false;
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_none()));
+        assert!(r.run.panel.layout_applied_is(&r.w));
+        assert_eq!(press(&mut r), 1);
+        // new pictures are refused for long while it can be pressed: closed, until one with a new number is taken
+        r.steam.0.borrow_mut().refuses_textures = true;
+        picture.fill([600, 600, 50, 50], id as u8);
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_some()));
+        assert_eq!(press(&mut r), 0);
+        let number = r.run.panel.probe.unwrap();
+        picture.draw(&r.w.layout, number);
+        r.steam.0.borrow_mut().refuses_textures = false;
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_none()));
         assert_eq!(press(&mut r), 1);
         // the capture ends while a key is held: it is let go, and nothing is pressed until a new number
         host.asked.lock().unwrap().clear();
