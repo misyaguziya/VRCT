@@ -3,7 +3,8 @@
 //! The backend is driven through the Tauri test bridge or called directly with --direct. Its answers are compared with
 //! baseline.json, the checked answers of an earlier build (native/README.md):
 //!
-//!   vrct-contract run --exe <bridge.cmd or VRCT.exe with --direct> [--direct] --out <report.json> [--against baseline.json]
+//!   vrct-contract run --exe <bridge.cmd> --out <report.json> [--against baseline.json]
+//!   vrct-contract run --exe <VRCT.exe> --direct --out <report.json> [--against baseline.json]
 //!   vrct-contract compare <a.json> <b.json> [--pushes] [--screen]
 //!   vrct-contract accept <report.json>     (writes baseline.json from a checked report)
 //!
@@ -600,20 +601,28 @@ fn arg(args: &[String], flag: &str) -> Option<String> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    run_cli(&args)
+}
+
+fn run_cli(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("run") => {
-            let out = PathBuf::from(arg(&args, "--out").context("--out")?);
-            let name = arg(&args, "--name").unwrap_or_else(|| "backend".into());
+            let out = PathBuf::from(arg(args, "--out").context("--out")?);
+            let name = arg(args, "--name").unwrap_or_else(|| "backend".into());
+            let exe = PathBuf::from(arg(args, "--exe").context("run needs --exe <bridge.cmd> or --exe <VRCT.exe> --direct")?);
+            let direct = args.iter().any(|a| a == "--direct");
+            if !direct && exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("VRCT.exe")) {
+                bail!("use --direct with --exe <VRCT.exe>, or pass --exe <bridge.cmd>");
+            }
             let dir = fresh_run_dir(&name)?;
-            let exe = PathBuf::from(arg(&args, "--exe").context("run needs --exe <bridge.cmd or VRCT.exe with --direct>")?);
             copy_tree(exe.parent().unwrap(), &dir, &["weights", "logs", "ime"])?;
-            if let Some(weights) = arg(&args, "--weights") {
+            if let Some(weights) = arg(args, "--weights") {
                 junction(&dir.join("weights"), Path::new(&weights))?;
             }
-            if let Some(config) = arg(&args, "--config") {
+            if let Some(config) = arg(args, "--config") {
                 fs::copy(config, dir.join("config.json"))?;
             }
-            if args.iter().any(|a| a == "--direct") {
+            if direct {
                 let me = dir.join("vrct-contract.exe");
                 fs::copy(std::env::current_exe()?, &me)?;
                 let mut cmd = Command::new(me);
@@ -630,7 +639,7 @@ fn main() -> Result<()> {
                 cmd.current_dir(&dir);
                 run(&name, Backend::spawn(cmd)?, &out)?;
             }
-            if let Some(baseline) = arg(&args, "--against") {
+            if let Some(baseline) = arg(args, "--against") {
                 if !compare(Path::new(&baseline), &out, false, false)? {
                     std::process::exit(1);
                 }
@@ -638,7 +647,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         // run --direct, in the run folder
-        Some("drive") => run(&arg(&args, "--name").context("--name")?, Backend::open()?, Path::new(&arg(&args, "--out").context("--out")?)),
+        Some("drive") => run(&arg(args, "--name").context("--name")?, Backend::open()?, Path::new(&arg(args, "--out").context("--out")?)),
         Some("compare") => {
             let (a, b) = (args.get(1).context("a.json")?, args.get(2).context("b.json")?);
             let given = |flag: &str| args.iter().any(|a| a == flag);
@@ -648,6 +657,20 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("accept") => accept(Path::new(args.get(1).context("report.json")?), &crate_dir().join("baseline.json")),
-        _ => bail!("usage: vrct-contract run --exe <exe> [--direct] [--weights <dir>] [--config <config.json>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
+        _ => bail!("usage: vrct-contract run --exe <bridge.cmd> [options] --out <json>\n       vrct-contract run --exe <VRCT.exe> --direct [options] --out <json>\n         options: [--weights <dir>] [--config <config.json>] [--name <n>] [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_cli;
+
+    #[test]
+    fn vrct_exe_requires_direct_mode() {
+        let name = format!("bare-vrct-exe-test-{}", std::process::id());
+        let exe = std::env::temp_dir().join(&name).join("vrct.EXE");
+        let args = ["run", "--exe", exe.to_str().unwrap(), "--name", &name, "--out", "test.json"].map(str::to_owned);
+        let error = run_cli(&args).unwrap_err();
+        assert_eq!(error.to_string(), "use --direct with --exe <VRCT.exe>, or pass --exe <bridge.cmd>");
     }
 }
