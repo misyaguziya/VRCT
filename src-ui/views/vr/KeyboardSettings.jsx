@@ -168,7 +168,9 @@ export const KeyboardSettings = ({ press, onClose }) => {
                     <span className={styles.fold_current}>{t(`vr_panel.keyboard.shortcut_${shortcut}`)}</span>
                     <svg className={styles.fold_chevron} viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7.5 6 6 6-6" /></svg>
                 </button>
-                <div className={styles.fold_panel}>
+                {/* 開き終わったら、選択肢が全部見える所まで送る (閉じるときは送らない) */}
+                <div className={styles.fold_panel}
+                    onTransitionEnd={(event) => { if (shortcuts_open) event.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" }); }}>
                     <div className={styles.fold_inner}>
                         <div className={styles.fold_options} role="listbox" aria-label={t("vr_panel.keyboard.shortcut")}>
                             {SHORTCUTS.map((s) => (
