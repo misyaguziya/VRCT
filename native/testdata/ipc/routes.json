@@ -1771,11 +1771,6 @@
    "handler": "openFilepathConfigFile"
   },
   {
-   "endpoint": "/run/feed_watchdog",
-   "during_init": true,
-   "handler": "feedWatchdog"
-  },
-  {
    "endpoint": "/get/data/keyboard_state",
    "during_init": true,
    "handler": "getKeyboardState"

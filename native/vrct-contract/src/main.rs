@@ -40,7 +40,6 @@ use vrct_backend::ipc::{self, Message};
 
 const INIT_TIMEOUT: Duration = Duration::from_secs(300);
 const CASE_TIMEOUT: Duration = Duration::from_secs(90);
-const WATCHDOG_FEED: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -235,7 +234,7 @@ impl Backend {
                 sink.lock().unwrap().push(line);
             }
         });
-        Ok(Backend { way, lines, told: RefCell::default(), child: Some(child), stderr }.fed())
+        Ok(Backend { way, lines, told: RefCell::default(), child: Some(child), stderr })
     }
 
     /// The backend in this process, its files beside this executable
@@ -255,19 +254,7 @@ impl Backend {
             eprintln!("initialization failed: {e:#}");
             std::process::exit(1);
         });
-        Ok(Backend { way: Way::Direct(backend, tx), lines, told: RefCell::default(), child: None, stderr: Arc::default() }.fed())
-    }
-
-    /// The UI feeds the watchdog every 20 s from the start
-    fn fed(self) -> Backend {
-        let way = self.way.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(WATCHDOG_FEED);
-            if send(&way, "/run/feed_watchdog", None, None).is_err() {
-                break;
-            }
-        });
-        self
+        Ok(Backend { way: Way::Direct(backend, tx), lines, told: RefCell::default(), child: None, stderr: Arc::default() })
     }
 
     /// Whether `v` (from `next`) is the answer of `endpoint`, then not kept in `told`. On stdout a push of
@@ -280,7 +267,7 @@ impl Backend {
         answer
     }
 
-    /// Next line that is not a log (348), the watchdog feeder's answer or the keyboard's state
+    /// Next line that is not a log (348), the keyboard's state
     /// (its dictionaries are prepared in the background once the VR UI is on, which no case turns
     /// on: were one to, the state would come any time)
     fn next(&self, deadline: Instant) -> Result<Option<Value>> {
@@ -288,7 +275,7 @@ impl Backend {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
                 Ok(v) => {
-                    if v["status"] == 348 || v["endpoint"] == "/run/feed_watchdog" {
+                    if v["status"] == 348 {
                         continue;
                     }
                     self.told.borrow_mut().push(json!({"endpoint": v["endpoint"], "status": v["status"], "result": v["result"]}));

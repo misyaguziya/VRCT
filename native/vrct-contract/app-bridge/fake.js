@@ -41,7 +41,7 @@
         receive(args) {
             const { endpoint, data } = args.request;
             const answer = (status, result) => raw({ status, endpoint, result });
-            if (["/run/feed_watchdog", "/run/shutdown"].includes(endpoint)) return answer(200, true);
+            if (endpoint === "/run/shutdown") return answer(200, true);
             if (endpoint === "/run/open_without_models") return; // 返事は、記録の起動の部分にもうある
             // 届いた要求が、記録のケースと同じ順、同じ値かを見る
             const [want, a] = [cases[step], answers[step]]; step++;

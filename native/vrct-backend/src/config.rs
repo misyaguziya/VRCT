@@ -1464,6 +1464,28 @@ mod tests {
     }
 
     #[test]
+    fn legacy_watchdog_settings_do_not_prevent_config_reload() {
+        let dir = folder("legacy-watchdog", br#"{
+            "UI_LANGUAGE": "ja",
+            "WATCHDOG_TIMEOUT": 90,
+            "WATCHDOG_INTERVAL": 30
+        }"#);
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("UI_LANGUAGE"), "ja");
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        for key in ["WATCHDOG_TIMEOUT", "WATCHDOG_INTERVAL"] {
+            assert!(!schema().1.contains_key(key));
+            assert!(saved.get(key).is_none());
+        }
+
+        let restored = Config::new(env(&dir));
+        restored.load();
+        assert_eq!(restored.get_str("UI_LANGUAGE"), "ja");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn an_unreadable_config_is_kept_before_the_defaults_are_saved() {
         const FILE_SHARE_DELETE: u32 = 4; // it can be renamed, not read
         let dir = folder("unreadable", MINE);

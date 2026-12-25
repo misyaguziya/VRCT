@@ -4,17 +4,10 @@
 mod stdio;
 
 use anyhow::Result;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
-use vrct_backend::app::{init, Backend};
+use vrct_backend::app::Backend;
 use vrct_backend::config::executable_dir;
 use vrct_backend::{ipc, logs, platform};
-
-const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
-const WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
-/// After the UI stopped feeding the watchdog: the process ends this long after the shutdown began
-const WATCHDOG_GRACE: Duration = Duration::from_secs(30);
 
 /// Add the installed native libraries to the process DLL search path.
 fn add_dll_directory(dir: &std::path::Path) {
@@ -56,29 +49,7 @@ fn main() -> Result<()> {
     });
     let backend = Backend::open(local, resources)?;
     let app = backend.context.clone();
-    let watchdog = Arc::<stdio::Watchdog>::default();
-    stdio::start_receiver(stdio::PolledStdin::new(), backend.clone(), output, watchdog.clone());
-
-    // escalateShutdown: once; the process ends after the shutdown, or WATCHDOG_GRACE at the latest
-    let escalated = Arc::new(AtomicBool::new(false));
-    let me = app.me();
-    let escalate = move || {
-        if escalated.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        std::thread::spawn(|| {
-            std::thread::sleep(WATCHDOG_GRACE);
-            std::process::exit(1);
-        });
-        let me = me.clone();
-        std::thread::spawn(move || {
-            if let Some(app) = me.upgrade() {
-                let _ = init::shutdown(&app, None);
-            }
-            std::process::exit(0);
-        });
-    };
-    watchdog.start(WATCHDOG_TIMEOUT, WATCHDOG_INTERVAL, escalate);
+    stdio::start_receiver(stdio::PolledStdin::new(), backend.clone(), output);
     // an exception out of Controller.init ended the Python process (the UI shows it closed)
     if let Err(e) = backend.initialize() {
         logs::error("init", &format!("{e:#}"));

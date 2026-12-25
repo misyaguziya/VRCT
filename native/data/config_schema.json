@@ -114,28 +114,6 @@
    "default": 2000
   },
   {
-   "name": "WATCHDOG_TIMEOUT",
-   "kind": "managed",
-   "type": null,
-   "allowed": null,
-   "readonly": true,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": 60
-  },
-  {
-   "name": "WATCHDOG_INTERVAL",
-   "kind": "managed",
-   "type": null,
-   "allowed": null,
-   "readonly": true,
-   "serialize": false,
-   "immediate_save": false,
-   "mutable_tracking": false,
-   "default": 20
-  },
-  {
    "name": "SELECTABLE_TAB_NO_LIST",
    "kind": "managed",
    "type": null,

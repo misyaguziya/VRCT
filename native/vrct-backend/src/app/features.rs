@@ -29,11 +29,6 @@ fn int_of(app: &App, name: &str) -> i64 {
     app.config.get(name).as_i64().unwrap_or_default()
 }
 
-/// Only answered: the watchdog fed is the one of whoever sends this (VRCT-sidecar.exe's, stdio.rs)
-pub fn feed_watchdog(_: &App, _: Data) -> Result<Reply> {
-    Ok(Reply::ok(true))
-}
-
 // ---------------------------------------------------------------------------------------- OSC
 
 /// enableOscQuery / disableOscQuery

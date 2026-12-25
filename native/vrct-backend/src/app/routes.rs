@@ -390,7 +390,6 @@ pub fn routes() -> Vec<(&'static str, Route<App>)> {
         ("/set/enable/notification_vrc_sfx", r(true, h::set_enable_notification_vrc_sfx)),
         ("/set/disable/notification_vrc_sfx", r(true, h::set_disable_notification_vrc_sfx)),
         ("/run/open_filepath_config_file", r(true, h::open_filepath_config_file)),
-        ("/run/feed_watchdog", r(true, h::feed_watchdog)),
         ("/get/data/keyboard_state", r(true, h::get_keyboard_state)),
         ("/run/keyboard_key", o(h::keyboard_key)),
         ("/run/keyboard_select", o(h::keyboard_select)),
