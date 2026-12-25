@@ -344,6 +344,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let backend = Backend::open(dir.clone(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data")).unwrap();
         assert!(BACKEND.set(Some(backend.clone())).is_ok());
+        assert_eq!(backend_request(json!({})), Err("no endpoint".into()));
+        assert_eq!(backend_request(json!({"endpoint": 42})), Err("no endpoint".into()));
         for transparency in [80, 70] {
             backend.context.config.set("TRANSPARENCY", json!(transparency)).unwrap();
             close();
