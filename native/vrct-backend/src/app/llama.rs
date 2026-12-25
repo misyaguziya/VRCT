@@ -647,15 +647,16 @@ mod tests {
         assert_eq!(starts.lock().unwrap().len(), 1);
     }
 
-    /// VRCT_LLAMA_STAGE is the staged _internal directory. VRCT_LLAMA_MODELS holds the two
+    /// VRCT_LLAMA_STAGE is the staged _internal directory. VRCT_LLAMA_MODELS holds the llama.cpp
     /// catalog GGUFs on the same volume as the temporary test directory (hard links avoid copies).
     #[test]
-    #[ignore = "requires staged Vulkan llama-server and both GGUF models"]
+    #[ignore = "requires staged Vulkan llama-server and the llama.cpp catalog GGUFs"]
     fn real_models_cpu_and_vulkan() {
         let resources = Resources { dir: PathBuf::from(std::env::var_os("VRCT_LLAMA_STAGE").unwrap()) };
         let models = PathBuf::from(std::env::var_os("VRCT_LLAMA_MODELS").unwrap());
         let devices = [crate::compute::transcription_device(true), crate::compute::transcription_device(false)];
         let app = test_app_with_resources(9, Http::local().unwrap(), resources, devices.to_vec());
+        let [cpu, vulkan] = &devices;
         accept_plamo_license(&app, None).unwrap();
         let offline = || super::super::pipeline::translate_one(&app, "CTranslate2", "Japanese", "English", "", "今日はいい天気ですね。");
         for model in weights::catalog().iter().filter(|m| m.family == weights::Family::Llama) {
@@ -664,9 +665,8 @@ mod tests {
             let gguf = &model.weights.files[0].path;
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::hard_link(models.join(gguf), dir.join(gguf)).unwrap();
-            for device in &devices {
-                set_disable_translation(&app, None).unwrap();
-                set_selected_llama_model(&app, Some(json!(id))).unwrap();
+            for (device, other_device) in [(cpu, vulkan), (vulkan, cpu)] {
+                assert_eq!(set_selected_llama_model(&app, Some(json!(id))).unwrap().status, 200);
                 assert_eq!(set_selected_translation_compute_device(&app, Some(device.clone())).unwrap().result, *device);
                 let name = format!("{}->{}", device["device_name"].as_str().unwrap(), local_server_device(device));
                 let start = Instant::now();
@@ -685,21 +685,30 @@ mod tests {
                     assert!(output.chars().any(|c| c.is_ascii_alphabetic()) && !output.contains("<|plamo:"), "{id}: {output}");
                     println!("LLAMA_E2E {id} {name} run={run} request={elapsed:.2?} {output}");
                 }
-                // deselecting ends the server: its RAM and VRAM go back to the system
                 let pid = match &app.llama.inner.lock().unwrap().phase {
                     Phase::Running(server, _) => server.pid(),
                     _ => panic!("{id}: server stopped during translation"),
                 };
-                let pids = || std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
-                    .output().map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains("llama-server")).map(String::from).collect::<Vec<_>>())
-                    .unwrap_or_default();
+                let server_running = || {
+                    let output = std::process::Command::new("tasklist")
+                        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+                        .output()
+                        .expect("run tasklist");
+                    assert!(output.status.success(), "tasklist failed for PID {pid}: {}", output.status);
+                    String::from_utf8_lossy(&output.stdout).lines().any(|line| line.starts_with("\"llama-server.exe\","))
+                };
                 let vram = || std::process::Command::new("nvidia-smi").args(["--query-gpu=memory.used", "--format=csv,noheader"])
                     .output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-                println!("LLAMA_E2E {id} {name} selected: vram={} servers={:?}", vram(), pids());
-                set_selected_llama_model(&app, Some(json!(""))).unwrap();
-                assert!(pids().is_empty(), "llama-server still running after deselect: {:?}", pids());
+                println!("LLAMA_E2E {id} {name} selected: vram={} pid={pid}", vram());
+                // Disabling translation leaves the server warm. Changing the device then stops it
+                // without prewarming a replacement.
+                assert_eq!(set_disable_translation(&app, None).unwrap().result, false);
+                assert!(server_running(), "{id}/{name}: llama-server PID {pid} missing before the device change");
+                assert_eq!(set_selected_translation_compute_device(&app, Some(other_device.clone())).unwrap().result, *other_device);
+                assert_eq!(state(&app)["state"], "stopped");
+                assert!(!server_running(), "{id}/{name}: llama-server PID {pid} still running after the device change");
                 std::thread::sleep(Duration::from_secs(1));
-                println!("LLAMA_E2E {id} {name} deselected: vram={} servers={:?}", vram(), pids());
+                println!("LLAMA_E2E {id} {name} stopped: vram={}", vram());
             }
         }
         app.llama.shutdown(&app);
