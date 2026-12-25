@@ -242,8 +242,7 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             Translation::Text(text) => text,
             _ => message.to_owned(),
         }).collect();
-        if failed && !offline && tab(app) == selected_tab && of_tab(app, "SELECTED_TRANSLATION_ENGINES") == engine {
-            change_to_offline_process(app)?;
+        if failed && !offline && change_to_offline_process(app, &selected_tab, &engine)? {
             app.run_error("error_translation_engine", "TRANSLATION_ENGINE_LIMIT", Value::Null)?;
         }
         translate_ms = t.elapsed().as_millis();
@@ -579,6 +578,45 @@ mod tests {
         let names: Vec<&str> = pushes.iter().map(|(e, _)| e.as_str()).collect();
         assert_eq!(names, ["/run/selected_translation_engines", "/run/translation_engines", "/run/error_translation_engine"]);
         assert_eq!(pushes[2].1["error_code"], json!("TRANSLATION_ENGINE_LIMIT"));
+    }
+
+    /// The change lands while the failed message waits for the selection lock
+    #[test]
+    fn a_choice_made_as_the_translation_fails_is_kept() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static FAILED: AtomicBool = AtomicBool::new(false);
+        for (name, value) in [("SELECTED_TRANSLATION_ENGINES", json!({"1": "DeepL_API", "2": "DeepL_API", "3": "DeepL_API"})),
+                              ("SELECTED_TAB_NO", json!("2"))] {
+            let r = rig();
+            r.fake(|engine, _, _| {
+                FAILED.store(true, Ordering::SeqCst);
+                Translation::Failed(format!("{engine} failed"))
+            });
+            r.set("SELECTED_TRANSLATION_ENGINES", json!({"1": "Google", "2": "DeepL_API", "3": "DeepL_API"}));
+            for engine in ["Google", "DeepL_API"] {
+                r.app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(true));
+            }
+            let status = r.app.config.get("SELECTABLE_TRANSLATION_ENGINE_STATUS");
+            FAILED.store(false, Ordering::SeqCst);
+            let selection = r.app.translation_selection.lock().unwrap();
+            let app = r.app.clone();
+            let message = std::thread::spawn(move || {
+                process(&app, &CHAT, "こんにちは", None, None, None).unwrap();
+                ipc::take_printed()
+            });
+            while !FAILED.load(Ordering::SeqCst) {
+                assert!(!message.is_finished());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(200)); // until it waits for the lock
+            r.set(name, value);
+            let chosen = r.app.config.get("SELECTED_TRANSLATION_ENGINES");
+            drop(selection);
+            let told: Vec<Value> = message.join().unwrap().into_iter().filter(|m| m["status"] != 348).collect();
+            assert_eq!(told, Vec::<Value>::new(), "{name}");
+            assert_eq!(r.app.config.get("SELECTED_TRANSLATION_ENGINES"), chosen, "{name}");
+            assert_eq!(r.app.config.get("SELECTABLE_TRANSLATION_ENGINE_STATUS"), status, "{name}");
+        }
     }
 
     #[test]

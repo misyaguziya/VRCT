@@ -209,18 +209,21 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 
-/// The tab falls back to offline translation after its selected engine fails.
-pub fn change_to_offline_process(app: &App) -> Result<()> {
+/// The tab falls back to offline translation after `engine` failed on it. False, with nothing changed,
+/// when the tab or its engine was changed meanwhile.
+pub fn change_to_offline_process(app: &App, failed_tab: &str, engine: &str) -> Result<bool> {
     let _selection = app.translation_selection.lock().unwrap();
-    let tab = tab(app);
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
-    let selected = py_str(at(&engines, &tab)?);
-    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", &selected, json!(false));
-    engines[&tab] = json!("CTranslate2");
+    if tab(app) != failed_tab || engines[failed_tab] != engine {
+        return Ok(false);
+    }
+    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(false));
+    engines[failed_tab] = json!("CTranslate2");
     app.config.set("SELECTED_TRANSLATION_ENGINES", engines)?;
     let selectable = translation_engines(app)?;
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))
+    app.run(200, "translation_engines", json!(selectable))?;
+    Ok(true)
 }
 
 // ------------------------------------------------------------------------------------- transcription

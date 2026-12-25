@@ -641,7 +641,7 @@ mod tests {
             assert_eq!(utterance.join().unwrap(), Translation::Text("hello".into()));
         });
         app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"Google","2":"Google","3":"Google"})).unwrap();
-        engines::change_to_offline_process(&app).unwrap();
+        assert!(engines::change_to_offline_process(&app, "1", "Google").unwrap());
         assert_eq!(app.config.get("SELECTED_TRANSLATION_ENGINES")["1"], "CTranslate2");
         assert_eq!(translate_one(&app, "CTranslate2", "Japanese", "English", "", "こんにちは"), Translation::Text("hello".into()));
         assert_eq!(starts.lock().unwrap().len(), 1);
