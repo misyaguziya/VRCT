@@ -1,4 +1,4 @@
-//! IPC contract tests (docs/rust_backend_design_2026-10-11.md §8).
+//! IPC contract tests.
 //!
 //! The backend is driven through the Tauri test bridge or called directly with --direct. Its answers are compared with
 //! baseline.json, the checked answers of an earlier build (native/README.md):

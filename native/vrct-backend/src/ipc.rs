@@ -1,5 +1,5 @@
-//! The way into the backend (mainloop.py / utils.py; docs/rust_backend_design_2026-10-11.md §3): requests
-//! and what comes back, as Rust values. The caller delivers them to the UI.
+//! The way into the backend (mainloop.py / utils.py): requests and what comes back, as Rust values.
+//! The caller delivers them to the UI.
 //!
 //! In: `Dispatcher::request`, an endpoint and its JSON value. Out: the request's one answer goes to its
 //! `reply`; the pushes and the logs, which no request asked for, go to the output of `set_output`.

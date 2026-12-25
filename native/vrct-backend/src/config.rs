@@ -1,4 +1,4 @@
-//! The settings (config.py: Config; docs/rust_backend_design_2026-10-11.md §4.2).
+//! The settings (config.py: Config).
 //!
 //! The 156 properties, their order, kinds, types, how they are saved and their defaults come from
 //! native/data/config_schema.json (written from config.py by native/reference/export_config_schema.py);
