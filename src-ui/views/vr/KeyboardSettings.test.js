@@ -13,7 +13,8 @@ import { build } from "vite";
 // 動かすのは WebView2 と同じエンジンの Edge (窓なし、GPU なし)
 const EDGE = `${process.env["ProgramFiles(x86)"]}/Microsoft/Edge/Application/msedge.exe`;
 
-// ページで動くもの: 一覧を開く前と、押して開いた後の、行の幅・行からのはみ出し・つまみと数字の間・見えている選択肢を測って送る
+// ページで動くもの: 一覧を開く前と、押して開いた後の、行の幅・行からのはみ出し・つまみと数字の間・見えている選択肢を測って送る。
+// 送り始めてすぐ閉じたときの位置 (closing) と、上へ戻して同じフレームで閉じて開いたとき (reopened) も
 const PAGE = `
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -46,10 +47,22 @@ const read = () => {
 };
 (async () => {
     await until(() => document.querySelector("[role=dialog]"));
-    const closed = read();
-    document.querySelector("[aria-haspopup=listbox]").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    const list = document.querySelector("[role=dialog]").firstElementChild;
+    const press = () => document.querySelector("[aria-haspopup=listbox]").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    const closed = read(), closing = [];
+    press();
+    await until(() => list.scrollTop > 0);
+    press();
+    await until(() => { closing.push(list.scrollTop); return read().scroll === 0; });
+    press();
     await until(() => read().choices.every(Boolean));
-    await fetch("/", { method: "POST", body: JSON.stringify({ closed, open: read() }) });
+    const open = read();
+    list.scrollTop = 0;
+    press();
+    await new Promise(queueMicrotask);
+    press();
+    await until(() => read().choices.every(Boolean));
+    await fetch("/", { method: "POST", body: JSON.stringify({ closed, closing, open, reopened: read().choices }) });
 })();`;
 
 test("the gear panel keeps its rows apart at 100% and shows every choice when the shortcut list opens", { skip: !existsSync(EDGE) && "Edge is not installed" }, async () => {
@@ -79,7 +92,7 @@ test("the gear panel keeps its rows apart at 100% and shows every choice when th
             "--disable-default-apps", "--disable-extensions", "--disable-sync", "--disable-features=msForceBrowserSignIn,msImplicitSignin",
             "--edge-skip-compat-layer-relaunch", `--user-data-dir=${path.join(dir, "profile")}`, "--window-size=1300,800",
             `http://127.0.0.1:${server.address().port}/`], { stdio: "ignore", env: { ...process.env, TEMP: dir, TMP: dir } });
-        const { closed, open } = await measured;
+        const { closed, closing, open, reopened } = await measured;
         assert.equal(closed.scroll, 0);
         assert.ok(open.scroll > 0, "the open list does not fit, so the panel scrolls");
         assert.equal(open.width, closed.width, "the scroll bar does not narrow the rows");
@@ -88,6 +101,8 @@ test("the gear panel keeps its rows apart at 100% and shows every choice when th
         assert.ok(closed.values.every(([now, max]) => now === max), `both sliders are at 100%: ${JSON.stringify(closed.values)}`);
         assert.ok(closed.gaps.every(gap => gap > 0), `the thumb is over the value at 100%: ${closed.gaps}`);
         assert.deepEqual(open.choices, [true, true, true, true], "every choice shows once the list is open");
+        assert.ok(closing.every((top, i) => i === 0 || top <= closing[i - 1]), `closing the list stops the scroll: ${closing}`);
+        assert.deepEqual(reopened, [true, true, true, true], "every choice shows when the list opens without a transition");
     } finally {
         server.close();
         if (edge?.kill()) await once(edge, "exit");

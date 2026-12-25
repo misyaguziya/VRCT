@@ -125,6 +125,15 @@ export const KeyboardSettings = ({ press, onClose }) => {
     };
     // ショートカットの一覧はその行の下に広がる (パネルはスクロールするので、下に開く窓だと切れる)
     const [shortcuts_open, setShortcutsOpen] = useState(false);
+    // 開き終わったら (広がる動きがなければすぐ)、選択肢が全部見える所まで1回だけ送る。その前に閉じたら送らない
+    const shortcuts = useRef(null);
+    useEffect(() => {
+        if (!shortcuts_open) return;
+        let is_closed = false;
+        Promise.allSettled(shortcuts.current.getAnimations().map(animation => animation.finished))
+            .then(() => { if (!is_closed) shortcuts.current.scrollIntoView({ block: "nearest" }); });
+        return () => { is_closed = true; };
+    }, [shortcuts_open]);
     const shortcut = SHORTCUTS.includes(currentKeyboardShortcut.data) ? currentKeyboardShortcut.data : "off";
     const percent = (v) => `${Math.round(v)}%`;
     const toggle = (label, sub, variable, onToggle) => (
@@ -168,9 +177,7 @@ export const KeyboardSettings = ({ press, onClose }) => {
                     <span className={styles.fold_current}>{t(`vr_panel.keyboard.shortcut_${shortcut}`)}</span>
                     <svg className={styles.fold_chevron} viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7.5 6 6 6-6" /></svg>
                 </button>
-                {/* 開き終わったら、選択肢が全部見える所まで送る (閉じるときは送らない) */}
-                <div className={styles.fold_panel}
-                    onTransitionEnd={(event) => { if (shortcuts_open) event.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" }); }}>
+                <div ref={shortcuts} className={styles.fold_panel}>
                     <div className={styles.fold_inner}>
                         <div className={styles.fold_options} role="listbox" aria-label={t("vr_panel.keyboard.shortcut")}>
                             {SHORTCUTS.map((s) => (
