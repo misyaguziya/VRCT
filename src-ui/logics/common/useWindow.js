@@ -1,12 +1,10 @@
 import { useEffect, useRef } from "react";
 import { currentMonitor, availableMonitors, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
-import { useStdoutToPython } from "@useStdoutToPython";
 import { useStore_IsBreakPoint } from "@store";
 import { useAppearance } from "@logics_configs";
 import { store } from "@store";
 
 export const useWindow = () => {
-    const { asyncStdoutToPython } = useStdoutToPython();
     const { currentUiScaling } = useAppearance();
     const { updateIsBreakPoint } = useStore_IsBreakPoint();
 
@@ -154,11 +152,6 @@ export const useWindow = () => {
     };
 
     const asyncCloseApp = async () => {
-        // バックエンドが VRCT.exe の中にあれば、窓を閉じる要求で終了処理が動く (src-tauri/src/backend.rs)
-        if (!store.is_backend_in_app) {
-            asyncStdoutToPython("/run/shutdown");
-            await new Promise(resolve => setTimeout(resolve, 2000));
-        }
         await appWindow.close();
     };
 

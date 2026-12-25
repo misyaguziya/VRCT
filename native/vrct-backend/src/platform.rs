@@ -29,17 +29,6 @@ pub fn prepare_process(local: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Bytes waiting in a pipe; None when `file` is not a pipe or the pipe is closed
-pub fn pipe_available(file: &std::fs::File) -> Option<u32> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
-    let mut available = 0u32;
-    let ok = unsafe {
-        PeekNamedPipe(file.as_raw_handle(), std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut available, std::ptr::null_mut())
-    };
-    (ok != 0).then_some(available)
-}
-
 /// isAvailableWebSocketServer: an IPv4 TCP socket with SO_REUSEADDR binds to host:port (on Windows
 /// that also succeeds on a port another socket listens on without exclusive use, as in Python)
 pub fn is_available_server(host: &str, port: i64) -> bool {

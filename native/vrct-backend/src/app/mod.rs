@@ -33,7 +33,7 @@ use std::sync::{Arc, Weak};
 
 const WORKERS: usize = 3;
 
-/// The whole backend. Who runs it (VRCT-sidecar.exe: main.rs, or the contract tests) says where the
+/// The whole backend. The caller says where the
 /// messages go (`ipc::set_output`), then `open`s it, `request`s and, on a thread that may wait, `initialize`s it.
 pub type Backend = Dispatcher<App>;
 

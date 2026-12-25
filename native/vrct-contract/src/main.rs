@@ -1,10 +1,9 @@
 //! IPC contract tests (docs/rust_backend_design_2026-10-11.md §8).
 //!
-//! The backend is driven only through its stdin / stdout, the way the UI does, or with --direct by
-//! calling it (vrct_backend::app::Backend, what the stdio is around). Its answers are compared with
+//! The backend is driven through the Tauri test bridge or called directly with --direct. Its answers are compared with
 //! baseline.json, the checked answers of an earlier build (native/README.md):
 //!
-//!   vrct-contract run --exe <VRCT-sidecar.exe> [--direct] --out <report.json> [--against baseline.json]
+//!   vrct-contract run --exe <bridge.cmd or VRCT.exe with --direct> [--direct] --out <report.json> [--against baseline.json]
 //!   vrct-contract compare <a.json> <b.json> [--pushes] [--screen]
 //!   vrct-contract accept <report.json>     (writes baseline.json from a checked report)
 //!
@@ -12,8 +11,7 @@
 //! and logs are written next to it, never into the real install), cuts it off from the network
 //! with a dead proxy (the "offline" start, same every time), waits for
 //! /run/initialization_complete, then sends cases/*.toml in order and records every answer.
-//! --direct: nothing of the sidecar runs, only its folder is used. This program copies itself there
-//! and runs the backend in that process (`drive`), as VRCT-sidecar.exe would.
+//! --direct: only the executable's folder is used. This program copies itself there and runs the backend (`drive`).
 //! --config: the settings to start with (e.g. an OSC address where no VRChat is); the defaults without it.
 //! `compare` checks two reports case by case with each case's rule (exact / shape / status); one with
 //! problems or stderr lines is a difference too. --pushes, for two runs on one PC: also everything pushed
@@ -24,7 +22,6 @@
 //! `accept` keeps only what the rules compare (a shape's values blanked, a status's result dropped),
 //! so baseline.json holds nothing of the PC it ran on (device names, the GPU, the weights there).
 use anyhow::{bail, Context, Result};
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -58,10 +55,7 @@ enum Rule {
 struct Case {
     name: String,
     endpoint: String,
-    /// JSON value sent as base64(JSON) in "data"; absent = null
     data: Option<Value>,
-    /// sent verbatim as "data" instead (to test broken payloads)
-    raw_data: Option<String>,
     #[serde(default)]
     rule: Rule,
     /// the status the backend must answer, checked on every run (not only in compare)
@@ -185,10 +179,9 @@ fn is_junction(p: &Path) -> bool {
 // ------------------------------------------------------------------------------------- backend
 
 /// The way into the backend
-#[derive(Clone)]
 enum Way {
-    /// lines on the sidecar's stdin
-    Stdio(Arc<Mutex<ChildStdin>>),
+    /// JSON requests to the Tauri test bridge
+    Bridge(Mutex<ChildStdin>),
     /// calls in this process; the answers go where the pushes go
     Direct(Arc<vrct_backend::app::Backend>, Sender<Value>),
 }
@@ -213,7 +206,7 @@ impl Backend {
     fn spawn(mut cmd: Command) -> Result<Backend> {
         offline(&mut cmd);
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let way = Way::Stdio(Arc::new(Mutex::new(child.stdin.take().unwrap())));
+        let way = Way::Bridge(Mutex::new(child.stdin.take().unwrap()));
         let (tx, lines) = mpsc::channel();
         let stdout = child.stdout.take().unwrap();
         std::thread::spawn(move || {
@@ -257,8 +250,8 @@ impl Backend {
         Ok(Backend { way: Way::Direct(backend, tx), lines, told: RefCell::default(), child: None, stderr: Arc::default() })
     }
 
-    /// Whether `v` (from `next`) is the answer of `endpoint`, then not kept in `told`. On stdout a push of
-    /// the same name looks the same; a direct answer is known by its "answer".
+    /// An answer of this endpoint is taken out of the push record. The direct adapter marks
+    /// replies explicitly. The Tauri Channel puts replies and pushes on the same stream.
     fn is_answer(&self, v: &Value, endpoint: &str) -> bool {
         let answer = v["endpoint"] == endpoint && (self.child.is_some() || v["answer"] == true);
         if answer {
@@ -267,7 +260,7 @@ impl Backend {
         answer
     }
 
-    /// Next line that is not a log (348), the keyboard's state
+    /// Next event other than a log (348) or the keyboard's state
     /// (its dictionaries are prepared in the background once the VR UI is on, which no case turns
     /// on: were one to, the state would come any time)
     fn next(&self, deadline: Instant) -> Result<Option<Value>> {
@@ -291,12 +284,11 @@ impl Backend {
     }
 }
 
-fn send(way: &Way, endpoint: &str, data: Option<&Value>, raw: Option<&str>) -> Result<()> {
+fn send(way: &Way, endpoint: &str, data: Option<&Value>) -> Result<()> {
     let stdin = match way {
-        Way::Stdio(stdin) => stdin,
+        Way::Bridge(stdin) => stdin,
         Way::Direct(backend, answers) => {
-            // broken base64 is only the stdio's: it gives the backend {} instead
-            let data = raw.map(|_| json!({})).or_else(|| data.cloned());
+            let data = data.cloned();
             let (answers, name) = (answers.clone(), endpoint.to_string());
             backend.request(endpoint.into(), data, move |reply| {
                 let _ = answers.send(json!({"status": reply.status, "endpoint": name, "result": reply.result, "answer": true}));
@@ -304,12 +296,11 @@ fn send(way: &Way, endpoint: &str, data: Option<&Value>, raw: Option<&str>) -> R
             return Ok(());
         }
     };
-    let data = match (raw, data) {
-        (Some(raw), _) => Value::String(raw.to_string()),
-        (None, Some(v)) => Value::String(base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(v)?)),
-        (None, None) => Value::Null,
-    };
-    let line = serde_json::to_string(&json!({"endpoint": endpoint, "data": data}))?;
+    let mut request = json!({"endpoint": endpoint});
+    if let Some(data) = data {
+        request["data"] = data.clone();
+    }
+    let line = serde_json::to_string(&request)?;
     let mut w = stdin.lock().unwrap();
     writeln!(w, "{line}")?;
     w.flush()?;
@@ -338,7 +329,7 @@ fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
     let mut answers = Vec::new();
     for case in &cases {
         let t = Instant::now();
-        send(&backend.way, &case.endpoint, case.data.as_ref(), case.raw_data.as_deref())?;
+        send(&backend.way, &case.endpoint, case.data.as_ref())?;
         let (mut pushes, mut push_results) = (Vec::new(), Vec::new());
         let answer = loop {
             match backend.next(t + CASE_TIMEOUT)? {
@@ -373,7 +364,7 @@ fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
     // what the last cases still have to tell
     let end = Instant::now() + Duration::from_secs(3);
     while backend.next(end)?.is_some() {}
-    send(&backend.way, "/run/shutdown", None, None)?;
+    send(&backend.way, "/run/shutdown", None)?;
     let end = Instant::now() + Duration::from_secs(30);
     let stopped = loop {
         match backend.next(end) {
@@ -387,7 +378,7 @@ fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
         problems.push(format!("/run/shutdown: {stopped}, expected 200 true"));
     }
     if let Some(mut child) = backend.child {
-        child.kill().ok(); // as the UI does, 2 s after /run/shutdown
+        child.kill().ok();
         child.wait()?;
     }
     let stderr = backend.stderr.lock().unwrap().clone();
@@ -614,7 +605,7 @@ fn main() -> Result<()> {
             let out = PathBuf::from(arg(&args, "--out").context("--out")?);
             let name = arg(&args, "--name").unwrap_or_else(|| "backend".into());
             let dir = fresh_run_dir(&name)?;
-            let exe = PathBuf::from(arg(&args, "--exe").context("run needs --exe <sidecar.exe>")?);
+            let exe = PathBuf::from(arg(&args, "--exe").context("run needs --exe <bridge.cmd or VRCT.exe with --direct>")?);
             copy_tree(exe.parent().unwrap(), &dir, &["weights", "logs", "ime"])?;
             if let Some(weights) = arg(&args, "--weights") {
                 junction(&dir.join("weights"), Path::new(&weights))?;
@@ -627,7 +618,7 @@ fn main() -> Result<()> {
                 fs::copy(std::env::current_exe()?, &me)?;
                 let mut cmd = Command::new(me);
                 offline(&mut cmd);
-                // the sidecar's own DLL folder (main.rs: add_dll_directory)
+                // Resolve the native DLLs from the copied installation.
                 let path = std::env::var_os("PATH").unwrap_or_default();
                 cmd.env("PATH", std::env::join_paths(std::iter::once(dir.join("_internal")).chain(std::env::split_paths(&path)))?);
                 cmd.current_dir(&dir).args(["drive", "--name", &name, "--out"]).arg(std::path::absolute(&out)?);

@@ -4,7 +4,7 @@
   vrct-contract run --exe <新しいフォルダー>\\bridge.cmd --name app --out app.json [--config <config.json>]
   vrct-contract compare before.json app.json --pushes --screen
 
-bridge.cmd は sidecar と同じ行を stdin から受け、stdout に返す。その間は、見えないデスクトップの VRCT.exe の画面の中で、
+bridge.cmd はテストの JSON リクエストを stdin から受け、結果を stdout に返す。その間は、見えないデスクトップの VRCT.exe の画面の中で、
 画面と同じ Tauri コマンド (connect_backend、wait_for_backend、backend_request) と Channel を使う (page.js)。VRCT の画面は動かさない。
 stdin が終わると窓を閉じ、VRCT.exe と子のプロセスが消えるまでを bridge.json に書く。
 
@@ -17,7 +17,7 @@ stdin が終わると窓を閉じ、VRCT.exe と子のプロセスが消える�
 
 要るもの: Windows、Python 3.11、pywin32、psutil、websocket-client、npm install 済みのリポジトリー。
 """
-import base64, http.server, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
+import http.server, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 import psutil, websocket, win32con, win32event, win32job, win32process, win32service
@@ -287,11 +287,6 @@ def serve():
             raise RuntimeError("VRCT's own page was read")
         for line in sys.stdin.buffer:
             request = json.loads(line)
-            if (data := request.pop("data", None)) is not None:
-                try:
-                    request["data"] = json.loads(base64.b64decode(data, validate=True))
-                except ValueError:
-                    request["data"] = {}  # sidecar の stdin と同じ
             page.post("Runtime.evaluate", expression=f"window.__bridge.send([{json.dumps(request)}])")
         since = time.perf_counter()
         page.post("Runtime.evaluate", expression="window.__bridge.close()")

@@ -4,11 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "VRCT backend (sidecar): IPC, state, pipeline and the features"
-
-[[bin]]
-name = "VRCT-sidecar"
-path = "src/main.rs"
+description = "VRCT backend: IPC, state, pipeline and the features"
 
 [[example]]
 name = "eval_capture"
@@ -58,7 +54,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
-    "Win32_System_Pipes",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
