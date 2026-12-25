@@ -56,16 +56,7 @@ VRCT は共通の配布物を使います。ローカルモデルは CPU また�
 
 ### バックエンドの入れ方
 
-バックエンドは `VRCT.exe` の中で動きます (`src-tauri` の既定の feature `backend`)。
-環境変数 `VRCT_SIDECAR=1` を付けると、バックエンドを入れず、`VRCT-sidecar.exe` を起動する版になります。
-下のコマンドはどれも、どちらの版でも同じです。画面のコードも同じで、どちらの版かは起動のときに `VRCT.exe` へ聞きます。
-
-```powershell
-$env:VRCT_SIDECAR = "1"; npm run build
-```
-
-`VRCT-sidecar.exe` は、`VRCT_SIDECAR=1` で作った配布物（インストーラーと `VRCT.zip`）にだけ入ります。
-同梱と起動の許可は `src-tauri/sidecar.conf.json` にあり、`VRCT_SIDECAR=1` のときだけ使います。`npm run release` の間は付けたままにします。
+バックエンドは `VRCT.exe` の中で動きます。
 配布の CI では、統計の鍵 `VRCT_TELEMETRY_APP_KEY` は環境変数のまま、`VRCT.exe` のビルドにも同じように届きます。
 
 ## 開発ビルド
@@ -309,7 +300,7 @@ npm run clean-soft
 npm run task-kill
 ```
 
-この作業ツリーで作った `VRCT.exe`（`src-tauri/target/` の `debug` と `release`）と、`VRCT_SIDECAR=1` の版の
+この作業ツリーで作った `VRCT.exe`（`src-tauri/target/` の `debug` と `release`）と、旧版の作業ツリー内に残っている
 `VRCT-sidecar.exe` を終了します。別の作業ツリーやインストールした VRCT には触れません。
 
 ## ディレクトリ構成
@@ -317,8 +308,8 @@ npm run task-kill
 ```
 VRCT/
 ├── bat/                    # バッチスクリプト
-│   ├── build.bat          # バックエンドのビルドと配置
-│   └── sidecar_dev.bat    # dev-fast用sidecarラッパービルド
+│   ├── build.bat          # バックエンドが使う DLL とデータの配置
+│   └── stage_dev_resources.bat # dev-fast 用リソースの配置
 ├── native/                # Rust バックエンド (vrct-backend) とその部品、xtask
 │   ├── data/             # 配布に入れるデータ (翻訳設定・フォント・OCR モデルなど)
 │   └── third_party.toml  # 同梱する DLL・辞書・モデルの版と SHA-256
@@ -328,7 +319,6 @@ VRCT/
 ├── src-ui/               # Reactフロントエンドソースコード
 ├── utils/                # ユーティリティスクリプト
 │   ├── clean.js         # クリーンアップスクリプト
-│   ├── dev_sidecar/     # dev-fast用の、配置済みバックエンドを起動するラッパー(Rust)
 └── package.json          # Node.js設定とバージョン管理 (版はここだけ)
 ```
 
@@ -424,7 +414,6 @@ ZIPファイルには以下が含まれます:
 - `VRCT.exe` - メインアプリケーション (バックエンドを含む)
 - `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` - Visual C++ のランタイム（インストーラーと同じもの。`_internal/llama/` にも、`msvcp140_1.dll` のほかの 3 つが入る）
 - `_internal/` - 必要な依存ファイル
-- `VRCT-sidecar.exe` - `VRCT_SIDECAR=1` で作った版だけに入るバックエンド
 
 ## ライセンス
 
