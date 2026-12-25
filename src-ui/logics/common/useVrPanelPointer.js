@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
+import { rememberedVrWindows } from "./vrPanelWindows";
 import { useStore_VrPanelLogOutOfView, useStore_VrPanelLauncherIntro, useStore_VrPanelKeyboardShortcut, useStore_SteamVrBindings, useStore_VrPanelSteamVr, useStore_VrPanelWindows, useStore_KeyboardTriggerLevel } from "@store";
 
 // バックエンドから届く VR UI 上のポインタ位置 ({x, y} または null) を VR ウィンドウへ転送する。
@@ -31,7 +32,7 @@ export const useVrPanelSteamVr = () => {
 // VR 画面で開いていた窓 (メインが覚え、作り直した VR 画面が開き直す)
 export const useVrPanelWindows = () => {
     const { currentVrPanelWindows, updateVrPanelWindows } = useStore_VrPanelWindows();
-    return { currentVrPanelWindows, updateVrPanelWindows };
+    return { currentVrPanelWindows, rememberVrPanelWindows: (windows) => updateVrPanelWindows(rememberedVrWindows(windows)) };
 };
 
 // SteamVR のボタン設定を開く (/run/steamvr_bindings)。結果はバックエンドの返事で変わる

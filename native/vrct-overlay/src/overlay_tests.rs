@@ -40,6 +40,12 @@ struct Steam {
     quitting: bool,
     input_updates: Vec<Vec<u32>>,
     unavailable: HashSet<u32>,
+    /// SetOverlayTexture fails; how often it was called
+    refuses_textures: bool,
+    texture_calls: usize,
+    /// the same for SetOverlayTextureBounds
+    refuses_bounds: bool,
+    bounds_calls: usize,
     tip: Option<Mat4>,
 }
 
@@ -141,6 +147,10 @@ impl VrOverlay for SteamVr {
     fn set_overlay_texture(&self, handle: u64, texture: &vrct_openvr::Texture) -> Result<(), Error> {
         let mut desc = Default::default();
         unsafe { ID3D11Texture2D::from_raw_borrowed(&texture.handle).unwrap().GetDesc(&mut desc) };
+        let mut steam = self.0.borrow_mut();
+        steam.texture_calls += 1;
+        if steam.refuses_textures { return Err(Error { code: 1, message: "test failure".into() }); }
+        drop(steam);
         self.with(handle, |o| o.texture = (desc.Width, desc.Height))
     }
     fn set_overlay_width_in_meters(&self, handle: u64, meters: f32) -> Result<(), Error> {
@@ -162,6 +172,10 @@ impl VrOverlay for SteamVr {
         self.with(handle, |o| o.place = Some((Some(device), from_hmd(transform))))
     }
     fn set_overlay_texture_bounds(&self, handle: u64, bounds: &TextureBounds) -> Result<(), Error> {
+        let mut steam = self.0.borrow_mut();
+        steam.bounds_calls += 1;
+        if steam.refuses_bounds { return Err(Error { code: 1, message: "test failure".into() }); }
+        drop(steam);
         self.with(handle, |o| o.bounds = Some(*bounds))
     }
     /// Where the ray meets the overlay's rectangle (its height from the texture's shape), with
@@ -2012,4 +2026,201 @@ fn a_blocked_trigger_held_over_the_keyboard_presses_nothing_elsewhere() {
     step(&mut r, 0.0, false, Some((10, 600)), false);
     step(&mut r, 1.0, true, Some((10, 600)), false);
     assert_eq!(r.run.mouse.events.iter().filter(|e| e.0 == "down").count(), 2);
+}
+
+/// The VR view without a window, as told of by the app; what it was asked is kept
+#[derive(Default)]
+struct Host {
+    view: Mutex<Option<crate::host::View>>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl crate::host::PanelHost for Host {
+    fn view(&self) -> Option<crate::host::View> { self.view.lock().unwrap().clone() }
+    fn resize(&self, width: u32, height: u32) { self.asked.lock().unwrap().push(format!("size {width} {height}")); }
+    fn mouse(&self, view: u64, event: crate::host::MouseEvent) { self.asked.lock().unwrap().push(format!("{view} {event:?}")); }
+    fn probe(&self, number: u64) { self.asked.lock().unwrap().push(format!("draw {number}")); }
+}
+
+#[test]
+fn nothing_is_pressed_until_the_view_is_pictured_anew() {
+    let mut r = vr_ui();
+    r.run.panel.hwnd = Some(0);
+    let pressed = ControllerState { button_pressed: TRIGGER, ..Default::default() };
+    let rest = ControllerState::default();
+    let downs = |r: &Rig| r.run.mouse.events.iter().filter(|e| e.0 == "down").count();
+    // the capture stops while a key is held: the key is let go
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    r.run.panel.probe = Some(7);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(r.run.mouse.events.last(), Some(&("up", -30000, -30000)));
+    // pressing meanwhile does nothing, also a press that began while it was closed and goes on after
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(rest), true);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    r.run.panel.probe = None;
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(downs(&r), 1);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(rest), true);
+    r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(pressed), true);
+    assert_eq!(downs(&r), 2);
+}
+
+#[test]
+fn a_view_that_went_away_lets_go_and_is_told_nothing_more() {
+    let mut r = vr_ui();
+    let host = Arc::new(Host::default());
+    r.w.panel_source = Some(PanelSource::View(host.clone()));
+    r.run.mouse.host = Some(host.clone());
+    r.run.panel.hwnd = Some(3);
+    let pressed = ControllerState { button_pressed: TRIGGER, ..Default::default() };
+    r.run.handle_panel_input(RIGHT, Some((10, 20)), Some(pressed), true);
+    let asked = std::mem::take(&mut *host.asked.lock().unwrap());
+    assert_eq!(asked.last().unwrap(), "3 Down { x: 10, y: 20 }");
+    // its page started anew: `view` has nothing now
+    r.run.validate_panel_window(&mut r.w);
+    assert_eq!((r.run.panel.hwnd, r.run.mouse_owner), (None, None));
+    r.run.handle_panel_input(RIGHT, Some((10, 20)), Some(pressed), true);
+    assert_eq!(host.asked.lock().unwrap().as_slice(), [] as [String; 0]);
+}
+
+/// The view's picture as sprites (composition), drawn when the thread's messages are handled
+struct Picture {
+    _queue: windows::System::DispatcherQueueController,
+    compositor: windows::UI::Composition::Compositor,
+    root: windows::UI::Composition::ContainerVisual,
+}
+
+impl Picture {
+    fn new((width, height): (u32, u32)) -> Picture {
+        use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT};
+        let _queue = unsafe {
+            CreateDispatcherQueueController(DispatcherQueueOptions {
+                dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA,
+            }).unwrap()
+        };
+        let compositor = windows::UI::Composition::Compositor::new().unwrap();
+        let root = compositor.CreateContainerVisual().unwrap();
+        root.SetSize(windows_numerics::Vector2 { X: width as f32, Y: height as f32 }).unwrap();
+        let picture = Picture { _queue, compositor, root };
+        picture.fill([0, 0, width, height], 128);
+        picture
+    }
+
+    fn fill(&self, [x, y, w, h]: [u32; 4], gray: u8) {
+        let sprite = self.compositor.CreateSpriteVisual().unwrap();
+        sprite.SetSize(windows_numerics::Vector2 { X: w as f32, Y: h as f32 }).unwrap();
+        sprite.SetOffset(windows_numerics::Vector3 { X: x as f32, Y: y as f32, Z: 0.0 }).unwrap();
+        let color = windows::UI::Color { A: 255, R: gray, G: gray, B: gray };
+        sprite.SetBrush(&self.compositor.CreateColorBrushWithColor(color).unwrap()).unwrap();
+        self.root.Children().unwrap().InsertAtTop(&sprite).unwrap();
+    }
+
+    /// The number asked for, as the page draws it (VrApp.jsx's VrProbe)
+    fn draw(&self, layout: &Layout, number: u64) {
+        let [x, y, _, _] = layout.region(Region::Keyboard);
+        for i in 0..80 {
+            let bit = ((number as u128) << 32) >> (79 - i) & 1 == 1;
+            self.fill([x + i * 4, y - 8, 4, 8], if bit { 255 } else { 0 });
+        }
+    }
+
+    fn view(&self, id: u64, size: (u32, u32)) -> crate::host::View {
+        let item = windows::Graphics::Capture::GraphicsCaptureItem::CreateFromVisual(&self.root).unwrap();
+        crate::host::View { id, revision: 1, size, item: unsafe { crate::host::Item::from_raw(windows::core::Interface::into_raw(item)) } }
+    }
+}
+
+/// The real capture of a visual, from the view's start to the first press
+#[test]
+fn the_view_can_be_pressed_once_its_new_picture_was_given_to_steamvr() {
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
+    let mut r = vr_ui();
+    let size = r.w.layout.atlas;
+    let picture = Picture::new(size);
+    let host = Arc::new(Host { view: Mutex::new(Some(picture.view(5, size))), ..Default::default() });
+    r.w.panel_source = Some(PanelSource::View(host.clone()));
+    r.run.panel_ready = true;
+    // frames until `done` (false: not within `ms`)
+    let until = |r: &mut Rig, ms: u64, done: &dyn Fn(&Rig) -> bool| {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while !done(r) && Instant::now() < end {
+            let mut message = MSG::default();
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe { DispatchMessageW(&message) };
+            }
+            r.run.validate_panel_window(&mut r.w);
+            if let Err(e) = r.run.update_panel(&mut r.w) {
+                r.run.on_panel_error(&mut r.w, e);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        done(r)
+    };
+    let press = |r: &mut Rig| {
+        host.asked.lock().unwrap().clear();
+        for button_pressed in [0, TRIGGER, 0] {
+            r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(ControllerState { button_pressed, ..Default::default() }), true);
+        }
+        host.asked.lock().unwrap().iter().filter(|e| e.contains("Down")).count()
+    };
+    let calls = |r: &Rig| r.steam.0.borrow().texture_calls;
+
+    let mut last = 0;
+    for id in [5, 6] {
+        // (6: its page started anew)
+        *host.view.lock().unwrap() = Some(picture.view(id, size));
+        assert!(until(&mut r, 10_000, &|r| r.run.panel.hwnd == Some(id as crate::window::Hwnd) && r.run.panel.probe.is_some_and(|n| n > last)));
+        let number = r.run.panel.probe.unwrap();
+        assert!(host.asked.lock().unwrap().contains(&format!("draw {number}")));
+        // pictures from before the number was drawn are not given to SteamVR
+        let before = calls(&r);
+        until(&mut r, 300, &|_| false);
+        assert_eq!((calls(&r), press(&mut r)), (before, 0));
+        // drawn, but SteamVR does not take it: nothing can be pressed, and the same picture is given again
+        r.steam.0.borrow_mut().refuses_textures = true;
+        picture.draw(&r.w.layout, number);
+        assert!(until(&mut r, 10_000, &|r| calls(r) >= before + 3));
+        assert_eq!((r.run.panel.probe, press(&mut r)), (Some(number), 0));
+        // ... also after so many failures that it is given only now and then
+        assert!(until(&mut r, 20_000, &|r| calls(r) >= before + 31));
+        let slow = calls(&r);
+        until(&mut r, 500, &|_| false);
+        assert!(calls(&r) <= slow + 1);
+        assert_eq!((r.run.panel.probe, press(&mut r)), (Some(number), 0));
+        // taken, but not the bounds of the layout: not applied, nothing can be pressed, set again
+        r.run.panel.layout_applied = None;
+        r.steam.0.borrow_mut().refuses_bounds = true;
+        r.steam.0.borrow_mut().refuses_textures = false;
+        let bounds = r.steam.0.borrow().bounds_calls;
+        assert!(until(&mut r, 20_000, &|r| r.steam.0.borrow().bounds_calls >= bounds + 2));
+        assert_eq!((r.run.panel.probe, r.run.panel.layout_applied, press(&mut r)), (Some(number), None, 0));
+        r.steam.0.borrow_mut().refuses_bounds = false;
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_none()));
+        assert!(r.run.panel.layout_applied_is(&r.w));
+        assert_eq!(press(&mut r), 1);
+        // new pictures are refused for long while it can be pressed: closed, until one with a new number is taken
+        r.steam.0.borrow_mut().refuses_textures = true;
+        picture.fill([600, 600, 50, 50], id as u8);
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_some()));
+        assert_eq!(press(&mut r), 0);
+        let number = r.run.panel.probe.unwrap();
+        picture.draw(&r.w.layout, number);
+        r.steam.0.borrow_mut().refuses_textures = false;
+        assert!(until(&mut r, 20_000, &|r| r.run.panel.probe.is_none()));
+        assert_eq!(press(&mut r), 1);
+        // the capture ends while a key is held: it is let go, and nothing is pressed until a new number
+        host.asked.lock().unwrap().clear();
+        r.run.handle_panel_input(RIGHT, Some((10, 10)), Some(ControllerState { button_pressed: TRIGGER, ..Default::default() }), true);
+        r.run.panel.gpu.as_mut().unwrap().stop();
+        // (seen when the end is noticed: the restart a second later asks for a number too)
+        let noticed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = noticed.clone();
+        r.w.log = Arc::new(move |line| if line.contains("止まった") { flag.store(true, std::sync::atomic::Ordering::Relaxed) });
+        assert!(until(&mut r, 10_000, &|_| noticed.load(std::sync::atomic::Ordering::Relaxed)));
+        assert!(r.run.panel.probe.is_some_and(|n| n > number));
+        let asked = host.asked.lock().unwrap().clone();
+        assert!(asked.iter().any(|e| e.contains("Up")), "{asked:?}");
+        assert_eq!(press(&mut r), 0);
+        last = r.run.panel.probe.unwrap();
+    }
 }

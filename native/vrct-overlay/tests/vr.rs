@@ -187,6 +187,20 @@ fn layout_matches_python() {
     }
 }
 
+/// The number the VR view draws (vr_panel.rs, VrApp.jsx's VrProbe): 320 x 8 px over the keyboard, under
+/// no window's region and cleared by the mask
+#[test]
+fn the_views_number_is_never_shown() {
+    let ((min_w, min_h), (max_w, max_h)) = layout::PANEL_SIZE_RANGE;
+    for (w, h) in [(900, 700), (min_w, layout::SUBTITLE_MIN_HEIGHT), (min_w, min_h), (max_w, max_h), (900, 744), (900, 745)] {
+        let layout = Layout::new(w, h);
+        let mask = layout::mask(layout.atlas, &layout);
+        let [x, y, ..] = layout.region(Region::Keyboard);
+        assert!((y - 8..y).all(|y| (x..x + 320).all(|x| mask[(y * layout.atlas.0 + x) as usize] == 0)), "{w}x{h}");
+        assert_eq!(layout::probe_points(layout.atlas.0, &layout), (y - 4, std::array::from_fn(|i| x + i as u32 * 4 + 2)), "{w}x{h}");
+    }
+}
+
 #[test]
 fn tooltips_match_python() {
     let data = data();

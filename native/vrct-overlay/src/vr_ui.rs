@@ -915,6 +915,13 @@ impl Run<'_> {
             self.release_press(hand);
             return;
         };
+        if self.panel.probe.is_some() {
+            // what shows is from before the capture stopped or the view started anew: nothing is
+            // pressed on it, and a trigger held until after it is no new press
+            self.release_press(hand);
+            self.trigger_blocked.insert(hand);
+            return;
+        }
         let Some(state) = state else {
             self.release_press(hand);
             self.trigger_blocked.insert(hand);

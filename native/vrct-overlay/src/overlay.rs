@@ -11,6 +11,7 @@
 //!
 //! Images go to SteamVR as D3D11 textures (SetOverlayTexture, then Flush: SteamVR's copy is queued
 //! on this device), not SetOverlayRaw, which keeps failing after ~190 calls (overlay.py).
+use crate::host::PanelSource;
 use crate::image::Image;
 use crate::layout::{self, Layout, PointerKind, Region, Tooltip, TooltipShown};
 use crate::math::{position_transform, to_hmd, Mat34, Mat4, Tracker};
@@ -155,7 +156,7 @@ pub struct Overlay {
     thread: Option<std::thread::JoinHandle<Worker>>,
     idle: Option<Worker>,
     shared: Arc<Mutex<Shared>>,
-    panel_owner_pid: Option<u32>,
+    panel_source: Option<PanelSource>,
 }
 
 /// Overlay::keyboard_trigger_level
@@ -178,12 +179,12 @@ impl Overlay {
         let (commands, received) = command_wait::channel();
         let worker = Worker::new(sizes, received, log.clone(), events.clone());
         let shared = worker.shared.clone();
-        Self { commands, log, events, thread: None, idle: Some(worker), shared, panel_owner_pid: None }
+        Self { commands, log, events, thread: None, idle: Some(worker), shared, panel_source: None }
     }
 
-    /// The process that creates the VR panel. A standalone overlay can still show classic subtitles.
-    pub fn with_panel_owner(mut self, pid: Option<u32>) -> Self {
-        self.panel_owner_pid = pid;
+    /// Where the VR panel is. A standalone overlay can still show classic subtitles.
+    pub fn with_panel_source(mut self, source: Option<PanelSource>) -> Self {
+        self.panel_source = source;
         self
     }
 
@@ -200,7 +201,7 @@ impl Overlay {
             Some(w) => w,
             None => return,
         };
-        worker.panel_owner_pid = self.panel_owner_pid;
+        worker.panel_source = self.panel_source.clone();
         worker.stopped = false;
         self.thread = std::thread::Builder::new().name("overlay".into()).spawn(move || worker.run()).ok();
     }
@@ -401,7 +402,7 @@ pub(crate) struct Worker {
     pub stopped: bool,
     connect_failure_logged: bool,
     pub vr_panel_enabled: bool,
-    pub panel_owner_pid: Option<u32>,
+    pub panel_source: Option<PanelSource>,
     pub panel_enabled_requests: VecDeque<bool>,
     pub panel_locked: bool,
     /// the log window's form ("history" or a subtitle's)
@@ -463,7 +464,7 @@ impl Worker {
         }));
         Self {
             sizes, commands, log, events, shared, stopped: false, connect_failure_logged: false,
-            vr_panel_enabled: true, panel_owner_pid: None, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
+            vr_panel_enabled: true, panel_source: None, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
             keyboard_locked: false, launcher_auto_hide: true,
             laser_pitch_up_deg: LASER_PITCH_UP_DEG, shortcut: Default::default(), keyboard_trigger_depth: None,
             launcher_defaults: None, launcher_reset_requested: false, launcher_reset_keep_hand: false,

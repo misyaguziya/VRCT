@@ -39,3 +39,13 @@ windows = { version = "=0.61.1", features = [
 vrct-openvr = { path = "../vrct-openvr", features = ["fake"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+# A visual to capture (overlay_tests.rs)
+windows = { version = "=0.61.1", features = [
+    "Graphics_Capture",
+    "System",
+    "UI",
+    "UI_Composition",
+    "Win32_System_WinRT",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-numerics = "=0.2.0"

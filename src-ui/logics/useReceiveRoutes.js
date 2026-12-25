@@ -31,8 +31,8 @@ export const STATIC_ROUTE_META_LIST = [
 
     // VR UI のポインタ位置 (ホバー表示用)。VR ウィンドウへ転送する
     { endpoint: "/run/vr_panel_pointer", ns: common, hook_name: "useVrPanelPointer", method_name: "forwardVrPanelPointer" },
-    // VR UI のウィンドウ開閉の応答 (VR画面が状態を持つので受け取るだけ)
-    { endpoint: "/run/vr_panel_windows", ns: null, hook_name: null, method_name: null },
+    // VR UI のウィンドウ開閉の応答。作り直したメイン画面には最後のものが届くので、覚えておく (VR 画面が開き直す)
+    { endpoint: "/run/vr_panel_windows", ns: common, hook_name: "useVrPanelWindows", method_name: "rememberVrPanelWindows" },
     // ログウィンドウが視線から外れた・戻った / 呼び戻しの応答
     { endpoint: "/run/vr_panel_log_out_of_view", ns: common, hook_name: "useVrPanelLogOutOfView", method_name: "updateVrPanelLogOutOfView" },
     { endpoint: "/run/vr_panel_launcher_intro", ns: common, hook_name: "useVrPanelLauncherIntro", method_name: "updateVrPanelLauncherIntro" },

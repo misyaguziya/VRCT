@@ -8,6 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod backend;
 #[cfg(windows)]
 mod offscreen;
+#[cfg(all(windows, feature = "backend"))]
+mod recovery;
+#[cfg(all(windows, feature = "backend"))]
+mod vr_panel;
 #[cfg(windows)]
 mod webview_runtime;
 
@@ -104,32 +108,21 @@ fn ignore_text_scale<R: Runtime>(window: &tauri::WebviewWindow<R>, scale: f64) {
     let _ = (window, scale);
 }
 
-// メイン画面のプロセスが落ちたら、設定を保存して VRCT を終える (sidecar の版では、画面からの合図が 60 秒来ないと
-// sidecar がそうしていた)。描画の補助のプロセス (GPU など) は WebView2 が自分で起動し直すので数えない
-#[cfg(all(windows, feature = "backend"))]
-fn quit_when_the_page_dies(window: &tauri::WebviewWindow) {
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
-    let app = window.app_handle().clone();
-    let watched = window.with_webview(move |webview| {
-        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-            }
-            if matches!(kind, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-                              | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
-                startup_log(&format!("The main window's WebView2 process ended ({}); closing VRCT", kind.0));
-                backend::quit(&app);
-            }
-            Ok(())
-        }));
-        let added = unsafe { webview.controller().CoreWebView2().and_then(|page| page.add_ProcessFailed(&handler, &mut 0)) };
-        if let Err(error) = added {
-            startup_log(&format!("The main window's WebView2 could not be watched: {error}"));
+/// 落ちたメイン画面の窓を入れ替えている間 (recovery.rs)
+fn is_replacing_main() -> bool {
+    #[cfg(all(windows, feature = "backend"))]
+    return recovery::is_replacing();
+    #[cfg(not(all(windows, feature = "backend")))]
+    false
+}
+
+/// destroy を頼んだ窓が消えるのを待つ (最大2秒)
+fn wait_until_gone(app: &tauri::AppHandle, label: &str) {
+    for _ in 0..40 {
+        if app.get_webview_window(label).is_none() {
+            break;
         }
-    });
-    if let Err(error) = watched {
-        startup_log(&format!("The main window's WebView2 could not be watched: {error}"));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
@@ -170,6 +163,8 @@ pub fn run() {
     let result = tauri::Builder::default()
         .setup(|app| {
             backend::set_app(app.handle());
+            #[cfg(all(windows, feature = "backend"))]
+            vr_panel::set_app(app.handle());
             let main_window = app.get_webview_window("main").ok_or_else(|| {
                 Error::other("main webview window was not created")
             })?;
@@ -179,7 +174,7 @@ pub fn run() {
             }
             startup_log("Main window is ready");
             #[cfg(all(windows, feature = "backend"))]
-            quit_when_the_page_dies(&main_window);
+            recovery::watch(&main_window);
 
             #[cfg(debug_assertions)]
             { main_window.open_devtools(); }
@@ -194,7 +189,7 @@ pub fn run() {
                 api.prevent_close();
                 backend::quit(window.app_handle());
             }
-            WindowEvent::Destroyed if window.label() == "main" => backend::quit(window.app_handle()),
+            WindowEvent::Destroyed if window.label() == "main" && !is_replacing_main() => backend::quit(window.app_handle()),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } if window.label() == "vr_panel" => {
                 if let Some(webview_window) = window.app_handle().get_webview_window(window.label()) {
                     ignore_text_scale(&webview_window, *scale_factor);
@@ -208,7 +203,11 @@ pub fn run() {
                                                   backend::wait_for_backend, backend::backend_request])
         .build(tauri::generate_context!())
         // Windows の終了では、窓を閉じる要求が来ずにここへ来る
-        .map(|app| app.run(|_, event| if let tauri::RunEvent::Exit = event { backend::before_exit() }));
+        .map(|app| app.run(|_, event| match event {
+            tauri::RunEvent::Exit => backend::before_exit(),
+            tauri::RunEvent::ExitRequested { api, code: None, .. } if is_replacing_main() => api.prevent_exit(),
+            _ => {}
+        }));
     match result {
         Ok(()) => startup_log("VRCT event loop ended"),
         Err(error) => {
@@ -225,11 +224,17 @@ pub fn run() {
 // OFF→ON を素早く繰り返すと、destroy を頼んだ直後はラベルが残っていて、ON が「もうある」と見なされて
 // 何もせず、そのあとウィンドウが消えて無い状態になる。呼び出しを1つずつにし (VR_PANEL_LOCK)、
 // destroy はウィンドウが消えるのを待ってから戻る。
-static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+pub(crate) static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 
 #[tauri::command]
 async fn set_vr_panel_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
     let _guard = VR_PANEL_LOCK.lock().await;
+    #[cfg(all(windows, feature = "backend"))]
+    if !vr_panel::in_a_window() {
+        return tauri::async_runtime::spawn_blocking(move || if open { vr_panel::open(&app) } else { vr_panel::close(&app) })
+            .await.map_err(|error| error.to_string())?
+            .inspect_err(|error| startup_log(&format!("VR panel creation failed: {error}")));
+    }
     match (open, app.get_webview_window("vr_panel")) {
         (true, None) => create_vr_panel_window(&app).map_err(|error| {
             startup_log(&format!("VR panel window creation failed: {error}"));
@@ -237,16 +242,8 @@ async fn set_vr_panel_window(app: tauri::AppHandle, open: bool) -> Result<(), St
         }),
         (false, Some(window)) => {
             window.destroy().map_err(|error| error.to_string())?;
-            // 消えるのを待つ (最大2秒)。待たずに戻ると、次の ON がまだ残っているウィンドウを見てしまう
-            for _ in 0..40 {
-                if app.get_webview_window("vr_panel").is_none() {
-                    break;
-                }
-                tauri::async_runtime::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_millis(50)))
-                    .await
-                    .map_err(|error| error.to_string())?;
-            }
-            Ok(())
+            // 待たずに戻ると、次の ON がまだ残っているウィンドウを見てしまう
+            tauri::async_runtime::spawn_blocking(move || wait_until_gone(&app, "vr_panel")).await.map_err(|error| error.to_string())
         }
         _ => Ok(()),
     }

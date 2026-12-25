@@ -6,11 +6,16 @@
 //! drawn the new layout and it was captured (retried, then undone, when it does not come).
 //! The tooltip: the VR view draws it in its region with a marker of its generation; it shows once
 //! captured with the marker of the request.
+//! The VR view without a window (host.rs) has no PrintWindow: after its capture or its page started
+//! anew, the last picture stays and nothing can be pressed until a capture has the number it was
+//! asked to draw (`Panel::probe`).
+use crate::host::{PanelSource, View};
 use crate::layout::{self, Layout, Region};
 use crate::overlay::{Intro, Run, Worker};
 use crate::vr_ui::restore_place;
 use crate::window::{self, Hwnd, Printed};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use vrct_graphics::capture::{self, Gpu};
@@ -35,7 +40,8 @@ const STREAM_RETRY_SEC: f64 = 1.0;
 const GPU_FIRST_FRAME_TIMEOUT_SEC: f64 = 5.0;
 // A capture taking this long is logged (the VRCT window may be hung)
 const STALL_REPORT_SEC: f64 = 2.0;
-// Capture or transfer failing this many times in a row stops capturing (not on one failure)
+// Capture or transfer failing this many times in a row stops capturing (not on one failure), or
+// makes the retries of the view without a window slower
 const PANEL_ERROR_LIMIT: u32 = 30;
 const THREAD_PRIORITY_ABOVE_NORMAL: i32 = 1;
 
@@ -86,9 +92,11 @@ impl Job {
     }
 }
 
-/// window_capture.GpuStream: Windows.Graphics.Capture of the window into the GPU texture
+/// window_capture.GpuStream: Windows.Graphics.Capture of the window (or the view) into the GPU texture
 struct Stream {
     hwnd: Hwnd,
+    /// the view as it was then, without a window
+    view: Option<View>,
     started: Instant,
     /// the newest usable frame: its id and size
     latest: Option<(u64, (u32, u32))>,
@@ -99,9 +107,12 @@ struct Stream {
 }
 
 impl Stream {
-    fn start(gpu: &mut Gpu, hwnd: Hwnd) -> windows::core::Result<Stream> {
-        gpu.start(hwnd)?;
-        Ok(Stream { hwnd, started: Instant::now(), latest: None, stale: false, failed: false, arrivals: 0 })
+    fn start(gpu: &mut Gpu, hwnd: Hwnd, view: Option<View>) -> windows::core::Result<Stream> {
+        match &view {
+            Some(view) => gpu.start_item(&view.item)?,
+            None => gpu.start(hwnd)?,
+        }
+        Ok(Stream { hwnd, view, started: Instant::now(), latest: None, stale: false, failed: false, arrivals: 0 })
     }
 
     /// Stopped (also when no frame came since it started: it can stop silently)
@@ -113,7 +124,10 @@ impl Stream {
     /// The newest frame's client box into the texture when one came. Frames of an old size (or
     /// not copied whole) are dropped. Unchanged screens send no frames: the same one again.
     fn take(&mut self, gpu: &mut Gpu) -> anyhow::Result<Option<Capture>> {
-        let bounds = window::frame_client_box(self.hwnd);
+        let bounds = match &self.view {
+            Some(View { size, .. }) => Some((*size, (0, 0, size.0, size.1))),
+            None => window::frame_client_box(self.hwnd),
+        };
         self.stale = false;
         if let Some((frame_size, client)) = bounds
             && !self.failed
@@ -145,7 +159,10 @@ type MaskKey = ((u32, u32), Layout, Option<(u64, u64)>);
 
 /// The capture's state while connected
 pub(crate) struct Panel {
+    /// the window, or the id of the view without one
     pub hwnd: Option<Hwnd>,
+    /// the number the view was asked to draw, until a capture has it
+    pub probe: Option<u64>,
     last_find: Option<Instant>,
     last_capture: Option<Instant>,
     last_print: Option<Instant>,
@@ -162,7 +179,7 @@ pub(crate) struct Panel {
     errors: u32,
     pub error: Option<String>,
     stopped: bool,
-    gpu: Option<Gpu>,
+    pub gpu: Option<Gpu>,
     /// textures SteamVR may still read: released at the end
     gpu_retired: Vec<Gpu>,
     gpu_failed: bool,
@@ -181,7 +198,7 @@ impl Panel {
     pub fn new() -> Panel {
         let now = Instant::now();
         Panel {
-            hwnd: None, last_find: None, last_capture: None, last_print: None, job: None, stream: None, stream_unavailable: false,
+            hwnd: None, probe: None, last_find: None, last_capture: None, last_print: None, job: None, stream: None, stream_unavailable: false,
             stream_failures: 0, stream_retry_at: None, last_raw: None, last_change: now, image_size: None, errors: 0,
             error: None, stopped: false, gpu: None, gpu_retired: vec![], gpu_failed: false, mask_key: None,
             layout_applied: None, window_fitted: None, window_size: None, layout_requested_at: now, layout_retried: false,
@@ -334,7 +351,11 @@ impl Run<'_> {
 
     pub(crate) fn validate_panel_window(&mut self, w: &mut Worker) {
         if let Some(hwnd) = self.panel.hwnd
-            && !w.panel_owner_pid.is_some_and(|pid| window::is_vr_panel(hwnd, pid))
+            && !match &w.panel_source {
+                Some(PanelSource::Window(pid)) => window::is_vr_panel(hwnd, *pid),
+                Some(PanelSource::View(host)) => host.view().is_some_and(|view| view.id as Hwnd == hwnd),
+                None => false,
+            }
         {
             // Cancel pending captures and input before using a replacement window.
             self.panel.hwnd = None;
@@ -483,17 +504,25 @@ impl Run<'_> {
     /// startCapture: once the interval passed: the window found and fitted to the layout, then a
     /// Windows.Graphics.Capture frame, else PrintWindow
     fn start_capture(&mut self, w: &mut Worker, now: Instant) -> anyhow::Result<()> {
-        let Some(owner_pid) = w.panel_owner_pid else { return Ok(()) };
+        let Some(source) = w.panel_source.clone() else { return Ok(()) };
         if self.panel.last_capture.is_some_and(|at| since(now, at) < self.capture_interval(w, now)) {
             return Ok(());
         }
         self.panel.last_capture = Some(now);
         if self.panel.hwnd.is_none() {
-            if self.panel.last_find.is_some_and(|at| since(now, at) < PANEL_FIND_INTERVAL_SEC) {
-                return Ok(());
-            }
-            self.panel.last_find = Some(now);
-            self.panel.hwnd = window::find_vr_panel(owner_pid);
+            self.panel.hwnd = match &source {
+                PanelSource::Window(owner_pid) => {
+                    if self.panel.last_find.is_some_and(|at| since(now, at) < PANEL_FIND_INTERVAL_SEC) {
+                        return Ok(());
+                    }
+                    self.panel.last_find = Some(now);
+                    window::find_vr_panel(*owner_pid)
+                }
+                PanelSource::View(host) => {
+                    self.mouse.host = Some(host.clone());
+                    host.view().map(|view| view.id as Hwnd)
+                }
+            };
             if self.panel.hwnd.is_none() {
                 return Ok(());
             }
@@ -504,7 +533,13 @@ impl Run<'_> {
         let hwnd = self.panel.hwnd.unwrap();
         // the window to the layout (at start and when the log's size changed)
         if self.panel.window_fitted != Some(w.layout_gen) {
-            let size = window::resize_client(hwnd, w.layout.atlas.0, w.layout.atlas.1);
+            let size = match &source {
+                PanelSource::Window(_) => window::resize_client(hwnd, w.layout.atlas.0, w.layout.atlas.1),
+                PanelSource::View(host) => {
+                    host.resize(w.layout.atlas.0, w.layout.atlas.1);
+                    w.layout.atlas
+                }
+            };
             self.panel.window_size = Some(size);
             self.panel.window_fitted = Some(w.layout_gen);
             self.log_layout(w, "resize", format!("target {size:?}"));
@@ -529,6 +564,7 @@ impl Run<'_> {
             // the new size's frame has not come (it waits for the screen to change, up to 40 s
             // seen): PrintWindow until then
         }
+        let PanelSource::Window(owner_pid) = source else { return Ok(()) };
         if !self.panel.print_due(now) {
             return Ok(());
         }
@@ -552,9 +588,28 @@ impl Run<'_> {
             return false;
         }
         let hwnd = p.hwnd.unwrap();
+        let view = match &w.panel_source {
+            Some(PanelSource::View(host)) => match host.view() {
+                Some(view) if view.id as Hwnd == hwnd => Some(view),
+                // started anew just now: validate_panel_window sees it
+                _ => return false,
+            },
+            _ => None,
+        };
         let same_window = p.stream.as_ref().is_some_and(|s| s.hwnd == hwnd);
+        let resized = p.stream.as_ref().and_then(|s| s.view.as_ref()).map(|v| v.revision) != view.as_ref().map(|v| v.revision);
         if same_window && !p.stream.as_ref().unwrap().closed(p.gpu.as_ref().unwrap()) {
-            return true;
+            if !resized {
+                return true;
+            }
+            // the same page at another size (its new layout is waited for as in a window)
+            match Stream::start(p.gpu.as_mut().unwrap(), hwnd, view.clone()) {
+                Ok(stream) => {
+                    p.stream = Some(stream);
+                    return true;
+                }
+                Err(e) => (w.log)(format!("overlay: 画面キャプチャを始められません: {e}")),
+            }
         }
         self.reset_tooltip_epoch(w, true);
         self.panel.close_stream();
@@ -564,8 +619,9 @@ impl Run<'_> {
             return false;
         }
         // the window was made again
-        match Stream::start(self.panel.gpu.as_mut().unwrap(), hwnd) {
+        match Stream::start(self.panel.gpu.as_mut().unwrap(), hwnd, view) {
             Ok(stream) => {
+                self.ask_for_proof(w);
                 self.panel.stream = Some(stream);
                 true
             }
@@ -577,10 +633,39 @@ impl Run<'_> {
         }
     }
 
+    /// The VR view without a window: nothing sent and nothing pressed (what is held is let go) until
+    /// a capture has a number asked for from now on
+    fn ask_for_proof(&mut self, w: &Worker) {
+        static NUMBER: AtomicU64 = AtomicU64::new(1);
+        let Some(PanelSource::View(host)) = &w.panel_source else { return };
+        self.release_all_presses();
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        self.panel.probe = Some(number);
+        host.probe(number);
+    }
+
+    /// The capture just taken has the number asked for (or none is waited for)
+    fn proved(&self, w: &Worker, width: u32) -> anyhow::Result<bool> {
+        let (Some(number), Some(gpu)) = (self.panel.probe, self.panel.gpu.as_ref()) else { return Ok(true) };
+        let (row, columns) = layout::probe_points(width, &w.layout);
+        let pixels = gpu.read_row(row)?;
+        Ok(layout::marker_row_matches(&pixels, &columns, number, 0))
+    }
+
     /// streamFailed: retried with growing waits; past STREAM_START_ATTEMPTS, PrintWindow until turned on again
     fn stream_failed(&mut self, w: &Worker, reason: &str) {
+        self.ask_for_proof(w);
         let p = &mut self.panel;
         p.stream_failures += 1;
+        if let Some(PanelSource::View(_)) = w.panel_source {
+            // nothing else can picture it: tried again without an end
+            let wait = STREAM_RETRY_SEC * p.stream_failures.min(STREAM_START_ATTEMPTS) as f64;
+            p.stream_retry_at = Some(Instant::now() + secs(wait));
+            if p.stream_failures <= STREAM_START_ATTEMPTS {
+                (w.log)(format!("overlay: 画面キャプチャが{reason}ので、試し直します (failures {}, retry_in_sec {wait})", p.stream_failures));
+            }
+            return;
+        }
         if p.stream_failures >= STREAM_START_ATTEMPTS {
             p.stream_unavailable = true;
             (w.log)(format!("overlay: 画面キャプチャが{reason}ので PrintWindow で撮ります (failures {})", p.stream_failures));
@@ -639,12 +724,24 @@ impl Run<'_> {
             }
             return Ok(());
         }
+        if !self.proved(w, size.0)? {
+            self.log_layout(w, "waiting for the view's number", String::new());
+            return Ok(());
+        }
         if self.panel.last_raw.as_ref() == Some(&capture.frame) {
             return Ok(());
         }
         self.panel.last_raw = Some(capture.frame.clone());
         self.panel.last_change = now;
-        self.transfer_gpu(w, &capture)
+        let sent = self.transfer_gpu(w, &capture);
+        if matches!(sent, Ok(true)) {
+            // SteamVR has the picture with the number: the VR UI can be pressed
+            self.panel.probe = None;
+        } else {
+            // a still screen gives the same picture again: it is to be sent then
+            self.panel.last_raw = None;
+        }
+        sent.map(drop)
     }
 
     /// The VR UI overlays sharing the texture: the windows, the bar and the tooltip
@@ -657,7 +754,8 @@ impl Run<'_> {
     }
 
     /// transferGpu: the capture composed with the mask on the GPU and given to every VR UI overlay
-    fn transfer_gpu(&mut self, w: &mut Worker, capture: &Capture) -> anyhow::Result<()> {
+    /// (false: this one was dropped)
+    fn transfer_gpu(&mut self, w: &mut Worker, capture: &Capture) -> anyhow::Result<bool> {
         let size = capture.client_size();
         let texture_size = self.panel.gpu.as_ref().unwrap().size();
         if size.0 > texture_size.0 || size.1 > texture_size.1 {
@@ -670,10 +768,9 @@ impl Run<'_> {
             p.close_stream();
             p.gpu_retired.extend(p.gpu.take());
             p.window_size = Some(size);
-            p.last_raw = None;
             p.layout_applied = None;
             p.job = None;
-            return Ok(());
+            return Ok(false);
         }
         let state = self.tooltip_state.clone();
         let p = &mut self.panel;
@@ -683,7 +780,7 @@ impl Run<'_> {
                 // the window changed size while printed: this frame only is dropped
                 Err(capture::Error::Invalid(reason)) => {
                     (w.log)(format!("overlay: VR画面の撮影を捨てました: {reason}"));
-                    return Ok(());
+                    return Ok(false);
                 }
                 Err(e) => return Err(e.into()),
                 Ok(_) => {}
@@ -731,24 +828,25 @@ impl Run<'_> {
         }
         // SteamVR's copy is queued on this device: without a flush it shows with the next frame
         self.panel.gpu.as_ref().unwrap().flush();
-        self.finish_transfer(w, size, tooltip_matches);
-        Ok(())
+        self.finish_transfer(w, size, tooltip_matches)?;
+        Ok(true)
     }
 
     /// finishTransfer: the bounds set again when the layout or the capture's size changed
-    fn finish_transfer(&mut self, w: &mut Worker, size: (u32, u32), tooltip_matches: bool) {
+    fn finish_transfer(&mut self, w: &mut Worker, size: (u32, u32), tooltip_matches: bool) -> anyhow::Result<()> {
         let changed = Some(size) != self.panel.image_size;
         self.panel.image_size = Some(size);
         if !self.panel.layout_applied_is(w) || changed {
-            self.apply_layout(w);
+            self.apply_layout(w)?;
         }
         self.tooltip_ready = tooltip_matches;
         self.update_tooltip(w);
+        Ok(())
     }
 
     /// applyLayout: each region's bounds (the capture is the top left part of the texture), and
     /// the log's width and place
-    fn apply_layout(&mut self, w: &mut Worker) {
+    fn apply_layout(&mut self, w: &mut Worker) -> anyhow::Result<()> {
         let (fu, fv) = match (self.panel.gpu.as_ref().map(Gpu::size), self.panel.image_size) {
             (Some(t), Some(i)) => (i.0 as f64 / t.0 as f64, i.1 as f64 / t.1 as f64),
             _ => (1.0, 1.0),
@@ -759,7 +857,14 @@ impl Run<'_> {
                 continue;
             }
             let [u_min, u_max, v_min, v_max] = w.layout.region_bounds(region, fu, fv);
-            let _ = self.vr.overlay.set_overlay_texture_bounds(handle, &TextureBounds { u_min, v_min, u_max, v_max });
+            let set = self.vr.overlay.set_overlay_texture_bounds(handle, &TextureBounds { u_min, v_min, u_max, v_max });
+            if let (Err(e), Some(PanelSource::View(_))) = (set, &w.panel_source) {
+                // not applied (nothing is pressed): set again with the next capture
+                if self.panel.layout_applied_is(w) {
+                    self.panel.layout_applied = None;
+                }
+                return Err(e.into());
+            }
         }
         if let Some(pi) = w.region_index(Region::Panel) {
             let width = w.sizes[pi].settings.ui_scaling;
@@ -774,6 +879,7 @@ impl Run<'_> {
         if self.resizing.is_none() {
             self.hide_resize_ghost();
         }
+        Ok(())
     }
 
     /// retryOrRevertLayout: the window resized again, then the size undone when the new one is not captured
@@ -847,7 +953,8 @@ impl Run<'_> {
         }
     }
 
-    /// onPanelError: retried next frame; stops capturing only when it keeps failing
+    /// onPanelError: retried next frame; when it keeps failing, stops capturing, or (the view without
+    /// a window) tries with growing waits and nothing pressed meanwhile
     pub fn on_panel_error(&mut self, w: &mut Worker, error: anyhow::Error) {
         self.panel.errors += 1;
         // every frame: logged once while the same error goes on
@@ -855,6 +962,23 @@ impl Run<'_> {
         if self.panel.error.as_deref() != Some(message.as_str()) {
             (w.log)(format!("overlay: VR画面の撮影・転送に失敗しました: {message}"));
             self.panel.error = Some(message);
+        }
+        if let Some(PanelSource::View(_)) = w.panel_source {
+            if self.panel.errors < PANEL_ERROR_LIMIT {
+                return;
+            }
+            if self.panel.errors == PANEL_ERROR_LIMIT {
+                (w.log)(format!("overlay: VR画面の撮影が続けて失敗したので、間を空けて試し直します (errors {})", self.panel.errors));
+                self.reset_tooltip_epoch(w, true);
+                if self.panel.probe.is_none() {
+                    // what shows is old by now
+                    self.ask_for_proof(w);
+                }
+            }
+            // as in stream_failed: tried again without an end
+            let wait = STREAM_RETRY_SEC * (self.panel.errors - PANEL_ERROR_LIMIT + 1).min(STREAM_START_ATTEMPTS) as f64;
+            self.panel.stream_retry_at = Some(Instant::now() + secs(wait));
+            return;
         }
         if self.panel.errors >= PANEL_ERROR_LIMIT && !self.panel.stopped {
             (w.log)(format!("overlay: VR画面の撮影が続けて失敗したので止めます (errors {})", self.panel.errors));

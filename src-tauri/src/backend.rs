@@ -28,7 +28,7 @@ const WINDOW_STAYS: Duration = Duration::from_secs(2);
 
 /// 画面が覚えていて、起動のときか変わったときにしか届かず、設定 (/get/data/*) にもないもの。
 /// 読み込み直した画面には、最後の値を送り直す
-const KEPT: [&str; 9] = [
+const KEPT: [&str; 10] = [
     "/run/initialization_progress",
     "/run/startup_download_failed",
     "/run/startup_download_slow",
@@ -38,6 +38,8 @@ const KEPT: [&str; 9] = [
     "/run/vr_panel_steamvr",
     "/run/vr_panel_launcher_intro",
     "/run/vr_panel_log_out_of_view",
+    // VR 画面で開いていた窓 (変わるたびの答え)。作り直した VR 画面が開き直す
+    "/run/vr_panel_windows",
 ];
 
 /// メイン画面への 1 本の列
@@ -167,8 +169,8 @@ pub fn start() {
         }
     });
     ipc::set_quit(|| if let Some(app) = APP.get() { quit(app) });
-    // VR パネルの窓は、この VRCT.exe が作る (sidecar は親のプロセスから探す)
-    overlay::set_panel_owner(std::process::id());
+    // VR 画面は、この VRCT.exe が作る (sidecar は親のプロセスから窓を探す)
+    overlay::set_panel_source(crate::vr_panel::source());
     let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
     *RUNNING.lock().unwrap() = file;
     std::thread::Builder::new().name("backend".into()).spawn(move || run(local, prepared, unclean)).expect("backend thread");
@@ -218,9 +220,16 @@ fn end_process() {
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
+static QUITTING: Once = Once::new();
+
+/// quit が呼ばれた後か
+#[cfg(windows)]
+pub fn is_quitting() -> bool {
+    QUITTING.is_completed()
+}
+
 /// 終了処理をしてから VRCT を終える。すぐに戻る
 pub fn quit(app: &AppHandle) {
-    static QUITTING: Once = Once::new();
     QUITTING.call_once(|| {
         let window = app.get_webview_window("main");
         std::thread::spawn(move || {

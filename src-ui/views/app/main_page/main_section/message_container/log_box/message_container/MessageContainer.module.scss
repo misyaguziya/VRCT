@@ -8,7 +8,8 @@
     display: flex;
     user-select: text;
     gap: 0.6rem;
-    &.sent_message.is_shown_resend_button:hover {
+    // VR 画面 (html[data-vr-panel]) では出さない: レーザーが通るだけで付く。:where は詳細度を変えないため
+    :global(:where(html:not([data-vr-panel]))) &.sent_message.is_shown_resend_button:hover {
         background-color: var(--dark_950_color);
     }
 }
@@ -122,7 +123,7 @@
 
 // For ruby
 .with_hepburn {
-    &:hover {
+    :global(:where(html:not([data-vr-panel]))) &:hover {
         color: var(--dark_500_color);
     }
 }

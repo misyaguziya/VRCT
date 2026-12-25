@@ -56,6 +56,8 @@ unsafe extern "system" fn display_change_proc(
             if let Err(error) = place(hwnd) {
                 crate::startup_log(&format!("VR panel could not be moved outside the desktop: {error}"));
             }
+            #[cfg(feature = "backend")]
+            crate::vr_panel::parent_moved();
             return LRESULT(0);
         }
         WM_NCDESTROY => {
