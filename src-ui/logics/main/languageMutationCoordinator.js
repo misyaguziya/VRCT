@@ -51,14 +51,6 @@ export function createLanguageMutationCoordinator(publish, onReject = () => {}) 
             result(request, response.status === 200 ? "success" : "failure", { status: response.status });
             return request;
         },
-        failBeforeSend(requestId, reason) {
-            const request = state.inFlight;
-            if (!request || request.requestId !== requestId) return null;
-            state = { ...state, inFlight: null };
-            console.warn("[language] failed before send", reason, request.endpoint);
-            result(request, "failure", { reason });
-            return request;
-        },
         markUnconfirmed(requestId, reason) {
             const request = state.inFlight;
             if (!request || request.requestId !== requestId) return false;

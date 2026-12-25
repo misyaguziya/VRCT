@@ -66,7 +66,6 @@ test("late write errors cannot replace an already received success", () => {
     coordinator.begin(request("saved"), snapshot);
     coordinator.complete({ endpoint: request("saved").endpoint, status: 200 });
     assert.equal(coordinator.markUnconfirmed("saved", "write-unconfirmed"), false);
-    assert.equal(coordinator.failBeforeSend("saved", "missing"), null);
     assert.equal(coordinator.getState().lastVrResult.kind, "success");
 });
 
@@ -79,14 +78,6 @@ test("config rejection and backend restart do not falsely finish another request
     assert.equal(coordinator.getState().inFlight, null);
     assert.equal(coordinator.getState().lastVrResult.requestId, "first");
     assert.equal(coordinator.getState().lastVrResult.reason, "backend-restarted");
-});
-
-test("definitely unsent operations can release the guard", () => {
-    const coordinator = setup();
-    coordinator.begin(request("unsent"), snapshot);
-    coordinator.failBeforeSend("unsent", "backend-unavailable");
-    assert.equal(coordinator.getState().inFlight, null);
-    assert.equal(coordinator.getState().lastVrResult.kind, "failure");
 });
 
 test("a snapshot whose keys were reordered by the Tauri emit round trip is the same snapshot", () => {
