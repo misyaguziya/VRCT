@@ -71,8 +71,7 @@ pub fn error(context: &str, error: &dyn std::fmt::Display) {
     ERROR.write(&format!("{context}: {error}"));
 }
 
-/// A panic is logged (error.log, and crash_trace.log as faulthandler did), never printed to stderr
-/// (the UI takes any line of the sidecar's there for a fatal error)
+/// The panic hook writes details to error.log and crash_trace.log.
 pub fn log_panics() {
     std::panic::set_hook(Box::new(|info| {
         let thread = std::thread::current().name().unwrap_or("?").to_string();

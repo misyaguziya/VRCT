@@ -31,7 +31,7 @@ const MASKED: &str = "***MASKED***";
 
 /// What the backend tells unasked
 pub enum Message {
-    /// {"status", "endpoint", "result"}. `endpoint` is None only for a line of the sidecar's stdin that named none
+    /// A push carries a status, optional endpoint, and result.
     Push { endpoint: Option<String>, reply: Reply },
     /// {"status": 348, "log", "data"}: what process.log got too (the UI drops it)
     Log { log: String, data: String },

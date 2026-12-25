@@ -498,7 +498,7 @@ const SAVED_BY: Duration = Duration::from_secs(2);
 const AUDIO_BY: Duration = Duration::from_secs(5);
 const STOPPED_BY: Duration = Duration::from_secs(7);
 const SAVED_AGAIN_BY: Duration = Duration::from_millis(7800);
-/// VRCT does not stay open for telemetry that is still being sent (the UI ended the sidecar after 2 s)
+/// Time allowed to finish sending telemetry during shutdown.
 const SENT_BY: Duration = Duration::from_secs(2);
 
 /// One part of the shutdown, on a thread of its own

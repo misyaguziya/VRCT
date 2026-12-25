@@ -1,6 +1,6 @@
 # The release ZIP contains the desktop, the CRTs and _internal. Build that
 # tree and the uninstaller on the destination volume before swapping. Earlier
-# releases, and a VRCT_SIDECAR=1 build, also have VRCT-sidecar.exe.
+# releases and development builds can also contain VRCT-sidecar.exe.
 param(
     [Parameter(Mandatory)][ValidateSet('Prepare', 'Commit', 'Recover', 'FinishUninstall')][string] $Action,
     [Parameter(Mandatory)][string] $Root,

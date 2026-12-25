@@ -16,6 +16,7 @@ mod webview_runtime;
 
 // WebView2は同じプロセス内の全ウィンドウで起動引数が一致している必要があるため、
 // 開発用の VR パネルにも tauri.conf.json の main ウィンドウと同じ値を使う。
+// 現行の composition VR パネルも main の WebView2 環境を共有し、この指定で隠れた画面の描画停止を防ぐ。
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
 
 // 開発時に VR 画面をデスクトップに出してマウスで触れる。既定の縮小率は 0.6。

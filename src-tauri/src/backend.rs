@@ -21,7 +21,7 @@ static PAGE: Mutex<Page> = Mutex::new(Page::new());
 /// 終了処理が済んでから、これを過ぎても残っていたらプロセスを止める。インストーラーは、窓を閉じてから 10 秒しか
 /// 待たないので、終了処理の上限 (init::SHUTDOWN_LIMIT) と足してそれより短くする
 const EXIT_GRACE: Duration = Duration::from_secs(1);
-/// 終了処理が長引いても、窓はここで消す (sidecar の版と同じ)
+/// 終了処理が長引くときに窓を消すまでの時間
 const WINDOW_STAYS: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------------------------- 画面へ
@@ -182,14 +182,14 @@ fn run(local: PathBuf, prepared: std::io::Result<()>, unclean: bool) {
         Ok(backend) => backend,
         Err(error) => {
             logs::error("open", &format!("{error:#}"));
-            // 画面には、sidecar が stderr に書いて終わったときと同じ知らせが出る
+            // バックエンドを開けなかったことを画面に知らせる。
             page().tell(None, Reply { status: 500, result: json!(format!("Error: {error:?}")) });
             let _ = BACKEND.set(None);
             return;
         }
     };
     let _ = BACKEND.set(Some(backend.clone()));
-    // sidecar はここで終わり、画面だけが残っていた。同じように、画面は残してバックエンドを止める
+    // 初期化に失敗したときは、画面を残してバックエンドの終了処理を行う。
     if let Err(error) = backend.initialize() {
         logs::error("init", &format!("{error:#}"));
         ipc::log(format!("Initialization failed: {error:#}"));

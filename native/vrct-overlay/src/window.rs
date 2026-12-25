@@ -1,9 +1,7 @@
-//! The VR view's window (models/overlay/window_capture.py): Tauri's hidden "VRCT VR Panel" window,
-//! kept off-screen. Its size follows the layout; it is captured with PrintWindow when
-//! Windows.Graphics.Capture (vrct-graphics) has no frame of the right size yet, and mouse input
-//! is posted to it (the OS cursor does not move). Or the view has no such window (host.rs): then only
-//! `Mouse` is used.
-//! All sizes and coordinates are physical px: the sidecar is Per-Monitor V2 DPI aware (vrct-backend's main).
+//! The optional desktop preview window follows the VR panel layout. PrintWindow provides a frame
+//! until Windows.Graphics.Capture has one of the right size. Mouse input is posted to the window
+//! without moving the OS cursor. Composition hosting uses `Mouse` with a panel host.
+//! Sizes and coordinates use physical pixels because VRCT.exe uses Per-Monitor V2 DPI awareness.
 use crate::host::{MouseEvent, PanelHost};
 use std::ffi::c_void;
 use std::sync::Arc;

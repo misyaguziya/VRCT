@@ -1744,8 +1744,8 @@ Section Uninstall
   {{#each binaries}}
     !insertmacro RemoveInstalled Delete "{{this}}"
   {{/each}}
-  ; Only a VRCT_SIDECAR=1 build lists it above. Another one finds it when a
-  ; newer ZIP was unpacked by hand over a release that had it.
+  ; Clean up a sidecar left by an earlier release when a newer ZIP was
+  ; unpacked over it by hand.
   !insertmacro RemoveInstalled Delete "VRCT-sidecar.exe"
   ${If} $DeleteAppDataCheckboxState == 1
     !insertmacro RemoveInstalled Delete "config.json"

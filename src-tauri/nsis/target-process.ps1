@@ -53,9 +53,8 @@ function Assert-LocalEntry([string] $Path, [switch] $Tree) {
 $dev = $PSCmdlet.ParameterSetName -eq 'Dev'
 if ($dev) {
     $names = 'VRCT', 'VRCT-sidecar'
-    # What tauri dev and tauri build run. The sidecars, tauri dev's cached
-    # externalBin and dev-fast's real child, belong to a VRCT_SIDECAR=1 build
-    # and outlive a VRCT.exe stopped here.
+    # Stop this worktree's Tauri processes and any sidecar processes left
+    # running from its earlier development builds.
     $targets = foreach ($file in 'src-tauri/target/debug/VRCT.exe', 'src-tauri/target/release/VRCT.exe',
         'src-tauri/target/debug/VRCT-sidecar.exe', 'src-tauri/target/release/VRCT-sidecar.exe',
         'native/target/sidecar-stage/VRCT-sidecar.exe') {
