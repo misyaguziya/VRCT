@@ -318,7 +318,7 @@ fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
             // offline the selected models cannot be downloaded: the start goes on without them
             Some(v) => {
                 if v["endpoint"] == "/run/startup_download_failed" {
-                    send(&backend.way, "/run/open_without_models", None, None)?;
+                    send(&backend.way, "/run/open_without_models", None)?;
                 }
             }
             None => bail!("no /run/initialization_complete within {INIT_TIMEOUT:?}"),
