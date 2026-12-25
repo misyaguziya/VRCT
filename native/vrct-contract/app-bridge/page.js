@@ -15,7 +15,7 @@ window.__bridge = {
         await invoke("wait_for_backend");
         return document.scripts.length; // 0: VRCT の画面は読まれていない
     },
-    // 画面の送り口 (useStdoutToPython.js の write) と同じ: 前の要求が着いてから次を送る
+    // 画面の送り口 (useStdoutToPython.js) と同じ: 前の要求が着いてから次を送る
     send(requests) {
         for (const request of requests) {
             inOrder(() => invoke("backend_request", { request })).catch((error) => tell("error", `${request.endpoint}: ${error}`));

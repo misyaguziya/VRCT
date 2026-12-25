@@ -29,7 +29,7 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 
 ## ネイティブ DLL
 
-VRCT 本体のビルドと配置を行う。
+VRCT 本体が使う DLL とデータを配置する。
 
 ```powershell
 cd native
@@ -98,8 +98,8 @@ cargo test -p vrct-backend -p vrct-translator-engines
 ```powershell
 cd native
 cargo build --release -p vrct-contract
-# リポジトリーのルートで npm run build を実行しておく
-.\target\release\vrct-contract.exe run --exe ..\src-tauri\target\release\VRCT.exe --direct --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
+# npm run release で作った VRCT.zip を検証用フォルダーに展開しておく。
+.\target\release\vrct-contract.exe run --exe <展開先>\VRCT.exe --direct --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
 ```
 
 - `run --direct` は、`--exe` の隣の `_internal` を使い、テスト用プロセス内でバックエンドを直接呼ぶ。
