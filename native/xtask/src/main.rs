@@ -1,5 +1,5 @@
 //! cargo xtask fetch-native [--desktop | --cuda | --amd]
-//! cargo xtask stage-resources --out <dir> [--weights <weights folder>]
+//! cargo xtask stage-resources --out <dir>
 //! cargo xtask release-zip --out <zip>   (after `npm run tauri build`)
 //! cargo xtask model-catalog-files <repo> [--revision <branch or commit>] [--only a,b]
 //!   (a repo's files with their sizes and SHA-256 at a commit, for native/data/model_catalog.json)
@@ -336,7 +336,7 @@ fn copy_dlls(from: &Path, dest: &Path) -> Result<()> {
 /// The desktop resources under `_internal`:
 /// the translators' settings, SudachiPy's tokenizer definitions, the overlay's fonts, Silero VAD,
 /// the local inference servers and the OCR models.
-fn stage_resources(out: &Path, weights: Option<PathBuf>) -> Result<()> {
+fn stage_resources(out: &Path) -> Result<()> {
     let native = native_dir();
     let third_party = native.join("third_party");
     let data = native.join("data");
@@ -434,17 +434,6 @@ fn stage_resources(out: &Path, weights: Option<PathBuf>) -> Result<()> {
                        ("vrct-translator-engines/LICENSE", "translator_engines.txt"),
                        ("vrct-translator-engines/THIRD_PARTY_LICENSES.txt", "rust-crates-translator_engines.txt")] {
         fs::copy(native.join(from), licenses.join(to)).with_context(|| from.to_string())?;
-    }
-    if let Some(weights) = weights {
-        let link = out.join("weights");
-        if !link.exists() {
-            let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link)
-                .arg(if weights.is_absolute() { weights.clone() } else { std::env::current_dir()?.join(&weights) })
-                .stdout(std::process::Stdio::null()).status()?.success();
-            if !ok {
-                bail!("mklink /J {} failed", link.display());
-            }
-        }
     }
     println!("staged {}", out.display());
     Ok(())
@@ -622,10 +611,7 @@ fn main() -> Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("fetch-native") => fetch_native(desktop, cuda, amd),
-        Some("stage-resources") => stage_resources(
-            &PathBuf::from(arg(&args, "--out").context("--out <dir>")?),
-            arg(&args, "--weights").map(PathBuf::from),
-        ),
+        Some("stage-resources") => stage_resources(&PathBuf::from(arg(&args, "--out").context("--out <dir>")?)),
         Some("release-zip") => {
             let out = PathBuf::from(arg(&args, "--out").context("--out <zip>")?);
             let tauri = native_dir().parent().context("repo root")?.join("src-tauri");
@@ -636,7 +622,7 @@ fn main() -> Result<()> {
             args.get(1).context("<repo>")?,
             &arg(&args, "--revision").unwrap_or_else(|| "main".into()),
             arg(&args, "--only").map(|o| o.split(',').map(String::from).collect())),
-        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-resources --out <dir> [--weights <dir>] | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
+        _ => bail!("usage: cargo xtask fetch-native [--desktop | --cuda | --amd] | stage-resources --out <dir> | release-zip --out <zip> | model-catalog-files <repo> [--revision <rev>] [--only a,b]"),
     }
 }
 
