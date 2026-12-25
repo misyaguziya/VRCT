@@ -386,6 +386,135 @@ fn the_controller_starts_without_downloading_and_tells_the_state() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn model_folder_changes_on_restart_and_leaves_the_data_folder_in_place() {
+    use vrct_server::{control::Controller, download::DownloadState, Paths};
+    let dir = std::env::temp_dir().join(format!("vrct-server-model-folder-{}", std::process::id()));
+    let data = dir.join("data");
+    let external = dir.join("external");
+    let config_path = data.join("config.json");
+    let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: data.clone() };
+    let controller = Controller::new(config_path.clone(), paths.clone()).unwrap();
+    let mut old_settings = controller.config();
+    old_settings.port = 0;
+    old_settings.device = "cpu".into();
+    assert_eq!(controller.status().models_folder, data.join("weights"));
+    assert!(controller.set_model_root(Some(config_path.clone())).is_err());
+    assert_eq!(controller.config().model_root, None);
+
+    controller.set_model_root(Some(external.clone())).unwrap();
+    assert!(std::fs::read_dir(external.join("weights")).unwrap().next().is_none());
+    controller.set_config(old_settings).unwrap();
+    let model = weights::model("kanaria-v1.0").unwrap();
+    let folder = model.dir(&external);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("path-test"), b"fixture").unwrap();
+    weights::write_verified(&folder);
+    assert_eq!(controller.download_state(&model.id), Some(DownloadState::NotDownloaded));
+    assert_eq!(controller.status().next_models_folder, Some(external.join("weights")));
+    drop(controller);
+
+    let controller = Controller::new(config_path.clone(), paths.clone()).unwrap();
+    controller.start().unwrap();
+    let status = controller.status();
+    assert_eq!(status.models_folder, external.join("weights"));
+    assert_eq!(status.next_models_folder, None);
+    assert_eq!(controller.download_state(&model.id), Some(DownloadState::Downloaded));
+    let list: Value = reqwest::blocking::Client::new()
+        .get(format!("http://{}/asr/v1/models", status.listen.unwrap()))
+        .bearer_auth(controller.config().api_key).send().unwrap().json().unwrap();
+    assert_eq!(list["data"][0]["id"], model.id);
+    controller.delete(&model.id).unwrap();
+    assert!(!folder.exists());
+    assert!(config_path.is_file());
+    assert!(paths.log().is_file());
+    assert!(!external.join("logs").exists());
+    controller.set_model_root(None).unwrap();
+    assert_eq!(controller.status().next_models_folder, Some(data.join("weights")));
+    controller.stop();
+    drop(controller);
+
+    let controller = Controller::new(config_path, paths).unwrap();
+    assert_eq!(controller.status().models_folder, data.join("weights"));
+    drop(controller);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_existing_model_folder_without_write_permission_is_not_saved() {
+    use vrct_server::{control::Controller, Config, Paths};
+
+    let dir = std::env::temp_dir().join(format!("vrct-server-model-folder-readonly-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let candidate = dir.join("candidate");
+    let weights = candidate.join("weights");
+    std::fs::create_dir_all(&weights).unwrap();
+    let data = dir.join("data");
+    let config_path = data.join("config.json");
+    let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data };
+    let controller = Controller::new(config_path.clone(), paths).unwrap();
+
+    // Deny file creation only on this fresh directory. Leave it accessible for metadata and listing.
+    let permissions = |args: &[&str]| {
+        std::process::Command::new("icacls").arg(&weights).args(args).output().unwrap().status
+    };
+    assert!(permissions(&["/deny", "*S-1-1-0:(WD)"]).success());
+    let result = controller.set_model_root(Some(candidate));
+    assert!(permissions(&["/remove:d", "*S-1-1-0"]).success());
+    let error = result.unwrap_err();
+    assert!(error.to_string().contains(weights.to_string_lossy().as_ref()));
+    let cause = error.root_cause().downcast_ref::<std::io::Error>().unwrap();
+    assert_eq!(cause.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(controller.config().model_root, None);
+    assert_eq!(Config::load_or_create(&config_path).unwrap().model_root, None);
+    drop(controller);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn deleting_a_model_rejects_reparse_points_in_its_path_and_clears_the_job() {
+    use vrct_server::{control::Controller, download::DownloadState, Paths};
+
+    let dir = std::env::temp_dir().join(format!("vrct-server-delete-links-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let root = dir.join("server");
+    let outside = dir.join("separate-test-folder");
+    std::fs::create_dir_all(&outside).unwrap();
+    let model = weights::model("kanaria-v1.0").unwrap();
+    let folder = model.dir(&root);
+    let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: root.clone() };
+    let controller = Controller::new(root.join("config.json"), paths).unwrap();
+
+    for link in [root.join("weights"), folder.parent().unwrap().into(), folder.clone()] {
+        let fixture = outside.join(folder.strip_prefix(&link).unwrap()).join("keep");
+        std::fs::create_dir_all(fixture.parent().unwrap()).unwrap();
+        std::fs::write(&fixture, b"fixture").unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let output = std::process::Command::new("cmd").args(["/C", "mklink", "/J"])
+            .arg(&link).arg(&outside).output().unwrap();
+        assert!(output.status.success(), "mklink: {}", String::from_utf8_lossy(&output.stderr));
+
+        let result = controller.delete(&model.id);
+        let link_exists = std::fs::symlink_metadata(&link).is_ok();
+        if link_exists {
+            std::fs::remove_dir(&link).unwrap();
+        }
+        assert!(format!("{:#}", result.unwrap_err()).contains("link or reparse point"));
+        assert!(link_exists && fixture.is_file());
+        assert_ne!(controller.download_state(&model.id), Some(DownloadState::Deleting));
+    }
+
+    // The same controller can still remove a regular directory after the rejected attempts.
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("test.txt"), b"fixture").unwrap();
+    controller.delete(&model.id).unwrap();
+    assert!(!folder.exists());
+    drop(controller);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The asr starter of `models`: each start is counted by its model, each model has its child
 fn per_model(children: Vec<(&'static str, String)>, started: Arc<Mutex<Vec<String>>>) -> Starter {
     Arc::new(move |m| {
@@ -745,9 +874,9 @@ fn a_ct2_model_is_deleted_like_the_others() {
 #[ignore = "needs the real Whisper tiny and NLLB 600M models"]
 fn ct2_real_models_answer_on_the_cpu() {
     let data = std::path::PathBuf::from(std::env::var("VRCT_SERVER_CT2_DATA").expect("VRCT_SERVER_CT2_DATA"));
-    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data };
+    let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: data.clone() };
     let log = Arc::new(Log::stderr_only());
-    let starter = vrct_server::engine::local_starter(paths, "gpu".into(), log);
+    let starter = vrct_server::engine::local_starter(paths, data, "gpu".into(), log);
     let have: Have = Arc::new(Mutex::new(vec!["tiny".into(), NLLB.into()]));
     let server = start_server_with(starter.clone(), starter, have, Duration::from_secs(60));
     let audio = |name: &str| std::fs::read(format!("{}/../testdata/whisper/audio/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -1053,7 +1182,7 @@ fn ct2_real_models_answer_on_the_nvidia_gpu_with_the_downloaded_part() {
     let audio = std::fs::read(format!("{}/../testdata/whisper/audio/ja00.wav", env!("CARGO_MANIFEST_DIR"))).unwrap();
     for device in ["auto", "cpu"] {
         let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: data.clone() };
-        let starter = vrct_server::engine::local_starter(paths, device.into(), Arc::new(Log::stderr_only()));
+        let starter = vrct_server::engine::local_starter(paths, data.clone(), device.into(), Arc::new(Log::stderr_only()));
         let have: Have = Arc::new(Mutex::new(vec!["tiny".into(), NLLB.into()]));
         let server = start_server_with(starter.clone(), starter, have, Duration::from_secs(60));
         let mut api = custom(&server.base, KEY);

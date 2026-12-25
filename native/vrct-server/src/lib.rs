@@ -33,6 +33,8 @@ pub struct Config {
     /// sends no `language` (VRCT sends one only when it has one candidate)
     pub asr_language: String,
     pub hf_endpoint: String,
+    /// Models go in the weights subfolder of this directory. None uses the server data directory.
+    pub model_root: Option<PathBuf>,
     /// the models the last requests loaded (written as they become ready), loaded again when the
     /// server starts if they are still downloaded
     pub last_asr_model: Option<String>,
@@ -51,6 +53,7 @@ impl Default for Config {
             device: "auto".into(),
             asr_language: "Japanese".into(),
             hf_endpoint: "https://huggingface.co".into(),
+            model_root: None,
             last_asr_model: None,
             last_mt_model: None,
             steps_hidden: false,
@@ -162,7 +165,7 @@ pub fn listenable(host: &str) -> bool {
 }
 
 /// Where things are: `resources` as VRCT's `_internal` (speech/speech.exe, llama/llama-server.exe,
-/// translation_settings/), `data` for the weights and logs
+/// translation_settings/), `data` for the logs, GPU components, and default model root
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub resources: PathBuf,

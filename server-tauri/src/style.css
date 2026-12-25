@@ -161,6 +161,8 @@ button { cursor: pointer; background: none; }
 .desc.error, .desc .error { color: var(--error_bc_color); }
 .desc.ready { color: var(--primary_200_color); }
 .control { flex: 1.2 1 24rem; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.8rem; flex-wrap: wrap; }
+.model_folder_actions { flex: none; }
+.model_folder_pending { overflow-wrap: anywhere; }
 
 /* a small label in front of a control (the port, the spoken language) */
 .inline_label { display: flex; align-items: center; gap: 0.8rem; font-size: 1.3rem; color: var(--dark_400_color); }

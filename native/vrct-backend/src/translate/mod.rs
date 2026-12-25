@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// translator_engines' timeout as Translator passes it (_WEB_TRANSLATOR_TIMEOUT_SECONDS)
-const WEB_TRANSLATOR_TIMEOUT_SECONDS: f64 = 10.0;
+pub(crate) const WEB_TRANSLATOR_TIMEOUT_SECONDS: f64 = 10.0;
 
 /// translate()'s result: the text, None (the language pair is not in this engine's table) or
 /// False (the engine failed; the reason is kept for the error log).
