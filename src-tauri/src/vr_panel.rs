@@ -1,6 +1,5 @@
 //! VR 画面 (vr.html) を、窓を持たない WebView2 に描かせる (composition hosting)。オーバーレイ (vrct-overlay) は、その絵の
-//! 入る Visual を撮り、レーザーの操作はここから WebView2 へ直接渡す。今までの方式 (画面の外に出した窓を撮り、窓へ
-//! メッセージを送る) は lib.rs の create_vr_panel_window に残してあり、VRCT_VR_PANEL=window で戻せる。
+//! 入る Visual を撮り、レーザーの操作はここから WebView2 へ直接渡す。
 //! この WebView2 には Tauri の IPC が付かないので、VR 画面が使う分だけを WebView2 のメッセージで通す (SHIM、read)。
 //! WebView2 と Visual はメインスレッドだけで触る。
 use serde_json::{json, Value};
@@ -28,11 +27,9 @@ use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_EX_NOACTIVATE,
 use windows::UI::Composition::{Compositor, ContainerVisual};
 use windows_numerics::Vector2;
 
-/// 何も指定しないときの方式。true: 画面の外に出した窓を撮る (今まで)、false: 窓を持たない
-const WINDOW_BY_DEFAULT: bool = false;
 /// 既定の並びの大きさ (src-ui/views/vr/vr_layout.json の atlas)。オーバーレイが並びに合わせて変える
 const INITIAL_SIZE: (u32, u32) = (1690, 1448);
-/// 同じ量のホイールで、窓を撮る方式と同じだけ動かすための倍率。窓へ送ると、使っているデスクトップでは 1 通で 2 回動いた
+/// 同じ量のホイールで、開発用の窓と同じだけ動かすための倍率。窓へ送ると、使っているデスクトップでは 1 通で 2 回動いた
 /// (試作で測った。入力を受けていないデスクトップでは 1 回)。HMD で今の方式より速ければ 1 にする
 const WHEEL: i32 = 2;
 /// Tauri の窓が画面のファイルを読むのと同じ場所
@@ -69,21 +66,6 @@ const SHIM: &str = r#"(() => {
   };
 })();"#;
 
-/// 窓を撮る方式で動くか
-pub fn in_a_window() -> bool {
-    window_wanted(std::env::var("VRCT_VR_PANEL").ok().as_deref())
-        // デスクトップに出して触るための窓 (lib.rs)
-        || cfg!(debug_assertions) && std::env::var_os("VRCT_DESKTOP_VR_PANEL").is_some()
-}
-
-fn window_wanted(chosen: Option<&str>) -> bool {
-    match chosen {
-        Some("window") => true,
-        Some("visual") => false,
-        _ => WINDOW_BY_DEFAULT,
-    }
-}
-
 // ------------------------------------------------------------------------------- オーバーレイから
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -94,7 +76,7 @@ struct Host;
 
 /// オーバーレイに渡すもの (バックエンドを始める前に呼ぶ)
 pub fn source() -> PanelSource {
-    if in_a_window() { PanelSource::Window(std::process::id()) } else { PanelSource::View(Arc::new(Host)) }
+    if crate::desktop_vr_panel_zoom().is_some() { PanelSource::Window(std::process::id()) } else { PanelSource::View(Arc::new(Host)) }
 }
 
 pub fn set_app(app: &AppHandle) {
@@ -190,7 +172,7 @@ pub fn page_ended() {
     with_view(View::new_page);
 }
 
-/// 親の窓を動かした後に呼ぶ (offscreen.rs)
+/// composition の親ウィンドウを動かした後に呼ぶ (offscreen.rs)
 pub fn parent_moved() {
     with_view(|view| unsafe { view.controller.NotifyParentWindowPositionChanged() });
 }
@@ -600,12 +582,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_way_is_chosen_by_the_variable_and_else_by_the_constant() {
-        assert!(window_wanted(Some("window")));
-        assert!(!window_wanted(Some("visual")));
-        for other in [None, Some(""), Some("1")] {
-            assert_eq!(window_wanted(other), WINDOW_BY_DEFAULT);
+    fn the_legacy_window_override_leaves_composition_selected() {
+        const CHILD: &str = "VRCT_TEST_LEGACY_PANEL_OVERRIDE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(matches!(source(), PanelSource::View(_)));
+            return;
         }
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "vr_panel::tests::the_legacy_window_override_leaves_composition_selected"])
+            .env(CHILD, "1")
+            .env("VRCT_VR_PANEL", "window")
+            .env_remove("VRCT_DESKTOP_VR_PANEL")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
     }
 
     #[test]

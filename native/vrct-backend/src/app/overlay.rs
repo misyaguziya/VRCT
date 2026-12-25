@@ -121,14 +121,13 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
 
 static PANEL_SOURCE: std::sync::OnceLock<PanelSource> = std::sync::OnceLock::new();
 
-/// Where the VR panel is: once, before `Backend::open`. Not told: in a window of the process that
-/// started this one (VRCT.exe is VRCT-sidecar.exe's); VRCT.exe running the backend itself tells it
+/// The source VRCT.exe registers before opening the backend: a composition visual or a developer preview.
 pub fn set_panel_source(source: PanelSource) {
     let _ = PANEL_SOURCE.set(source);
 }
 
 fn panel_source() -> Option<PanelSource> {
-    PANEL_SOURCE.get().cloned().or_else(|| crate::platform::parent_process_id().map(PanelSource::Window))
+    PANEL_SOURCE.get().cloned()
 }
 
 /// The overlay and the log images (Model.init's part)

@@ -1,6 +1,4 @@
-// VR 画面の窓をデスクトップ全体の右端の外に置き、モニターの構成や DPI が変わったら置き直す。
-// 固定の座標 (以前の -10000, -10000) は、左や上に大きく広がったモニター構成では画面の中に入ってしまう。
-// 撮影とマウス入力は窓の中の座標なので (vrct-overlay の window.rs)、どこに置いても変わらない
+// Composition WebView2 の親ウィンドウを、モニター構成が変わっても画面外に置く。
 use windows::core::{Error, Result};
 use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};

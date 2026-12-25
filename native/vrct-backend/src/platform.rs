@@ -126,32 +126,6 @@ pub fn lower_current_thread() {
     }
 }
 
-/// PID of the process that started this sidecar.
-pub fn parent_process_id() -> Option<u32> {
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW,
-                                                           PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    unsafe {
-        let me = std::process::id();
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot.is_null() || snapshot as isize == -1 {
-            return None;
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut parent = None;
-        let mut ok = Process32FirstW(snapshot, &mut entry);
-        while ok != 0 {
-            if entry.th32ProcessID == me {
-                parent = Some(entry.th32ParentProcessID);
-                break;
-            }
-            ok = Process32NextW(snapshot, &mut entry);
-        }
-        CloseHandle(snapshot);
-        parent.filter(|&pid| pid != 0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

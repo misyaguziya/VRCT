@@ -169,7 +169,7 @@ pub fn start() {
         }
     });
     ipc::set_quit(|| if let Some(app) = APP.get() { quit(app) });
-    // VR 画面は、この VRCT.exe が作る (sidecar は親のプロセスから窓を探す)
+    // VR 画面の描画先を登録する。
     overlay::set_panel_source(crate::vr_panel::source());
     let (unclean, file) = mark_running(Path::new(RUNNING_FILE));
     *RUNNING.lock().unwrap() = file;
