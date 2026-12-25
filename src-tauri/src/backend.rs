@@ -1,6 +1,6 @@
 //! VRCT.exe の中で動くバックエンド (native/vrct-backend) と、メイン画面のつなぎ。
 //! 要求は同期コマンド 1 つ (async のコマンドは呼ばれた順に動くとは限らない)、返事と通知は、出た順のまま
-//! 1 本の Channel に流す。--no-default-features では代わりに sidecar.rs を使う。
+//! 1 本の Channel に流す。
 use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
@@ -102,7 +102,7 @@ fn page() -> std::sync::MutexGuard<'static, Page> {
 
 // --------------------------------------------------------------------------------- 画面から
 
-/// 画面が読み込まれるたびに呼ぶ。false なら、この版はバックエンドを持たない (画面が sidecar を起動する)。
+/// 画面が読み込まれるたびに呼ぶ。
 /// 同期コマンドなので、読み込み直しが重なっても、後の画面が必ず後につながる
 #[tauri::command]
 pub fn connect_backend(channel: Channel<Value>) -> bool {
@@ -411,7 +411,7 @@ mod tests {
                 assert_eq!(refused(command, label), label != "main", "{command} from {label}");
             }
         }
-        // プロセスの起動は、sidecar の版 (sidecar.conf.json) だけ
+        // リンクを開ける。プロセスの起動や標準入力の操作は許可しない。
         for (command, expected) in [("open", false), ("spawn", true), ("execute", true), ("stdin_write", true)] {
             assert_eq!(refused(&format!("plugin:shell|{command}"), "main"), expected, "{command}");
         }

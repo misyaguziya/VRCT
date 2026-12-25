@@ -16,7 +16,7 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 |---|---|
 | `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA・ROCm・speech.cpp）と辞書・モデルの版と SHA-256 |
 | `xtask/` | `cargo xtask fetch-native [--cuda \| --amd]` で DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
-| `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで（`--direct` では同じプロセスの中で直接呼んで）動かし、確認済みの応答 (`baseline.json`) と比べる |
+| `vrct-contract/` | IPC の契約テスト。バックエンドをテスト用プロセスで直接呼ぶか、Tauri のテスト用ブリッジで動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |
 | `vrct-whisper/` | faster-whisper 1.1.1 の `transcribe`（VRCT が通る経路）。メル特徴量は numpy と同じ計算 |
 | `vrct-ocr/` | 吹き出し検出（YOLOX）と RapidOCR 3.9.2 の移植（OpenCV / numpy の該当処理、Clipper、bidi） |
@@ -34,19 +34,18 @@ VRCT 本体のビルドと配置を行う。
 ```powershell
 cd native
 cargo xtask fetch-native --desktop
-cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
-cargo xtask stage-sidecar --out target\sidecar-stage --release
+cargo xtask stage-resources --out target\resource-stage
 ```
 
 Server と workspace のテストで使う CT2・OpenBLAS は `cargo xtask fetch-native` で取得する。Server は共有コードの `server-ct2` feature を既定で使い、VRCT 本体のビルドではこの feature を無効にする。
 
 ### nllb.cpp と whisper.cpp の取得
 
-`npm run build-sidecar`（リポジトリのルートで実行）は Visual Studio 2022 の x64 MSVC 14.44 と Windows SDK 10.0.26100.0 を選び、`fetch-native --desktop` で [nllb.cpp](https://github.com/misyaguziya/nllb.cpp/releases/tag/vrct-7a2f48a-r1) と [whisper.cpp](https://github.com/misyaguziya/whisper.cpp/releases/tag/vrct-v1.9.6-r1) の Windows x64 ZIP を取得する。
+`npm run build-resources`（リポジトリのルートで実行）は Visual Studio 2022 の x64 MSVC 14.44 と Windows SDK 10.0.26100.0 を選び、`fetch-native --desktop` で [nllb.cpp](https://github.com/misyaguziya/nllb.cpp/releases/tag/vrct-7a2f48a-r1) と [whisper.cpp](https://github.com/misyaguziya/whisper.cpp/releases/tag/vrct-v1.9.6-r1) の Windows x64 ZIP を取得する。
 
 `third_party.toml` にタグ、ZIP の URL、SHA-256 を固定する。更新するときは公開 ZIP の SHA-256 を確認し、同梱ファイルとライセンスの一覧も確認してから固定値を更新する。
 
-`stage-sidecar` は nllb.cpp の Vulkan 版を `_internal/nllb/` に、CPU 専用版を `_internal/nllb/cpu/` に置く。CPU 専用版は Vulkan ローダーがない場合にも起動できる。ライセンスは `_internal/licenses/nllb-cpp/` に入れる。
+`stage-resources` は nllb.cpp の Vulkan 版を `_internal/nllb/` に、CPU 専用版を `_internal/nllb/cpu/` に置く。CPU 専用版は Vulkan ローダーがない場合にも起動できる。ライセンスは `_internal/licenses/nllb-cpp/` に入れる。
 
 whisper.cpp の Vulkan と CPU 9種のバックエンドは独立した DLL として `_internal/whisper/` のサーバーと同じフォルダーに配置する。CPU でも同じサーバーを使う。ライセンスは `_internal/licenses/whisper-cpp/` に入れる。
 
@@ -93,22 +92,17 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 ## 契約テスト
 
-Rust 版をいつもの UI と同じく stdin / stdout だけで動かし、確認済みの応答 `vrct-contract/baseline.json` と比べる
-（画面からの操作の回帰テスト）。最初の 216 件は Python 版の応答と一致を確かめたもの、残りは Rust 版の応答を読んで
+バックエンドを直接呼び、確認済みの応答 `vrct-contract/baseline.json` と比べる（画面からの操作の回帰テスト）。最初の 216 件は Python 版の応答と一致を確かめたもの、残りは Rust 版の応答を読んで
 確かめたもの。
 
 ```powershell
 cd native
 cargo build --release -p vrct-contract
-# 配布と同じ形 (exe の隣の _internal に DLL・データ・モデル・ライセンス) に並べる
-# DLL・Sudachi の辞書・Silero・RapidOCR のモデルは third_party.toml から (fetch-native が SHA-256 を確かめて取る)
-cargo xtask fetch-native --desktop
-cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
-cargo xtask stage-sidecar --out target\sidecar-stage --release
-.\target\release\vrct-contract.exe run --exe target\sidecar-stage\VRCT-sidecar.exe --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
+# リポジトリーのルートで npm run build を実行しておく
+.\target\release\vrct-contract.exe run --exe ..\src-tauri\target\release\VRCT.exe --direct --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
 ```
 
-- `run --direct` は、sidecar を起動せずに、バックエンド（`vrct_backend::app::Backend`、`vrct-backend/src/ipc.rs` の要求と応答）を直接呼んで同じケースを流す。`--exe` は `_internal` のあるフォルダーを示すためだけに使う。壊れた base64 のケースは stdio の層（`vrct-backend/src/stdio.rs`）だけの話なので、その層が渡すのと同じ `{}` を渡す。
+- `run --direct` は、`--exe` の隣の `_internal` を使い、テスト用プロセス内でバックエンドを直接呼ぶ。
 - 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。`shape` のケースも値まで比べる。順序だけの違いは表示するだけで、差には数えない（同じ名前の通知どうしの順序は比べる）。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
 - `vrct-contract/app-bridge/bridge.py` は、バックエンドが中で動く VRCT.exe を、見えないデスクトップで動かし、画面と同じ Tauri コマンドと Channel で同じケースを流す橋。使い方はファイルの先頭にある。画面（JavaScript）を通ると `1.0` は `1` になるので、比べるときは `--screen` を付ける。
 - `run --config <config.json>` は、その設定から始める（既定では製品の初期値）。`OSC_IP_ADDRESS` を VRChat のない番地にすれば、VRChat へは何も届かず、OSCQuery も始まらない。

@@ -2,18 +2,9 @@
 setlocal
 pushd "%~dp0.." || exit /b 1
 REM What the Rust backend in VRCT.exe reads: _internal (DLLs, data, models) into src-tauri\bin, where
-REM tauri.conf.json takes it (resources bin/_internal). With VRCT_SIDECAR=1 also the backend as an exe,
-REM VRCT-sidecar.exe (externalBin bin/VRCT-sidecar in sidecar.conf.json).
+REM tauri.conf.json bundles it as resources.
 REM The DLLs and the data come from native\third_party.toml (fetch-native checks their SHA-256).
-if exist src-tauri\bin\_internal\.vrct-dev-placeholder (
-    echo Removing the dev-fast placeholder before the production build...
-    rmdir /S /Q src-tauri\bin\_internal
-    if exist src-tauri\bin\_internal\.vrct-dev-placeholder (
-        echo ERROR: could not remove the dev-fast placeholder
-        goto failed
-    )
-)
-REM stage-sidecar bundles the Sudachi definitions and notices; the display options fetch the dictionary.
+REM stage-resources bundles the Sudachi definitions and notices; the display options fetch the dictionary.
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" goto no_msvc
 set "VRCT_VS_DIR="
@@ -26,13 +17,7 @@ cd native
 if errorlevel 1 goto failed
 cargo xtask fetch-native --desktop
 if errorlevel 1 goto failed
-set "VRCT_STAGE_EXE=--no-exe"
-if "%VRCT_SIDECAR%"=="1" (
-    set "VRCT_STAGE_EXE=--exe-name VRCT-sidecar-x86_64-pc-windows-msvc.exe"
-    cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar
-    if errorlevel 1 goto failed
-)
-cargo xtask stage-sidecar --release --out ..\src-tauri\bin %VRCT_STAGE_EXE%
+cargo xtask stage-resources --out ..\src-tauri\bin
 if errorlevel 1 goto failed
 popd
 endlocal

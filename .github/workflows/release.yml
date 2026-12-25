@@ -82,7 +82,7 @@ jobs:
         run: |
           npm run clean-soft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run build-sidecar
+          npm run build-resources
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build the desktop app and installer

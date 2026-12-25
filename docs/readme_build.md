@@ -49,10 +49,10 @@ npm install
 DLL (ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
 RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書いてあり、
 ビルド時に `cargo xtask fetch-native --desktop` が取得・検証して `native/third_party/` に置きます
-（`build-sidecar` の中で自動実行。手動の準備は不要）。
+（`build-resources` の中で自動実行。手動の準備は不要）。
 
 VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
-`build-sidecar` は [nllb.cpp と whisper.cpp の固定 ZIP](../native/README.md#nllbcpp-と-whispercpp-の取得)も取得します。
+`build-resources` は [nllb.cpp と whisper.cpp の固定 ZIP](../native/README.md#nllbcpp-と-whispercpp-の取得)も取得します。
 
 ### バックエンドの入れ方
 
@@ -80,7 +80,7 @@ npm run dev
 このコマンドは以下を実行します:
 1. 実行中のプロセスを終了 (`task-kill`)
 2. ビルドファイルのクリーンアップ (`clean`)
-3. バックエンドが読む DLL とデータの配置 (`build-sidecar`)
+3. バックエンドが読む DLL とデータの配置 (`build-resources`)
 4. ViteとTauriの開発サーバー起動
 
 ### UIのみの開発
@@ -95,30 +95,22 @@ npm run dev-ui
 
 インストーラー用の配置を毎回作らない高速ループです。
 
-- 統合版: バックエンドは `VRCT.exe` と一緒にビルドされます。`native/` で配置した `_internal` を使います。
-  設定ファイルとログは `src-tauri/target/debug/` に書かれます。
-- `VRCT_SIDECAR=1`: dev 用 sidecar ラッパーから、`native/` に配置したバックエンド
-  （`native/target/sidecar-stage/VRCT-sidecar.exe`）を直接起動します。作り直したときは、配置し直して
-  アプリを再起動するだけで反映されます。設定ファイルとログは `native/target/sidecar-stage/` に書かれます。
-
 ```bash
 npm run dev-fast
 ```
 
-`dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます。
+`dev-fast` の前に、`native/` で DLL とデータを配置しておきます。設定ファイルとログは `src-tauri/target/debug/` に書かれます。
 
 ```bash
 cd native
 cargo xtask fetch-native --desktop
-cargo build -p vrct-backend --no-default-features --bin VRCT-sidecar
-cargo xtask stage-sidecar --out target\sidecar-stage
+cargo xtask stage-resources --out target\resource-stage
 ```
 
 `dev-fast` は以下を実行します:
 
 1. 実行中のプロセスを終了 (`task-kill`)
-2. dev 用 sidecar ラッパー（`utils/dev_sidecar/`, Rust 製の薄いバイナリ）を
-   ビルドして `src-tauri/bin/` に配置 (`sidecar-dev`)。統合版では `_internal` も写す
+2. `native/target/resource-stage/_internal` を `src-tauri/bin/_internal` に写す
 3. Vite と Tauri の開発サーバー起動 (`dev-ui`)
 
 配布形式そのものを確認したい場合は `npm run dev` / `npm run build` を使ってください。
@@ -163,14 +155,13 @@ npm run release
 
 
 ```bash
-npm run build-sidecar
+npm run build-resources
 ```
 
 実行内容 (`bat/build.bat`、`native/` で):
 
 - `cargo xtask fetch-native --desktop` — nllb.cpp と whisper.cpp の ZIP、DLL・辞書・モデルなどを取得し、SHA-256 を検証して実行物とライセンスを配置
-- `VRCT_SIDECAR=1` のとき: `cargo build --release -p vrct-backend --no-default-features --bin VRCT-sidecar`
-- `cargo xtask stage-sidecar --release` — `_internal/` を `src-tauri/bin/` に配置（`VRCT_SIDECAR=1` のときは exe も）
+- `cargo xtask stage-resources --out ..\src-tauri\bin` — `_internal/` を `src-tauri/bin/` に配置
 
 `_internal/` の中身:
 
@@ -179,9 +170,7 @@ npm run build-sidecar
 - `nllb/` と `nllb/cpu/` — nllb-server.exe と各版の ggml DLL
 - `whisper/` — whisper-server.exe と CPU／Vulkan の ggml DLL
 - `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
-- `licenses/` — 同梱物のライセンス。`VRCT.exe` の Rust のクレートの分は `src-tauri/THIRD_PARTY_LICENSES.txt`、
-  `VRCT-sidecar.exe` の分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
-  （依存を変えたら `python tools/collect_rust_licenses.py src-tauri` と `... native/vrct-backend` で作り直す）
+- `licenses/` — 同梱物のライセンス。`VRCT.exe` の Rust のクレートの分は `src-tauri/THIRD_PARTY_LICENSES.txt`（依存を変えたら `python tools/collect_rust_licenses.py src-tauri` で作り直す）
 
 ### フロントエンドのビルド
 
@@ -243,7 +232,7 @@ jobs:
         run: |
           npm run clean-soft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run build-sidecar
+          npm run build-resources
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build the desktop app and installer

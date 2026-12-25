@@ -112,7 +112,7 @@ sha256 = "5e591aa3f4a991edcc8910921833edafa67a1b117849bbb4e235df9833bed7a3"
 license_url = "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.26.7/LICENSE"
 license_sha256 = "f56ff606104d4ef18e617921a75c73ad73b5a1a1d70c69590c29de16919e04ad"
 
-# 配布に同梱するデータ (stage-sidecar が _internal へ並べる)
+# 配布に同梱するデータ (stage-resources が _internal へ並べる)
 
 [librime]
 # VR キーボードの変換 (日本語・中国語)。RIME の公式ビルドの rime.dll。vrct-ime が実行時に読み込み関数の表で呼ぶ

@@ -4,13 +4,12 @@ use std::io::{Error, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg_attr(not(feature = "backend"), path = "sidecar.rs")]
 mod backend;
 #[cfg(windows)]
 mod offscreen;
-#[cfg(all(windows, feature = "backend"))]
+#[cfg(windows)]
 mod recovery;
-#[cfg(all(windows, feature = "backend"))]
+#[cfg(windows)]
 mod vr_panel;
 #[cfg(windows)]
 mod webview_runtime;
@@ -110,9 +109,9 @@ fn ignore_text_scale<R: Runtime>(window: &tauri::WebviewWindow<R>, scale: f64) {
 
 /// 落ちたメイン画面の窓を入れ替えている間 (recovery.rs)
 fn is_replacing_main() -> bool {
-    #[cfg(all(windows, feature = "backend"))]
+    #[cfg(windows)]
     return recovery::is_replacing();
-    #[cfg(not(all(windows, feature = "backend")))]
+    #[cfg(not(windows))]
     false
 }
 
@@ -163,7 +162,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         .setup(|app| {
             backend::set_app(app.handle());
-            #[cfg(all(windows, feature = "backend"))]
+            #[cfg(windows)]
             vr_panel::set_app(app.handle());
             let main_window = app.get_webview_window("main").ok_or_else(|| {
                 Error::other("main webview window was not created")
@@ -173,7 +172,7 @@ pub fn run() {
                 startup_log(&format!("Main window focus failed: {error}"));
             }
             startup_log("Main window is ready");
-            #[cfg(all(windows, feature = "backend"))]
+            #[cfg(windows)]
             recovery::watch(&main_window);
 
             #[cfg(debug_assertions)]
@@ -182,10 +181,10 @@ pub fn run() {
             Ok(())
         })
         // 画面外の vr_panel ウィンドウが残ることがあるため「最後のウィンドウが閉じたら終了」に頼れない。
-        // main が閉じたらアプリを終了する。バックエンドを持つ版では、終了処理が済むまで窓を残す
+        // main が閉じたらアプリを終了する。終了処理が済むまで窓を残す
         // (× のボタン、Alt+F4、タスクバー、インストーラーのどれもここに来る)。
         .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } if window.label() == "main" && cfg!(feature = "backend") => {
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
                 backend::quit(window.app_handle());
             }
@@ -229,7 +228,7 @@ pub(crate) static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_
 #[tauri::command]
 async fn set_vr_panel_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
     let _guard = VR_PANEL_LOCK.lock().await;
-    #[cfg(all(windows, feature = "backend"))]
+    #[cfg(windows)]
     if !vr_panel::in_a_window() {
         return tauri::async_runtime::spawn_blocking(move || if open { vr_panel::open(&app) } else { vr_panel::close(&app) })
             .await.map_err(|error| error.to_string())?
