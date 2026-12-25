@@ -614,6 +614,8 @@ mod tests {
             drop(selection);
             let told: Vec<Value> = message.join().unwrap().into_iter().filter(|m| m["status"] != 348).collect();
             assert_eq!(told, Vec::<Value>::new(), "{name}");
+            // the same whatever the timing: the switch itself checks what failed
+            assert!(!change_to_offline_process(&r.app, "1", "Google").unwrap(), "{name}");
             assert_eq!(r.app.config.get("SELECTED_TRANSLATION_ENGINES"), chosen, "{name}");
             assert_eq!(r.app.config.get("SELECTABLE_TRANSLATION_ENGINE_STATUS"), status, "{name}");
         }

@@ -1518,6 +1518,31 @@ pub fn set_disable_vrc_mic_mute_sync(app: &App, _: Data) -> Result<Reply> {
 mod tests {
     use super::*;
 
+    /// The recovery comes after the list of the translators was collected and before the settings are sent
+    #[test]
+    fn the_settings_sent_to_the_ui_include_a_translator_that_recovered_meanwhile() {
+        let app = crate::app::test_app(9);
+        // a getter after the translators' changes this list, and a later one waits for the downloads
+        *app.audio.monitor.last_speaker_list.lock().unwrap() = vec!["not listed yet".into()];
+        let collecting = app.model.downloads.lock().unwrap();
+        let sending = std::thread::spawn({
+            let app = app.clone();
+            move || {
+                super::super::init::update_config_settings(&app);
+                ipc::take_printed()
+            }
+        });
+        while *app.audio.monitor.last_speaker_list.lock().unwrap() == ["not listed yet"] {
+            assert!(!sending.is_finished());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "Google", json!(true));
+        drop(collecting);
+        let told = sending.join().unwrap();
+        let settings = told.iter().find(|m| m["endpoint"] == "/run/initialization_complete").unwrap();
+        assert_eq!(settings["result"]["/get/data/selectable_translation_engines"], json!(["Google"]));
+    }
+
     #[test]
     fn worker_runs_in_order_and_coalesces_waiting_jobs() {
         let worker = Worker::new("test");

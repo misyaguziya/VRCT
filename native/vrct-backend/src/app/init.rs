@@ -695,29 +695,6 @@ mod tests {
         assert_eq!(app.config.get("SELECTED_TRANSLATION_ENGINES"), before);
     }
 
-    /// The settings are collected while a recovery holds the selection lock, then sent after it
-    #[test]
-    fn the_settings_sent_to_the_ui_include_a_translator_that_recovered_meanwhile() {
-        let app = super::super::test_app(9);
-        let recovering = app.translation_selection.lock().unwrap();
-        let sending = std::thread::spawn({
-            let app = app.clone();
-            move || {
-                update_config_settings(&app);
-                ipc::take_printed()
-            }
-        });
-        let started = Instant::now();
-        while !sending.is_finished() && started.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "Google", json!(true));
-        drop(recovering);
-        let told = sending.join().unwrap();
-        let settings = told.iter().find(|m| m["endpoint"] == "/run/initialization_complete").unwrap();
-        assert_eq!(settings["result"]["/get/data/selectable_translation_engines"], json!(["Google"]));
-    }
-
     #[test]
     fn plamo_keeps_a_valid_selection_and_allows_a_new_choice_after_the_trial_ends() {
         use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
