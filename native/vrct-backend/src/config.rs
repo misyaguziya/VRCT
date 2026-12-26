@@ -163,13 +163,13 @@ impl std::error::Error for Rejected {}
 struct Inner {
     env: Env,
     values: Mutex<Vec<Value>>,
-    /// config.json is there but was not read: it is kept (keep_config) before the next save
+    /// config.json was there but not read at the start: the next save writes it even with nothing changed
     unread: AtomicBool,
     /// when the debounced save is due
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
-    /// this run's settings as saved last (before the first save: config.json as it was read). What differs
-    /// from them is this run's change; held while config.json is written
+    /// this run's settings as saved last (before the first save: config.json as it was read, or the defaults
+    /// when it was there and could not be). What differs from them is this run's change; held while config.json is written
     saved: Mutex<Map<String, Value>>,
     /// the debounced saves wait until this is false
     #[cfg(test)]
@@ -884,8 +884,8 @@ impl Config {
         PathBuf::from(self.get_str("PATH_CONFIG"))
     }
 
-    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json. One that
-    /// `load` could not read is kept first; until that works nothing is saved. A setting this run did not
+    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json. One with no
+    /// usable settings is kept first; until that works nothing is saved. A setting this run did not
     /// change since its last save stays as the file has it: another VRCT of this folder may have changed it.
     pub fn save_to_file(&self) -> std::io::Result<()> {
         self.save(true)
@@ -899,7 +899,7 @@ impl Config {
 
     fn save(&self, unchanged_too: bool) -> std::io::Result<()> {
         let mut saved = self.0.saved.lock().unwrap();
-        if !unchanged_too && *saved == self.serialized() {
+        if !unchanged_too && !self.0.unread.load(Ordering::SeqCst) && *saved == self.serialized() {
             return Ok(());
         }
         let alone = create_alone(&self.path_tmp())?;
@@ -917,20 +917,22 @@ impl Config {
         let (path, tmp) = (self.path_config(), self.path_tmp());
         let settings = self.serialized();
         let mut on_disk = Map::new();
-        if !self.0.unread.load(Ordering::SeqCst) {
-            match read_config(&path) {
-                Ok(text) if text.is_empty() => {}
-                Ok(text) => match serde_json::from_str(&text) {
-                    Ok(settings) => on_disk = settings,
-                    Err(e) => {
-                        logs::error("saveConfigToFile", &json_error(&e));
-                        self.0.unread.store(true, Ordering::SeqCst);
-                    }
-                },
-                // not UTF-8
-                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => self.0.unread.store(true, Ordering::SeqCst),
-                Err(e) => return Err(e),
-            }
+        // as it is now: another VRCT may have repaired it since the start
+        let mut unusable = false;
+        match read_config(&path) {
+            Ok(text) if text.is_empty() => {}
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(settings) => on_disk = settings,
+                Err(e) => {
+                    logs::error("saveConfigToFile", &json_error(&e));
+                    unusable = true;
+                }
+            },
+            // not UTF-8
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => unusable = true,
+            // a folder, or no right to read it, since the start: that does not pass
+            Err(e) if self.0.unread.load(Ordering::SeqCst) && !in_use(&e) => unusable = true,
+            Err(e) => return Err(e),
         }
         let mut merged = settings.clone();
         for (name, value) in &mut merged {
@@ -938,7 +940,7 @@ impl Config {
             let before = saved.get(name);
             if before == Some(value) {
                 *value = other;
-            } else if name == "AUTH_KEYS" {
+            } else if matches!(name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS") {
                 // one setting for the keys of all the services: each is a change of its own
                 let (Value::Object(keys), Some(Value::Object(before)), Value::Object(other)) = (value, before, other) else { continue };
                 for (service, key) in other {
@@ -950,11 +952,11 @@ impl Config {
         }
         f.write_all(pyjson::dump_config(&Value::Object(merged)).as_bytes())?;
         f.sync_all()?;
-        if self.0.unread.load(Ordering::SeqCst) {
+        if unusable {
             keep_config(&path)?;
-            self.0.unread.store(false, Ordering::SeqCst);
         }
         std::fs::rename(&tmp, &path)?;
+        self.0.unread.store(false, Ordering::SeqCst);
         *saved = settings;
         Ok(())
     }
@@ -962,8 +964,8 @@ impl Config {
     /// load_config(): config.json's known, saved properties through their checks (a rejected one
     /// keeps its default, logged), the release channel from the running version, the installer's
     /// UI language, then saved. A config.json that does not parse keeps the in-memory defaults
-    /// and is left on disk without saving here. It, or one that cannot be read, is kept under another
-    /// name by the next save. What another VRCT saves meanwhile is read too.
+    /// and is left on disk without saving here: the next save keeps it under another name, unless it
+    /// can be read by then. What another VRCT saves meanwhile is read too.
     pub fn load(&self) {
         let mut saved = self.0.saved.lock().unwrap();
         let read = || read_config(&self.path_config());
@@ -977,14 +979,21 @@ impl Config {
         // the save below keeps its changes all the same.
         let mut alone = None;
         for _ in 0..5 {
-            self.0.unread.store(text.is_err(), Ordering::SeqCst);
-            match &text {
-                Ok(text) if text.is_empty() => {}
-                Ok(text) => match self.take(text) {
-                    Some(settings) => *saved = settings,
-                    None => return self.0.unread.store(true, Ordering::SeqCst),
-                },
-                Err(e) => logs::error("read config.json", e),
+            let read_all = match &text {
+                Ok(text) if text.is_empty() => true,
+                Ok(text) => self.take(text).map(|settings| *saved = settings).is_some(),
+                Err(e) => {
+                    logs::error("read config.json", e);
+                    false
+                }
+            };
+            self.0.unread.store(!read_all, Ordering::SeqCst);
+            if !read_all {
+                // only what this run changes from here on goes over the file's settings
+                *saved = self.serialized();
+                if text.is_ok() {
+                    return;
+                }
             }
             drop(alone.take());
             alone = Some(create_alone(&self.path_tmp()));
@@ -1075,16 +1084,21 @@ fn read_config(path: &Path) -> std::io::Result<String> {
     }
 }
 
+/// Another program has the file open: that passes
+fn in_use(e: &std::io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+    [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].iter().any(|&code| e.raw_os_error() == Some(code as i32))
+}
+
 /// A new, empty file that nobody else can write until it is dropped (it can be read and renamed). One that
 /// another VRCT writes right now is waited for.
 fn create_alone(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_SHARE_READ_DELETE: u32 = 1 | 4;
-    const ERROR_SHARING_VIOLATION: i32 = 32;
     let until = Instant::now() + READ_AGAIN_FOR;
     loop {
         match std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ_DELETE).open(path) {
-            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            Err(e) if in_use(&e) && Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
             result => return result,
         }
     }
@@ -1619,25 +1633,27 @@ mod tests {
     /// Two VRCTs of one folder, each with a new API key of another service
     #[test]
     fn api_keys_of_two_services_changed_in_two_vrcts_are_both_kept() {
-        let dir = folder("keys", MINE);
-        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
-        one.load();
-        two.load();
-        let change = |config: &Config, service: &str, key: &str| {
-            let mut keys = config.get("AUTH_KEYS");
-            assert!(keys.get(service).is_some(), "{service}");
-            keys[service] = json!(key);
-            config.set("AUTH_KEYS", keys).unwrap();
-            config.save_changes().unwrap();
-        };
-        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap()["AUTH_KEYS"].clone();
-        change(&one, "OpenAI_API", "one");
-        change(&two, "Groq_API", "two");
-        assert_eq!((&saved()["OpenAI_API"], &saved()["Groq_API"], &saved()["DeepL_API"]), (&json!("one"), &json!("two"), &json!("my-key")));
-        // the same service: the last change stays
-        change(&one, "Groq_API", "last");
-        assert_eq!((&saved()["OpenAI_API"], &saved()["Groq_API"]), (&json!("one"), &json!("last")));
-        std::fs::remove_dir_all(dir).unwrap();
+        for (name, [a, b, c]) in [("AUTH_KEYS", ["OpenAI_API", "Groq_API", "DeepL_API"]), ("TRANSCRIPTION_AUTH_KEYS", ["Groq_Whisper", "Deepgram", "OpenAI_Whisper"])] {
+            let dir = folder("keys", json!({name: {c: "my-key"}}).to_string().as_bytes());
+            let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+            one.load();
+            two.load();
+            let change = |config: &Config, service: &str, key: &str| {
+                let mut keys = config.get(name);
+                assert!(keys.get(service).is_some(), "{service}");
+                keys[service] = json!(key);
+                config.set(name, keys).unwrap();
+                config.save_changes().unwrap();
+            };
+            let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap()[name].clone();
+            change(&one, a, "one");
+            change(&two, b, "two");
+            assert_eq!((&saved()[a], &saved()[b], &saved()[c]), (&json!("one"), &json!("two"), &json!("my-key")), "{name}");
+            // the same service: the last change stays
+            change(&one, b, "last");
+            assert_eq!((&saved()[a], &saved()[b]), (&json!("one"), &json!("last")), "{name}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     /// Both write config.json.tmp: neither fails, nor loses what the other saved
@@ -1690,24 +1706,45 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Both VRCTs start with a config.json that does not parse. One saves a new one: what the other saves later
+    /// goes into that
     #[test]
-    fn an_unreadable_config_is_kept_before_the_defaults_are_saved() {
+    fn settings_another_vrct_has_repaired_are_not_replaced() {
+        let dir = folder("repaired", b"broken");
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        one.save_changes().unwrap();
+        two.set("TRANSPARENCY", json!(70)).unwrap();
+        two.save_changes().unwrap();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)));
+        assert_eq!(kept(&dir), ["config.old-1.json"]);
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), b"broken");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another program has config.json open during the start: this run has the defaults, the file keeps its settings
+    #[test]
+    fn a_config_that_cannot_be_read_for_now_keeps_its_settings() {
         const FILE_SHARE_DELETE: u32 = 4; // it can be renamed, not read
         let dir = folder("unreadable", MINE);
         let held = hold(&dir.join("config.json"), FILE_SHARE_DELETE);
         let config = Config::new(env(&dir));
         config.load();
+        config.set("TRANSPARENCY", json!(70)).unwrap();
+        let failed = config.save_changes().is_err();
         drop(held);
-        config.save_to_file().unwrap();
-        assert_eq!(kept(&dir), ["config.old-1.json"]);
-        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), MINE);
-        // the new one is read, and moved by no later save
-        let next = Config::new(env(&dir));
-        next.load();
-        next.save_to_file().unwrap();
-        assert_eq!(kept(&dir), ["config.old-1.json"]);
+        config.save_changes().unwrap();
+        assert_eq!((failed, kept(&dir)), (true, vec![]));
+        let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["UI_LANGUAGE"], &saved["AUTH_KEYS"]["DeepL_API"], &saved["TRANSPARENCY"]), (&json!("ko"), &json!("my-key"), &json!(70)));
         std::fs::remove_dir_all(dir).unwrap();
+    }
 
+    #[test]
+    fn an_unusable_config_is_kept_before_the_defaults_are_saved() {
         // text in another encoding, a folder
         let dir = folder("encoding", b"{\"UI_LANGUAGE\": \"\xff\"}");
         Config::new(env(&dir)).load();
@@ -1718,6 +1755,11 @@ mod tests {
         Config::new(env(&dir)).load();
         assert_eq!(std::fs::read(dir.join("config.old-2.json").join("mine.txt")).unwrap(), b"mine");
         assert!(dir.join("config.json").is_file());
+        // the new one is read, and moved by no later save
+        let next = Config::new(env(&dir));
+        next.load();
+        next.save_to_file().unwrap();
+        assert_eq!(kept(&dir), ["config.old-1.json", "config.old-2.json"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1732,13 +1774,13 @@ mod tests {
         drop(held);
         assert_eq!(std::fs::read(&path).unwrap(), MINE);
         assert!(kept(&dir).is_empty());
-        // once it can be, the settings of this run are saved
+        // once it can be read, what this run changed is saved into it
         config.set("UI_LANGUAGE", json!("ja")).unwrap();
         config.save_to_file().unwrap();
-        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), MINE);
+        assert!(kept(&dir).is_empty());
         let next = Config::new(env(&dir));
         next.load();
-        assert_eq!(next.get_str("UI_LANGUAGE"), "ja");
+        assert_eq!((next.get_str("UI_LANGUAGE"), &next.get("AUTH_KEYS")["DeepL_API"]), ("ja".into(), &json!("my-key")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
