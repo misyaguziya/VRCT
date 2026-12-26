@@ -119,6 +119,15 @@ pub fn translation_languages(table: &serde_yaml::Value, m: &CatalogModel) -> (Ve
     (source, (!same).then_some(target))
 }
 
+/// What the screen's settings page changed, the rest None: its copy of the settings can be old
+#[derive(Default, serde::Deserialize)]
+pub struct ConfigChange {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub device: Option<String>,
+    pub asr_language: Option<String>,
+}
+
 #[derive(Serialize)]
 pub struct Status {
     pub running: bool,
@@ -183,24 +192,25 @@ impl Controller {
         self.config.lock().unwrap().clone()
     }
 
-    /// Checks `config` and saves what it changes; the rest is taken from the file, where another process
-    /// may have changed it. A running server is restarted with it
-    pub fn set_config(&self, mut config: Config) -> Result<()> {
-        config.check()?;
-        // the server's own memory, not the screen's (its copy may be a second old)
+    /// Saves what the screen changed. A running server is restarted with it, and with what another process
+    /// changed in the file
+    pub fn change_config(&self, change: ConfigChange) -> Result<()> {
+        self.change(|config| {
+            let ConfigChange { host, port, device, asr_language } = change;
+            config.port = port.unwrap_or(config.port);
+            for (setting, value) in [(&mut config.host, host), (&mut config.device, device), (&mut config.asr_language, asr_language)] {
+                if let Some(value) = value {
+                    *setting = value;
+                }
+            }
+            config.check()
+        })
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<()> {
         {
             let mut current = self.config.lock().unwrap();
-            (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
-            config.steps_hidden = current.steps_hidden;
-            config.model_root = current.model_root.clone();
-            let mut next = serde_json::to_value(on_disk(&self.config_path, &current)?)?;
-            let (before, after) = (serde_json::to_value(&*current)?, serde_json::to_value(config)?);
-            for (name, value) in after.as_object().into_iter().flatten().filter(|(name, value)| before[*name] != **value) {
-                next[name] = value.clone();
-            }
-            let next: Config = serde_json::from_value(next)?;
-            next.save(&self.config_path)?;
-            *current = next;
+            *current = Config::change(&self.config_path, &current, change)?;
         }
         if self.running.lock().unwrap().is_some() {
             self.stop();
@@ -229,7 +239,10 @@ impl Controller {
         verify().with_context(|| format!("cannot use model folder {}", folder.display()))?;
 
         let mut current = self.config.lock().unwrap();
-        save_change(&self.config_path, &current, |config| config.model_root = root.clone())?;
+        Config::change(&self.config_path, &current, |config| {
+            config.model_root = root.clone();
+            Ok(())
+        })?;
         current.model_root = root;
         Ok(())
     }
@@ -245,9 +258,10 @@ impl Controller {
     }
 
     pub fn new_key(&self) -> Result<()> {
-        let mut config = self.config();
-        config.api_key = crate::new_api_key();
-        self.set_config(config)
+        self.change(|config| {
+            config.api_key = crate::new_api_key();
+            Ok(())
+        })
     }
 
     pub fn start(&self) -> Result<()> {
@@ -471,24 +485,6 @@ pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloa
     }
 }
 
-/// The settings in the file: another process (`vrct-server --new-key`) may have changed them since this
-/// one read them. `current` when there is no file, or nothing usable in it.
-fn on_disk(path: &std::path::Path, current: &Config) -> Result<Config> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(current.clone()),
-        Err(e) => return Err(e).with_context(|| path.display().to_string()),
-    };
-    Ok(serde_json::from_slice(&bytes).ok().filter(|config: &Config| config.check().is_ok()).unwrap_or_else(|| current.clone()))
-}
-
-/// Saves one change, with the rest as the file has it
-fn save_change(path: &std::path::Path, current: &Config, change: impl FnOnce(&mut Config)) -> Result<()> {
-    let mut config = on_disk(path, current)?;
-    change(&mut config);
-    config.save(path)
-}
-
 /// Saves whether the first-use guide is hidden; true when it changed
 fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
     let mut config = settings.lock().unwrap();
@@ -496,7 +492,7 @@ fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log,
         return false;
     }
     config.steps_hidden = hidden;
-    if let Err(e) = save_change(path, &config, |config| config.steps_hidden = hidden) {
+    if let Err(e) = Config::change(path, &config, |config| { config.steps_hidden = hidden; Ok(()) }) {
         log.line(&format!("could not save the settings: {e:#}"));
     }
     true
@@ -509,7 +505,7 @@ fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family:
     if last(&mut config).as_deref() == Some(id) {
         return;
     }
-    if let Err(e) = save_change(path, &config, |config| drop(last(config))) {
+    if let Err(e) = Config::change(path, &config, |config| { last(config); Ok(()) }) {
         log.line(&format!("could not save the settings: {e:#}"));
     }
 }
@@ -518,14 +514,55 @@ fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family:
 mod tests {
     use super::*;
 
-    /// `vrct-server --new-key` while the screen is open: nothing the screen saves later brings the old key back
-    #[test]
-    fn a_key_made_by_the_command_line_stays_whatever_is_saved_next() {
-        let dir = std::env::temp_dir().join(format!("vrct-server-other-key-{}", std::process::id()));
+    fn controller(name: &str) -> (Arc<Controller>, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("vrct-server-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("config.json");
         let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
-        let controller = Controller::new(path.clone(), paths).unwrap();
+        (Controller::new(path.clone(), paths).unwrap(), path, dir)
+    }
+
+    /// Two changes in the settings page before it has read the settings again
+    #[test]
+    fn an_old_screen_brings_back_neither_the_key_nor_its_own_last_change() {
+        let (controller, path, dir) = controller("old-screen");
+        Config { api_key: "made by the command line".into(), ..controller.config() }.save(&path).unwrap();
+        // as App.jsx sends them
+        for change in [serde_json::json!({"device": "cpu"}), serde_json::json!({"asr_language": "English"})] {
+            controller.change_config(serde_json::from_value(change).unwrap()).unwrap();
+        }
+        let saved = Config::load_or_create(&path).unwrap();
+        assert_eq!((saved.api_key.as_str(), saved.device.as_str(), saved.asr_language.as_str()), ("made by the command line", "cpu", "English"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The screen and the command line save at the same time, each something else
+    #[test]
+    fn the_screen_and_the_command_line_lose_nothing_of_each_other() {
+        let (controller, path, dir) = controller("both");
+        let together = std::sync::Barrier::new(2);
+        let lost = std::thread::scope(|s| {
+            s.spawn(|| for port in 3000..3060 {
+                together.wait();
+                Config::change(&path, &Config::default(), |config| { config.api_key = format!("key {port}"); Ok(()) }).unwrap();
+                together.wait();
+            });
+            (3000..3060).filter(|&port| {
+                together.wait();
+                controller.change_config(ConfigChange { port: Some(port), ..Default::default() }).unwrap();
+                together.wait();
+                let saved = Config::load_or_create(&path).unwrap();
+                (saved.port, saved.api_key) != (port, format!("key {port}"))
+            }).count()
+        });
+        assert_eq!(lost, 0, "of 60 times");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `vrct-server --new-key` while the screen is open: nothing the screen saves later brings the old key back
+    #[test]
+    fn a_key_made_by_the_command_line_stays_whatever_is_saved_next() {
+        let (controller, path, dir) = controller("other-key");
         let saved = || Config::load_or_create(&path).unwrap();
         let new_key = |key: &str| Config { api_key: key.into(), ..saved() }.save(&path).unwrap();
 
@@ -539,11 +576,9 @@ mod tests {
         controller.set_model_root(Some(dir.join("models"))).unwrap();
         assert_eq!((saved().api_key.as_str(), saved().model_root), ("made before the folder changed", Some(dir.join("models"))));
 
-        // the settings page: its copy has the old key. The server goes on with the new one
+        // the settings page. The server goes on with the new key
         new_key("made before the settings changed");
-        let mut screen = controller.config();
-        (screen.device, screen.port) = ("cpu".into(), 2244);
-        controller.set_config(screen).unwrap();
+        controller.change_config(ConfigChange { device: Some("cpu".into()), port: Some(2244), ..Default::default() }).unwrap();
         for config in [saved(), controller.config()] {
             assert_eq!((config.api_key.as_str(), config.device.as_str(), config.port), ("made before the settings changed", "cpu", 2244));
             assert_eq!((config.last_asr_model.as_deref(), config.steps_hidden, config.model_root), (Some("haas-ja-v1.0"), true, Some(dir.join("models"))));
@@ -553,7 +588,7 @@ mod tests {
         assert_ne!(saved().api_key, "made before the settings changed");
         assert_eq!(saved().api_key, controller.config().api_key);
         std::fs::write(&path, "broken").unwrap();
-        controller.set_config(controller.config()).unwrap();
+        controller.change_config(ConfigChange::default()).unwrap();
         assert_eq!((saved().api_key, saved().port), (controller.config().api_key, 2244));
         let _ = std::fs::remove_dir_all(&dir);
     }

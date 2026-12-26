@@ -10,8 +10,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
 use tauri_plugin_dialog::DialogExt;
-use vrct_server::control::{Controller, Status};
-use vrct_server::{Config, Paths};
+use vrct_server::control::{ConfigChange, Controller, Status};
+use vrct_server::Paths;
 
 type Ctl<'a> = State<'a, Arc<Controller>>;
 
@@ -40,8 +40,8 @@ fn stop(c: Ctl) {
 }
 
 #[tauri::command]
-fn save_config(c: Ctl, config: Config) -> Result<(), String> {
-    c.set_config(config).map_err(|e| format!("{e:#}"))
+fn save_config(c: Ctl, change: ConfigChange) -> Result<(), String> {
+    c.change_config(change).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]

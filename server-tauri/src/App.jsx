@@ -218,7 +218,7 @@ function ListenCard({ status, save, t }) {
                     <span>{t("port")}</span>
                     <input className="entry port" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
                 </label>
-                <button className="button primary" disabled={!changed || !host || !portOk(port)} onClick={() => save({ ...config, host, port: Number(port) })}>
+                <button className="button primary" disabled={!changed || !host || !portOk(port)} onClick={() => save({ host: host === config.host ? null : host, port: port === String(config.port) ? null : Number(port) })}>
                     {status.running ? t("save_restart") : t("save")}
                 </button>
             </div>
@@ -465,7 +465,7 @@ function Processing({ status, save, run, askDeletePart, t, language }) {
                 <div className="control radios">
                     {["auto", "cpu"].map((d) => (
                         <label key={d} className="radio">
-                            <input type="radio" name="device" checked={config.device === d} onChange={() => save({ ...config, device: d })} />
+                            <input type="radio" name="device" checked={config.device === d} onChange={() => save({ device: d })} />
                             {t(d === "auto" ? "gpu" : "cpu")}
                         </label>
                     ))}
@@ -474,7 +474,7 @@ function Processing({ status, save, run, askDeletePart, t, language }) {
             {status.gpu.parts.map((part) => <GpuPart key={part.id} part={part} askDelete={askDeletePart} t={t} />)}
             <Card label={t("asr_language")} desc={t("asr_language_desc")}>
                 <div className="control">
-                    <select value={config.asr_language} aria-label={t("asr_language")} onChange={(e) => save({ ...config, asr_language: e.target.value })}>
+                    <select value={config.asr_language} aria-label={t("asr_language")} onChange={(e) => save({ asr_language: e.target.value })}>
                         {languages.map((l) => <option key={l} value={l}>{languageName(l, language)}</option>)}
                     </select>
                 </div>
@@ -599,7 +599,8 @@ export default function App() {
     }, [language]);
 
     const run = (command, args) => invoke(command, args).then(() => setError(null)).catch((e) => setError(String(e))).finally(refresh);
-    const save = (config) => run("save_config", { config });
+    // only what was changed here: the rest of this copy of the settings can be old
+    const save = (change) => run("save_config", { change });
     // the guide: on the step's screen; closing it (skip / done) keeps it closed (shown again from the settings page)
     const tour = (action) => {
         const move = tourMove(tourIndex, action);

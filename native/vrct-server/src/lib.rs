@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use vrct_backend::weights::{self, CatalogModel, Family};
 
 pub const DEFAULT_PORT: u16 = 2233;
@@ -69,33 +70,56 @@ pub fn new_api_key() -> String {
 }
 
 impl Config {
+    /// `path` as it is now, None when there is none
+    fn read(path: &Path) -> Result<Option<Self>> {
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display())).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| path.display().to_string()),
+        }
+    }
+
     /// Reads `path` (written with the defaults when missing); a key is made and saved when there is none
     pub fn load_or_create(path: &Path) -> Result<Self> {
-        let mut config: Config = match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
-            Err(e) => return Err(e).with_context(|| path.display().to_string()),
-        };
-        if config.api_key.is_empty() || !path.exists() {
-            if config.api_key.is_empty() {
-                config.api_key = new_api_key();
-            }
-            config.save(path)?;
+        match Self::read(path)? {
+            Some(config) if !config.api_key.is_empty() => Ok(config),
+            _ => Self::change(path, &Self::default(), |config| {
+                if config.api_key.is_empty() {
+                    config.api_key = new_api_key();
+                }
+                Ok(())
+            }),
         }
+    }
+
+    /// Saves one change, with the rest as the file has it: another process (the screen, `vrct-server`) may have
+    /// changed it since this one read it, and saves before or after this, not meanwhile. `known` when there is
+    /// no file, or nothing usable in it. Returns what is saved.
+    pub fn change(path: &Path, known: &Self, change: impl FnOnce(&mut Self) -> Result<()>) -> Result<Self> {
+        let _alone = lock(path).with_context(|| path.display().to_string())?;
+        let mut config = match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).ok().filter(|config: &Self| config.api_key.is_empty() || config.check().is_ok()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).with_context(|| path.display().to_string()),
+        }.unwrap_or_else(|| known.clone());
+        change(&mut config)?;
+        config.write(path)?;
         Ok(config)
     }
 
+    /// All of them, whatever the file has
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
+        let _alone = lock(path).with_context(|| path.display().to_string())?;
+        self.write(path)
+    }
+
+    fn write(&self, path: &Path) -> Result<()> {
         use std::io::Write;
 
         let bytes = serde_json::to_vec_pretty(self)?;
         let mut suffix = [0; 8];
         getrandom::getrandom(&mut suffix)
             .map_err(|e| anyhow::anyhow!("could not name temporary settings file: {e}"))?;
-        // GUI callbacks and a CLI process may save the same file at the same time.
         let mut name = path.file_name().context("settings file name")?.to_os_string();
         name.push(format!(".tmp-{:016x}", u64::from_le_bytes(suffix)));
         let tmp = path.with_file_name(name);
@@ -127,6 +151,31 @@ impl Config {
             bail!("asr_language {} is not one a speech.cpp model recognizes", self.asr_language);
         }
         Ok(())
+    }
+}
+
+/// Held while the settings file is read, changed and written: `<path>.lock`, which nobody else can open until this
+/// is dropped or its process has ended (it is gone then). One held by another is waited for.
+fn lock(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".lock");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let opened = std::fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(&name);
+        match opened {
+            // ERROR_ACCESS_DENIED: it is being deleted
+            Err(e) if [ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED].map(|code| Some(code as i32)).contains(&e.raw_os_error())
+                && Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+            opened => return opened,
+        }
     }
 }
 

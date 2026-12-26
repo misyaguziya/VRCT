@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
 use vrct_server::control::Controller;
 use vrct_server::download::DownloadState;
-use vrct_server::Paths;
+use vrct_server::{Config, Paths};
 
 const HELP: &str = "vrct-server [options]
   --config <file>        settings (default %LOCALAPPDATA%\\VRCT-Server\\config.json)
@@ -67,24 +67,28 @@ fn main() -> Result<()> {
         data: std::path::absolute(data.unwrap_or_else(|| config_path.parent().map(PathBuf::from).unwrap_or_default()))?,
     };
     let controller = Controller::new(config_path.clone(), paths)?;
-    let mut config = controller.config();
-    for (option, v) in changes {
-        match option.as_str() {
-            "--port" => config.port = v.parse().context("--port")?,
-            "--host" => config.host = v,
-            "--lan" => config.host = "0.0.0.0".into(),
-            "--no-lan" => config.host = "127.0.0.1".into(),
-            "--asr-language" => config.asr_language = v,
-            "--device" => config.device = v,
-            _ => unreachable!(),
+    let change = |config: &mut Config| {
+        for (option, v) in changes {
+            match option.as_str() {
+                "--port" => config.port = v.parse().context("--port")?,
+                "--host" => config.host = v,
+                "--lan" => config.host = "0.0.0.0".into(),
+                "--no-lan" => config.host = "127.0.0.1".into(),
+                "--asr-language" => config.asr_language = v,
+                "--device" => config.device = v,
+                _ => unreachable!(),
+            }
         }
-    }
-    if new_key {
-        config.api_key = vrct_server::new_api_key();
-    }
-    config.check()?;
+        if new_key {
+            config.api_key = vrct_server::new_api_key();
+        }
+        config.check()
+    };
+    let mut config = controller.config();
     if save || new_key {
-        config.save(&config_path)?;
+        config = Config::change(&config_path, &config, change)?;
+    } else {
+        change(&mut config)?;
     }
     if show_key {
         println!("{}", config.api_key);

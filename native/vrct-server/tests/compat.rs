@@ -346,15 +346,13 @@ fn e2e_real_models() {
 
 #[test]
 fn the_controller_starts_without_downloading_and_tells_the_state() {
-    use vrct_server::control::Controller;
+    use vrct_server::control::{ConfigChange, Controller};
     use vrct_server::download::DownloadState;
     let dir = std::env::temp_dir().join(format!("vrct-server-controller-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
     let controller = Controller::new(dir.join("config.json"), paths).unwrap();
-    let mut config = controller.config();
-    config.port = 0;
-    controller.set_config(config).unwrap();
+    controller.change_config(ConfigChange { port: Some(0), ..Default::default() }).unwrap();
     // the model used last was deleted meanwhile: nothing is loaded, and no error
     let mut config = controller.config();
     config.last_asr_model = Some("kanaria-v1.0".into());
@@ -388,23 +386,20 @@ fn the_controller_starts_without_downloading_and_tells_the_state() {
 
 #[test]
 fn model_folder_changes_on_restart_and_leaves_the_data_folder_in_place() {
-    use vrct_server::{control::Controller, download::DownloadState, Paths};
+    use vrct_server::{control::{ConfigChange, Controller}, download::DownloadState, Paths};
     let dir = std::env::temp_dir().join(format!("vrct-server-model-folder-{}", std::process::id()));
     let data = dir.join("data");
     let external = dir.join("external");
     let config_path = data.join("config.json");
     let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: data.clone() };
     let controller = Controller::new(config_path.clone(), paths.clone()).unwrap();
-    let mut old_settings = controller.config();
-    old_settings.port = 0;
-    old_settings.device = "cpu".into();
     assert_eq!(controller.status().models_folder, data.join("weights"));
     assert!(controller.set_model_root(Some(config_path.clone())).is_err());
     assert_eq!(controller.config().model_root, None);
 
     controller.set_model_root(Some(external.clone())).unwrap();
     assert!(std::fs::read_dir(external.join("weights")).unwrap().next().is_none());
-    controller.set_config(old_settings).unwrap();
+    controller.change_config(ConfigChange { port: Some(0), device: Some("cpu".into()), ..Default::default() }).unwrap();
     let model = weights::model("kanaria-v1.0").unwrap();
     let folder = model.dir(&external);
     std::fs::create_dir_all(&folder).unwrap();
@@ -692,7 +687,7 @@ fn the_model_a_request_loads_is_remembered() {
 
 #[test]
 fn the_controller_saves_the_model_used_last_and_keeps_it_over_the_screen_s_settings() {
-    use vrct_server::control::Controller;
+    use vrct_server::control::{ConfigChange, Controller};
     let dir = std::env::temp_dir().join(format!("vrct-server-last-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let paths = vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
@@ -701,11 +696,7 @@ fn the_controller_saves_the_model_used_last_and_keeps_it_over_the_screen_s_setti
     config.last_mt_model = Some("hy-mt3-1.8b".into());
     config.save(&dir.join("config.json")).unwrap();
     let controller = Controller::new(dir.join("config.json"), vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() }).unwrap();
-    // the screen sends its copy without the memory: it is kept
-    let mut from_screen = controller.config();
-    from_screen.last_mt_model = None;
-    from_screen.device = "cpu".into();
-    controller.set_config(from_screen).unwrap();
+    controller.change_config(ConfigChange { device: Some("cpu".into()), ..Default::default() }).unwrap();
     let saved = vrct_server::Config::load_or_create(&dir.join("config.json")).unwrap();
     assert_eq!((saved.device.as_str(), saved.last_mt_model.as_deref()), ("cpu", Some("hy-mt3-1.8b")));
     let _ = std::fs::remove_dir_all(&dir);
@@ -774,18 +765,17 @@ fn a_model_s_answer_is_told_and_requests_it_did_not_answer_are_not() {
 
 #[test]
 fn the_steps_stay_hidden_once_closed_until_the_settings_page_shows_them_again() {
-    use vrct_server::control::Controller;
+    use vrct_server::control::{ConfigChange, Controller};
     let dir = std::env::temp_dir().join(format!("vrct-server-steps-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let paths = || vrct_server::Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
     let saved = || vrct_server::Config::load_or_create(&dir.join("config.json")).unwrap().steps_hidden;
     let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
     assert!(!controller.config().steps_hidden && !saved());
-    // closed: saved, and the screen's older copy does not bring them back
-    let from_screen = controller.config();
+    // closed: saved, and another change from the screen does not bring them back
     controller.set_steps_shown(false);
     assert!(saved());
-    controller.set_config(from_screen).unwrap();
+    controller.change_config(ConfigChange { device: Some("cpu".into()), ..Default::default() }).unwrap();
     assert!(saved());
     // still hidden after a restart of the app
     let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
