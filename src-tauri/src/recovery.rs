@@ -127,16 +127,38 @@ pub fn watch(window: &WebviewWindow) {
 const ASK_EVERY: Duration = Duration::from_secs(5);
 const UNANSWERED: u32 = 12;
 
-/// 続けて答えなかった回数
+/// 続けて答えなかった回数と、窓を作り直していた回数
 #[derive(Default)]
-struct Silence(u32);
+struct Silence {
+    unanswered: u32,
+    replacing: u32,
+}
 
 impl Silence {
     /// 聞いてから `passed` 後に、答えがあったか。戻り値: 固まっている
-    fn heard(&mut self, answered: bool, passed: Duration) -> bool {
+    fn heard(&mut self, answered: bool, replacing: bool, passed: Duration) -> bool {
+        // 窓を作り直す間は、答えられない。それも終わらないことがあるので、同じ 60 秒まで
+        self.replacing = if replacing { self.replacing + 1 } else { 0 };
+        let excused = replacing && self.replacing <= UNANSWERED;
         // 時計では数えない: 予定より長くたっていたら、PC がスリープしていたか、重くてこちらも動けなかった
-        self.0 = if answered || passed > ASK_EVERY * 2 { 0 } else { self.0 + 1 };
-        self.0 >= UNANSWERED
+        self.unanswered = if answered || excused || passed > ASK_EVERY * 2 { 0 } else { self.unanswered + 1 };
+        self.unanswered >= UNANSWERED
+    }
+}
+
+/// `every` ごとに聞く。戻り値: 固まった。false: VRCT が終わり始めた
+fn wait_for_silence(every: Duration, ask: impl Fn(Arc<AtomicBool>), replacing: impl Fn() -> bool, ending: impl Fn() -> bool) -> bool {
+    let (answered, mut silence) = (Arc::new(AtomicBool::new(false)), Silence::default());
+    loop {
+        let asked = Instant::now();
+        ask(answered.clone());
+        std::thread::sleep(every);
+        if ending() {
+            return false;
+        }
+        if silence.heard(answered.swap(false, SeqCst), replacing(), asked.elapsed()) {
+            return true;
+        }
     }
 }
 
@@ -156,20 +178,15 @@ fn ask(webview: &ICoreWebView2, answered: Arc<AtomicBool>) -> Result<()> {
 pub fn watch_answers(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let (answered, mut silence) = (Arc::new(AtomicBool::new(false)), Silence::default());
-        while !backend::is_quitting() {
-            let asked = Instant::now();
+        let ask = |answered| {
             if let Some(window) = app.get_webview_window("main") {
-                let answered = answered.clone();
                 let _ = window.with_webview(move |webview| {
                     let _ = unsafe { webview.controller().CoreWebView2() }.and_then(|page| ask(&page, answered));
                 });
             }
-            std::thread::sleep(ASK_EVERY);
-            if silence.heard(answered.swap(false, SeqCst) || is_replacing(), asked.elapsed()) {
-                startup_log("The main window does not answer; closing VRCT");
-                return backend::quit_frozen(&app);
-            }
+        };
+        if wait_for_silence(ASK_EVERY, ask, is_replacing, backend::is_quitting) {
+            backend::quit_frozen(&app);
         }
     });
 }
@@ -271,7 +288,7 @@ mod tests {
         let frozen_after = |heard: &[(u32, bool, u64)]| {
             let (mut silence, mut asked) = (Silence::default(), 0);
             heard.iter().flat_map(|&(times, answered, seconds)| (0..times).map(move |_| (answered, Duration::from_secs(seconds))))
-                .find_map(|(answered, passed)| { asked += 1; silence.heard(answered, passed).then_some(asked) })
+                .find_map(|(answered, passed)| { asked += 1; silence.heard(answered, false, passed).then_some(asked) })
         };
         assert_eq!(frozen_after(&[(100, false, 5)]), Some(12));
         assert_eq!(ASK_EVERY * UNANSWERED, Duration::from_secs(60));
@@ -282,6 +299,22 @@ mod tests {
         // スリープ (8 時間) と、その前後の答えられない間。こちらも動けないほど重い PC
         assert_eq!(frozen_after(&[(11, false, 5), (1, false, 8 * 3600), (11, false, 5), (1, true, 5)]), None);
         assert_eq!(frozen_after(&[(100, false, 11)]), None);
+    }
+
+    /// 窓の作り直しが終わらない (画面のスレッドが固まった) ときも、いつかは終える。終わる作り直しは数えない
+    #[test]
+    fn a_replacement_that_does_not_end_is_frozen_too() {
+        let frozen_after = |heard: &[(u32, bool, bool)]| {
+            let (mut silence, mut asked) = (Silence::default(), 0);
+            heard.iter().flat_map(|&(times, answered, replacing)| (0..times).map(move |_| (answered, replacing)))
+                .find_map(|(answered, replacing)| { asked += 1; silence.heard(answered, replacing, ASK_EVERY).then_some(asked) })
+        };
+        assert_eq!(frozen_after(&[(100, false, true)]), Some(24));
+        // 55 秒の作り直しと、新しい画面が読み込まれる間。それを 2 回
+        assert_eq!(frozen_after(&[(11, false, true), (11, false, false), (1, true, false), (11, false, true), (1, true, false)]), None);
+        let tick = Duration::from_millis(1);
+        assert!(wait_for_silence(tick, |_| (), || true, || false));
+        assert!(!wait_for_silence(tick, |_| (), || true, || true), "VRCT ends already");
     }
 
     /// 本物の WebView2 に、VRCT の窓と同じ引数で聞く。窓は表に出さず、データは一時フォルダーに置く

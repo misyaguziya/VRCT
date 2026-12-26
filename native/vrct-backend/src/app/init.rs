@@ -569,6 +569,8 @@ fn begin(app: &App, label: &'static str, stop: impl FnOnce(&App) + Send + 'stati
     let me = app.me();
     #[cfg(test)]
     let stuck = tests::STUCK.with(|s| s.borrow().contains(&label));
+    #[cfg(test)]
+    tests::BEGUN.with(|b| b.borrow_mut().push((label, Instant::now())));
     std::thread::spawn(move || {
         let _ended = ended; // dropped at the end, after a panic too
         #[cfg(test)]
@@ -599,8 +601,8 @@ fn save_changes(app: &App) {
     }
 }
 
-/// Controller.shutdown (/run/shutdown, and before the process ends): config.json saved, then the audio,
-/// the servers and the services stopped. Returns within SHUTDOWN_LIMIT of the first call; the caller
+/// Controller.shutdown (/run/shutdown, and before the process ends): config.json saved, the audio, the
+/// servers and the services stopped. Returns within SHUTDOWN_LIMIT of the first call; the caller
 /// then ends the process (that ends what was left behind, and the child servers with it). A call while
 /// another runs waits for it. It waits, so not on the UI's thread.
 pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
@@ -629,8 +631,6 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
     ];
     // sends while the rest stops
     let telemetry = begin(app, "telemetry", move |_| if let Ok(sending) = telemetry.recv() { sending.wait() });
-    wait_for(called + SAVED_BY, first);
-
     app.model.startup_models.close();
     // the weight downloads stop at their next chunk (their .part files are kept; not waited for)
     for cancel in app.model.downloads.lock().unwrap().values() {
@@ -642,13 +642,16 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
         begin(app, "OBS browser source server", |a| a.model.servers.stop_obs()),
         begin(app, "WebSocket server", |a| a.model.servers.close_websocket()),
     ];
-    // before the local servers: a transcription that ends now still uses them, and would start them again
-    wait_for(called + AUDIO_BY, [
+    let audio = [
         // VRChat's typing indicator is not left on
         begin(app, "typing indicator", super::keyboard::indicator_off),
         begin(app, "microphone", |a| audio::shutdown(a, audio::Kind::Mic)),
         begin(app, "speaker", |a| audio::shutdown(a, audio::Kind::Speaker)),
-    ]);
+    ];
+    // nothing is recorded or sent on while a slow disk is waited for
+    wait_for(called + SAVED_BY, first);
+    // before the local servers: a transcription that ends now still uses them, and would start them again
+    wait_for(called + AUDIO_BY, audio);
     wait_for(called + STOPPED_BY, [
         begin(app, "translation server", |a| a.llama.shutdown(a)),
         begin(app, "speech server", |a| a.speech.stop(a)),
@@ -759,6 +762,8 @@ mod tests {
     thread_local! {
         /// The parts that never end in a shutdown called on this thread
         pub(super) static STUCK: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// The parts begun on this thread, and when
+        pub(super) static BEGUN: std::cell::RefCell<Vec<(&'static str, Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     const PARTS: [&str; 13] = ["settings", "telemetry state", "typing indicator", "microphone", "speaker", "translation server",
@@ -829,6 +834,21 @@ mod tests {
         });
     }
 
+    /// A disk that does not answer keeps nobody recording: the audio stops while the settings still wait for it
+    #[test]
+    fn the_audio_stops_at_once_though_the_settings_cannot_be_saved() {
+        let app = super::super::test_app(9);
+        STUCK.with(|s| s.replace(vec!["settings"]));
+        let started = Instant::now();
+        shutdown(&app, None).unwrap();
+        let begun = BEGUN.with(|b| b.take());
+        for part in ["microphone", "speaker", "typing indicator", "WebSocket server"] {
+            let after = begun.iter().find(|(label, _)| *label == part).expect(part).1 - started;
+            assert!(after < SAVED_BY / 2, "{part}: {after:?}");
+        }
+        ipc::take_printed();
+    }
+
     /// Closed while a transcription does not end: the server it uses is ended all the same
     #[test]
     fn shutdown_leaves_no_server_behind_a_stuck_transcription() {
@@ -860,7 +880,7 @@ mod tests {
         println!("the server ended {:.2?} after the shutdown returned; late: {late:?}", returned.elapsed());
     }
 
-    /// The settings are saved before the audio stops, and once more when they changed meanwhile
+    /// The settings are saved whatever the audio does, and once more when they changed meanwhile
     #[test]
     fn shutdown_saves_the_settings_first_and_what_changes_during_it() {
         let app = super::super::test_app(9);

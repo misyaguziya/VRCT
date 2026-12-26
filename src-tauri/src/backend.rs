@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
@@ -23,6 +23,8 @@ static PAGE: Mutex<Page> = Mutex::new(Page::new());
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 /// 終了処理が長引くときに窓を消すまでの時間
 const WINDOW_STAYS: Duration = Duration::from_secs(2);
+/// 終わる前に、ログが書き終わるのを待つ時間
+const LOGGED_BY: Duration = Duration::from_millis(500);
 
 // ------------------------------------------------------------------------------------- 画面へ
 
@@ -227,10 +229,13 @@ pub fn set_app(app: &AppHandle) {
 /// ほうは終わるのを待ち、後から変わった設定と統計を残す (init::shutdown)
 fn close() {
     // 最初に消す: Windows の終了で途中で止められても、異常とは数えない
-    unmark_running(Path::new(RUNNING_FILE), RUNNING.lock().unwrap().take());
-    let Some(backend) = BACKEND.get().and_then(Option::as_ref) else { return };
-    // panic は記録されている。ここで止まると VRCT が終わらない
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
+    let running = RUNNING.lock().unwrap().take();
+    unmark_running(Path::new(RUNNING_FILE), running);
+    if let Some(backend) = BACKEND.get().and_then(Option::as_ref) {
+        // panic は記録されている。ここで止まると VRCT が終わらない
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init::shutdown(&backend.context, None)));
+    }
+    logs::PROCESS.flush(LOGGED_BY);
 }
 
 /// 自分のプロセスを止める。process::exit は、ほかのスレッドを止めてから DLL の後始末をし、そこで止まることがある
@@ -241,7 +246,7 @@ fn end_process() {
 
 static QUITTING: Once = Once::new();
 
-/// quit が呼ばれた後か
+/// 終わり始めた後か
 #[cfg(windows)]
 pub fn is_quitting() -> bool {
     QUITTING.is_completed()
@@ -249,37 +254,60 @@ pub fn is_quitting() -> bool {
 
 /// 終了処理をしてから VRCT を終える。すぐに戻る
 pub fn quit(app: &AppHandle) {
-    QUITTING.call_once(|| {
-        let window = app.get_webview_window("main");
-        std::thread::spawn(move || {
-            std::thread::sleep(WINDOW_STAYS);
-            let _ = window.map(|window| window.hide());
-            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE - WINDOW_STAYS);
-            end_process();
-        });
-        let app = app.clone();
-        std::thread::spawn(move || {
-            close();
-            app.exit(0); // before_exit へ
-            std::thread::sleep(EXIT_GRACE);
-            end_process();
-        });
-    });
+    quit_as(app, false);
 }
 
 /// メイン画面が固まった (recovery.rs) ので、終了処理をして終える。正しい終わり方とは残さない: 次の起動で、前回の
-/// 終わり方の知らせが出て、理由が error.log にある
+/// 終わり方の知らせが出て、理由が error.log にある。もう終わり始めていたら、何もしない
 #[cfg(windows)]
 pub fn quit_frozen(app: &AppHandle) {
-    logs::error("main window", &"the screen did not answer for a minute, so VRCT was closed");
-    drop(RUNNING.lock().unwrap().take()); // ファイルは残る
-    quit(app);
+    quit_as(app, true);
+}
+
+fn quit_as(app: &AppHandle, frozen: bool) {
+    let (window, app) = (app.get_webview_window("main"), app.clone());
+    let hide = move || drop(window.map(|window| window.hide()));
+    end(hide, move || app.exit(0), frozen); // exit は before_exit へ
+}
+
+/// 1 回目だけ働く。ディスクが答えなくても、期限までに終わる: 期限の時計と終了処理を先に始め、ログは別のスレッドで書く
+fn end(hide: impl FnOnce() + Send + 'static, exit: impl FnOnce() + Send + 'static, frozen: bool) {
+    QUITTING.call_once(|| {
+        std::thread::spawn(move || {
+            std::thread::sleep(WINDOW_STAYS);
+            hide();
+            std::thread::sleep(init::SHUTDOWN_LIMIT + EXIT_GRACE - WINDOW_STAYS);
+            end_process();
+        });
+        if frozen {
+            // ファイルを残す。閉じるのも待つことがあるので、プロセスの終わりに任せる
+            if let Ok(mut running) = RUNNING.try_lock() {
+                std::mem::forget(running.take());
+            }
+        }
+        let (logging, logged) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            close();
+            let _ = logged.recv_timeout(LOGGED_BY); // 書き終わったか、書くものがなければ、すぐに戻る
+            exit();
+            std::thread::sleep(EXIT_GRACE);
+            end_process();
+        });
+        if frozen {
+            std::thread::spawn(move || {
+                let _logging = logging;
+                crate::startup_log("The main window does not answer; closing VRCT");
+                logs::error("main window", &"the screen did not answer for a minute, so VRCT was closed");
+            });
+        }
+    });
 }
 
 /// 画面のスレッドの終わり (RunEvent::Exit)。戻らず、ここで終わる: この後にあるのは、窓と画面の資源の片付けと、
 /// tao の process::exit だけ (プラグインは先に済んでいる)。Windows の終了では、ここで初めて終了処理をする。ほかでは
 /// 2 回目で、1 回目の後に始まった統計も正常な終了として残す
 pub fn before_exit() {
+    QUITTING.call_once(|| ()); // 固まったとは数えない
     let _ = std::thread::spawn(close).join();
     end_process();
 }
@@ -380,6 +408,115 @@ mod tests {
         }
     }
 
+    /// 空の一時フォルダー
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vrct-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// バックエンドを開くのに要るファイル
+    fn add_files(dir: &Path) {
+        for folder in ["translation_settings/languages", "translation_settings/prompt"] {
+            let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data").join(folder), dir.join("_internal").join(folder));
+            std::fs::create_dir_all(&to).unwrap();
+            for file in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+                std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+            }
+        }
+    }
+
+    /// このファイルを開くほうを、このプロセスが終わるまで待たせる (答えないディスクの代わり): 開くと oplock の解除を
+    /// 求められるが、それに答えない
+    fn stall(path: &Path) {
+        use std::os::windows::io::IntoRawHandle;
+        const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+        const FSCTL_REQUEST_BATCH_OPLOCK: u32 = 0x0009_0008;
+        const ERROR_IO_PENDING: i32 = 997;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn DeviceIoControl(file: *mut c_void, code: u32, input: *const c_void, input_size: u32, output: *mut c_void, output_size: u32, returned: *mut u32, overlapped: *mut c_void) -> i32;
+        }
+        std::fs::write(path, "").unwrap();
+        let file = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OVERLAPPED).open(path).unwrap();
+        // OVERLAPPED
+        let overlapped = Box::leak(Box::new([0usize; 4]));
+        let (none, mut returned) = (std::ptr::null_mut::<c_void>(), 0);
+        let taken = unsafe { DeviceIoControl(file.into_raw_handle(), FSCTL_REQUEST_BATCH_OPLOCK, none, 0, none, 0, &mut returned, overlapped.as_mut_ptr().cast()) };
+        assert_eq!((taken, std::io::Error::last_os_error().raw_os_error()), (0, Some(ERROR_IO_PENDING)), "{}", path.display());
+    }
+
+    const ENDING: &str = "VRCT_TEST_ENDING";
+
+    /// このテストをもう 1 つ `dir` で起動し、そちらが `ending` のファイルを作ってから終わるまでの時間
+    fn ends_after(test: &str, dir: &Path) -> Duration {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap()).env(ENDING, dir)
+            .envs(["HTTP_PROXY", "HTTPS_PROXY"].map(|name| (name, "http://127.0.0.1:9"))).env_remove("NO_PROXY")
+            .args(["--exact", &format!("backend::tests::{test}")]).spawn().unwrap();
+        let (started, mut ending) = (std::time::Instant::now(), None);
+        let code = loop {
+            if ending.is_none() && dir.join("ending").exists() {
+                ending = Some(std::time::Instant::now());
+            }
+            if let Some(code) = child.try_wait().unwrap() {
+                break Some(code);
+            }
+            if started.elapsed() > Duration::from_secs(90) || ending.is_some_and(|at| at.elapsed() > Duration::from_secs(20)) {
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(code.expect("still there").code(), Some(0));
+        ending.expect("ended before").elapsed()
+    }
+
+    /// 画面が固まり、ディスクも答えない (process.log、error.log、config.json.tmp が開けない)
+    #[test]
+    fn a_frozen_screen_ends_vrct_though_the_disk_does_not_answer() {
+        if let Some(dir) = std::env::var_os(ENDING).map(PathBuf::from) {
+            std::env::set_current_dir(&dir).unwrap();
+            stall(Path::new("process.log"));
+            let Ok(backend) = Backend::open(dir.clone(), dir.join("_internal")) else { panic!("not opened") };
+            let _ = BACKEND.set(Some(backend.clone()));
+            *RUNNING.lock().unwrap() = mark_running(Path::new(RUNNING_FILE)).1;
+            backend.context.config.set("TRANSPARENCY", json!(70)).unwrap();
+            stall(Path::new("error.log"));
+            stall(Path::new("config.json.tmp"));
+            std::fs::write("ending", "").unwrap();
+            end(|| (), || (), true);
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let dir = folder("frozen-disk");
+        add_files(&dir);
+        std::fs::write(dir.join("config.json"), r#"{"ENABLE_TELEMETRY": false}"#).unwrap();
+        let took = ends_after("a_frozen_screen_ends_vrct_though_the_disk_does_not_answer", &dir);
+        println!("ended after {took:.2?}");
+        assert!(took < init::SHUTDOWN_LIMIT + EXIT_GRACE + Duration::from_secs(3), "{took:?}");
+        assert!(dir.join(RUNNING_FILE).exists(), "the next start would not tell it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 閉じている途中で、画面が固まったと見えた: 正しい終わり方のまま
+    #[test]
+    fn an_end_already_begun_stays_a_proper_one() {
+        if let Some(dir) = std::env::var_os(ENDING).map(PathBuf::from) {
+            std::env::set_current_dir(&dir).unwrap();
+            *RUNNING.lock().unwrap() = mark_running(Path::new(RUNNING_FILE)).1;
+            std::fs::write("ending", "").unwrap();
+            end(|| (), || std::thread::sleep(Duration::from_secs(1)), false);
+            end(|| (), || (), true);
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let dir = folder("ending");
+        ends_after("an_end_already_begun_stays_a_proper_one", &dir);
+        assert!(!dir.join(RUNNING_FILE).exists() && !dir.join("error.log").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// 本物のバックエンドを、開けないときと、初期化できないとき。前からの画面にも、読み込み直した画面にも、理由が届く。
     /// (バックエンドはプロセスに 1 つなので、このテストをもう 1 つ起動して、そちらで開く。外へはつながせない)
     #[test]
@@ -407,21 +544,14 @@ mod tests {
             assert_eq!(failure(&got), told);
             return;
         }
-        let root = std::env::temp_dir().join(format!("vrct-failed-start-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = folder("failed-start");
         let [no_files, no_logs] = ["open", "init"].map(|name| root.join(name));
         std::fs::create_dir_all(&no_files).unwrap(); // _internal がない
         // 会話の記録を logs フォルダーに作れない
         std::fs::create_dir_all(&no_logs).unwrap();
         std::fs::write(no_logs.join("logs"), "").unwrap();
         std::fs::write(no_logs.join("config.json"), r#"{"ENABLE_TELEMETRY": false, "LOGGER_FEATURE": true, "OSC_IP_ADDRESS": "192.0.2.1"}"#).unwrap();
-        for folder in ["translation_settings/languages", "translation_settings/prompt"] {
-            let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data").join(folder), no_logs.join("_internal").join(folder));
-            std::fs::create_dir_all(&to).unwrap();
-            for file in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
-                std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
-            }
-        }
+        add_files(&no_logs);
         for dir in [no_files, no_logs] {
             let ended = std::process::Command::new(std::env::current_exe().unwrap()).env(CHILD, &dir)
                 .envs(["HTTP_PROXY", "HTTPS_PROXY"].map(|name| (name, "http://127.0.0.1:9"))).env_remove("NO_PROXY")
