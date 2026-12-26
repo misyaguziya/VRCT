@@ -169,7 +169,7 @@ struct Inner {
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
     /// what config.json has, as saved last (None: nothing yet, or it failed); held while it is written
-    saved: Mutex<Option<Value>>,
+    saved: Mutex<Option<Map<String, Value>>>,
 }
 
 /// The settings (cheap to clone, shared)
@@ -869,7 +869,8 @@ impl Config {
     }
 
     /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json. One that
-    /// `load` could not read is kept first; until that works nothing is saved.
+    /// `load` could not read is kept first; until that works nothing is saved. A setting this run did not
+    /// change since its last save stays as the file has it: another VRCT of this folder may have changed it.
     pub fn save_to_file(&self) -> std::io::Result<()> {
         self.save(true)
     }
@@ -881,21 +882,28 @@ impl Config {
     }
 
     fn save(&self, unchanged_too: bool) -> std::io::Result<()> {
+        use std::io::Write;
         let mut saved = self.0.saved.lock().unwrap();
-        let settings = Value::Object(self.serialized());
+        let settings = self.serialized();
         if !unchanged_too && saved.as_ref() == Some(&settings) {
             return Ok(());
         }
-        *saved = None;
-        let text = pyjson::dump_config(&settings);
+        let before = saved.take();
         let path = self.path_config();
         let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-        {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
+        // held until it is config.json: another VRCT saves before this reads the file or after it is replaced
+        let mut f = create_alone(&tmp)?;
+        let mut merged = settings.clone();
+        if let Some(before) = before {
+            let mut on_disk: Map<String, Value> = std::fs::read(&path).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
+            for (name, value) in merged.iter_mut().filter(|(name, value)| before.get(*name) == Some(*value)) {
+                if let Some(other) = on_disk.remove(name) {
+                    *value = other;
+                }
+            }
         }
+        f.write_all(pyjson::dump_config(&Value::Object(merged)).as_bytes())?;
+        f.sync_all()?;
         if self.0.unread.load(Ordering::SeqCst) {
             keep_config(&path)?;
             self.0.unread.store(false, Ordering::SeqCst);
@@ -1001,6 +1009,21 @@ fn read_config(path: &Path) -> std::io::Result<String> {
             Err(e) if e.kind() == NotFound => return Ok(String::new()),
             // InvalidData: not UTF-8
             Err(e) if e.kind() != InvalidData && Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            result => return result,
+        }
+    }
+}
+
+/// A new, empty file that nobody else can write until it is dropped (it can be read and renamed). One that
+/// another VRCT writes right now is waited for.
+fn create_alone(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ_DELETE: u32 = 1 | 4;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let until = Instant::now() + READ_AGAIN_FOR;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ_DELETE).open(path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
             result => return result,
         }
     }
@@ -1460,6 +1483,53 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(saved()["AUTH_KEYS"]["DeepL_API"], "my-key");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two VRCTs of one folder: each saves what it changed itself, whatever its own copy of the rest is
+    #[test]
+    fn a_save_keeps_what_another_vrct_changed() {
+        let dir = folder("two", MINE);
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        let mut keys = one.get("AUTH_KEYS");
+        keys["DeepL_API"] = json!("new-key");
+        one.set("AUTH_KEYS", keys).unwrap();
+        one.save_changes().unwrap();
+        two.set("TRANSPARENCY", json!(70)).unwrap(); // (its window moved, for example)
+        two.save_changes().unwrap();
+        assert_eq!((&saved()["AUTH_KEYS"]["DeepL_API"], &saved()["TRANSPARENCY"]), (&json!("new-key"), &json!(70)));
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        one.save_to_file().unwrap();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Both write config.json.tmp: neither fails, nor loses what the other saved
+    #[test]
+    fn two_vrcts_that_save_at_the_same_time_lose_nothing() {
+        let dir = folder("together", MINE);
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let start = std::sync::Barrier::new(2);
+        let saves = |config: &Config, name: &str| {
+            start.wait();
+            (50..90).filter(|n| {
+                config.set(name, json!(n)).unwrap();
+                config.save_changes().is_err()
+            }).count()
+        };
+        let failed = std::thread::scope(|s| {
+            let other = s.spawn(|| saves(&two, "UI_SCALING"));
+            (saves(&one, "TRANSPARENCY"), other.join().unwrap())
+        });
+        assert_eq!(failed, (0, 0));
+        let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["TRANSPARENCY"], &saved["UI_SCALING"]), (&json!(89), &json!(89)));
+        assert!(!dir.join("config.json.tmp").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

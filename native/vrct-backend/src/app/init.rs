@@ -621,7 +621,7 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 
     let (tell_telemetry, telemetry) = mpsc::channel();
     let first = [
-        begin(app, "settings", |a| if let Err(e) = a.config.save_to_file() { logs::error("save config", &e) }),
+        begin(app, "settings", save_changes),
         // a clean exit from here on (the usage saved), however the rest goes
         begin(app, "telemetry state", move |a| {
             let _ = tell_telemetry.send(a.model.telemetry.begin_shutdown());
@@ -921,6 +921,19 @@ mod tests {
         std::fs::remove_dir(&path).unwrap();
         shutdown(&app, None).unwrap();
         assert_eq!(saved(), 70);
+    }
+
+    /// Two VRCTs of one folder: what the one closed first changed stays when the other closes
+    #[test]
+    fn a_shutdown_with_nothing_new_keeps_what_another_vrct_saved() {
+        let app = super::super::test_app(9);
+        app.config.load();
+        let path = app.config.path_config();
+        let mut other = on_disk(&path);
+        other["AUTH_KEYS"]["DeepL_API"] = json!("the other's");
+        std::fs::write(&path, other.to_string()).unwrap();
+        shutdown(&app, None).unwrap();
+        assert_eq!(on_disk(&path)["AUTH_KEYS"]["DeepL_API"], "the other's");
     }
 
     /// None of the saves (the debounced one, the first and the last of a shutdown) writes over a
