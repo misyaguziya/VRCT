@@ -171,6 +171,8 @@ pub struct Route<C> {
 }
 
 struct Request {
+    /// its record in process.log (0: none)
+    record: u64,
     endpoint: String,
     data: Option<Value>,
     reply: Box<dyn FnOnce(Reply) + Send>,
@@ -248,10 +250,11 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
     /// ordered endpoints have only one). The output gets the request's log on the calling thread, which
     /// does not wait for the disk (it is the UI's).
     pub fn request(&self, endpoint: String, data: Option<Value>, reply: impl FnOnce(Reply) + Send + 'static) {
+        let mut record = 0;
         if logged(Some(&endpoint)) {
-            print_log_with(logs::process_later, &endpoint, &json!({"receive_data": data}));
+            print_log_with(|line| record = logs::PROCESS.write_later(line), &endpoint, &json!({"receive_data": data}));
         }
-        self.enqueue(Request { endpoint, data, reply: Box::new(reply), attempt: 0 });
+        self.enqueue(Request { record, endpoint, data, reply: Box::new(reply), attempt: 0 });
     }
 
     pub fn start_workers(self: &Arc<Self>, count: usize) {
@@ -275,15 +278,15 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
                     queue = self.ordered_ready.wait(queue).unwrap();
                 }
             };
-            let (status, result) = self.call(&request.endpoint, request.data.take());
+            let (status, result) = self.call(request.record, &request.endpoint, request.data.take());
             print_log(&request.endpoint, &json!({"status": status, "send_data": result}));
             request.answer(status, result);
         }
     }
 
-    fn call(&self, endpoint: &str, data: Option<Value>) -> (i64, Value) {
+    fn call(&self, record: u64, endpoint: &str, data: Option<Value>) -> (i64, Value) {
         // the request's log is in the file before its handler, which may end the process
-        logs::PROCESS.drain();
+        logs::PROCESS.wait(record);
         // the result of an unknown or locked endpoint is None ("Invalid endpoint" / "Locked endpoint"
         // were never sent)
         let Some(route) = self.routes.get(endpoint) else { return (404, Value::Null) };
@@ -328,9 +331,9 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
                         self.enqueue(Request { attempt: request.attempt + 1, ..request });
                         continue;
                     };
-                    self.call(&request.endpoint, request.data.clone())
+                    self.call(request.record, &request.endpoint, request.data.clone())
                 }
-                None => self.call(&request.endpoint, request.data.clone()),
+                None => self.call(request.record, &request.endpoint, request.data.clone()),
             };
             if status == 423 && request.attempt < ENDPOINT_LOCKED_MAX_RETRIES {
                 std::thread::sleep(ENDPOINT_LOCKED_RETRY);
@@ -377,6 +380,9 @@ mod tests {
         assert_eq!(*dispatcher.context.lock().unwrap(), [1, 2, 3, 4]);
     }
 
+    /// Held by a test that stops process.log
+    static STUCK_DISK: Mutex<()> = Mutex::new(());
+
     /// The UI's thread asks: a disk that does not answer must not stop it. The log has the requests in
     /// their order all the same, each before its handler runs (a handler may end the process).
     #[test]
@@ -389,6 +395,7 @@ mod tests {
         let routes = vec![("/run/look", Route { during_init: true, handler: look as Handler<Mutex<Vec<Vec<i64>>>>, ordered: true })];
         let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), routes);
         dispatcher.start_workers(1);
+        let _one_at_a_time = STUCK_DISK.lock().unwrap_or_else(|e| e.into_inner());
         let stuck = logs::PROCESS.stuck();
         let (asked, all) = std::sync::mpsc::channel();
         let ui = std::thread::spawn({
@@ -412,6 +419,31 @@ mod tests {
         for (n, logged) in dispatcher.context.lock().unwrap().iter().enumerate() {
             assert!(logged.len() > n && logged[..] == [1, 2, 3][..logged.len()], "request {}: {logged:?}", n + 1);
         }
+    }
+
+    /// What is not logged (the VR pointer) goes on while the disk does not answer, also behind requests that are
+    #[test]
+    fn a_stuck_disk_does_not_hold_up_a_request_that_is_not_logged() {
+        fn note(seen: &Mutex<Vec<String>>, data: Option<Value>) -> anyhow::Result<Reply> {
+            seen.lock().unwrap().push(data.unwrap().as_str().unwrap().into());
+            Ok(Reply::ok(true))
+        }
+        let route = || Route { during_init: true, handler: note as Handler<Mutex<Vec<String>>>, ordered: false };
+        let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), vec![("/run/note", route()), (UNLOGGED_ENDPOINTS[0], route())]);
+        dispatcher.start_workers(1);
+        let _one_at_a_time = STUCK_DISK.lock().unwrap_or_else(|e| e.into_inner());
+        let stuck = logs::PROCESS.stuck();
+        dispatcher.request(UNLOGGED_ENDPOINTS[0].into(), Some(json!("first")), |_| ());
+        dispatcher.request("/run/note".into(), Some(json!("logged")), |_| ());
+        dispatcher.request(UNLOGGED_ENDPOINTS[0].into(), Some(json!("last")), |_| ());
+        let started = std::time::Instant::now();
+        let seen = || dispatcher.context.lock().unwrap().clone();
+        while seen().len() < 3 && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let seen = seen();
+        drop(stuck);
+        assert_eq!(seen, ["first", "logged", "last"]);
     }
 
     #[test]
