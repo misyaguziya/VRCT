@@ -183,7 +183,8 @@ impl Controller {
         self.config.lock().unwrap().clone()
     }
 
-    /// Checks and saves `config`; a running server is restarted with it
+    /// Checks `config` and saves what it changes; the rest is taken from the file, where another process
+    /// may have changed it. A running server is restarted with it
     pub fn set_config(&self, mut config: Config) -> Result<()> {
         config.check()?;
         // the server's own memory, not the screen's (its copy may be a second old)
@@ -192,8 +193,14 @@ impl Controller {
             (config.last_asr_model, config.last_mt_model) = (current.last_asr_model.clone(), current.last_mt_model.clone());
             config.steps_hidden = current.steps_hidden;
             config.model_root = current.model_root.clone();
-            config.save(&self.config_path)?;
-            *current = config;
+            let mut next = serde_json::to_value(on_disk(&self.config_path, &current)?)?;
+            let (before, after) = (serde_json::to_value(&*current)?, serde_json::to_value(config)?);
+            for (name, value) in after.as_object().into_iter().flatten().filter(|(name, value)| before[*name] != **value) {
+                next[name] = value.clone();
+            }
+            let next: Config = serde_json::from_value(next)?;
+            next.save(&self.config_path)?;
+            *current = next;
         }
         if self.running.lock().unwrap().is_some() {
             self.stop();
@@ -222,10 +229,8 @@ impl Controller {
         verify().with_context(|| format!("cannot use model folder {}", folder.display()))?;
 
         let mut current = self.config.lock().unwrap();
-        let mut next = current.clone();
-        next.model_root = root;
-        next.save(&self.config_path)?;
-        *current = next;
+        save_change(&self.config_path, &current, |config| config.model_root = root.clone())?;
+        current.model_root = root;
         Ok(())
     }
 
@@ -466,6 +471,24 @@ pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloa
     }
 }
 
+/// The settings in the file: another process (`vrct-server --new-key`) may have changed them since this
+/// one read them. `current` when there is no file, or nothing usable in it.
+fn on_disk(path: &std::path::Path, current: &Config) -> Result<Config> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(current.clone()),
+        Err(e) => return Err(e).with_context(|| path.display().to_string()),
+    };
+    Ok(serde_json::from_slice(&bytes).ok().filter(|config: &Config| config.check().is_ok()).unwrap_or_else(|| current.clone()))
+}
+
+/// Saves one change, with the rest as the file has it
+fn save_change(path: &std::path::Path, current: &Config, change: impl FnOnce(&mut Config)) -> Result<()> {
+    let mut config = on_disk(path, current)?;
+    change(&mut config);
+    config.save(path)
+}
+
 /// Saves whether the first-use guide is hidden; true when it changed
 fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
     let mut config = settings.lock().unwrap();
@@ -473,7 +496,7 @@ fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log,
         return false;
     }
     config.steps_hidden = hidden;
-    if let Err(e) = config.save(path) {
+    if let Err(e) = save_change(path, &config, |config| config.steps_hidden = hidden) {
         log.line(&format!("could not save the settings: {e:#}"));
     }
     true
@@ -482,12 +505,56 @@ fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log,
 /// Saves `id` as the model last used for `family` (when it changed)
 fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family: Family, id: &str) {
     let mut config = settings.lock().unwrap();
-    let last = if family == Family::Speech { &mut config.last_asr_model } else { &mut config.last_mt_model };
-    if last.as_deref() == Some(id) {
+    let last = |config: &mut Config| if family == Family::Speech { &mut config.last_asr_model } else { &mut config.last_mt_model }.replace(id.to_string());
+    if last(&mut config).as_deref() == Some(id) {
         return;
     }
-    *last = Some(id.to_string());
-    if let Err(e) = config.save(path) {
+    if let Err(e) = save_change(path, &config, |config| drop(last(config))) {
         log.line(&format!("could not save the settings: {e:#}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `vrct-server --new-key` while the screen is open: nothing the screen saves later brings the old key back
+    #[test]
+    fn a_key_made_by_the_command_line_stays_whatever_is_saved_next() {
+        let dir = std::env::temp_dir().join(format!("vrct-server-other-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.json");
+        let paths = Paths { resources: concat!(env!("CARGO_MANIFEST_DIR"), "/../data").into(), data: dir.clone() };
+        let controller = Controller::new(path.clone(), paths).unwrap();
+        let saved = || Config::load_or_create(&path).unwrap();
+        let new_key = |key: &str| Config { api_key: key.into(), ..saved() }.save(&path).unwrap();
+
+        new_key("made while a model was loaded");
+        remember(&controller.config, &path, &controller.log, Family::Speech, "haas-ja-v1.0");
+        assert_eq!((saved().api_key.as_str(), saved().last_asr_model.as_deref()), ("made while a model was loaded", Some("haas-ja-v1.0")));
+        new_key("made before the guide closed");
+        controller.set_steps_shown(false);
+        assert_eq!((saved().api_key.as_str(), saved().steps_hidden), ("made before the guide closed", true));
+        new_key("made before the folder changed");
+        controller.set_model_root(Some(dir.join("models"))).unwrap();
+        assert_eq!((saved().api_key.as_str(), saved().model_root), ("made before the folder changed", Some(dir.join("models"))));
+
+        // the settings page: its copy has the old key. The server goes on with the new one
+        new_key("made before the settings changed");
+        let mut screen = controller.config();
+        (screen.device, screen.port) = ("cpu".into(), 2244);
+        controller.set_config(screen).unwrap();
+        for config in [saved(), controller.config()] {
+            assert_eq!((config.api_key.as_str(), config.device.as_str(), config.port), ("made before the settings changed", "cpu", 2244));
+            assert_eq!((config.last_asr_model.as_deref(), config.steps_hidden, config.model_root), (Some("haas-ja-v1.0"), true, Some(dir.join("models"))));
+        }
+        // the screen's own new key is taken, and a file that cannot be read as settings is replaced as before
+        controller.new_key().unwrap();
+        assert_ne!(saved().api_key, "made before the settings changed");
+        assert_eq!(saved().api_key, controller.config().api_key);
+        std::fs::write(&path, "broken").unwrap();
+        controller.set_config(controller.config()).unwrap();
+        assert_eq!((saved().api_key, saved().port), (controller.config().api_key, 2244));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
