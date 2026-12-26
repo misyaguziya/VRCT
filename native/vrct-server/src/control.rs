@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vrct_backend::asr::Languages;
@@ -27,12 +28,46 @@ struct Running {
     mt: Arc<Engine>,
 }
 
+/// The settings in use (with the command line's for this run) and their file
+struct Settings {
+    path: PathBuf,
+    now: Mutex<Config>,
+    /// held by the one change that is being saved. Not `now`: the settings are read (by the screen, once a
+    /// second) while a change waits for the file
+    saving: Mutex<()>,
+}
+
+impl Settings {
+    fn now(&self) -> Config {
+        self.now.lock().unwrap().clone()
+    }
+
+    /// Saves one change. In use only once it is saved, with what another process changed in the file
+    fn change(&self, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<()> {
+        let _one = self.saving.lock().unwrap();
+        let saved = Config::change(&self.path, &self.now(), change)?;
+        *self.now.lock().unwrap() = saved;
+        Ok(())
+    }
+
+    /// The same, unless `set` says there is nothing to change; the rest stays as it is in this run. True when saved
+    fn change_only(&self, set: impl Fn(&mut Config) -> bool) -> Result<bool> {
+        let _one = self.saving.lock().unwrap();
+        let mut now = self.now();
+        if !set(&mut now) {
+            return Ok(false);
+        }
+        Config::change(&self.path, &now, |config| { set(config); Ok(()) })?;
+        set(&mut self.now.lock().unwrap());
+        Ok(true)
+    }
+}
+
 pub struct Controller {
-    config_path: PathBuf,
     pub paths: Paths,
     /// The model root in use for this process, including by unfinished downloads and deletions.
     model_root: PathBuf,
-    config: Arc<Mutex<Config>>,
+    settings: Arc<Settings>,
     pub log: Arc<Log>,
     downloads: Arc<Downloads>,
     runtime: tokio::runtime::Runtime,
@@ -176,10 +211,9 @@ impl Controller {
         Ok(Arc::new(Self {
             translation_languages,
             transcription_languages: transcription_languages()?,
-            config_path,
             paths,
             model_root,
-            config: Arc::new(Mutex::new(config)),
+            settings: Arc::new(Settings { path: config_path, now: Mutex::new(config), saving: Mutex::new(()) }),
             log,
             downloads: Arc::default(),
             runtime: tokio::runtime::Runtime::new()?,
@@ -189,7 +223,7 @@ impl Controller {
     }
 
     pub fn config(&self) -> Config {
-        self.config.lock().unwrap().clone()
+        self.settings.now()
     }
 
     /// Saves what the screen changed. A running server is restarted with it, and with what another process
@@ -208,10 +242,7 @@ impl Controller {
     }
 
     fn change(&self, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<()> {
-        {
-            let mut current = self.config.lock().unwrap();
-            *current = Config::change(&self.config_path, &current, change)?;
-        }
+        self.settings.change(change)?;
         if self.running.lock().unwrap().is_some() {
             self.stop();
             self.start()?;
@@ -238,23 +269,20 @@ impl Controller {
         };
         verify().with_context(|| format!("cannot use model folder {}", folder.display()))?;
 
-        let mut current = self.config.lock().unwrap();
-        Config::change(&self.config_path, &current, |config| {
+        self.settings.change_only(|config| {
             config.model_root = root.clone();
-            Ok(())
-        })?;
-        current.model_root = root;
-        Ok(())
+            true
+        }).map(drop)
     }
 
     /// The command line's options for this run, not saved (checked by the caller)
     pub fn set_config_for_run(&self, config: Config) {
-        *self.config.lock().unwrap() = config;
+        *self.settings.now.lock().unwrap() = config;
     }
 
     /// Hides the first-use guide (skipped or finished) or shows it again (the settings page)
-    pub fn set_steps_shown(&self, shown: bool) {
-        set_steps_hidden(&self.config, &self.config_path, &self.log, !shown);
+    pub fn set_steps_shown(&self, shown: bool) -> Result<()> {
+        set_steps_hidden(&self.settings, !shown).map(drop)
     }
 
     pub fn new_key(&self) -> Result<()> {
@@ -292,14 +320,25 @@ impl Controller {
         let mt = Engine::new(starter, self.log.clone());
         let (downloads, model_root) = (self.downloads.clone(), self.model_root.clone());
         let downloaded: Downloaded = Arc::new(move |m| downloads.state(m, &model_root) == DownloadState::Downloaded);
+        let hiding = Arc::new(AtomicBool::new(false));
         for (engine, family, last) in [(&asr, Family::Speech, &config.last_asr_model), (&mt, Family::Llama, &config.last_mt_model)] {
-            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
-            engine.on_ready(Arc::new(move |m| remember(&settings, &path, &log, family, &m.id)));
-            let (settings, path, log) = (self.config.clone(), self.config_path.clone(), self.log.clone());
+            let (settings, log) = (self.settings.clone(), self.log.clone());
+            engine.on_ready(Arc::new(move |m| remember(&settings, &log, family, &m.id)));
+            let (settings, log, hiding) = (self.settings.clone(), self.log.clone(), hiding.clone());
             engine.on_answered(Arc::new(move || {
-                if set_steps_hidden(&settings, &path, &log, true) {
-                    log.line("VRCT got its first answer: the first-use guide is hidden");
+                if settings.now().steps_hidden || hiding.swap(true, Ordering::SeqCst) {
+                    return;
                 }
+                // the answer does not wait for the file. What cannot be saved now is tried again at the next answer
+                let (settings, log, hiding) = (settings.clone(), log.clone(), hiding.clone());
+                std::thread::spawn(move || {
+                    match set_steps_hidden(&settings, true) {
+                        Ok(true) => log.line("VRCT got its first answer: the first-use guide is hidden"),
+                        Ok(false) => {}
+                        Err(e) => log.line(&format!("could not save the settings: {e:#}")),
+                    }
+                    hiding.store(false, Ordering::SeqCst);
+                });
             }));
             preload(engine, family, last.as_deref(), &downloaded);
         }
@@ -367,9 +406,9 @@ impl Controller {
     /// loaded again on the GPU when it can be used without a restart (`gpu::ct2_device`)
     pub fn download_gpu_part(&self, id: &str) -> Result<()> {
         let part = gpu_part(id)?;
-        let (running, settings, data) = (self.running.clone(), self.config.clone(), self.paths.data.clone());
+        let (running, settings, data) = (self.running.clone(), self.settings.clone(), self.paths.data.clone());
         self.downloads.start_part(part, self.paths.data.clone(), self.log.clone(), move || {
-            if crate::gpu::ct2_device(&settings.lock().unwrap().device, &data) != "cuda" {
+            if crate::gpu::ct2_device(&settings.now().device, &data) != "cuda" {
                 return;
             }
             for engine in running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
@@ -387,7 +426,7 @@ impl Controller {
         let result = crate::gpu::remove(part, &self.paths.data);
         self.downloads.end_delete(part.id);
         result.with_context(|| format!("delete {}", part.dir(&self.paths.data).display()))?;
-        if crate::gpu::ct2_device(&self.config.lock().unwrap().device, &self.paths.data) != "cuda" {
+        if crate::gpu::ct2_device(&self.config().device, &self.paths.data) != "cuda" {
             for engine in self.running.lock().unwrap().iter().flat_map(|r| [&r.asr, &r.mt]) {
                 engine.reload_ct2("cuda");
             }
@@ -486,26 +525,14 @@ pub fn preload(engine: &Arc<Engine>, family: Family, last: Option<&str>, downloa
 }
 
 /// Saves whether the first-use guide is hidden; true when it changed
-fn set_steps_hidden(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, hidden: bool) -> bool {
-    let mut config = settings.lock().unwrap();
-    if config.steps_hidden == hidden {
-        return false;
-    }
-    config.steps_hidden = hidden;
-    if let Err(e) = Config::change(path, &config, |config| { config.steps_hidden = hidden; Ok(()) }) {
-        log.line(&format!("could not save the settings: {e:#}"));
-    }
-    true
+fn set_steps_hidden(settings: &Settings, hidden: bool) -> Result<bool> {
+    settings.change_only(|config| std::mem::replace(&mut config.steps_hidden, hidden) != hidden)
 }
 
 /// Saves `id` as the model last used for `family` (when it changed)
-fn remember(settings: &Mutex<Config>, path: &std::path::Path, log: &Log, family: Family, id: &str) {
-    let mut config = settings.lock().unwrap();
+fn remember(settings: &Settings, log: &Log, family: Family, id: &str) {
     let last = |config: &mut Config| if family == Family::Speech { &mut config.last_asr_model } else { &mut config.last_mt_model }.replace(id.to_string());
-    if last(&mut config).as_deref() == Some(id) {
-        return;
-    }
-    if let Err(e) = Config::change(path, &config, |config| { last(config); Ok(()) }) {
+    if let Err(e) = settings.change_only(|config| last(config).as_deref() != Some(id)) {
         log.line(&format!("could not save the settings: {e:#}"));
     }
 }
@@ -541,21 +568,62 @@ mod tests {
     fn the_screen_and_the_command_line_lose_nothing_of_each_other() {
         let (controller, path, dir) = controller("both");
         let together = std::sync::Barrier::new(2);
-        let lost = std::thread::scope(|s| {
-            s.spawn(|| for port in 3000..3060 {
+        let lost = (3000..3060).filter(|&port| {
+            std::thread::scope(|s| {
+                let command_line = s.spawn(|| {
+                    together.wait();
+                    Config::change(&path, &Config::default(), |config| { config.api_key = format!("key {port}"); Ok(()) })
+                });
                 together.wait();
-                Config::change(&path, &Config::default(), |config| { config.api_key = format!("key {port}"); Ok(()) }).unwrap();
-                together.wait();
+                let screen = controller.change_config(ConfigChange { port: Some(port), ..Default::default() });
+                command_line.join().unwrap().unwrap();
+                screen.unwrap();
             });
-            (3000..3060).filter(|&port| {
-                together.wait();
-                controller.change_config(ConfigChange { port: Some(port), ..Default::default() }).unwrap();
-                together.wait();
-                let saved = Config::load_or_create(&path).unwrap();
-                (saved.port, saved.api_key) != (port, format!("key {port}"))
-            }).count()
-        });
+            let saved = Config::load_or_create(&path).unwrap();
+            (saved.port, saved.api_key) != (port, format!("key {port}"))
+        }).count();
         assert_eq!(lost, 0, "of 60 times");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The command line has the settings file for long: the screen asks for the state once a second meanwhile
+    #[test]
+    fn the_state_can_be_read_while_a_change_waits_for_the_file() {
+        let (controller, path, dir) = controller("waits");
+        std::thread::scope(|s| {
+            let held = crate::lock(&path).unwrap();
+            let change = s.spawn(|| controller.change_config(ConfigChange { device: Some("cpu".into()), ..Default::default() }));
+            std::thread::sleep(Duration::from_millis(300));
+            let started = std::time::Instant::now();
+            assert_eq!(controller.status().config.device, "auto");
+            let (took, waiting) = (started.elapsed(), !change.is_finished());
+            drop(held);
+            change.join().unwrap().unwrap();
+            assert!(took < Duration::from_secs(3) && waiting, "{took:?}, the change still waited: {waiting}");
+        });
+        assert_eq!(controller.config().device, "cpu");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The guide closed and the model used last: neither counts as saved when it is not, so the next time saves it
+    #[test]
+    fn what_could_not_be_saved_is_saved_the_next_time() {
+        let (controller, path, dir) = controller("not-saved");
+        let aside = dir.join("aside.json");
+        let save = || {
+            remember(&controller.settings, &controller.log, Family::Speech, "haas-ja-v1.0");
+            controller.set_steps_shown(false)
+        };
+        std::fs::rename(&path, &aside).unwrap();
+        std::fs::create_dir(&path).unwrap(); // nothing can be read or saved
+        let told = save();
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(&aside, &path).unwrap();
+        let shown = controller.config();
+        save().unwrap();
+        let saved = Config::load_or_create(&path).unwrap();
+        assert_eq!((saved.last_asr_model.as_deref(), saved.steps_hidden), (Some("haas-ja-v1.0"), true));
+        assert_eq!((shown.last_asr_model, shown.steps_hidden, told.is_err()), (None, false, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -567,10 +635,10 @@ mod tests {
         let new_key = |key: &str| Config { api_key: key.into(), ..saved() }.save(&path).unwrap();
 
         new_key("made while a model was loaded");
-        remember(&controller.config, &path, &controller.log, Family::Speech, "haas-ja-v1.0");
+        remember(&controller.settings, &controller.log, Family::Speech, "haas-ja-v1.0");
         assert_eq!((saved().api_key.as_str(), saved().last_asr_model.as_deref()), ("made while a model was loaded", Some("haas-ja-v1.0")));
         new_key("made before the guide closed");
-        controller.set_steps_shown(false);
+        controller.set_steps_shown(false).unwrap();
         assert_eq!((saved().api_key.as_str(), saved().steps_hidden), ("made before the guide closed", true));
         new_key("made before the folder changed");
         controller.set_model_root(Some(dir.join("models"))).unwrap();

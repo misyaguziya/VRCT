@@ -773,7 +773,7 @@ fn the_steps_stay_hidden_once_closed_until_the_settings_page_shows_them_again() 
     let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
     assert!(!controller.config().steps_hidden && !saved());
     // closed: saved, and another change from the screen does not bring them back
-    controller.set_steps_shown(false);
+    controller.set_steps_shown(false).unwrap();
     assert!(saved());
     controller.change_config(ConfigChange { device: Some("cpu".into()), ..Default::default() }).unwrap();
     assert!(saved());
@@ -781,7 +781,7 @@ fn the_steps_stay_hidden_once_closed_until_the_settings_page_shows_them_again() 
     let controller = Controller::new(dir.join("config.json"), paths()).unwrap();
     assert!(controller.config().steps_hidden);
     // shown again from the settings page
-    controller.set_steps_shown(true);
+    controller.set_steps_shown(true).unwrap();
     assert!(!saved() && !controller.config().steps_hidden);
     let _ = std::fs::remove_dir_all(&dir);
 }

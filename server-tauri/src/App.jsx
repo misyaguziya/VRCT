@@ -566,6 +566,9 @@ function ServerLog({ lines }) {
     return <pre className="log" ref={log} onScroll={onScroll}>{text}</pre>;
 }
 
+// one after the other: of two changes of one setting the last stays
+let lastSave = Promise.resolve();
+
 export default function App() {
     const [language, setLanguage] = useState(initialLanguage);
     const [status, setStatus] = useState(null);
@@ -600,7 +603,7 @@ export default function App() {
 
     const run = (command, args) => invoke(command, args).then(() => setError(null)).catch((e) => setError(String(e))).finally(refresh);
     // only what was changed here: the rest of this copy of the settings can be old
-    const save = (change) => run("save_config", { change });
+    const save = (change) => (lastSave = lastSave.then(() => run("save_config", { change })));
     // the guide: on the step's screen; closing it (skip / done) keeps it closed (shown again from the settings page)
     const tour = (action) => {
         const move = tourMove(tourIndex, action);

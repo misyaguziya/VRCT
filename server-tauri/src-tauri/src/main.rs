@@ -39,9 +39,15 @@ fn stop(c: Ctl) {
     c.stop();
 }
 
+/// Off the window's thread: another process may have the settings file, or the disk be slow
+async fn changed(c: Ctl<'_>, change: impl FnOnce(&Controller) -> anyhow::Result<()> + Send + 'static) -> Result<(), String> {
+    let c = c.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || change(&c)).await.map_err(text)?.map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
-fn save_config(c: Ctl, change: ConfigChange) -> Result<(), String> {
-    c.change_config(change).map_err(|e| format!("{e:#}"))
+async fn save_config(c: Ctl<'_>, change: ConfigChange) -> Result<(), String> {
+    changed(c, |c| c.change_config(change)).await
 }
 
 #[tauri::command]
@@ -62,19 +68,19 @@ async fn choose_model_root(window: tauri::WebviewWindow, c: Ctl<'_>, title: Stri
 }
 
 #[tauri::command]
-fn reset_model_root(c: Ctl) -> Result<(), String> {
-    c.set_model_root(None).map_err(|e| format!("{e:#}"))
+async fn reset_model_root(c: Ctl<'_>) -> Result<(), String> {
+    changed(c, |c| c.set_model_root(None)).await
 }
 
 /// The first-use guide closed (false: skipped or finished) or shown again from the settings page (true)
 #[tauri::command]
-fn set_steps_shown(c: Ctl, shown: bool) {
-    c.set_steps_shown(shown);
+async fn set_steps_shown(c: Ctl<'_>, shown: bool) -> Result<(), String> {
+    changed(c, move |c| c.set_steps_shown(shown)).await
 }
 
 #[tauri::command]
-fn new_key(c: Ctl) -> Result<(), String> {
-    c.new_key().map_err(|e| format!("{e:#}"))
+async fn new_key(c: Ctl<'_>) -> Result<(), String> {
+    changed(c, |c| c.new_key()).await
 }
 
 #[tauri::command]
