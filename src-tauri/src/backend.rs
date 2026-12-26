@@ -181,23 +181,37 @@ pub fn start() {
     std::thread::Builder::new().name("backend".into()).spawn(move || run(local, prepared, unclean)).expect("backend thread");
 }
 
+/// panic も失敗として返す (くわしいことは記録されている)
+fn caught<T>(start: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(start)).unwrap_or_else(|_| Err("panic (see error.log)".into()))
+}
+
+/// 始められなかったことと、その理由を画面に知らせる
+fn tell_failure(error: &str) {
+    page().tell(None, Reply { status: 500, result: json!(format!("Error: {error}")) });
+}
+
 fn run(local: PathBuf, prepared: std::io::Result<()>, unclean: bool) {
     let resources = local.join("_internal");
-    let backend = match prepared.map_err(Into::into).and_then(|_| Backend::open(local, resources)) {
+    let opened = caught(|| {
+        prepared.map_err(|error| error.to_string())?;
+        Backend::open(local, resources).map_err(|error| format!("{error:#}"))
+    });
+    let backend = match opened {
         Ok(backend) => backend,
         Err(error) => {
-            logs::error("open", &format!("{error:#}"));
-            // バックエンドを開けなかったことを画面に知らせる。
-            page().tell(None, Reply { status: 500, result: json!(format!("Error: {error:?}")) });
+            logs::error("open", &error);
+            tell_failure(&error);
             let _ = BACKEND.set(None);
             return;
         }
     };
     let _ = BACKEND.set(Some(backend.clone()));
     // 初期化に失敗したときは、画面を残してバックエンドの終了処理を行う。
-    if let Err(error) = backend.initialize() {
-        logs::error("init", &format!("{error:#}"));
-        ipc::log(format!("Initialization failed: {error:#}"));
+    if let Err(error) = caught(|| backend.initialize().map_err(|error| format!("{error:#}"))) {
+        logs::error("init", &error);
+        ipc::log(format!("Initialization failed: {error}"));
+        tell_failure(&error);
         backend.context.model.telemetry.track_error("INIT_FAILED");
         close();
     } else if unclean {
@@ -355,6 +369,63 @@ mod tests {
             page.connect(screen);
             assert_eq!(got.lock().unwrap().as_slice(), [json!({"status": 500, "endpoint": null, "result": "Error"})]);
         }
+    }
+
+    /// 本物のバックエンドを、開けないときと、初期化できないとき。前からの画面にも、読み込み直した画面にも、理由が届く。
+    /// (バックエンドはプロセスに 1 つなので、このテストをもう 1 つ起動して、そちらで開く。外へはつながせない)
+    #[test]
+    fn a_start_that_failed_is_told_with_its_reason() {
+        const CHILD: &str = "VRCT_TEST_FAILED_START";
+        if let Some(dir) = std::env::var_os(CHILD).map(PathBuf::from) {
+            ipc::set_output(|message| if let Message::Push { endpoint, reply } = message { page().tell(endpoint, reply) });
+            let (first, got) = screen();
+            connect_backend(first);
+            let started = std::thread::spawn({ let dir = dir.clone(); move || run(dir.clone(), std::env::set_current_dir(&dir), false) });
+            // モデルを取れない: なしで進む
+            while !started.is_finished() {
+                if got.lock().unwrap().iter().any(|m| m["endpoint"] == "/run/startup_download_failed") {
+                    got.lock().unwrap().clear();
+                    backend_request(json!({"endpoint": "/run/open_without_models"})).unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            started.join().unwrap();
+            let failure = |got: &Arc<Mutex<Vec<Value>>>| got.lock().unwrap().iter().find(|m| m["status"] == 500).cloned().expect("nothing told");
+            let told = failure(&got);
+            assert!(told["endpoint"].is_null() && told["result"].as_str().unwrap().len() > "Error: ".len(), "{told}");
+            let (reloaded, got) = screen();
+            connect_backend(reloaded);
+            assert_eq!(failure(&got), told);
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("vrct-failed-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let [no_files, no_logs] = ["open", "init"].map(|name| root.join(name));
+        std::fs::create_dir_all(&no_files).unwrap(); // _internal がない
+        // 会話の記録を logs フォルダーに作れない
+        std::fs::create_dir_all(&no_logs).unwrap();
+        std::fs::write(no_logs.join("logs"), "").unwrap();
+        std::fs::write(no_logs.join("config.json"), r#"{"ENABLE_TELEMETRY": false, "LOGGER_FEATURE": true, "OSC_IP_ADDRESS": "192.0.2.1"}"#).unwrap();
+        for folder in ["translation_settings/languages", "translation_settings/prompt"] {
+            let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/data").join(folder), no_logs.join("_internal").join(folder));
+            std::fs::create_dir_all(&to).unwrap();
+            for file in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+                std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+            }
+        }
+        for dir in [no_files, no_logs] {
+            let ended = std::process::Command::new(std::env::current_exe().unwrap()).env(CHILD, &dir)
+                .envs(["HTTP_PROXY", "HTTPS_PROXY"].map(|name| (name, "http://127.0.0.1:9"))).env_remove("NO_PROXY")
+                .args(["--exact", "backend::tests::a_start_that_failed_is_told_with_its_reason"]).output().unwrap();
+            assert!(ended.status.success(), "{}: {}{}", dir.display(), String::from_utf8_lossy(&ended.stdout), String::from_utf8_lossy(&ended.stderr));
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_panic_at_the_start_is_a_failure_with_a_reason() {
+        assert_eq!(caught::<()>(|| panic!("broken")), Err("panic (see error.log)".into()));
+        assert_eq!(caught(|| Ok(1)), Ok(1));
     }
 
     /// 本物のバックエンドを一時フォルダーで開いて閉じる。2 回目は、後から変わった設定も残す
