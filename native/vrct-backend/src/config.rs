@@ -171,6 +171,9 @@ struct Inner {
     /// this run's settings as saved last (before the first save: config.json as it was read). What differs
     /// from them is this run's change; held while config.json is written
     saved: Mutex<Map<String, Value>>,
+    /// the debounced saves wait until this is false
+    #[cfg(test)]
+    held: AtomicBool,
 }
 
 /// The settings (cheap to clone, shared)
@@ -753,6 +756,8 @@ impl Config {
             save_at: Mutex::new(None),
             save_due: Condvar::new(),
             saved: Mutex::default(),
+            #[cfg(test)]
+            held: AtomicBool::new(false),
         }));
         let weak = Arc::downgrade(&config.0);
         std::thread::Builder::new().name("config_save".into()).spawn(move || Config::saver(weak)).expect("config saver");
@@ -764,6 +769,10 @@ impl Config {
         loop {
             let Some(inner) = inner.upgrade() else { return };
             let mut at = inner.save_at.lock().unwrap();
+            #[cfg(test)]
+            while inner.held.load(Ordering::SeqCst) {
+                at = inner.save_due.wait_timeout(at, Duration::from_millis(10)).unwrap().0;
+            }
             match *at {
                 Some(due) if Instant::now() >= due => {
                     *at = None;
@@ -863,6 +872,12 @@ impl Config {
     pub fn serialized(&self) -> Map<String, Value> {
         let values = self.0.values.lock().unwrap();
         props().iter().zip(values.iter()).filter(|(p, _)| p.serialize && !p.readonly).map(|(p, v)| (p.name.clone(), v.clone())).collect()
+    }
+
+    /// While held, a debounced save that is due waits; it is made once they are let go
+    #[cfg(test)]
+    pub(crate) fn hold_debounced_saves(&self, held: bool) {
+        self.0.held.store(held, Ordering::SeqCst);
     }
 
     pub fn path_config(&self) -> PathBuf {

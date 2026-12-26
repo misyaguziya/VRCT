@@ -464,6 +464,7 @@ mod tests {
     #[test]
     fn a_license_acceptance_that_cannot_be_saved_is_not_one() {
         let app = test_app(9);
+        app.config.hold_debounced_saves(true); // the one asked for below comes after everything this test does
         app.config.request_save(true); // no save of the set-up is left to come
         let tmp = format!("{}.tmp", app.config.path_config().display());
         std::fs::create_dir_all(&tmp).unwrap(); // the file cannot be written
@@ -479,6 +480,7 @@ mod tests {
         app.config.save_changes().unwrap();
         assert_eq!(saved()["PLAMO_LICENSE_ACCEPTED"], true);
         app.config.put("PLAMO_LICENSE_ACCEPTED", json!(false));
+        app.config.hold_debounced_saves(false);
         wait_for(|| saved()["PLAMO_LICENSE_ACCEPTED"] == false);
         assert_eq!(accept_plamo_license(&app, None).unwrap().result, true);
     }
