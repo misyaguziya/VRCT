@@ -117,8 +117,12 @@ fn mask_data(value: &Value) -> Value {
 
 /// printLog: process.log and a 348 message (the data masked under a secret's label)
 pub fn print_log(log: &str, data: &Value) {
+    print_log_with(|line| logs::PROCESS.write(line), log, data);
+}
+
+fn print_log_with(write: impl FnOnce(&str), log: &str, data: &Value) {
     let data = pyjson::py_str(&if is_sensitive(log) { mask_value(data) } else { data.clone() });
-    logs::PROCESS.write(&pyjson::repr(&json!({"status": 348, "log": log, "data": data})));
+    write(&pyjson::repr(&json!({"status": 348, "log": log, "data": data})));
     tell(Message::Log { log: log.into(), data });
 }
 
@@ -241,10 +245,11 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
 
     /// A request, handled on another thread; ordered endpoints keep the order of these calls. `reply` gets
     /// its answer, once, on that thread: it must not wait and not panic (the worker would end, and the
-    /// ordered endpoints have only one). The output gets the request's log on the calling thread.
+    /// ordered endpoints have only one). The output gets the request's log on the calling thread, which
+    /// does not wait for the disk (it is the UI's).
     pub fn request(&self, endpoint: String, data: Option<Value>, reply: impl FnOnce(Reply) + Send + 'static) {
         if logged(Some(&endpoint)) {
-            print_log(&endpoint, &json!({"receive_data": data}));
+            print_log_with(logs::process_later, &endpoint, &json!({"receive_data": data}));
         }
         self.enqueue(Request { endpoint, data, reply: Box::new(reply), attempt: 0 });
     }
@@ -277,6 +282,8 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
     }
 
     fn call(&self, endpoint: &str, data: Option<Value>) -> (i64, Value) {
+        // the request's log is in the file before its handler, which may end the process
+        logs::PROCESS.drain();
         // the result of an unknown or locked endpoint is None ("Invalid endpoint" / "Locked endpoint"
         // were never sent)
         let Some(route) = self.routes.get(endpoint) else { return (404, Value::Null) };
@@ -368,6 +375,43 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(*dispatcher.context.lock().unwrap(), [1, 2, 3, 4]);
+    }
+
+    /// The UI's thread asks: a disk that does not answer must not stop it. The log has the requests in
+    /// their order all the same, each before its handler runs (a handler may end the process).
+    #[test]
+    fn a_stuck_disk_does_not_hold_up_a_request_and_its_log_comes_before_its_handler() {
+        fn look(seen: &Mutex<Vec<Vec<i64>>>, _: Option<Value>) -> anyhow::Result<Reply> {
+            let (log, mark) = (std::fs::read_to_string("process.log")?, format!("stuck disk {} no. ", std::process::id()));
+            seen.lock().unwrap().push(log.lines().filter_map(|l| l.split_once(&mark)?.1.chars().next()?.to_string().parse().ok()).collect());
+            Ok(Reply::ok(true))
+        }
+        let routes = vec![("/run/look", Route { during_init: true, handler: look as Handler<Mutex<Vec<Vec<i64>>>>, ordered: true })];
+        let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), routes);
+        dispatcher.start_workers(1);
+        let stuck = logs::PROCESS.stuck();
+        let (asked, all) = std::sync::mpsc::channel();
+        let ui = std::thread::spawn({
+            let dispatcher = dispatcher.clone();
+            move || {
+                for n in 1..=3 {
+                    dispatcher.request("/run/look".into(), Some(json!(format!("stuck disk {} no. {n}", std::process::id()))), |_| ());
+                }
+                let _ = asked.send(());
+            }
+        });
+        let answered = all.recv_timeout(Duration::from_secs(5));
+        drop(stuck);
+        ui.join().unwrap();
+        assert!(answered.is_ok(), "the requests waited for the disk");
+        let started = std::time::Instant::now();
+        while dispatcher.context.lock().unwrap().len() < 3 {
+            assert!(started.elapsed() < Duration::from_secs(10), "not handled");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for (n, logged) in dispatcher.context.lock().unwrap().iter().enumerate() {
+            assert!(logged.len() > n && logged[..] == [1, 2, 3][..logged.len()], "request {}: {logged:?}", n + 1);
+        }
     }
 
     #[test]
