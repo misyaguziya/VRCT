@@ -57,13 +57,17 @@ impl Page {
         Page { channel: None, waiting: Vec::new(), kept: Vec::new(), opened: false }
     }
 
+    /// 画面からの要求を、バックエンドに渡す前に見る
+    fn asked(&mut self, endpoint: &str) {
+        // 失敗した取得への答え: 画面も失敗の表示を消している。答えの返事を待つと、その前に来た次の失敗まで消える
+        if matches!(endpoint, "/run/retry_startup_download" | "/run/open_without_models") {
+            self.kept.retain(|(name, _)| !name.starts_with("/run/startup_download_"));
+        }
+    }
+
     fn tell(&mut self, endpoint: Option<String>, reply: Reply) {
         let message = json!({"status": reply.status, "endpoint": endpoint, "result": reply.result});
         match endpoint.as_deref() {
-            // 失敗した取得への答え: 画面も失敗の表示を消している
-            Some("/run/retry_startup_download" | "/run/open_without_models") => {
-                self.kept.retain(|(name, _)| !name.starts_with("/run/startup_download_"));
-            }
             Some("/run/initialization_complete") => self.opened = true,
             Some(name) if reply.status == 200 && KEPT.contains(&name) => {
                 self.kept.retain(|(kept, _)| kept != name);
@@ -128,6 +132,7 @@ pub fn backend_request(request: Value) -> Result<(), String> {
     // data がないことと null は違う
     let data = request.get("data").cloned();
     let name = endpoint.clone();
+    page().asked(&endpoint);
     backend.request(endpoint, data, move |reply| page().tell(Some(name), reply));
     Ok(())
 }
@@ -299,6 +304,7 @@ mod tests {
         assert_eq!(taken(&got), [is("/run/initialization_progress", json!(1)), is("/run/startup_download_failed", json!(["model"]))]);
 
         // 起動の途中の読み込み直し: 今の状態だけ。答えた質問は出さない
+        page.asked("/run/retry_startup_download");
         told(&mut page, "/run/retry_startup_download", json!(true));
         told(&mut page, "/run/initialization_progress", json!(2));
         told(&mut page, "/run/transcription_send_mic_message", json!("once"));
@@ -312,6 +318,20 @@ mod tests {
         told(&mut page, "/run/initialization_complete", json!({}));
         assert_eq!(taken(&got_second), [is("/run/initialization_complete", json!({}))]);
         assert!(page.connect(screen().0));
+    }
+
+    /// 再試行がすぐ失敗し、その知らせが再試行への返事より先に来たとき
+    #[test]
+    fn a_question_asked_before_the_last_answer_came_back_is_kept() {
+        let mut page = Page::new();
+        page.connect(screen().0);
+        told(&mut page, "/run/startup_download_failed", json!(["first"]));
+        page.asked("/run/retry_startup_download");
+        told(&mut page, "/run/startup_download_failed", json!(["again"]));
+        told(&mut page, "/run/retry_startup_download", json!(true));
+        let (reloaded, got) = screen();
+        page.connect(reloaded);
+        assert_eq!(taken(&got), [is("/run/startup_download_failed", json!(["again"]))]);
     }
 
     /// 読み込み直しが重なったとき: open が終わる前でも、後からつないだ画面に届く
