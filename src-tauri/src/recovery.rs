@@ -1,14 +1,14 @@
 //! 画面の WebView2 のプロセスが落ちたときに、画面を作り直す。バックエンドは動き続け、作り直した画面には、読み込み直した
 //! 画面と同じように今の状態を送る (backend.rs の connect_backend)。VR 画面は、メイン画面が読み込まれると作り直す
-//! (VrPanelSyncController)。落ちずに固まったものは見つけられない。
-//! 描画の補助のプロセス (GPU など) は WebView2 が自分で起動し直すので数えない
+//! (VrPanelSyncController)。描画の補助のプロセス (GPU など) は WebView2 が自分で起動し直すので数えない。
+//! メイン画面が落ちずに固まったら VRCT を終える (watch_answers)。
 use crate::{backend, startup_log};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
-use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
-use windows::core::Result;
+use webview2_com::{ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+use windows::core::{w, Result};
 
 /// この時間にこの回数まで作り直す。超えたら、設定を保存して VRCT を終える
 const LIMIT: (usize, Duration) = (3, Duration::from_secs(600));
@@ -121,6 +121,59 @@ pub fn watch(window: &WebviewWindow) {
     }
 }
 
+// --------------------------------------------------------------------------------- 固まった画面
+
+/// メイン画面にこの間隔で聞き、続けてこの回数 (60 秒) 答えなければ、固まったとみなす
+const ASK_EVERY: Duration = Duration::from_secs(5);
+const UNANSWERED: u32 = 12;
+
+/// 続けて答えなかった回数
+#[derive(Default)]
+struct Silence(u32);
+
+impl Silence {
+    /// 聞いてから `passed` 後に、答えがあったか。戻り値: 固まっている
+    fn heard(&mut self, answered: bool, passed: Duration) -> bool {
+        // 時計では数えない: 予定より長くたっていたら、PC がスリープしていたか、重くてこちらも動けなかった
+        self.0 = if answered || passed > ASK_EVERY * 2 { 0 } else { self.0 + 1 };
+        self.0 >= UNANSWERED
+    }
+}
+
+/// ページのスクリプトが動けるかを聞く。ページのタイマーは使わない: 見えない窓では間引かれる
+fn ask(webview: &ICoreWebView2, answered: Arc<AtomicBool>) -> Result<()> {
+    let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, _| {
+        if result.is_ok() {
+            answered.store(true, SeqCst);
+        }
+        Ok(())
+    }));
+    unsafe { webview.ExecuteScript(w!("0"), &handler) }
+}
+
+/// メイン画面が固まったら VRCT を終える。画面から止められないまま、録音と送信を続けないため。
+/// 画面のスレッドが固まったときも、聞けないので答えがない
+pub fn watch_answers(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let (answered, mut silence) = (Arc::new(AtomicBool::new(false)), Silence::default());
+        while !backend::is_quitting() {
+            let asked = Instant::now();
+            if let Some(window) = app.get_webview_window("main") {
+                let answered = answered.clone();
+                let _ = window.with_webview(move |webview| {
+                    let _ = unsafe { webview.controller().CoreWebView2() }.and_then(|page| ask(&page, answered));
+                });
+            }
+            std::thread::sleep(ASK_EVERY);
+            if silence.heard(answered.swap(false, SeqCst) || is_replacing(), asked.elapsed()) {
+                startup_log("The main window does not answer; closing VRCT");
+                return backend::quit_frozen(&app);
+            }
+        }
+    });
+}
+
 /// メインの窓を、同じ場所に新しく作る
 fn replace(app: &AppHandle) {
     let replacing = Replacing::begin();
@@ -211,6 +264,127 @@ mod tests {
         // browser の終わりは 1 回だけ数える。GPU などの終わりは数えない
         let gpu = COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
         assert_eq!(answers(&[(0, VrPanel, BROWSER), (0, Main, BROWSER), (1, Main, gpu), (1, VrPanel, gpu)]), [Nothing, Replace, Nothing, Nothing]);
+    }
+
+    #[test]
+    fn only_a_page_silent_for_a_minute_of_running_time_is_frozen() {
+        let frozen_after = |heard: &[(u32, bool, u64)]| {
+            let (mut silence, mut asked) = (Silence::default(), 0);
+            heard.iter().flat_map(|&(times, answered, seconds)| (0..times).map(move |_| (answered, Duration::from_secs(seconds))))
+                .find_map(|(answered, passed)| { asked += 1; silence.heard(answered, passed).then_some(asked) })
+        };
+        assert_eq!(frozen_after(&[(100, false, 5)]), Some(12));
+        assert_eq!(ASK_EVERY * UNANSWERED, Duration::from_secs(60));
+        // 答えていた画面が、途中で固まる
+        assert_eq!(frozen_after(&[(50, true, 5), (100, false, 5)]), Some(62));
+        // 55 秒の重い処理や読み込み直しが、答えをはさんで続く
+        assert_eq!(frozen_after(&[(11, false, 5), (1, true, 5), (11, false, 5), (1, true, 5), (11, false, 5)]), None);
+        // スリープ (8 時間) と、その前後の答えられない間。こちらも動けないほど重い PC
+        assert_eq!(frozen_after(&[(11, false, 5), (1, false, 8 * 3600), (11, false, 5), (1, true, 5)]), None);
+        assert_eq!(frozen_after(&[(100, false, 11)]), None);
+    }
+
+    /// 本物の WebView2 に、VRCT の窓と同じ引数で聞く。窓は表に出さず、データは一時フォルダーに置く
+    #[test]
+    fn a_hidden_busy_or_reloaded_page_answers_and_a_frozen_one_does_not() {
+        use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler};
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+
+        /// 窓の知らせを回しながら待つ
+        fn until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+            let started = Instant::now();
+            while !done() {
+                if started.elapsed() > limit {
+                    return false;
+                }
+                let mut message = MSG::default();
+                while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    unsafe { DispatchMessageW(&message) };
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }
+        let window = |x: i32| unsafe {
+            CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("STATIC"), w!("VRCT test"), WS_POPUP, x, 0, 300, 200, None, None, None, None).unwrap()
+        };
+
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let data = std::env::temp_dir().join(format!("vrct-answers-{}", std::process::id()));
+        let parent = window(-32000);
+        let made: std::rc::Rc<std::cell::RefCell<Option<ICoreWebView2Controller>>> = Default::default();
+        let options = CoreWebView2EnvironmentOptions::default();
+        unsafe { options.set_additional_browser_arguments(crate::BROWSER_ARGS.into()) };
+        let to = made.clone();
+        let environment_made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |error, environment| {
+            error?;
+            let to = to.clone();
+            let controller_made = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |error, controller| {
+                error?;
+                *to.borrow_mut() = controller;
+                Ok(())
+            }));
+            unsafe { environment.unwrap().CreateCoreWebView2Controller(parent, &controller_made) }
+        }));
+        unsafe {
+            CreateCoreWebView2EnvironmentWithOptions(None, &HSTRING::from(data.as_os_str()), &ICoreWebView2EnvironmentOptions::from(options), &environment_made)
+        }.unwrap();
+        assert!(until(Duration::from_secs(60), || made.borrow().is_some()), "no WebView2");
+        let controller = made.borrow().clone().unwrap();
+        let page = unsafe { controller.CoreWebView2() }.unwrap();
+        let run = |script: &str| unsafe { page.ExecuteScript(&HSTRING::from(script), None) }.unwrap();
+        let answers = |limit: u64| {
+            let answered = Arc::new(AtomicBool::new(false));
+            ask(&page, answered.clone()).unwrap();
+            until(Duration::from_secs(limit), || answered.load(SeqCst))
+        };
+
+        unsafe {
+            controller.SetBounds(RECT { left: 0, top: 0, right: 300, bottom: 200 }).unwrap();
+            let _ = ShowWindow(parent, SW_SHOWNOACTIVATE);
+            page.NavigateToString(w!("<p>page</p>")).unwrap();
+        }
+        assert!(answers(30), "shown");
+        // ほかの窓の裏
+        let cover = window(-32000);
+        unsafe {
+            let _ = ShowWindow(cover, SW_SHOWNOACTIVATE);
+            SetWindowPos(cover, Some(HWND_TOPMOST), -32000, 0, 300, 200, SWP_NOACTIVATE).unwrap();
+        }
+        assert!(answers(30), "behind another window");
+        // 最小化。ページが見えない扱いで、タイマーが間引かれるときも
+        let _ = unsafe { ShowWindow(parent, SW_MINIMIZE) };
+        assert!(answers(30), "minimized");
+        unsafe { controller.SetIsVisible(false) }.unwrap();
+        assert!(answers(30), "not visible");
+        // 重い処理の間は答えず、終われば、待っていた答えが来る
+        run("const end = Date.now() + 3000; while (Date.now() < end);");
+        assert!(!answers(1), "busy");
+        assert!(answers(30), "no longer busy");
+        // 読み込み直し
+        for _ in 0..3 {
+            unsafe { page.Reload() }.unwrap();
+            assert!(answers(30), "reloaded");
+        }
+        // 固まった: もう答えない。聞いた側は待たされない
+        run("for (;;);");
+        assert!(!answers(5), "frozen");
+
+        // 固まったページは閉じても残るので、このテストの WebView2 のプロセスを止める
+        let mut browser = 0;
+        unsafe {
+            page.BrowserProcessId(&mut browser).unwrap();
+            let _ = controller.Close();
+        }
+        let _ = std::process::Command::new("taskkill").args(["/f", "/t", "/pid", &browser.to_string()]).output();
+        unsafe {
+            let _ = DestroyWindow(cover);
+            let _ = DestroyWindow(parent);
+        }
+        let _ = until(Duration::from_secs(10), || std::fs::remove_dir_all(&data).is_ok());
     }
 
     #[test]

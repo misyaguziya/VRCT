@@ -140,7 +140,10 @@ pub fn run() {
             }
             startup_log("Main window is ready");
             #[cfg(windows)]
-            recovery::watch(&main_window);
+            {
+                recovery::watch(&main_window);
+                recovery::watch_answers(app.handle());
+            }
 
             #[cfg(debug_assertions)]
             { main_window.open_devtools(); }

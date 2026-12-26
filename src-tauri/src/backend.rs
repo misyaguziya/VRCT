@@ -267,6 +267,15 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
+/// メイン画面が固まった (recovery.rs) ので、終了処理をして終える。正しい終わり方とは残さない: 次の起動で、前回の
+/// 終わり方の知らせが出て、理由が error.log にある
+#[cfg(windows)]
+pub fn quit_frozen(app: &AppHandle) {
+    logs::error("main window", &"the screen did not answer for a minute, so VRCT was closed");
+    drop(RUNNING.lock().unwrap().take()); // ファイルは残る
+    quit(app);
+}
+
 /// 画面のスレッドの終わり (RunEvent::Exit)。戻らず、ここで終わる: この後にあるのは、窓と画面の資源の片付けと、
 /// tao の process::exit だけ (プラグインは先に済んでいる)。Windows の終了では、ここで初めて終了処理をする。ほかでは
 /// 2 回目で、1 回目の後に始まった統計も正常な終了として残す
