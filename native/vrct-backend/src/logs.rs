@@ -96,6 +96,14 @@ struct Queue {
     late: bool,
 }
 
+impl Queue {
+    fn add(&mut self, line: String) {
+        self.bytes += line.len();
+        self.last += 1;
+        self.lines.push_back(line);
+    }
+}
+
 impl QueuedLog {
     const fn new(log: LogFile) -> Self {
         let queue = Queue { lines: VecDeque::new(), bytes: 0, last: 0, done: 0, lost: 0, late: false };
@@ -117,12 +125,7 @@ impl QueuedLog {
             queue.lost += 1;
             return 0;
         }
-        let lost = std::mem::take(&mut queue.lost);
-        for line in (lost > 0).then(|| self.log.line(&format!("{lost} records were lost: the disk was too slow"))).into_iter().chain([line]) {
-            queue.bytes += line.len();
-            queue.last += 1;
-            queue.lines.push_back(line);
-        }
+        queue.add(line);
         self.added.notify_one();
         queue.last
     }
@@ -157,6 +160,11 @@ impl QueuedLog {
             queue.bytes -= line.len();
             queue.done += 1;
             queue.late = false;
+            // after the records that were waiting; `flush` waits for it too
+            let lost = std::mem::take(&mut queue.lost);
+            if lost > 0 {
+                queue.add(self.log.line(&format!("{lost} records were lost: the disk was too slow")));
+            }
             self.written.notify_all();
         }
     }
@@ -219,7 +227,9 @@ mod tests {
         assert!(log.queue().bytes <= MAX_BYTES as usize && log.queue().lost > 0);
         drop(stuck);
 
+        // at the end of VRCT nothing comes after them
         log.flush(Duration::from_secs(30));
+        assert!(read().ends_with(" - 21 records were lost: the disk was too slow\n"), "the number of lost records is missing");
         log.write("after");
         let text = read();
         let records: Vec<&str> = text.lines().map(|l| l.split(" - ").nth(3).unwrap().split(' ').next().unwrap()).collect();
