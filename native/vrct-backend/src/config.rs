@@ -168,8 +168,9 @@ struct Inner {
     /// when the debounced save is due
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
-    /// what config.json has, as saved last (None: nothing yet, or it failed); held while it is written
-    saved: Mutex<Option<Map<String, Value>>>,
+    /// this run's settings as saved last (before the first save: config.json as it was read). What differs
+    /// from them is this run's change; held while config.json is written
+    saved: Mutex<Map<String, Value>>,
 }
 
 /// The settings (cheap to clone, shared)
@@ -751,7 +752,7 @@ impl Config {
             unread: AtomicBool::new(false),
             save_at: Mutex::new(None),
             save_due: Condvar::new(),
-            saved: Mutex::new(None),
+            saved: Mutex::default(),
         }));
         let weak = Arc::downgrade(&config.0);
         std::thread::Builder::new().name("config_save".into()).spawn(move || Config::saver(weak)).expect("config saver");
@@ -882,23 +883,53 @@ impl Config {
     }
 
     fn save(&self, unchanged_too: bool) -> std::io::Result<()> {
-        use std::io::Write;
         let mut saved = self.0.saved.lock().unwrap();
-        let settings = self.serialized();
-        if !unchanged_too && saved.as_ref() == Some(&settings) {
+        if !unchanged_too && *saved == self.serialized() {
             return Ok(());
         }
-        let before = saved.take();
-        let path = self.path_config();
-        let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-        // held until it is config.json: another VRCT saves before this reads the file or after it is replaced
-        let mut f = create_alone(&tmp)?;
+        let alone = create_alone(&self.path_tmp())?;
+        self.write(&mut saved, alone)
+    }
+
+    fn path_tmp(&self) -> PathBuf {
+        PathBuf::from(format!("{}.tmp", self.path_config().display()))
+    }
+
+    /// `f`: config.json.tmp, held until it is config.json. Another VRCT saves before this reads the file or
+    /// after it is replaced. When this fails (the file cannot be read for now, too) nothing has changed.
+    fn write(&self, saved: &mut Map<String, Value>, mut f: std::fs::File) -> std::io::Result<()> {
+        use std::io::Write;
+        let (path, tmp) = (self.path_config(), self.path_tmp());
+        let settings = self.serialized();
+        let mut on_disk = Map::new();
+        if !self.0.unread.load(Ordering::SeqCst) {
+            match read_config(&path) {
+                Ok(text) if text.is_empty() => {}
+                Ok(text) => match serde_json::from_str(&text) {
+                    Ok(settings) => on_disk = settings,
+                    Err(e) => {
+                        logs::error("saveConfigToFile", &json_error(&e));
+                        self.0.unread.store(true, Ordering::SeqCst);
+                    }
+                },
+                // not UTF-8
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => self.0.unread.store(true, Ordering::SeqCst),
+                Err(e) => return Err(e),
+            }
+        }
         let mut merged = settings.clone();
-        if let Some(before) = before {
-            let mut on_disk: Map<String, Value> = std::fs::read(&path).ok().and_then(|f| serde_json::from_slice(&f).ok()).unwrap_or_default();
-            for (name, value) in merged.iter_mut().filter(|(name, value)| before.get(*name) == Some(*value)) {
-                if let Some(other) = on_disk.remove(name) {
-                    *value = other;
+        for (name, value) in &mut merged {
+            let Some(other) = on_disk.remove(name) else { continue };
+            let before = saved.get(name);
+            if before == Some(value) {
+                *value = other;
+            } else if name == "AUTH_KEYS" {
+                // one setting for the keys of all the services: each is a change of its own
+                let (Value::Object(keys), Some(Value::Object(before)), Value::Object(other)) = (value, before, other) else { continue };
+                for (service, key) in other {
+                    if before.get(&service) == keys.get(&service) {
+                        keys.insert(service, key);
+                    }
                 }
             }
         }
@@ -909,7 +940,7 @@ impl Config {
             self.0.unread.store(false, Ordering::SeqCst);
         }
         std::fs::rename(&tmp, &path)?;
-        *saved = Some(settings);
+        *saved = settings;
         Ok(())
     }
 
@@ -917,37 +948,34 @@ impl Config {
     /// keeps its default, logged), the release channel from the running version, the installer's
     /// UI language, then saved. A config.json that does not parse keeps the in-memory defaults
     /// and is left on disk without saving here. It, or one that cannot be read, is kept under another
-    /// name by the next save.
+    /// name by the next save. What another VRCT saves meanwhile is read too.
     pub fn load(&self) {
-        let path = self.path_config();
-        let text = read_config(&path).unwrap_or_else(|e| {
-            logs::error("read config.json", &e);
-            self.0.unread.store(true, Ordering::SeqCst);
-            String::new()
-        });
+        let mut saved = self.0.saved.lock().unwrap();
+        let read = || read_config(&self.path_config());
+        let mut text = read();
         if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
             // New profiles, and existing files without a readable model selection.
             self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
         }
-        if !text.is_empty() {
-            let mut data: Map<String, Value> = match serde_json::from_str(&text) {
-                Ok(d) => d,
-                Err(e) => {
-                    logs::error("load_config", &json_error(&e));
-                    self.0.unread.store(true, Ordering::SeqCst);
-                    return;
-                }
-            };
-            migrate(&mut data);
-            for (key, value) in data {
-                let Some(&index) = schema().1.get(&key) else { continue };
-                let p = &props()[index];
-                if p.readonly || !p.serialize {
-                    continue;
-                }
-                if let Err(e) = self.set_checked(&key, value, true) {
-                    logs::error("load_config", &e);
-                }
+        // Read again when another VRCT saved while the settings were checked (that can take seconds: the
+        // audio devices, so nobody is kept from saving). One that saves each time ends it at the last try;
+        // the save below keeps its changes all the same.
+        let mut alone = None;
+        for _ in 0..5 {
+            self.0.unread.store(text.is_err(), Ordering::SeqCst);
+            match &text {
+                Ok(text) if text.is_empty() => {}
+                Ok(text) => match self.take(text) {
+                    Some(settings) => *saved = settings,
+                    None => return self.0.unread.store(true, Ordering::SeqCst),
+                },
+                Err(e) => logs::error("read config.json", e),
+            }
+            drop(alone.take());
+            alone = Some(create_alone(&self.path_tmp()));
+            match (&alone, read()) {
+                (Some(Ok(_)), Ok(now)) if !text.as_ref().is_ok_and(|text| *text == now) => text = Ok(now),
+                _ => break,
             }
         }
         let version = self.get_str("VERSION");
@@ -964,13 +992,31 @@ impl Config {
             // An empty or unknown marker from an older installer keeps the saved language.
             let _ = self.set("UI_LANGUAGE", json!(language.trim()));
         }
-        if let Err(e) = self.save_to_file() {
+        if let Err(e) = alone.expect("tried").and_then(|alone| self.write(&mut saved, alone)) {
             logs::error("saveConfigToFile", &e);
         } else if selection.is_some() {
             if let Err(e) = std::fs::remove_file(&marker) {
                 logs::error("remove installer language", &e);
             }
         }
+    }
+
+    /// config.json's settings through their checks. Returns them as they were read, None when it does not parse
+    fn take(&self, text: &str) -> Option<Map<String, Value>> {
+        let read: Map<String, Value> = serde_json::from_str(text).map_err(|e| logs::error("load_config", &json_error(&e))).ok()?;
+        let mut data = read.clone();
+        migrate(&mut data);
+        for (key, value) in data {
+            let Some(&index) = schema().1.get(&key) else { continue };
+            let p = &props()[index];
+            if p.readonly || !p.serialize {
+                continue;
+            }
+            if let Err(e) = self.set_checked(&key, value, true) {
+                logs::error("load_config", &e);
+            }
+        }
+        Some(read)
     }
 
     /// revalidate_selected_models: a selected model no longer in its (non-empty) list becomes the first
@@ -1507,6 +1553,78 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A save that fails, or that cannot read the file for a moment, takes back nothing another VRCT saved
+    #[test]
+    fn a_failed_save_does_not_bring_back_old_settings() {
+        let dir = folder("failed", MINE);
+        let path = dir.join("config.json");
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        two.set("TRANSPARENCY", json!(70)).unwrap();
+        two.save_changes().unwrap();
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let failed = [("replaced", 1 | 2), ("read", 4)].map(|(what, share)| {
+            let held = hold(&path, share);
+            let failed = one.save_changes().is_err();
+            drop(held);
+            (what, failed, saved()["TRANSPARENCY"].clone())
+        });
+        let _ = one.save_changes();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)), "{failed:?}");
+        assert_eq!(failed, [("replaced", true, json!(70)), ("read", true, json!(70))]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another VRCT saves after this one read config.json and before its first save
+    #[test]
+    fn what_another_vrct_saves_while_this_one_starts_is_kept() {
+        let dir = folder("starts", br#"{"UI_LANGUAGE": "ko", "SELECTED_MIC_HOST": "Windows WASAPI", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#);
+        let path = dir.join("config.json");
+        let mut env = env(&dir);
+        env.devices = Arc::new({
+            let (devices, path, other) = (env.devices, path.clone(), std::sync::Once::new());
+            move || {
+                // (the microphone's check asks for the devices)
+                other.call_once(|| std::fs::write(&path, r#"{"UI_LANGUAGE": "ja", "SELECTED_MIC_HOST": "Windows WASAPI", "TRANSPARENCY": 70, "AUTH_KEYS": {"DeepL_API": "new-key"}}"#).unwrap());
+                devices()
+            }
+        });
+        let config = Config::new(env);
+        config.load();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for (name, value) in [("UI_LANGUAGE", json!("ja")), ("TRANSPARENCY", json!(70))] {
+            assert_eq!((&saved[name], config.get(name)), (&value, value.clone()), "{name}");
+        }
+        assert_eq!((&saved["AUTH_KEYS"]["DeepL_API"], &config.get("AUTH_KEYS")["DeepL_API"]), (&json!("new-key"), &json!("new-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two VRCTs of one folder, each with a new API key of another service
+    #[test]
+    fn api_keys_of_two_services_changed_in_two_vrcts_are_both_kept() {
+        let dir = folder("keys", MINE);
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let change = |config: &Config, service: &str, key: &str| {
+            let mut keys = config.get("AUTH_KEYS");
+            assert!(keys.get(service).is_some(), "{service}");
+            keys[service] = json!(key);
+            config.set("AUTH_KEYS", keys).unwrap();
+            config.save_changes().unwrap();
+        };
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap()["AUTH_KEYS"].clone();
+        change(&one, "OpenAI_API", "one");
+        change(&two, "Groq_API", "two");
+        assert_eq!((&saved()["OpenAI_API"], &saved()["Groq_API"], &saved()["DeepL_API"]), (&json!("one"), &json!("two"), &json!("my-key")));
+        // the same service: the last change stays
+        change(&one, "Groq_API", "last");
+        assert_eq!((&saved()["OpenAI_API"], &saved()["Groq_API"]), (&json!("one"), &json!("last")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Both write config.json.tmp: neither fails, nor loses what the other saved
     #[test]
     fn two_vrcts_that_save_at_the_same_time_lose_nothing() {
@@ -1517,16 +1635,18 @@ mod tests {
         let start = std::sync::Barrier::new(2);
         let saves = |config: &Config, name: &str| {
             start.wait();
-            (50..90).filter(|n| {
+            (50..90).filter_map(|n| {
+                // the other's turn: one that saves without a break can keep it waiting too long
+                std::thread::sleep(Duration::from_millis(20));
                 config.set(name, json!(n)).unwrap();
-                config.save_changes().is_err()
-            }).count()
+                config.save_changes().err()
+            }).map(|e| e.to_string()).collect::<Vec<_>>()
         };
         let failed = std::thread::scope(|s| {
             let other = s.spawn(|| saves(&two, "UI_SCALING"));
             (saves(&one, "TRANSPARENCY"), other.join().unwrap())
         });
-        assert_eq!(failed, (0, 0));
+        assert_eq!(failed, (vec![], vec![]));
         let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
         assert_eq!((&saved["TRANSPARENCY"], &saved["UI_SCALING"]), (&json!(89), &json!(89)));
         assert!(!dir.join("config.json.tmp").exists());

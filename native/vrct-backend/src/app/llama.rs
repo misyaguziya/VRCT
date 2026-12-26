@@ -474,8 +474,11 @@ mod tests {
         std::fs::remove_dir(&tmp).unwrap();
         // a save of another setting that came in between does not leave it in the file
         let path = app.config.path_config();
-        std::fs::write(&path, r#"{"PLAMO_LICENSE_ACCEPTED": true}"#).unwrap();
         let saved = || std::fs::read(&path).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        app.config.put("PLAMO_LICENSE_ACCEPTED", json!(true));
+        app.config.save_changes().unwrap();
+        assert_eq!(saved()["PLAMO_LICENSE_ACCEPTED"], true);
+        app.config.put("PLAMO_LICENSE_ACCEPTED", json!(false));
         wait_for(|| saved()["PLAMO_LICENSE_ACCEPTED"] == false);
         assert_eq!(accept_plamo_license(&app, None).unwrap().result, true);
     }
