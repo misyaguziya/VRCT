@@ -1108,10 +1108,18 @@ fn create_alone(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 fn rename_config(from: &Path, to: &Path) -> std::io::Result<()> {
-    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
     let started = Instant::now();
+    retry_rename(|| std::fs::rename(from, to), || started.elapsed(), std::thread::sleep)
+}
+
+fn retry_rename(
+    mut rename: impl FnMut() -> std::io::Result<()>,
+    elapsed: impl Fn() -> Duration,
+    mut sleep: impl FnMut(Duration),
+) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
     loop {
-        let error = match std::fs::rename(from, to) {
+        let error = match rename() {
             Ok(()) => return Ok(()),
             Err(error) => error,
         };
@@ -1122,11 +1130,14 @@ fn rename_config(from: &Path, to: &Path) -> std::io::Result<()> {
         } else {
             return Err(error);
         };
-        let remaining = retry_for.saturating_sub(started.elapsed());
+        let remaining = retry_for.saturating_sub(elapsed());
         if remaining.is_zero() {
             return Err(error);
         }
-        std::thread::sleep(Duration::from_millis(10).min(remaining));
+        sleep(Duration::from_millis(10).min(remaining));
+        if elapsed() >= retry_for {
+            return Err(error);
+        }
     }
 }
 
@@ -1537,11 +1548,26 @@ mod tests {
 
     const MINE: &[u8] = br#"{"UI_LANGUAGE": "ko", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
 
-    fn release_shortly(held: std::fs::File) -> std::thread::JoinHandle<()> {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            drop(held);
-        })
+    fn rename_after_release(from: &Path, to: &Path, held: std::fs::File, code: i32) {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut held = Some(held);
+        let mut attempts = 0;
+        retry_rename(
+            || {
+                attempts += 1;
+                let result = std::fs::rename(from, to);
+                if attempts == 1 {
+                    assert_eq!(result.as_ref().unwrap_err().raw_os_error(), Some(code));
+                }
+                result
+            },
+            || elapsed.get(),
+            |delay| {
+                drop(held.take().unwrap());
+                elapsed.set(elapsed.get() + delay);
+            },
+        ).unwrap();
+        assert_eq!(attempts, 2);
     }
 
     fn rename_config_after_release(name: &str, held_name: &str, code: i32) {
@@ -1550,13 +1576,9 @@ mod tests {
         let tmp = dir.join("config.json.tmp");
         std::fs::write(&tmp, b"{}").unwrap();
         let held = hold(&dir.join(held_name), 3); // share reads and writes, but not deletion
-        assert_eq!(std::fs::rename(&tmp, &path).unwrap_err().raw_os_error(), Some(code));
-        let release = release_shortly(held);
-        let result = rename_config(&tmp, &path);
-        release.join().unwrap();
+        rename_after_release(&tmp, &path, held, code);
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        result.unwrap();
         assert_eq!(bytes, b"{}");
     }
 
@@ -1581,16 +1603,54 @@ mod tests {
             std::fs::write(dir.join("config.json.tmp"), b"stale").unwrap();
             let held = hold(&dir.join(held_name), 3);
             let config = Config::new(env(&dir));
-            let started = Instant::now();
             let result = config.save_to_file();
-            let elapsed = started.elapsed();
             drop(held);
             let bytes = std::fs::read(&path).unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
             assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
             assert_eq!(bytes, MINE);
-            assert!(elapsed < Duration::from_secs(2), "Windows error {code}: {elapsed:?}");
         }
+    }
+
+    #[test]
+    fn rename_config_uses_the_deadline_for_each_error() {
+        for (code, limit_ms) in [(32, 500), (5, 150)] {
+            let elapsed = std::cell::Cell::new(Duration::ZERO);
+            let deadline = Duration::from_millis(limit_ms);
+            let result = retry_rename(
+                || {
+                    assert!(elapsed.get() < deadline, "rename reached the deadline for error {code}");
+                    Err(std::io::Error::from_raw_os_error(code))
+                },
+                || elapsed.get(),
+                |delay| elapsed.set(elapsed.get() + delay),
+            );
+            assert_eq!(elapsed.get(), deadline);
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
+        }
+    }
+
+    #[test]
+    fn rename_config_returns_the_last_error_if_sleep_passes_the_deadline() {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut attempts = 0;
+        let result = retry_rename(
+            || {
+                attempts += 1;
+                match attempts {
+                    1 => Err(std::io::Error::from_raw_os_error(32)),
+                    2 => Err(std::io::Error::from_raw_os_error(5)),
+                    _ => Ok(()),
+                }
+            },
+            || elapsed.get(),
+            |delay| {
+                let now = elapsed.get();
+                elapsed.set(if now.is_zero() { delay } else { Duration::from_millis(151) });
+            },
+        );
+        assert_eq!(attempts, 2);
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
     }
 
     #[test]
@@ -1599,14 +1659,27 @@ mod tests {
         let path = dir.join("config.json");
         let backup = dir.join("config.old-1.json");
         let held = hold(&path, 3);
-        assert_eq!(std::fs::rename(&path, &backup).unwrap_err().raw_os_error(), Some(32));
-        let release = release_shortly(held);
-        let result = keep_config(&path);
-        release.join().unwrap();
-        let bytes = std::fs::read(&backup);
+        rename_after_release(&path, &backup, held, 32);
+        let bytes = std::fs::read(&backup).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        result.unwrap();
-        assert_eq!(bytes.unwrap(), b"broken");
+        assert_eq!(bytes, b"broken");
+    }
+
+    #[test]
+    fn rename_config_preserves_the_backup_if_the_final_rename_fails() {
+        let dir = folder("keep-before-blocked-rename", b"broken");
+        let tmp = dir.join("config.json.tmp");
+        std::fs::write(&tmp, b"stale").unwrap();
+        let held = hold(&tmp, 3);
+        let config = Config::new(env(&dir));
+        let result = config.save_to_file();
+        drop(held);
+        let preserved = std::fs::read(dir.join("config.old-1.json")).unwrap();
+        assert!(!dir.join("config.json").exists());
+        assert!(serde_json::from_slice::<Value>(&std::fs::read(tmp).unwrap()).unwrap().is_object());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(preserved, b"broken");
     }
 
     /// A start that ends while the settings are read leaves them all in config.json, not the first ones
