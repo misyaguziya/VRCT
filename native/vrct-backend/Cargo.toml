@@ -88,6 +88,7 @@ uuid = { version = "1.13", features = ["v4", "v7"] }
 ar-reshaper = "1.5.0"
 unicode-bidi = "0.3.18"
 unicode-bidi-mirroring = "0.4.0"
+unicode-segmentation = "1"
 
 [dev-dependencies]
 vrct-openvr = { path = "../vrct-openvr", features = ["fake"] }

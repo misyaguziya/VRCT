@@ -3,6 +3,7 @@
 //! translation and transliteration, then to VRChat (OSC), the overlays, the clipboard, the UI, the
 //! WebSocket clients and the chat log.
 use super::engines::change_to_offline_process;
+use super::transcript_repeats::collapse_repeats;
 use super::{current, overlay, App};
 use crate::ipc::{self, Reply};
 use crate::logs;
@@ -11,6 +12,7 @@ use crate::translate::Translation;
 use crate::translit;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
 use std::time::Instant;
 
 const HISTORY_MAX_ITEMS: usize = 20;
@@ -18,6 +20,7 @@ const HISTORY_MAX_ITEMS: usize = 20;
 /// MessageDirectionSpec: how one source of messages differs
 pub struct Spec {
     kind: &'static str,
+    speech_transcript: bool,
     word_filter: bool,
     /// detectRepeatSendMessage (true) / detectRepeatReceiveMessage (false)
     repeat: Option<bool>,
@@ -39,20 +42,20 @@ pub struct Spec {
     source: Option<&'static str>,
 }
 
-pub const MIC: Spec = Spec { kind: "mic", word_filter: true, repeat: Some(true), input: true, own_from_your_language: true,
+pub const MIC: Spec = Spec { kind: "mic", speech_transcript: true, word_filter: true, repeat: Some(true), input: true, own_from_your_language: true,
     feature_gate: Some("ENABLE_TRANSCRIPTION_SEND"), osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND",
     overlay_direction: "send", overlay_small_log: false, clipboard: true, ws_type: "SENT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[SENT]", push: Some("transcription_mic"), source: None };
-pub const SPEAKER: Spec = Spec { kind: "speaker", word_filter: true, repeat: Some(false), input: false, own_from_your_language: false,
+pub const SPEAKER: Spec = Spec { kind: "speaker", speech_transcript: true, word_filter: true, repeat: Some(false), input: false, own_from_your_language: false,
     feature_gate: Some("ENABLE_TRANSCRIPTION_RECEIVE"), osc_gate: Some("SEND_RECEIVED_MESSAGE_TO_VRC"), format: "RECEIVED",
     overlay_direction: "receive", overlay_small_log: true, clipboard: false, ws_type: "RECEIVED",
     ws_src: "SELECTED_TARGET_LANGUAGES", ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[RECEIVED]",
     push: Some("transcription_speaker"), source: None };
-pub const OCR: Spec = Spec { kind: "ocr", word_filter: true, repeat: None, input: false, own_from_your_language: false,
+pub const OCR: Spec = Spec { kind: "ocr", speech_transcript: false, word_filter: true, repeat: None, input: false, own_from_your_language: false,
     feature_gate: Some("ENABLE_OCR_CAPTURE"), osc_gate: None, format: "RECEIVED", overlay_direction: "receive",
     overlay_small_log: false, clipboard: false, ws_type: "RECEIVED", ws_src: "SELECTED_TARGET_LANGUAGES",
     ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[OCR]", push: Some("transcription_ocr"), source: Some("ocr") };
-pub const CHAT: Spec = Spec { kind: "chat", word_filter: false, repeat: None, input: true, own_from_your_language: true,
+pub const CHAT: Spec = Spec { kind: "chat", speech_transcript: false, word_filter: false, repeat: None, input: true, own_from_your_language: true,
     feature_gate: None, osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND", overlay_direction: "send",
     overlay_small_log: false, clipboard: false, ws_type: "CHAT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[CHAT]", push: None, source: None };
@@ -219,11 +222,16 @@ fn detect_repeat(app: &App, send: bool, message: &str) -> bool {
 /// _processMessage: None when filtered out or pushed; the chat box's answer otherwise
 pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, msg_id: Option<Value>, asr_ms: Option<i64>)
                -> Result<Option<Value>> {
-    if spec.word_filter && !app.model.keywords.lock().unwrap().extract(message).is_empty() {
-        app.run(200, "word_filter", json!({"message": format!("Detected by word filter: {message}")}))?;
+    // Check the raw text before collapsing so the word filter and whole-message dedup keep
+    // matching the same input.
+    let filtered = spec.word_filter && !app.model.keywords.lock().unwrap().extract(message).is_empty();
+    if !filtered && spec.repeat.is_some_and(|send| detect_repeat(app, send, message)) {
         return Ok(None);
     }
-    if spec.repeat.is_some_and(|send| detect_repeat(app, send, message)) {
+    let collapsed = if spec.speech_transcript { collapse_repeats(message) } else { Cow::Borrowed(message) };
+    let message = collapsed.as_ref();
+    if filtered {
+        app.run(200, "word_filter", json!({"message": format!("Detected by word filter: {message}")}))?;
         return Ok(None);
     }
     let started = Instant::now();
@@ -659,6 +667,67 @@ mod tests {
             "translations": [{"message": "おはよう [English]", "transliteration": []}],
         }))]);
         assert_eq!(r.chatbox(), ["おはよう\nおはよう [English]"]);
+    }
+
+    #[test]
+    fn repeat_collapse_reaches_translation_ui_vrchat_and_log_from_both_audio_sources() {
+        let r = rig();
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true));
+        r.set("SEND_RECEIVED_MESSAGE_TO_VRC", json!(true));
+        r.set("LOGGER_FEATURE", json!(true));
+        let path = r.app.config.env().path_local.join("chat.log");
+        *r.app.model.logger.lock().unwrap() = Some(crate::logs::LogFile::at(path.to_string_lossy().into(), "log", "INFO"));
+        r.fake(echo);
+
+        for (spec, endpoint, target, log_tag) in [
+            (&MIC, "/run/transcription_send_mic_message", "English", "[SENT]"),
+            (&SPEAKER, "/run/transcription_receive_speaker_message", "Japanese", "[RECEIVED]"),
+        ] {
+            let original = "はいはいはい";
+            let translation = format!("{original} [{target}]");
+            r.process(spec, &"はい".repeat(20), None);
+            let pushes = r.pushes();
+            assert_eq!(pushes.len(), 1);
+            assert_eq!(pushes[0].0, endpoint);
+            assert_eq!(pushes[0].1["original"]["message"], original);
+            assert_eq!(pushes[0].1["translations"][0]["message"], translation);
+            assert_eq!(r.chatbox(), [format!("{original}\n{translation}")]);
+            assert!(std::fs::read_to_string(&path).unwrap().trim_end().ends_with(
+                &format!("{log_tag} {original} ({translation})")
+            ));
+
+            // Distinct raw transcripts that shorten to the same text still go through.
+            r.process(spec, original, None);
+            assert_eq!(r.pushes().len(), 1);
+            assert_eq!(r.chatbox(), [format!("{original}\n{translation}")]);
+        }
+    }
+
+    #[test]
+    fn repeat_collapse_leaves_typed_and_ocr_text_intact() {
+        let r = rig();
+        let text = "は".repeat(20);
+        let message = r.process(&CHAT, &text, None).unwrap();
+        assert_eq!(message["original"]["message"], text);
+        assert_eq!(r.chatbox(), [text.clone()]);
+
+        r.set("ENABLE_OCR_CAPTURE", json!(true));
+        r.process(&OCR, &text, Some("Japanese"));
+        assert_eq!(r.pushes()[0].1["original"]["message"], text);
+    }
+
+    #[test]
+    fn repeat_collapse_keeps_filtering_the_raw_transcript() {
+        let r = rig();
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        let raw = "x".repeat(20);
+        r.app.model.keywords.lock().unwrap().add(&raw);
+        r.process(&MIC, &raw, None);
+        assert_eq!(r.pushes(), [("/run/word_filter".to_string(), json!({
+            "message": "Detected by word filter: xxx",
+        }))]);
+        assert!(r.chatbox().is_empty());
     }
 
     #[test]

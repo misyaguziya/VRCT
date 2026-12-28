@@ -5738,6 +5738,7 @@ dependencies = [
  "tokio-tungstenite",
  "unicode-bidi",
  "unicode-bidi-mirroring",
+ "unicode-segmentation",
  "uuid",
  "vrchat_osc",
  "vrct-audio",

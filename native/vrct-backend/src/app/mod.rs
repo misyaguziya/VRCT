@@ -18,6 +18,7 @@ mod services;
 pub(crate) mod speech;
 mod startup_models;
 mod transcription_api;
+mod transcript_repeats;
 mod translation_api;
 pub mod routes;
 
