@@ -9,52 +9,36 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::atomic::AtomicUsize;
 use std::sync::{mpsc, Arc, Mutex};
 
+mod wav;
+use self::wav::{pcm16_data_range, ASSETS};
+
 const SETTING: &str = "LOCAL_CHAT_SEND_SOUND";
 const VOLUME: &str = "LOCAL_CHAT_SEND_SOUND_VOLUME";
 const VARIANT: &str = "LOCAL_CHAT_SEND_SOUND_VARIANT";
-const DEFAULT_WAV: &[u8] = include_bytes!("local_chat_send_sound.wav");
-const POP_WAV: &[u8] = include_bytes!("local_chat_send_sound_pop.wav");
-const TAP_WAV: &[u8] = include_bytes!("local_chat_send_sound_tap.wav");
 
-fn configured_wav(config: &Config) -> Cow<'static, [u8]> {
-    let wav = match config.get_str(VARIANT).as_str() {
-        "pop" => POP_WAV,
-        "tap" => TAP_WAV,
-        _ => DEFAULT_WAV,
-    };
-    let volume = config.get(VOLUME).as_u64().unwrap_or(100) as i32;
+fn wav_at_volume(wav: &[u8], volume: i32) -> Option<Cow<'_, [u8]>> {
     if volume == 100 {
-        return Cow::Borrowed(wav);
+        return Some(Cow::Borrowed(wav));
     }
+    let range = pcm16_data_range(wav).ok()?;
     let mut scaled = wav.to_vec();
-    let Some(samples) = pcm16_data(&mut scaled) else {
-        return Cow::Borrowed(&[]);
-    };
-    for sample in samples.chunks_exact_mut(2) {
+    for sample in scaled[range].chunks_exact_mut(2) {
         let amplitude = i32::from(i16::from_le_bytes([sample[0], sample[1]]));
         sample.copy_from_slice(&((amplitude * volume / 100) as i16).to_le_bytes());
     }
-    Cow::Owned(scaled)
+    Some(Cow::Owned(scaled))
 }
 
-/// Preserve WAV headers and metadata and scale only signed little-endian PCM samples.
-fn pcm16_data(wav: &mut [u8]) -> Option<&mut [u8]> {
-    if wav.get(..4)? != b"RIFF" || wav.get(8..12)? != b"WAVE" {
-        return None;
+fn play_configured(config: &Config, play: impl FnOnce(&[u8])) {
+    let volume = config.get(VOLUME).as_u64().unwrap_or(100) as i32;
+    if volume == 0 {
+        return;
     }
-    let mut chunks = wav.get_mut(12..)?;
-    let mut pcm16 = false;
-    while let Some((header, rest)) = chunks.split_at_mut_checked(8) {
-        let size = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
-        let (payload, next) = rest.split_at_mut_checked(size)?;
-        match &header[..4] {
-            b"fmt " => pcm16 = payload.get(..2) == Some(&[1, 0]) && payload.get(14..16) == Some(&[16, 0]),
-            b"data" if pcm16 && size % 2 == 0 => return Some(payload),
-            _ => {}
-        }
-        chunks = next.get_mut(size % 2..)?;
+    let variant = config.get_str(VARIANT);
+    let (_, _, wav) = ASSETS.iter().find(|(id, _, _)| *id == variant).unwrap_or(&ASSETS[0]);
+    if let Some(wav) = wav_at_volume(wav, volume) {
+        play(&wav);
     }
-    None
 }
 
 #[derive(Default)]
@@ -74,7 +58,7 @@ impl LocalChatSendSound {
         #[cfg(not(test))]
         if player.is_none() {
             let config = config.clone();
-            *player = Playback::start(move || play_tone(&configured_wav(&config))).ok().map(|(player, _)| player);
+            *player = Playback::start(move || play_configured(&config, play_tone)).ok().map(|(player, _)| player);
         }
         #[cfg(test)]
         self.count.fetch_add(1, Ordering::Relaxed);
@@ -145,9 +129,6 @@ impl Playback {
 fn play_tone(wav: &[u8]) {
     use windows_sys::Win32::Media::Audio::{PlaySoundA, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
 
-    if wav.is_empty() {
-        return;
-    }
     // Play on the default output and let the sound finish on the playback thread.
     // SAFETY: SND_MEMORY reads the embedded WAVE bytes, which remain valid for the entire call.
     unsafe { PlaySoundA(wav.as_ptr(), std::ptr::null_mut(), SND_MEMORY | SND_NODEFAULT | SND_SYNC) };
@@ -161,34 +142,96 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(2);
 
     #[test]
+    fn local_chat_send_sound_at_zero_volume_skips_the_player() {
+        let app = crate::app::test_app(9);
+        app.config.set(VOLUME, json!(0)).unwrap();
+        let config = app.config.clone();
+        let (played, heard) = mpsc::channel();
+        let (player, worker) = Playback::start(move || {
+            play_configured(&config, |_| played.send(()).unwrap());
+        }).unwrap();
+        assert!(player.enqueue());
+        drop(player);
+        worker.join().unwrap();
+        assert!(heard.try_recv().is_err(), "0% must not call the player");
+    }
+
+    #[test]
     fn local_chat_send_sound_uses_selected_wav_at_selected_volume() {
         let app = crate::app::test_app(9);
         let (played, heard) = mpsc::channel();
         let config = app.config.clone();
-        let (player, worker) = Playback::start(move || played.send(configured_wav(&config).into_owned()).unwrap()).unwrap();
+        let (player, worker) = Playback::start(move || {
+            play_configured(&config, |wav| played.send(wav.to_vec()).unwrap());
+        }).unwrap();
         let sound = &app.local_chat_send_sound;
         *sound.player.lock().unwrap() = Some(player);
         sound.set_enabled(&app.config, true).unwrap();
         sound.play(&app.config);
-        assert_eq!(heard.recv_timeout(WAIT).unwrap(), DEFAULT_WAV);
-        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(50)).unwrap();
-        sound.play(&app.config);
-        let quieter = heard.recv_timeout(WAIT).unwrap();
-        let samples = |wav: &[u8]| wav[44..].chunks_exact(2)
-            .map(|s| i16::from_le_bytes([s[0], s[1]])).collect::<Vec<_>>();
-        assert_eq!(&quieter[..44], &DEFAULT_WAV[..44]);
-        assert_eq!(samples(&quieter), samples(DEFAULT_WAV).into_iter().map(|s| s / 2).collect::<Vec<_>>());
-        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(100)).unwrap();
-        for (variant, expected) in [("pop", POP_WAV), ("tap", TAP_WAV)] {
-            app.config.set("LOCAL_CHAT_SEND_SOUND_VARIANT", json!(variant)).unwrap();
+        assert_eq!(heard.recv_timeout(WAIT).unwrap(), ASSETS[0].2);
+        app.config.set(VOLUME, json!(50)).unwrap();
+        for (variant, file, original) in ASSETS {
+            app.config.set(VARIANT, json!(variant)).unwrap();
             sound.play(&app.config);
-            assert_eq!(heard.recv_timeout(WAIT).unwrap(), expected);
+            let quieter = heard.recv_timeout(WAIT).unwrap();
+            let range = pcm16_data_range(original).unwrap_or_else(|reason| panic!("{file}: {reason}"));
+            assert_eq!(pcm16_data_range(&quieter), Ok(range.clone()), "{file}");
+            assert_eq!(&quieter[..range.start], &original[..range.start], "{file}");
+            assert_eq!(&quieter[range.end..], &original[range.end..], "{file}");
+            for (i, (out, input)) in quieter[range.clone()].chunks_exact(2)
+                .zip(original[range].chunks_exact(2)).enumerate()
+            {
+                let out = i16::from_le_bytes([out[0], out[1]]);
+                let input = i16::from_le_bytes([input[0], input[1]]);
+                assert_eq!(out, input / 2, "{file}, sample {i}");
+            }
         }
-        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(0)).unwrap();
-        sound.play(&app.config);
-        assert!(samples(&heard.recv_timeout(WAIT).unwrap()).iter().all(|&s| s == 0));
         drop(sound.player.lock().unwrap().take());
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn local_chat_send_sound_embedded_wavs_are_pcm16() {
+        for (_, file, bytes) in ASSETS {
+            pcm16_data_range(bytes).unwrap_or_else(|reason| panic!("{file}: {reason}"));
+        }
+    }
+
+    #[test]
+    fn local_chat_send_sound_scaling_preserves_padded_metadata() {
+        let input = [1000i16, -1001].into_iter().flat_map(i16::to_le_bytes).collect::<Vec<_>>();
+        let mut wav = vrct_audio::audioop::wav(&input, 24_000, 2);
+        wav.splice(12..12, *b"JUNK\x03\0\0\0abc\0");
+        let size = (wav.len() as u32 - 8).to_le_bytes();
+        wav[4..8].copy_from_slice(&size);
+
+        let range = wav.len() - input.len()..wav.len();
+        assert_eq!(pcm16_data_range(&wav), Ok(range.clone()));
+        let scaled = wav_at_volume(&wav, 50).unwrap();
+        let expected = [500i16, -500].into_iter().flat_map(i16::to_le_bytes).collect::<Vec<_>>();
+        assert_eq!(&scaled[..range.start], &wav[..range.start]);
+        assert_eq!(&scaled[range], expected);
+    }
+
+    #[test]
+    fn local_chat_send_sound_rejects_unsupported_or_malformed_wavs() {
+        let mut extensible = vrct_audio::audioop::wav(&[0, 0], 24_000, 2);
+        let fmt = extensible.windows(4).position(|tag| tag == b"fmt ").unwrap();
+        extensible[fmt + 8..fmt + 10].copy_from_slice(&0xfffeu16.to_le_bytes());
+        assert_eq!(pcm16_data_range(&extensible), Err("fmt must specify 16-bit WAVE_FORMAT_PCM (tag 1)"));
+
+        let mut truncated = vrct_audio::audioop::wav(&[0, 0], 24_000, 2);
+        truncated.pop();
+        assert_eq!(pcm16_data_range(&truncated), Err("RIFF length does not match the file"));
+        let size = (truncated.len() as u32 - 8).to_le_bytes();
+        truncated[4..8].copy_from_slice(&size);
+        assert_eq!(pcm16_data_range(&truncated), Err("truncated chunk"));
+
+        let mut partial_frame = vrct_audio::audioop::wav(&[0, 0, 0], 24_000, 2);
+        partial_frame.push(0);
+        let size = (partial_frame.len() as u32 - 8).to_le_bytes();
+        partial_frame[4..8].copy_from_slice(&size);
+        assert_eq!(pcm16_data_range(&partial_frame), Err("data chunk must contain whole, nonempty PCM frames"));
     }
 
     #[test]
