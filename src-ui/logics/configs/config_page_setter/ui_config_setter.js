@@ -1137,6 +1137,22 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Others",
+        Base_Name: "LocalChatSendSoundVolume",
+        default_value: 100,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "local_chat_send_sound_volume",
+    },
+    {
+        Category: "Others",
+        Base_Name: "LocalChatSendSoundVariant",
+        default_value: "default",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "local_chat_send_sound_variant",
+    },
+    {
+        Category: "Others",
         Base_Name: "EnableSendReceivedMessageToVrc",
         default_value: false,
         ui_template_id: "toggle",

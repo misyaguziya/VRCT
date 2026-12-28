@@ -16,6 +16,8 @@ import {
 
 import {
     CheckboxContainer,
+    DropdownMenuContainer,
+    SliderContainer,
     TemplatesContainerWrapper,
     MessageFormatContainer,
 } from "../_templates/Templates";
@@ -47,6 +49,7 @@ export const Others = () => {
                 <SectionLabelComponent label={t("config_page.others.section_label_sounds")} />
                 <EnableNotificationVrcSfxContainer />
                 <LocalChatSendSoundContainer />
+                <LocalChatSendSoundOptions />
             </div>
             <div>
                 <SectionLabelComponent label="Speaker2Chatbox" />
@@ -199,6 +202,44 @@ const LocalChatSendSoundContainer = () => {
             variable={currentLocalChatSendSound}
             toggleFunction={toggleLocalChatSendSound}
         />
+    );
+};
+
+const LocalChatSendSoundOptions = () => {
+    const { t } = useI18n();
+    const {
+        currentLocalChatSendSoundVolume,
+        setLocalChatSendSoundVolume,
+        currentLocalChatSendSoundVariant,
+        setLocalChatSendSoundVariant,
+    } = useOthers();
+    const volumeLabel = t("config_page.others.local_chat_send_sound_volume");
+    const variant = "config_page.others.local_chat_send_sound_variant";
+
+    return (
+        <>
+            <SliderContainer
+                setting_id="local_chat_send_sound_volume"
+                label={volumeLabel}
+                ariaLabel={volumeLabel}
+                valueLabelFormat="value %"
+                variable={currentLocalChatSendSoundVolume.data}
+                setterFunction={setLocalChatSendSoundVolume}
+                min={0}
+                max={100}
+                step={1}
+                show_label_values={[0, 25, 50, 75, 100]}
+            />
+            <DropdownMenuContainer
+                setting_id="local_chat_send_sound_variant"
+                dropdown_id="local_chat_send_sound_variant"
+                label={t(`${variant}.label`)}
+                selected_id={currentLocalChatSendSoundVariant.data}
+                state={currentLocalChatSendSoundVariant.state}
+                list={Object.fromEntries(["default", "pop", "tap"].map(id => [id, t(`${variant}.${id}`)]))}
+                selectFunction={({ selected_id }) => setLocalChatSendSoundVariant(selected_id)}
+            />
+        </>
     );
 };
 

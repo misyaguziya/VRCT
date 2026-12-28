@@ -642,6 +642,12 @@ config_page:
         local_chat_send_sound:
             label: "发送自己的聊天消息时播放提示音"
             desc: "当 VRCT 发送你手动输入的消息或麦克风语音的转写内容时，提示音会通过 Windows 默认输出设备播放。"
+        local_chat_send_sound_volume: "发送提示音音量"
+        local_chat_send_sound_variant:
+            label: "发送提示音类型"
+            default: "默认"
+            pop: "轻啵"
+            tap: "轻敲"
         send_received_message_to_vrc:
             label: "将接收到的消息发送到 VRChat"
             desc: "将从扬声器听到并转录的消息发送到 VRChat。"

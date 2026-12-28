@@ -1532,6 +1532,27 @@
    "default": false
   },
   {
+   "name": "LOCAL_CHAT_SEND_SOUND_VOLUME",
+   "kind": "validated",
+   "validator": "_local_chat_send_sound_volume_validator",
+   "serialize": true,
+   "immediate_save": false,
+   "default": 100
+  },
+  {
+   "name": "LOCAL_CHAT_SEND_SOUND_VARIANT",
+   "kind": "managed",
+   "type": [
+    "str"
+   ],
+   "allowed": ["default", "pop", "tap"],
+   "readonly": false,
+   "serialize": true,
+   "immediate_save": false,
+   "mutable_tracking": false,
+   "default": "default"
+  },
+  {
    "name": "WEBSOCKET_HOST",
    "kind": "managed",
    "type": [
@@ -2580,6 +2601,8 @@
   "VRC_MIC_MUTE_SYNC",
   "NOTIFICATION_VRC_SFX",
   "LOCAL_CHAT_SEND_SOUND",
+  "LOCAL_CHAT_SEND_SOUND_VOLUME",
+  "LOCAL_CHAT_SEND_SOUND_VARIANT",
   "WEBSOCKET_HOST",
   "WEBSOCKET_PORT",
   "WEBSOCKET_AUTH_TOKEN",

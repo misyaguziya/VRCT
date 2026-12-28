@@ -642,6 +642,12 @@ config_page:
         local_chat_send_sound:
             label: "Play a sound when I send a chat message"
             desc: "Plays through the default Windows output when VRCT sends a message you typed or transcribed from your microphone."
+        local_chat_send_sound_volume: "Send sound volume"
+        local_chat_send_sound_variant:
+            label: "Send sound"
+            default: "Default"
+            pop: "Pop"
+            tap: "Tap"
         send_received_message_to_vrc:
             label: "Send Received Message To VRChat"
             desc: "Send the message you received from the speaker's voice to VRChat's chatbox."

@@ -3,12 +3,59 @@
 use crate::config::Config;
 use anyhow::Result;
 use serde_json::json;
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::{mpsc, Arc, Mutex};
 
 const SETTING: &str = "LOCAL_CHAT_SEND_SOUND";
+const VOLUME: &str = "LOCAL_CHAT_SEND_SOUND_VOLUME";
+const VARIANT: &str = "LOCAL_CHAT_SEND_SOUND_VARIANT";
+const DEFAULT_WAV: &[u8] = include_bytes!("local_chat_send_sound.wav");
+const POP_WAV: &[u8] = include_bytes!("local_chat_send_sound_pop.wav");
+const TAP_WAV: &[u8] = include_bytes!("local_chat_send_sound_tap.wav");
+
+fn configured_wav(config: &Config) -> Cow<'static, [u8]> {
+    let wav = match config.get_str(VARIANT).as_str() {
+        "pop" => POP_WAV,
+        "tap" => TAP_WAV,
+        _ => DEFAULT_WAV,
+    };
+    let volume = config.get(VOLUME).as_u64().unwrap_or(100) as i32;
+    if volume == 100 {
+        return Cow::Borrowed(wav);
+    }
+    let mut scaled = wav.to_vec();
+    let Some(samples) = pcm16_data(&mut scaled) else {
+        return Cow::Borrowed(&[]);
+    };
+    for sample in samples.chunks_exact_mut(2) {
+        let amplitude = i32::from(i16::from_le_bytes([sample[0], sample[1]]));
+        sample.copy_from_slice(&((amplitude * volume / 100) as i16).to_le_bytes());
+    }
+    Cow::Owned(scaled)
+}
+
+/// Preserve WAV headers and metadata and scale only signed little-endian PCM samples.
+fn pcm16_data(wav: &mut [u8]) -> Option<&mut [u8]> {
+    if wav.get(..4)? != b"RIFF" || wav.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let mut chunks = wav.get_mut(12..)?;
+    let mut pcm16 = false;
+    while let Some((header, rest)) = chunks.split_at_mut_checked(8) {
+        let size = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
+        let (payload, next) = rest.split_at_mut_checked(size)?;
+        match &header[..4] {
+            b"fmt " => pcm16 = payload.get(..2) == Some(&[1, 0]) && payload.get(14..16) == Some(&[16, 0]),
+            b"data" if pcm16 && size % 2 == 0 => return Some(payload),
+            _ => {}
+        }
+        chunks = next.get_mut(size % 2..)?;
+    }
+    None
+}
 
 #[derive(Default)]
 pub(super) struct LocalChatSendSound {
@@ -26,7 +73,8 @@ impl LocalChatSendSound {
         }
         #[cfg(not(test))]
         if player.is_none() {
-            *player = Playback::start(play_tone).ok().map(|(player, _)| player);
+            let config = config.clone();
+            *player = Playback::start(move || play_tone(&configured_wav(&config))).ok().map(|(player, _)| player);
         }
         #[cfg(test)]
         self.count.fetch_add(1, Ordering::Relaxed);
@@ -94,14 +142,15 @@ impl Playback {
 }
 
 #[cfg(not(test))]
-fn play_tone() {
+fn play_tone(wav: &[u8]) {
     use windows_sys::Win32::Media::Audio::{PlaySoundA, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
 
-    // A short synthesized PCM tone. Play on the default output and let each sound finish
-    // on the playback thread so consecutive sends don't interrupt each other.
-    const TONE: &[u8] = include_bytes!("local_chat_send_sound.wav");
+    if wav.is_empty() {
+        return;
+    }
+    // Play on the default output and let the sound finish on the playback thread.
     // SAFETY: SND_MEMORY reads the embedded WAVE bytes, which remain valid for the entire call.
-    unsafe { PlaySoundA(TONE.as_ptr(), std::ptr::null_mut(), SND_MEMORY | SND_NODEFAULT | SND_SYNC) };
+    unsafe { PlaySoundA(wav.as_ptr(), std::ptr::null_mut(), SND_MEMORY | SND_NODEFAULT | SND_SYNC) };
 }
 
 #[cfg(test)]
@@ -110,6 +159,80 @@ mod tests {
     use std::time::Duration;
 
     const WAIT: Duration = Duration::from_secs(2);
+
+    #[test]
+    fn local_chat_send_sound_uses_selected_wav_at_selected_volume() {
+        let app = crate::app::test_app(9);
+        let (played, heard) = mpsc::channel();
+        let config = app.config.clone();
+        let (player, worker) = Playback::start(move || played.send(configured_wav(&config).into_owned()).unwrap()).unwrap();
+        let sound = &app.local_chat_send_sound;
+        *sound.player.lock().unwrap() = Some(player);
+        sound.set_enabled(&app.config, true).unwrap();
+        sound.play(&app.config);
+        assert_eq!(heard.recv_timeout(WAIT).unwrap(), DEFAULT_WAV);
+        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(50)).unwrap();
+        sound.play(&app.config);
+        let quieter = heard.recv_timeout(WAIT).unwrap();
+        let samples = |wav: &[u8]| wav[44..].chunks_exact(2)
+            .map(|s| i16::from_le_bytes([s[0], s[1]])).collect::<Vec<_>>();
+        assert_eq!(&quieter[..44], &DEFAULT_WAV[..44]);
+        assert_eq!(samples(&quieter), samples(DEFAULT_WAV).into_iter().map(|s| s / 2).collect::<Vec<_>>());
+        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(100)).unwrap();
+        for (variant, expected) in [("pop", POP_WAV), ("tap", TAP_WAV)] {
+            app.config.set("LOCAL_CHAT_SEND_SOUND_VARIANT", json!(variant)).unwrap();
+            sound.play(&app.config);
+            assert_eq!(heard.recv_timeout(WAIT).unwrap(), expected);
+        }
+        app.config.set("LOCAL_CHAT_SEND_SOUND_VOLUME", json!(0)).unwrap();
+        sound.play(&app.config);
+        assert!(samples(&heard.recv_timeout(WAIT).unwrap()).iter().all(|&s| s == 0));
+        drop(sound.player.lock().unwrap().take());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn local_chat_send_sound_settings_default_and_reject_invalid_values() {
+        let app = crate::app::test_app(9);
+        let config = &app.config;
+        std::fs::write(config.path_config(), br#"{"LOCAL_CHAT_SEND_SOUND":true}"#).unwrap();
+        config.load();
+        let routes = crate::app::routes::all_routes();
+        let request = |path, data| {
+            let route = &routes.iter().find(|(endpoint, _)| *endpoint == path).expect(path).1;
+            (route.handler)(&app, data).unwrap()
+        };
+        let volume = "/get/data/local_chat_send_sound_volume";
+        let variant = "/get/data/local_chat_send_sound_variant";
+        assert_eq!(request(volume, None).result, json!(100));
+        assert_eq!(request(variant, None).result, json!("default"));
+        let set_volume = "/set/data/local_chat_send_sound_volume";
+        let set_variant = "/set/data/local_chat_send_sound_variant";
+        assert_eq!(request(set_volume, Some(json!(35))).result, json!(35));
+        assert_eq!(request(set_variant, Some(json!("tap"))).result, json!("tap"));
+        for invalid in [json!(null), json!(-1), json!(101), json!(true), json!("42"), json!(2.5)] {
+            assert_ne!(request(set_volume, Some(invalid)).status, 200);
+        }
+        for invalid in [json!(null), json!("other.wav"), json!(2)] {
+            assert_ne!(request(set_variant, Some(invalid)).status, 200);
+        }
+        assert_eq!(request(volume, None).result, json!(35));
+        assert_eq!(request(variant, None).result, json!("tap"));
+        config.save_to_file().unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        assert_eq!(saved["LOCAL_CHAT_SEND_SOUND_VOLUME"], json!(35));
+        assert_eq!(saved["LOCAL_CHAT_SEND_SOUND_VARIANT"], json!("tap"));
+    }
+
+    #[test]
+    fn local_chat_send_sound_ignores_invalid_values_from_disk() {
+        let app = crate::app::test_app(9);
+        std::fs::write(app.config.path_config(),
+            br#"{"LOCAL_CHAT_SEND_SOUND_VOLUME":200,"LOCAL_CHAT_SEND_SOUND_VARIANT":"other.wav"}"#).unwrap();
+        app.config.load();
+        assert_eq!(app.config.get(VOLUME), json!(100));
+        assert_eq!(app.config.get_str(VARIANT), "default");
+    }
 
     #[test]
     fn local_chat_send_sound_limits_waiting_to_one() {

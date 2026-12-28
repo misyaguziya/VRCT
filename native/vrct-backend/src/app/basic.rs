@@ -59,6 +59,14 @@ pub fn set_disable_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
     current(app, "LOCAL_CHAT_SEND_SOUND")
 }
 
+pub fn set_local_chat_send_sound_volume(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VOLUME", data_or_null(data))
+}
+
+pub fn set_local_chat_send_sound_variant(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VARIANT", data_or_null(data))
+}
+
 pub fn set_disable_translation(app: &App, _: Data) -> Result<Reply> {
     if app.config.get_bool("ENABLE_TRANSLATION") {
         app.config.set("ENABLE_TRANSLATION", json!(false))?;

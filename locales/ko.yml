@@ -642,6 +642,12 @@ config_page:
         local_chat_send_sound:
             label: "내 채팅 전송음 재생"
             desc: "VRCT가 직접 입력한 메시지나 마이크 음성을 받아쓴 메시지를 보내면 Windows의 기본 출력 장치에서 소리가 납니다."
+        local_chat_send_sound_volume: "전송음 음량"
+        local_chat_send_sound_variant:
+            label: "전송음 종류"
+            default: "기본"
+            pop: "팝"
+            tap: "탭"
         send_received_message_to_vrc:
             label: "수신한 메시지를 VRChat에 전송"
             desc: "스피커에서 인식된 내용을 텍스트로 변환한 메시지가 VRChat에 전송됩니다."

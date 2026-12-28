@@ -642,6 +642,12 @@ config_page:
         local_chat_send_sound:
             label: "自分のチャット送信音を鳴らす"
             desc: "VRCT から手入力やマイクの文字起こしを送ると、Windows の既定の出力先で鳴ります。"
+        local_chat_send_sound_volume: "送信音の音量"
+        local_chat_send_sound_variant:
+            label: "送信音の種類"
+            default: "標準"
+            pop: "ポップ"
+            tap: "タップ"
         send_received_message_to_vrc:
             label: "受信したメッセージをVRChatに送信する"
             desc: "スピーカーから聞き取り、文字起こしされたメッセージをVRChatに送信します。"
