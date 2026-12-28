@@ -26,6 +26,7 @@ pub struct Spec {
     own_from_your_language: bool,
     feature_gate: Option<&'static str>,
     osc_gate: Option<&'static str>,
+    local_send_sound: bool,
     format: &'static str,
     overlay_direction: &'static str,
     overlay_small_log: bool,
@@ -40,20 +41,20 @@ pub struct Spec {
 }
 
 pub const MIC: Spec = Spec { kind: "mic", word_filter: true, repeat: Some(true), input: true, own_from_your_language: true,
-    feature_gate: Some("ENABLE_TRANSCRIPTION_SEND"), osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND",
+    feature_gate: Some("ENABLE_TRANSCRIPTION_SEND"), osc_gate: Some("SEND_MESSAGE_TO_VRC"), local_send_sound: true, format: "SEND",
     overlay_direction: "send", overlay_small_log: false, clipboard: true, ws_type: "SENT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[SENT]", push: Some("transcription_mic"), source: None };
 pub const SPEAKER: Spec = Spec { kind: "speaker", word_filter: true, repeat: Some(false), input: false, own_from_your_language: false,
-    feature_gate: Some("ENABLE_TRANSCRIPTION_RECEIVE"), osc_gate: Some("SEND_RECEIVED_MESSAGE_TO_VRC"), format: "RECEIVED",
+    feature_gate: Some("ENABLE_TRANSCRIPTION_RECEIVE"), osc_gate: Some("SEND_RECEIVED_MESSAGE_TO_VRC"), local_send_sound: false, format: "RECEIVED",
     overlay_direction: "receive", overlay_small_log: true, clipboard: false, ws_type: "RECEIVED",
     ws_src: "SELECTED_TARGET_LANGUAGES", ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[RECEIVED]",
     push: Some("transcription_speaker"), source: None };
 pub const OCR: Spec = Spec { kind: "ocr", word_filter: true, repeat: None, input: false, own_from_your_language: false,
-    feature_gate: Some("ENABLE_OCR_CAPTURE"), osc_gate: None, format: "RECEIVED", overlay_direction: "receive",
+    feature_gate: Some("ENABLE_OCR_CAPTURE"), osc_gate: None, local_send_sound: false, format: "RECEIVED", overlay_direction: "receive",
     overlay_small_log: false, clipboard: false, ws_type: "RECEIVED", ws_src: "SELECTED_TARGET_LANGUAGES",
     ws_dst: "SELECTED_YOUR_LANGUAGES", logger_prefix: "[OCR]", push: Some("transcription_ocr"), source: Some("ocr") };
 pub const CHAT: Spec = Spec { kind: "chat", word_filter: false, repeat: None, input: true, own_from_your_language: true,
-    feature_gate: None, osc_gate: Some("SEND_MESSAGE_TO_VRC"), format: "SEND", overlay_direction: "send",
+    feature_gate: None, osc_gate: Some("SEND_MESSAGE_TO_VRC"), local_send_sound: true, format: "SEND", overlay_direction: "send",
     overlay_small_log: false, clipboard: false, ws_type: "CHAT", ws_src: "SELECTED_YOUR_LANGUAGES",
     ws_dst: "SELECTED_TARGET_LANGUAGES", logger_prefix: "[CHAT]", push: None, source: None };
 
@@ -306,7 +307,12 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             } else {
                 format_message(app, spec.format, &translation, "")
             };
-            app.model.osc.send_message(&osc_message, app.config.get_bool("NOTIFICATION_VRC_SFX"))?;
+            let sent = app.model.osc.send_message(&osc_message, app.config.get_bool("NOTIFICATION_VRC_SFX"))?;
+            if sent && spec.local_send_sound && app.config.get_bool("LOCAL_CHAT_SEND_SOUND")
+                && !osc_message.trim().is_empty()
+            {
+                app.local_chat_send_sound.play();
+            }
         }
         let translit_translation = json!(translit_translation);
         let only_translated = app.config.get_bool("OVERLAY_SHOW_ONLY_TRANSLATED_MESSAGES");
@@ -497,6 +503,110 @@ mod tests {
 
     fn all_fail(engine: &str, _target: &str, _message: &str) -> Translation {
         Translation::Failed(format!("{engine} failed"))
+    }
+
+    #[test]
+    fn local_chat_send_sound_setting_defaults_off_and_is_saved() {
+        let r = rig();
+        let config = &r.app.config;
+        std::fs::write(config.path_config(), br#"{"NOTIFICATION_VRC_SFX":false}"#).unwrap();
+        config.load();
+        let route = |endpoint| {
+            let (_, route) = super::super::routes::all_routes().into_iter()
+                .find(|(path, _)| *path == endpoint).unwrap();
+            (route.handler)(&r.app, None).unwrap().result
+        };
+        assert_eq!(route("/get/data/local_chat_send_sound"), json!(false));
+        assert_eq!(route("/set/enable/local_chat_send_sound"), json!(true));
+        config.save_to_file().unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        assert_eq!(saved["LOCAL_CHAT_SEND_SOUND"], json!(true));
+        assert_eq!(saved["NOTIFICATION_VRC_SFX"], json!(false));
+        assert_eq!(route("/set/disable/local_chat_send_sound"), json!(false));
+        config.load();
+        assert_eq!(route("/get/data/local_chat_send_sound"), json!(true));
+    }
+
+    #[test]
+    fn local_chat_send_sound_is_independent_of_vrchat_notification() {
+        let r = rig();
+        assert_eq!(r.app.config.get("LOCAL_CHAT_SEND_SOUND"), json!(false));
+        let send = || send_message_box(&r.app, Some(json!({"id": "test", "message": "hello"}))).unwrap();
+        let mut expected_sounds = 0;
+        for local in [false, true] {
+            for notification in [false, true] {
+                r.set("LOCAL_CHAT_SEND_SOUND", json!(local));
+                r.set("NOTIFICATION_VRC_SFX", json!(notification));
+                send();
+                let mut buf = [0; 128];
+                let n = r.osc.recv(&mut buf).unwrap();
+                let (_, OscPacket::Message(message)) = rosc::decoder::decode_udp(&buf[..n]).unwrap() else {
+                    panic!("expected OSC message");
+                };
+                assert_eq!(message.addr, "/chatbox/input");
+                assert_eq!(message.args, [OscType::String("hello".into()), OscType::Bool(true), OscType::Bool(notification)]);
+                expected_sounds += usize::from(local);
+                assert_eq!(r.app.local_chat_send_sound.count(), expected_sounds, "local={local}, notification={notification}");
+            }
+        }
+        assert!(r.chatbox().is_empty());
+    }
+
+    #[test]
+    fn local_chat_send_sound_plays_once_for_a_mic_message_with_two_translations() {
+        let r = rig();
+        r.set("LOCAL_CHAT_SEND_SOUND", json!(true));
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.two_targets();
+        r.fake(echo);
+        r.process(&MIC, "hello", None);
+        r.process(&MIC, "hello", None); // duplicate
+        assert_eq!(r.chatbox(), ["hello\nhello [English]\nhello [Korean]"]);
+        assert_eq!(r.app.local_chat_send_sound.count(), 1);
+    }
+
+    #[test]
+    fn local_chat_send_sound_is_silent_for_received_text_and_no_send() {
+        let r = rig();
+        r.set("LOCAL_CHAT_SEND_SOUND", json!(true));
+        r.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true));
+        r.set("SEND_RECEIVED_MESSAGE_TO_VRC", json!(true));
+        r.process(&SPEAKER, "received", Some("English"));
+        assert_eq!(r.chatbox(), ["received"]);
+        assert_eq!(r.app.local_chat_send_sound.count(), 0);
+
+        send_message_box(&r.app, Some(json!({"id": "empty", "message": ""}))).unwrap();
+        r.fake(echo);
+        let mut targets = r.app.config.get("SELECTED_TARGET_LANGUAGES");
+        for target in targets["1"].as_object_mut().unwrap().values_mut() {
+            target["enable"] = json!(false);
+        }
+        r.set("SELECTED_TARGET_LANGUAGES", targets);
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.process(&CHAT, "no enabled translation targets", None);
+        r.set("ENABLE_TRANSLATION", json!(false));
+
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.app.model.keywords.lock().unwrap().add("filtered");
+        r.process(&MIC, "filtered", None);
+        r.set("SEND_MESSAGE_TO_VRC", json!(false));
+        r.process(&CHAT, "sending off", None);
+        r.process(&MIC, "also sending off", None);
+        assert!(r.chatbox().is_empty());
+
+        r.set("SEND_MESSAGE_TO_VRC", json!(true));
+        super::super::features::typing_message_box(&r.app, None).unwrap();
+        let mut buf = [0; 128];
+        let n = r.osc.recv(&mut buf).unwrap();
+        assert!(matches!(rosc::decoder::decode_udp(&buf[..n]),
+                         Ok((_, OscPacket::Message(message))) if message.addr == "/chatbox/typing"));
+        let too_large_for_udp = "x".repeat(70_000);
+        assert!(process(&r.app, &CHAT, &too_large_for_udp, None, None, None).is_err());
+        r.app.model.osc.clear_sender();
+        assert!(process(&r.app, &CHAT, "failed send", None, None, None).is_err());
+        assert!(process(&r.app, &MIC, "failed mic send", None, None, None).is_err());
+        assert!(r.chatbox().is_empty());
+        assert_eq!(r.app.local_chat_send_sound.count(), 0);
     }
 
     #[test]

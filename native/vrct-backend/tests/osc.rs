@@ -21,13 +21,13 @@ fn chatbox_datagrams_match_python_osc() {
     for case in cases.as_array().unwrap() {
         match case["kind"].as_str().unwrap() {
             "typing" => sender.send_typing(case["flag"].as_bool().unwrap()).unwrap(),
-            _ => sender.send_message(case["message"].as_str().unwrap(), case["notification"].as_bool().unwrap()).unwrap(),
+            _ => assert!(sender.send_message(case["message"].as_str().unwrap(), case["notification"].as_bool().unwrap()).unwrap()),
         }
         let n = vrchat.recv(&mut buf).unwrap();
         assert_eq!(hex(&buf[..n]), case["bytes"].as_str().unwrap(), "{case}");
     }
     // an empty message is not sent
-    sender.send_message("", true).unwrap();
+    assert!(!sender.send_message("", true).unwrap());
     vrchat.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
     assert!(vrchat.recv(&mut buf).is_err());
 }

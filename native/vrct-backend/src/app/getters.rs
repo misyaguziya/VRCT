@@ -70,6 +70,7 @@ getters! {
     get_osc_ip_address => "OSC_IP_ADDRESS",
     get_osc_port => "OSC_PORT",
     get_notification_vrc_sfx => "NOTIFICATION_VRC_SFX",
+    get_local_chat_send_sound => "LOCAL_CHAT_SEND_SOUND",
     get_translator_lm_studio_url => "LMSTUDIO_URL",
     get_open_ai_compatible_url => "OPENAI_COMPATIBLE_URL",
     get_open_ai_compatible_model_list => "SELECTABLE_OPENAI_COMPATIBLE_MODEL_LIST",

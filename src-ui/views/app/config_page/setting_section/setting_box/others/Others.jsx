@@ -46,6 +46,7 @@ export const Others = () => {
             <div>
                 <SectionLabelComponent label={t("config_page.others.section_label_sounds")} />
                 <EnableNotificationVrcSfxContainer />
+                <LocalChatSendSoundContainer />
             </div>
             <div>
                 <SectionLabelComponent label="Speaker2Chatbox" />
@@ -182,6 +183,21 @@ const EnableNotificationVrcSfxContainer = () => {
             desc={t("config_page.others.notification_vrc_sfx.desc")}
             variable={currentEnableNotificationVrcSfx}
             toggleFunction={toggleEnableNotificationVrcSfx}
+        />
+    );
+};
+
+const LocalChatSendSoundContainer = () => {
+    const { t } = useI18n();
+    const { currentLocalChatSendSound, toggleLocalChatSendSound } = useOthers();
+
+    return (
+        <CheckboxContainer
+            setting_id="local_chat_send_sound"
+            label={t("config_page.others.local_chat_send_sound.label")}
+            desc={t("config_page.others.local_chat_send_sound.desc")}
+            variable={currentLocalChatSendSound}
+            toggleFunction={toggleLocalChatSendSound}
         />
     );
 };

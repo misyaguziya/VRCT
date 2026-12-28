@@ -28,6 +28,9 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/set/enable/plamo_license_accepted", r(true, h::accept_plamo_license)));
     all.push(("/run/retry_startup_download", r(true, h::retry_startup_download)));
     all.push(("/run/open_without_models", r(true, h::open_without_models)));
+    all.push(("/get/data/local_chat_send_sound", r(true, h::get_local_chat_send_sound)));
+    all.push(("/set/enable/local_chat_send_sound", r(true, h::set_enable_local_chat_send_sound)));
+    all.push(("/set/disable/local_chat_send_sound", r(true, h::set_disable_local_chat_send_sound)));
     all
 }
 

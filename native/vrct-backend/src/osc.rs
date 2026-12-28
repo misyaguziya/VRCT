@@ -46,13 +46,13 @@ impl OscSender {
         self.socket.send_to(&encode(CHATBOX_TYPING, vec![OscType::Bool(flag)]), self.target).map(|_| ())
     }
 
-    /// /chatbox/input [message, True, notification]; nothing for an empty message
-    pub fn send_message(&self, message: &str, notification: bool) -> std::io::Result<()> {
+    /// /chatbox/input [message, True, notification]; true if the OS accepted a datagram
+    pub fn send_message(&self, message: &str, notification: bool) -> std::io::Result<bool> {
         if message.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let args = vec![OscType::String(chatbox_text(message)), OscType::Bool(true), OscType::Bool(notification)];
-        self.socket.send_to(&encode(CHATBOX_INPUT, args), self.target).map(|_| ())
+        self.socket.send_to(&encode(CHATBOX_INPUT, args), self.target).map(|_| true)
     }
 }
 

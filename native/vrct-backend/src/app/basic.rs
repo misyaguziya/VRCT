@@ -42,6 +42,7 @@ switches! {
     set_enable_mic_vad_filter, set_disable_mic_vad_filter => "MIC_ENABLE_VAD";
     set_enable_speaker_vad_filter, set_disable_speaker_vad_filter => "SPEAKER_ENABLE_VAD";
     set_enable_notification_vrc_sfx, set_disable_notification_vrc_sfx => "NOTIFICATION_VRC_SFX";
+    set_enable_local_chat_send_sound, set_disable_local_chat_send_sound => "LOCAL_CHAT_SEND_SOUND";
     set_enable_auto_clear_message_box, set_disable_auto_clear_message_box => "AUTO_CLEAR_MESSAGE_BOX";
     set_enable_send_only_translated_messages, set_disable_send_only_translated_messages => "SEND_ONLY_TRANSLATED_MESSAGES";
     set_enable_overlay_show_only_translated_messages, set_disable_overlay_show_only_translated_messages => "OVERLAY_SHOW_ONLY_TRANSLATED_MESSAGES";

@@ -180,7 +180,7 @@ impl Osc {
         osc::is_osc_query_enabled(&self.state.lock().unwrap().ip)
     }
 
-    fn with_sender(&self, send: impl FnOnce(&OscSender) -> std::io::Result<()>) -> Result<()> {
+    fn with_sender<T>(&self, send: impl FnOnce(&OscSender) -> std::io::Result<T>) -> Result<T> {
         let state = self.state.lock().unwrap();
         let sender = state.sender.as_ref().ok_or_else(|| anyhow!("no OSC sender for {}", state.ip))?;
         Ok(send(sender)?)
@@ -190,7 +190,7 @@ impl Osc {
         self.with_sender(|s| s.send_typing(flag))
     }
 
-    pub fn send_message(&self, message: &str, notification: bool) -> Result<()> {
+    pub fn send_message(&self, message: &str, notification: bool) -> Result<bool> {
         self.with_sender(|s| s.send_message(message, notification))
     }
 
