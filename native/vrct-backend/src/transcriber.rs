@@ -241,14 +241,12 @@ impl Transcriber {
             _ => candidates,
         };
         let mut best = Transcript { text: String::new(), language: None, confidence: 0.0, asr_ms: 0 };
-        let mut provider_error: Option<String> = None;
-        let mut fatal = false;
+        let mut provider_error: Option<AsrError> = None;
         let started = Instant::now();
         let mut calls: Vec<String> = vec![];
         match self.mono() {
             Err(e) => {
-                provider_error = Some(e);
-                fatal = true;
+                provider_error = Some(AsrError::Fatal(e));
             }
             Ok(pcm) => {
                 let force = candidates.len() == 1;
@@ -256,16 +254,12 @@ impl Transcriber {
                     let t = Instant::now();
                     match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, hint_words, force) {
                         Err(e) => {
-                            let e = match e {
-                                AsrError::Transient(e) => e,
-                                AsrError::Fatal(e) => {
-                                    fatal = true;
-                                    e
-                                }
-                            };
                             self.last_recognition_error = true;
                             crate::logs::error(&format!("transcribe ({})", self.engine.name()), &e);
-                            provider_error.get_or_insert(e);
+                            // A fatal error is the reason for stopping even if an earlier language timed out.
+                            if provider_error.as_ref().is_none_or(|previous| previous.is_transient() && !e.is_transient()) {
+                                provider_error = Some(e);
+                            }
                             calls.push(format!("{language}=error"));
                         }
                         Ok((text, confidence, definitive)) => {
@@ -286,8 +280,8 @@ impl Transcriber {
         self.attempts += 1;
         let succeeded = !best.text.is_empty();
         let calls_text = format!("calls={}/{} [{}]", calls.len(), candidates.len(), calls.join(" "));
-        if provider_error.is_some() && !succeeded {
-            if !fatal {
+        if let Some(error) = provider_error.filter(|_| !succeeded) {
+            if error.is_transient() {
                 if self.phrase_started.is_none() || self.failed_phrase != self.phrase_started {
                     self.transient_failures += 1;
                     self.failed_phrase = self.phrase_started;
@@ -299,7 +293,11 @@ impl Transcriber {
                 }
             }
             log(format!("[ASR-error][{}][{}] asr={asr_ms}ms {calls_text}", self.label, self.engine.name()));
-            return Err(Failure { code: "ASR_ERROR", stage: "asr" });
+            let mut failure = Failure::new("ASR_ERROR", "asr");
+            if let AsrError::Google(reason) = error {
+                failure.google = Some(reason);
+            }
+            return Err(failure);
         }
         self.transient_failures = 0;
         self.failed_phrase = None;
@@ -524,7 +522,7 @@ mod tests {
         // transient and fatal: stopped at once
         let mut t = google(&server(&[503, 401]));
         t.phrase_started = Some(Instant::now());
-        assert_eq!(send(&mut t, &["Japanese", "English"]).0, STOPPED);
+        assert_eq!(send(&mut t, &["Japanese", "English"]).0, stopped_with_http(401));
         // transient and nothing heard: skipped and counted
         let mut t = google(&server(&[503, 200]));
         t.phrase_started = Some(Instant::now());
@@ -813,7 +811,11 @@ mod tests {
         std::fs::remove_file(dir.join(name)).unwrap();
     }
 
-    const STOPPED: Result<bool, Failure> = Err(Failure { code: "ASR_ERROR", stage: "asr" });
+    const STOPPED: Result<bool, Failure> = Err(Failure::new("ASR_ERROR", "asr"));
+
+    fn stopped_with_http(status: u16) -> Result<bool, Failure> {
+        Err(Failure { google: Some(asr::GoogleFailure::Http(status)), ..Failure::new("ASR_ERROR", "asr") })
+    }
 
     #[test]
     fn transient_failure_skips_the_phrase() {
@@ -870,7 +872,7 @@ mod tests {
         for status in [401, 403, 429, 400] {
             let mut t = google(&server(&[status]));
             let (result, lines) = phrase(&mut t);
-            assert_eq!(result, STOPPED, "{status}");
+            assert_eq!(result, stopped_with_http(status), "{status}");
             assert!(lines[0].starts_with("[ASR-error][mic][Google] asr="), "{lines:?}");
         }
         // a failure on this PC (a candidate language the engine does not have)
@@ -886,7 +888,7 @@ mod tests {
             assert_eq!(phrase(&mut t).0, Ok(true), "{n}");
         }
         let (result, lines) = phrase(&mut t);
-        assert_eq!(result, STOPPED);
+        assert_eq!(result, stopped_with_http(503));
         assert!(lines[0].starts_with("[ASR-error][mic][Google] asr="), "{lines:?}");
     }
 
@@ -898,6 +900,6 @@ mod tests {
             assert_eq!(phrase(&mut t).0, Ok(true), "{n}");
         }
         assert_eq!(t.transient_failures, 4);
-        assert_eq!(phrase(&mut t).0, STOPPED);
+        assert_eq!(phrase(&mut t).0, stopped_with_http(503));
     }
 }

@@ -5,6 +5,8 @@ import {
 } from "@store";
 
 import { useStdoutToPython } from "@useStdoutToPython";
+import { useI18n } from "@useI18n";
+import { transcriptionNotice } from "./transcriptionNotice.js";
 
 const COOLDOWN = 2000; // 2 seconds
 
@@ -12,6 +14,7 @@ export const useMessage = () => {
     const { currentMessageLogs, addMessageLogs, updateMessageLogs } = useStore_MessageLogs();
     const { currentMessageInputValue, updateMessageInputValue } = useStore_MessageInputValue();
     const { asyncStdoutToPython } = useStdoutToPython();
+    const { i18n } = useI18n();
 
     const sendMessage = (message) => {
         const uuid = crypto.randomUUID();
@@ -50,7 +53,8 @@ export const useMessage = () => {
     };
 
     const addSystemMessageLog_FromBackend = (payload) => {
-        addSystemMessageLog(payload.message);
+        // The backend channel keeps this callback from startup, before the UI language is loaded.
+        addSystemMessageLog(transcriptionNotice(payload, (key, options) => i18n.t(key, options)));
     };
 
     const updateSentMessageLogById = (payload) => {

@@ -16,6 +16,14 @@ common:
     default_label: "기본값"
 
 common_error:
+    google_transcription_stopped:
+        http: "Google 음성 인식이 중지되었습니다. Google에서 HTTP {{status}} 응답을 반환했습니다."
+        timeout: "Google 음성 인식이 중지되었습니다. Google 요청 시간이 초과되었습니다."
+        connection: "Google 음성 인식이 중지되었습니다. Google과의 통신에 실패했습니다."
+        redirect: "Google 음성 인식이 중지되었습니다. Google과 통신하는 중 리디렉션을 처리하지 못했습니다."
+        response: "Google 음성 인식이 중지되었습니다. Google에서 예상치 못한 형식의 응답을 반환했습니다."
+        request: "Google 음성 인식이 중지되었습니다. Google에 음성 인식을 요청할 수 없었습니다."
+        cleanup_timeout: "음성 인식 종료 처리도 시간 초과되었습니다."
     remote_models_missing: "서버에 이 기능에서 사용할 수 있는 모델이 없습니다. VRCT-Server를 사용 중이라면 VRCT-Server에서 모델을 다운로드해 주세요."
     network_unavailable: "네트워크에 연결할 수 없어 일부 기능을 사용할 수 없습니다."
     models_missing: "AI 모델을 찾을 수 없습니다. 네트워크 연결을 확인하고 VRCT를 다시 시작하여 다운로드하세요."

@@ -141,6 +141,8 @@ impl Kind {
 struct ErrorGate {
     started: AtomicBool,
     notified: AtomicBool,
+    #[cfg(test)]
+    cleanup_pushes: Mutex<Vec<Value>>,
 }
 
 struct Running {
@@ -257,7 +259,7 @@ impl Session {
         let tell = self.transcript;
         let fail = |session: &mut Session, failure: Failure, error: anyhow::Error| -> anyhow::Error {
             logs::error(&format!("{} start ({})", kind.label(), failure.code), &format!("{error:#}"));
-            let failure = if session.stop() { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup" } } else { failure };
+            let failure = if session.stop() { Failure::new("CLEANUP_TIMEOUT", "cleanup") } else { failure };
             if tell {
                 notify(app, kind, &gate, failure);
             }
@@ -274,7 +276,7 @@ impl Session {
         });
         let recorder = match opened {
             Ok(r) => Arc::new(r),
-            Err(e) => return Err(fail(self, Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" }, e)),
+            Err(e) => return Err(fail(self, Failure::new("AUDIO_OPEN_ERROR", "recording"), e)),
         };
         self.recorder = Some(recorder.clone());
         if !self.transcript {
@@ -283,7 +285,7 @@ impl Session {
         let plan = super::speech::plan(app, kind);
         let transcriber = match create_transcriber(app, kind, &recorder, &plan) {
             Ok(t) => t,
-            Err(e) => return Err(fail(self, Failure { code: "TRANSCRIBER_INIT_ERROR", stage: "asr" }, e)),
+            Err(e) => return Err(fail(self, Failure::new("TRANSCRIBER_INIT_ERROR", "asr"), e)),
         };
         self.plan = Some(plan);
         let stop = Arc::new(AtomicBool::new(false));
@@ -512,7 +514,7 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
     while !stop.load(Ordering::SeqCst) {
         let Some(app) = me.upgrade() else { return };
         if let Some(failure) = recorder.take_error() {
-            pipeline_error(&app, kind, generation, gate, failure);
+            let _ = pipeline_error(&app, kind, generation, gate, failure);
             break;
         }
         // muted: what was gathered before goes and nothing is transcribed until resumed
@@ -530,7 +532,7 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
                                                   int(&app, &format!("{x}_NO_REPEAT_NGRAM_SIZE")).max(0) as usize,
                                                   &hint_words, &|l| ipc::log(l));
         if let Err(failure) = result {
-            pipeline_error(&app, kind, generation, gate, failure);
+            let _ = pipeline_error(&app, kind, generation, gate, failure);
             break;
         }
         // a transcription that finished after the mute is not told
@@ -546,21 +548,27 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
 }
 
 /// _handle_pipeline_error: once per start; the session is stopped on another thread, then told
-fn pipeline_error(app: &App, kind: Kind, generation: u64, gate: Arc<ErrorGate>, failure: Failure) {
+fn pipeline_error(app: &App, kind: Kind, generation: u64, gate: Arc<ErrorGate>, failure: Failure)
+                  -> Option<std::thread::JoinHandle<()>> {
     if gate.started.swap(true, Ordering::SeqCst) {
-        return;
+        return None;
     }
     let me = app.me();
-    let _ = std::thread::Builder::new().name(format!("{}-transcription-error-cleanup", kind.label())).spawn(move || {
+    std::thread::Builder::new().name(format!("{}-transcription-error-cleanup", kind.label())).spawn(move || {
         let Some(app) = me.upgrade() else { return };
         let timed_out = {
             let mut session = kind.session(&app).lock().unwrap();
             // a session started again since is not this one
             session.generation == generation && session.stop()
         };
-        let failure = if timed_out { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup" } } else { failure };
+        let failure = if timed_out { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup", ..failure } } else { failure };
         notify(&app, kind, &gate, failure);
-    });
+        #[cfg(test)]
+        {
+            // The test IPC collector is local to the thread that emits the pushes.
+            *gate.cleanup_pushes.lock().unwrap() = ipc::take_printed();
+        }
+    }).ok()
 }
 
 fn notify(app: &App, kind: Kind, gate: &ErrorGate, failure: Failure) {
@@ -599,8 +607,17 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;
-                json!({"error_code": f.code, "stage": f.stage, "source": kind.label(),
-                       "message": errors::message(f.code), "recoverable": false})
+                let mut payload = json!({"error_code": f.code, "stage": f.stage, "source": kind.label(),
+                                         "message": errors::message(f.code), "recoverable": false});
+                if let Some(reason) = f.google {
+                    let mut message = format!("Google speech recognition stopped. {reason}");
+                    if f.code == "CLEANUP_TIMEOUT" {
+                        message.push_str(&format!(" {}.", errors::message(f.code)));
+                    }
+                    payload["message"] = json!(message);
+                    payload["google_failure"] = json!(reason);
+                }
+                payload
             }
             _ => json!({"message": format!("{} speech recognition request failed. Check your network connection.", capitalized(kind)),
                         "data": null}),
@@ -1576,7 +1593,11 @@ mod tests {
 
     /// (status, endpoint, result) of the pushes, without the logs
     fn pushes() -> Vec<(i64, String, Value)> {
-        ipc::take_printed().into_iter().filter(|v| v["status"] != 348)
+        pushes_from(ipc::take_printed())
+    }
+
+    fn pushes_from(printed: Vec<Value>) -> Vec<(i64, String, Value)> {
+        printed.into_iter().filter(|v| v["status"] != 348)
             .map(|v| (v["status"].as_i64().unwrap(), v["endpoint"].as_str().unwrap_or_default().to_string(), v["result"].clone()))
             .collect()
     }
@@ -1707,7 +1728,7 @@ mod tests {
     fn a_pipeline_failure_turns_the_transcription_off_and_tells_the_ui() {
         let app = app();
         app.config.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true)).unwrap();
-        transcript_event(&app, Kind::Speaker, Event::Failure(Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" }));
+        transcript_event(&app, Kind::Speaker, Event::Failure(Failure::new("AUDIO_OPEN_ERROR", "recording")));
         assert!(!app.config.get_bool("ENABLE_TRANSCRIPTION_RECEIVE"));
         let pushes = pushes();
         // the UI's switch is told as if it had been turned off there
@@ -1719,11 +1740,60 @@ mod tests {
     }
 
     #[test]
+    fn a_google_pipeline_failure_sends_its_safe_reason_to_the_existing_notice() {
+        let app = app();
+        let root = crate::app::test_server(|_| {
+            (400, b"https://example.invalid/?key=mock-api-key&lang=mock-query mock-transcript".to_vec())
+        });
+        let http = crate::net::Http::redirected(&root).unwrap();
+        let error = crate::asr::google_recognize(&http, &[], 16000, "mock-query").unwrap_err();
+        let crate::asr::AsrError::Google(reason) = error else { panic!("expected a Google failure") };
+        let failure = Failure { google: Some(reason), ..Failure::new("ASR_ERROR", "asr") };
+        app.config.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (generation, gate) = {
+            let mut session = app.audio.speaker.lock().unwrap();
+            session.transcript = true;
+            session.transcribing = Some(Running { stop: stop.clone(), thread: std::thread::spawn(|| {}) });
+            (session.generation, session.gate.clone())
+        };
+        let cleanup = pipeline_error(&app, Kind::Speaker, generation, gate.clone(), failure.clone()).unwrap();
+        assert!(pipeline_error(&app, Kind::Speaker, generation, gate.clone(), failure).is_none());
+        cleanup.join().unwrap();
+        assert!(stop.load(Ordering::SeqCst));
+        assert!(!app.audio.speaker.lock().unwrap().transcript);
+        assert!(!app.config.get_bool("ENABLE_TRANSCRIPTION_RECEIVE"));
+        let printed = std::mem::take(&mut *gate.cleanup_pushes.lock().unwrap());
+        assert_eq!(pushes_from(printed), [
+            (200, "/set/disable/transcription_receive".into(), json!(false)),
+            (200, "/run/transcription_recognition_error".into(), json!({
+                "error_code": "ASR_ERROR", "stage": "asr", "source": "speaker", "recoverable": false,
+                "message": "Google speech recognition stopped. Google returned HTTP 400.",
+                "google_failure": {"reason": "http", "status": 400}
+            })),
+        ]);
+    }
+
+    #[test]
+    fn a_google_pipeline_failure_with_cleanup_timeout_reports_both_reasons() {
+        let app = app();
+        let failure = Failure { google: Some(crate::asr::GoogleFailure::Http(400)), ..Failure::new("CLEANUP_TIMEOUT", "cleanup") };
+        transcript_event(&app, Kind::Speaker, Event::Failure(failure));
+        let messages = pushes();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1].1, "/run/transcription_recognition_error");
+        assert_eq!(messages[1].2["error_code"], "CLEANUP_TIMEOUT");
+        assert_eq!(messages[1].2["stage"], "cleanup");
+        assert_eq!(messages[1].2["google_failure"], json!({"reason": "http", "status": 400}));
+        assert_eq!(messages[1].2["message"], "Google speech recognition stopped. Google returned HTTP 400. Audio transcription cleanup timed out.");
+    }
+
+    #[test]
     fn a_failure_is_told_once_per_start() {
         let app = app();
         let gate = ErrorGate::default();
         for _ in 0..3 {
-            notify(&app, Kind::Mic, &gate, Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" });
+            notify(&app, Kind::Mic, &gate, Failure::new("AUDIO_OPEN_ERROR", "recording"));
         }
         let told = pushes().into_iter().filter(|p| p.1 == "/run/transcription_recognition_error").count();
         assert_eq!(told, 1);
