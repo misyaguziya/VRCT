@@ -123,6 +123,7 @@ pub enum GoogleFailure {
     Http(u16),
     Timeout,
     Connection,
+    Redirect,
     Response,
     Request,
 }
@@ -132,7 +133,7 @@ impl GoogleFailure {
         match self {
             Self::Http(status) => transient_status(status),
             Self::Timeout | Self::Connection => true,
-            Self::Response | Self::Request => false,
+            Self::Redirect | Self::Response | Self::Request => false,
         }
     }
 }
@@ -143,6 +144,7 @@ impl std::fmt::Display for GoogleFailure {
             Self::Http(status) => write!(f, "Google returned HTTP {status}."),
             Self::Timeout => f.write_str("The request to Google timed out."),
             Self::Connection => f.write_str("Communication with Google failed."),
+            Self::Redirect => f.write_str("Could not follow a redirect while contacting Google."),
             Self::Response => f.write_str("Google returned an unexpected response."),
             Self::Request => f.write_str("Could not send the speech recognition request to Google."),
         }
@@ -156,8 +158,11 @@ fn google_request(http: &Http, flac: &[u8], rate: u32, language: &str, timeout: 
     let response = http
         .send(Method::POST, &url, &headers, Some(Body::Bytes(flac.to_vec())), Some(timeout))
         .map_err(|e| {
-            if e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_timeout()) {
+            let request_error = e.downcast_ref::<reqwest::Error>();
+            if request_error.is_some_and(|e| e.is_timeout()) {
                 GoogleFailure::Timeout
+            } else if request_error.is_some_and(|e| e.is_redirect()) {
+                GoogleFailure::Redirect
             } else if transient_send(&e) {
                 GoogleFailure::Connection
             } else {
@@ -472,6 +477,33 @@ mod tests {
             assert_eq!(error, AsrError::Google(reason));
             assert_eq!(error.to_string(), expected_log);
         }
+    }
+
+    #[test]
+    fn google_redirect_limit_is_a_fatal_failure_without_the_redirect_url() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let http = Http::redirected(&format!("http://{}", server.server_addr())).unwrap();
+        let location = tiny_http::Header::from_bytes(
+            &b"Location"[..], &b"/redirect?key=mock-redirect-key&lang=mock-redirect-query"[..],
+        ).unwrap();
+        let replies = std::thread::spawn(move || {
+            // reqwest stops at the default redirect limit before asking for another response.
+            while let Ok(Some(request)) = server.recv_timeout(Duration::from_secs(2)) {
+                if request.respond(tiny_http::Response::from_string("mock-transcript").with_status_code(307)
+                    .with_header(location.clone())).is_err() {
+                    break;
+                }
+            }
+        });
+        let error = google_recognize(&http, &[], 16000, "mock-query").unwrap_err();
+        assert!(!error.is_transient());
+        let diagnostic = format!("{error:?} {error}");
+        for sensitive in [GOOGLE_LEGACY_KEY, "mock-query", "mock-redirect-key", "mock-redirect-query", "mock-transcript"] {
+            assert!(!diagnostic.contains(sensitive), "Google redirect failure exposed request or response data");
+        }
+        assert_eq!(error, AsrError::Google(GoogleFailure::Redirect));
+        assert_eq!(error.to_string(), "Could not follow a redirect while contacting Google.");
+        replies.join().unwrap();
     }
 
     #[test]
