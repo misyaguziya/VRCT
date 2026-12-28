@@ -21,6 +21,9 @@ const SCHEMA: &str = include_str!("../../data/config_schema.json");
 const DEBOUNCE: Duration = Duration::from_secs(2);
 /// How long a config.json that another program holds (a virus scanner) is tried again at the start
 const READ_AGAIN_FOR: Duration = Duration::from_secs(2);
+const RENAME_AGAIN_FOR: Duration = Duration::from_millis(500);
+/// No delete sharing can look like a real permissions problem. Keep this wait shorter.
+const RENAME_ACCESS_DENIED_FOR: Duration = Duration::from_millis(150);
 /// How many config.old-<n>.json there can be
 const KEPT_CONFIGS: usize = 10;
 /// The suffixes a beta / release-candidate version has (the installer's .onInit decides the same way)
@@ -955,7 +958,7 @@ impl Config {
         if unusable {
             keep_config(&path)?;
         }
-        std::fs::rename(&tmp, &path)?;
+        rename_config(&tmp, &path)?;
         self.0.unread.store(false, Ordering::SeqCst);
         *saved = settings;
         Ok(())
@@ -1104,6 +1107,29 @@ fn create_alone(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+fn rename_config(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+    let started = Instant::now();
+    loop {
+        let error = match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let retry_for = if in_use(&error) {
+            RENAME_AGAIN_FOR
+        } else if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+            RENAME_ACCESS_DENIED_FOR
+        } else {
+            return Err(error);
+        };
+        let remaining = retry_for.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(10).min(remaining));
+    }
+}
+
 /// Where a config.json does not parse. Not serde_json's own message: it can quote a value (an API key).
 fn json_error(e: &serde_json::Error) -> String {
     format!("config.json: {:?} error at line {} column {}", e.classify(), e.line(), e.column())
@@ -1114,7 +1140,7 @@ fn json_error(e: &serde_json::Error) -> String {
 fn keep_config(path: &Path) -> std::io::Result<()> {
     let name = |n: usize| path.with_file_name(format!("config.old-{n}.json"));
     let kept = (1..KEPT_CONFIGS).map(name).find(|p| matches!(p.try_exists(), Ok(false))).unwrap_or_else(|| name(KEPT_CONFIGS));
-    match std::fs::rename(path, &kept) {
+    match rename_config(path, &kept) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), // removed meanwhile
         Err(e) => Err(e),
         Ok(()) => {
@@ -1510,6 +1536,78 @@ mod tests {
     }
 
     const MINE: &[u8] = br#"{"UI_LANGUAGE": "ko", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+
+    fn release_shortly(held: std::fs::File) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(held);
+        })
+    }
+
+    fn rename_config_after_release(name: &str, held_name: &str, code: i32) {
+        let dir = folder(name, MINE);
+        let path = dir.join("config.json");
+        let tmp = dir.join("config.json.tmp");
+        std::fs::write(&tmp, b"{}").unwrap();
+        let held = hold(&dir.join(held_name), 3); // share reads and writes, but not deletion
+        assert_eq!(std::fs::rename(&tmp, &path).unwrap_err().raw_os_error(), Some(code));
+        let release = release_shortly(held);
+        let result = rename_config(&tmp, &path);
+        release.join().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+        assert_eq!(bytes, b"{}");
+    }
+
+    #[test]
+    fn rename_config_retries_a_sharing_violation_on_the_temporary_file() {
+        rename_config_after_release("rename-sharing", "config.json.tmp", 32);
+    }
+
+    #[test]
+    fn rename_config_retries_access_denied_on_the_destination() {
+        rename_config_after_release("rename-denied", "config.json", 5);
+    }
+
+    #[test]
+    fn rename_config_stops_retrying_and_leaves_the_previous_settings() {
+        for (name, held_name, code) in [
+            ("save-sharing", "config.json.tmp", 32),
+            ("save-denied", "config.json", 5),
+        ] {
+            let dir = folder(name, MINE);
+            let path = dir.join("config.json");
+            std::fs::write(dir.join("config.json.tmp"), b"stale").unwrap();
+            let held = hold(&dir.join(held_name), 3);
+            let config = Config::new(env(&dir));
+            let started = Instant::now();
+            let result = config.save_to_file();
+            let elapsed = started.elapsed();
+            drop(held);
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
+            assert_eq!(bytes, MINE);
+            assert!(elapsed < Duration::from_secs(2), "Windows error {code}: {elapsed:?}");
+        }
+    }
+
+    #[test]
+    fn rename_config_retries_when_keeping_a_damaged_file() {
+        let dir = folder("rename-backup", b"broken");
+        let path = dir.join("config.json");
+        let backup = dir.join("config.old-1.json");
+        let held = hold(&path, 3);
+        assert_eq!(std::fs::rename(&path, &backup).unwrap_err().raw_os_error(), Some(32));
+        let release = release_shortly(held);
+        let result = keep_config(&path);
+        release.join().unwrap();
+        let bytes = std::fs::read(&backup);
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+        assert_eq!(bytes.unwrap(), b"broken");
+    }
 
     /// A start that ends while the settings are read leaves them all in config.json, not the first ones
     /// with the defaults of the others
