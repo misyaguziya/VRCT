@@ -721,11 +721,11 @@ mod tests {
     fn repeat_collapse_keeps_filtering_the_raw_transcript() {
         let r = rig();
         r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
-        let raw = "w".repeat(20);
+        let raw = "x".repeat(20);
         r.app.model.keywords.lock().unwrap().add(&raw);
         r.process(&MIC, &raw, None);
         assert_eq!(r.pushes(), [("/run/word_filter".to_string(), json!({
-            "message": "Detected by word filter: www",
+            "message": "Detected by word filter: xxx",
         }))]);
         assert!(r.chatbox().is_empty());
     }
