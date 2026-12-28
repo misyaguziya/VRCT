@@ -30,6 +30,13 @@ static DEVICE_OPS: Mutex<()> = Mutex::new(());
 pub struct Failure {
     pub code: &'static str,
     pub stage: &'static str,
+    pub google: Option<crate::asr::GoogleFailure>,
+}
+
+impl Failure {
+    pub const fn new(code: &'static str, stage: &'static str) -> Self {
+        Self { code, stage, google: None }
+    }
 }
 
 /// A phrase for the transcriber; `reason` only from VAD ("silence" / "max_duration" / "flush")
@@ -243,7 +250,7 @@ impl Drop for Recorder {
 }
 
 fn read_error(shared: &Shared, e: &str) {
-    shared.fail(Failure { code: "AUDIO_READ_ERROR", stage: "recording" }, e);
+    shared.fail(Failure::new("AUDIO_READ_ERROR", "recording"), e);
 }
 
 /// While muted: a chunk read only for its energy, then dropped. False when the device failed.
@@ -348,7 +355,7 @@ fn listen_energy(shared: &Shared, capture: &Capture, mut detector: EnergyDetecto
 
 fn listen_vad(shared: &Shared, capture: &Capture, mut vad: VadRecognizer<Silero>, record_timeout: f64,
               on_energy: Option<Box<dyn Fn(u32) + Send>>, log: &dyn Fn(String)) {
-    let vad_error = |e: &str| shared.fail(Failure { code: "VAD_INFERENCE_ERROR", stage: "vad" }, e);
+    let vad_error = |e: &str| shared.fail(Failure::new("VAD_INFERENCE_ERROR", "vad"), e);
     let mut started = Instant::now();
     while !shared.stopped.load(Ordering::SeqCst) {
         if shared.paused() {

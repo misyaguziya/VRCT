@@ -43,6 +43,26 @@ impl Languages {
 pub enum AsrError {
     Transient(String),
     Fatal(String),
+    Google(GoogleFailure),
+}
+
+impl AsrError {
+    pub(crate) fn is_transient(&self) -> bool {
+        match self {
+            Self::Transient(_) => true,
+            Self::Fatal(_) => false,
+            Self::Google(failure) => failure.is_transient(),
+        }
+    }
+}
+
+impl std::fmt::Display for AsrError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Transient(message) | Self::Fatal(message) => f.write_str(message),
+            Self::Google(failure) => write!(f, "{failure}"),
+        }
+    }
 }
 
 impl From<String> for AsrError {
@@ -93,22 +113,64 @@ const GOOGLE_LEGACY_KEY: &str = "AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw";
 /// GoogleSpeechClient.recognize after the FLAC encoding: (joined transcripts, mean confidence).
 /// Any transport, HTTP or format failure is an error (GoogleRequestError).
 pub fn google_recognize(http: &Http, flac: &[u8], rate: u32, language: &str) -> Result<(String, f64), AsrError> {
-    let failed = |transient: bool| {
-        let e = "Google recognition request failed".to_string();
-        if transient { AsrError::Transient(e) } else { AsrError::Fatal(e) }
-    };
+    google_request(http, flac, rate, language, Duration::from_secs(10)).map_err(AsrError::Google)
+}
+
+/// Safe to include in logs and notices. The HTTP error, URL and response body can contain secrets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "reason", content = "status", rename_all = "snake_case")]
+pub enum GoogleFailure {
+    Http(u16),
+    Timeout,
+    Connection,
+    Response,
+    Request,
+}
+
+impl GoogleFailure {
+    fn is_transient(self) -> bool {
+        match self {
+            Self::Http(status) => transient_status(status),
+            Self::Timeout | Self::Connection => true,
+            Self::Response | Self::Request => false,
+        }
+    }
+}
+
+impl std::fmt::Display for GoogleFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Http(status) => write!(f, "Google returned HTTP {status}."),
+            Self::Timeout => f.write_str("The request to Google timed out."),
+            Self::Connection => f.write_str("Communication with Google failed."),
+            Self::Response => f.write_str("Google returned an unexpected response."),
+            Self::Request => f.write_str("Could not send the speech recognition request to Google."),
+        }
+    }
+}
+
+fn google_request(http: &Http, flac: &[u8], rate: u32, language: &str, timeout: Duration) -> Result<(String, f64), GoogleFailure> {
     let query = form_urlencode(&[("client", "chromium"), ("lang", language), ("key", GOOGLE_LEGACY_KEY), ("pFilter", "0")]);
     let url = format!("http://www.google.com/speech-api/v2/recognize?{query}");
     let headers = [("content-type", format!("audio/x-flac; rate={rate}"))];
     let response = http
-        .send(Method::POST, &url, &headers, Some(Body::Bytes(flac.to_vec())), Some(Duration::from_secs(10)))
-        .map_err(|e| failed(transient_send(&e)))?;
+        .send(Method::POST, &url, &headers, Some(Body::Bytes(flac.to_vec())), Some(timeout))
+        .map_err(|e| {
+            if e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_timeout()) {
+                GoogleFailure::Timeout
+            } else if transient_send(&e) {
+                GoogleFailure::Connection
+            } else {
+                GoogleFailure::Request
+            }
+        })?;
     if !response.status().is_success() {
-        return Err(failed(transient_status(response.status().as_u16())));
+        return Err(GoogleFailure::Http(response.status().as_u16()));
     }
-    // reading the body fails only when the connection does (nothing is parsed here)
-    let text = response.text().map_err(|_| failed(true))?;
-    parse_google_response(&text).map_err(|_| failed(false))
+    let text = response.text().map_err(|e| {
+        if e.is_timeout() { GoogleFailure::Timeout } else { GoogleFailure::Connection }
+    })?;
+    parse_google_response(&text).map_err(|_| GoogleFailure::Response)
 }
 
 /// urllib.parse.urlencode (quote_plus)
@@ -387,6 +449,45 @@ pub fn resolve_deepgram_language(languages: &Languages, language: &str, country:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_response_failures_expose_only_the_status_or_a_fixed_reason() {
+        let body = format!(
+            "{{\"result\":[{{\"alternative\":[{{\"transcript\":\"mock-transcript\"}}]}}]}}\n?key={GOOGLE_LEGACY_KEY}&lang=mock-query"
+        );
+        for (status, reason, expected_log) in [
+            (400, GoogleFailure::Http(400), "Google returned HTTP 400."),
+            (429, GoogleFailure::Http(429), "Google returned HTTP 429."),
+            (503, GoogleFailure::Http(503), "Google returned HTTP 503."),
+            (200, GoogleFailure::Response, "Google returned an unexpected response."),
+        ] {
+            let body = body.clone().into_bytes();
+            let root = crate::app::test_server(move |_| (status, body.clone()));
+            let http = Http::redirected(&root).unwrap();
+            let error = google_recognize(&http, &[], 16000, "mock-query").unwrap_err();
+            let diagnostic = format!("{error:?} {error} {}", json!(reason));
+            for sensitive in [GOOGLE_LEGACY_KEY, "mock-query", "mock-transcript", "?key="] {
+                assert!(!diagnostic.contains(sensitive), "Google failure exposed request or response data");
+            }
+            assert_eq!(error, AsrError::Google(reason));
+            assert_eq!(error.to_string(), expected_log);
+        }
+    }
+
+    #[test]
+    fn google_timeout_and_connection_failure_have_distinct_safe_reasons() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let http = Http::redirected(&root).unwrap();
+        // An open socket that never sends HTTP headers.
+        assert_eq!(google_request(&http, &[], 16000, "mock-query", Duration::from_millis(200)),
+                   Err(GoogleFailure::Timeout));
+        drop(listener);
+        // The port no longer accepts connections.
+        let error = google_recognize(&http, &[], 16000, "mock-query").unwrap_err();
+        assert_eq!(error, AsrError::Google(GoogleFailure::Connection));
+        assert_eq!(error.to_string(), "Communication with Google failed.");
+    }
 
     #[test]
     fn openai_errors_are_classified() {
