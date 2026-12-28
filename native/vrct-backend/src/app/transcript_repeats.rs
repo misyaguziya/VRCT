@@ -14,13 +14,39 @@ pub(super) fn collapse_repeats(text: &str) -> Cow<'_, str> {
     if text.len() < MIN_RUN_GRAPHEMES {
         return Cow::Borrowed(text);
     }
+    let boundaries: Vec<_> = text
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+        .collect();
     let mut removals = Vec::new();
     let mut span_start = 0;
+    let mut protect = |range: Range<usize>| {
+        // A link or identifier can start inside a grapheme (for example after a Prepend).
+        // Round outward so the complete grapheme stays outside the editable spans.
+        let start = boundaries[boundaries.partition_point(|&byte| byte <= range.start) - 1];
+        let end = boundaries[boundaries.partition_point(|&byte| byte < range.end)];
+        if span_start < start {
+            find_removals(text, span_start..start, &mut removals);
+        }
+        span_start = span_start.max(end);
+    };
     let mut token_start = 0;
     for token in text.split_inclusive(char::is_whitespace) {
-        if let Some(link_start) = protected_link_start(token.trim_end()) {
-            find_removals(text, span_start..token_start + link_start, &mut removals);
-            span_start = token_start + token.len();
+        let link_start = protected_link_start(token.trim_end());
+        let plain = &token[..link_start.unwrap_or(token.len())];
+        let mut field_start = 0;
+        for (end, separator) in plain
+            .match_indices(|c| !identifier_char(c))
+            .chain(std::iter::once((plain.len(), "")))
+        {
+            if plain[field_start..end].chars().any(char::is_numeric) {
+                protect(token_start + field_start..token_start + end);
+            }
+            field_start = end + separator.len();
+        }
+        if let Some(start) = link_start {
+            protect(token_start + start..token_start + token.len());
         }
         token_start += token.len();
     }
@@ -38,24 +64,17 @@ pub(super) fn collapse_repeats(text: &str) -> Cow<'_, str> {
     Cow::Owned(collapsed)
 }
 
+fn identifier_char(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || c.is_numeric()
+        || matches!(
+            c,
+            'Ａ'..='Ｚ' | 'ａ'..='ｚ' | '-' | '_' | '.' | '+' | '－' | '＿' | '．' | '＋' | '‐' | '‑'
+        )
+}
+
 // The part before a link can include unspaced speech. Keep the link through the next whitespace.
 fn protected_link_start(token: &str) -> Option<usize> {
-    let trimmed = token.trim_start_matches(['(', '[', '{', '<', '"', '\'', '「', '（', '［', '〈']);
-    let prefix = token.len() - trimmed.len();
-    if trimmed.starts_with('/')
-        || trimmed.starts_with("./")
-        || trimmed.starts_with("../")
-        || trimmed.starts_with("~/")
-        || trimmed.contains('@')
-        || trimmed.split_once('/').is_some_and(|(dir, _)| {
-            !dir.is_empty()
-                && dir
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
-        })
-    {
-        return Some(prefix);
-    }
     if let Some((before, _)) = token.split_once("://") {
         let scheme = before
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && !"+.-".contains(c))
@@ -65,9 +84,36 @@ fn protected_link_start(token: &str) -> Option<usize> {
             return Some(before.len() - scheme.len());
         }
     }
+    if token.contains('@') {
+        return Some(0);
+    }
+    let path_start = token.split_once(['/', '\\']).map(|(before, _)| {
+        // With a path separator, preserve the leading path component or host (including
+        // internationalized hosts). Nearby sentence punctuation can introduce a path.
+        let head = before
+            .rsplit([
+                '(', '[', '{', '<', '"', '\'', '「', '（', '［', '〈', ',', '!', '?', ';', '、',
+                '。', '，', '：', '！', '？', '；',
+            ])
+            .next()
+            .unwrap_or_default();
+        // An ASCII colon may introduce a path, or belong to its drive letter or port.
+        let head = if let Some((prefix, after)) = head.rsplit_once(':') {
+            if (prefix.len() == 1 && prefix.starts_with(|c: char| c.is_ascii_alphabetic()))
+                || (!after.is_empty() && after.chars().all(|c| c.is_ascii_digit()))
+            {
+                head
+            } else {
+                after
+            }
+        } else {
+            head
+        };
+        before.len() - head.len()
+    });
     // Scheme-less dotted host names are recognized in their ASCII form so prose such as
     // 「いいね.またね」 does not look like a domain. Explicit schemes may contain Unicode hosts.
-    token.match_indices('.').find_map(|(dot, _)| {
+    let host_start = token.match_indices('.').find_map(|(dot, _)| {
         let label = token[..dot]
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '-')
             .next()
@@ -78,7 +124,8 @@ fn protected_link_start(token: &str) -> Option<usize> {
             .unwrap_or_default();
         (label.starts_with(|c: char| c.is_ascii_alphanumeric()) && suffix.len() >= 2)
             .then(|| dot - label.len())
-    })
+    });
+    host_start.into_iter().chain(path_start).min()
 }
 
 fn sentence_end(grapheme: &str) -> bool {
@@ -94,78 +141,79 @@ fn single_sentence(core: &[&str]) -> bool {
     })
 }
 
-fn preserve_repeated_unit(core: &[&str]) -> bool {
-    let text = core.concat();
-    if text.chars().any(|c| {
+fn number_part(word: &str) -> bool {
+    word.chars().all(|c| {
         c.is_numeric()
             || "〇零一二兩两三四五六七八九十百千萬万億亿兆壹貳贰參叁肆伍陸陆柒捌玖拾佰仟廿卅卌"
                 .contains(c)
-    }) {
+    }) || matches!(
+        word,
+        "zero"
+            | "oh"
+            | "one"
+            | "two"
+            | "three"
+            | "four"
+            | "five"
+            | "six"
+            | "seven"
+            | "eight"
+            | "nine"
+            | "れい"
+            | "ゼロ"
+            | "ぜろ"
+            | "いち"
+            | "に"
+            | "さん"
+            | "よん"
+            | "し"
+            | "ご"
+            | "ろく"
+            | "なな"
+            | "しち"
+            | "はち"
+            | "きゅう"
+            | "く"
+            | "영"
+            | "공"
+            | "일"
+            | "이"
+            | "삼"
+            | "사"
+            | "오"
+            | "육"
+            | "칠"
+            | "팔"
+            | "구"
+            | "ศูนย์"
+            | "หนึ่ง"
+            | "สอง"
+            | "สาม"
+            | "สี่"
+            | "ห้า"
+            | "หก"
+            | "เจ็ด"
+            | "แปด"
+            | "เก้า"
+    )
+}
+
+fn preserve_repeated_unit(core: &[&str]) -> bool {
+    let text = core.concat().to_ascii_lowercase();
+    let mut number_parts = text
+        .split(|c: char| c.is_whitespace() || ",.!?、。！？-−+，．：()[]\"'「」（）".contains(c))
+        .filter(|part| !part.is_empty())
+        .peekable();
+    if number_parts.peek().is_some() && number_parts.all(number_part) {
         return true;
     }
     text.split_whitespace().any(|part| {
-        let word = part
-            .trim_matches([',', '.', '!', '?', '、', '。', '！', '？'])
-            .to_ascii_lowercase();
-        matches!(
-            word.as_str(),
-            "zero"
-                | "oh"
-                | "one"
-                | "two"
-                | "three"
-                | "four"
-                | "five"
-                | "six"
-                | "seven"
-                | "eight"
-                | "nine"
-                | "れい"
-                | "ゼロ"
-                | "ぜろ"
-                | "いち"
-                | "に"
-                | "さん"
-                | "よん"
-                | "し"
-                | "ご"
-                | "ろく"
-                | "なな"
-                | "しち"
-                | "はち"
-                | "きゅう"
-                | "く"
-                | "영"
-                | "공"
-                | "일"
-                | "이"
-                | "삼"
-                | "사"
-                | "오"
-                | "육"
-                | "칠"
-                | "팔"
-                | "구"
-                | "ศูนย์"
-                | "หนึ่ง"
-                | "สอง"
-                | "สาม"
-                | "สี่"
-                | "ห้า"
-                | "หก"
-                | "เจ็ด"
-                | "แปด"
-                | "เก้า"
-                | "heh"
-                | "lol"
-                | "ฮ่า"
-                | "ฮะ"
-                | "ドキ"
-                | "どき"
-        ) || (!word.is_empty()
-            && word
-                .chars()
-                .all(|c| "wｗはハへヘ哈哈呵嘿嘻ㅋㅎ😂🤣".contains(c)))
+        let word = part.trim_matches([',', '.', '!', '?', '、', '。', '！', '？']);
+        matches!(word, "heh" | "lol" | "ฮ่า" | "ฮะ" | "ドキ" | "どき")
+            || (!word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| "wｗはハへヘ哈哈呵嘿嘻ㅋㅎ😂🤣".contains(c)))
             || [
                 "ha", "ah", "he", "eh", "hi", "ih", "ho", "ja", "aj", "je", "ej",
             ]
@@ -418,5 +466,70 @@ mod tests {
             let text = format!("{path} no no no no no no");
             assert_eq!(collapse_repeats(&text), format!("{path} no no no"));
         }
+    }
+
+    #[test]
+    fn keeps_numeric_identifiers_in_unspaced_speech() {
+        for identifier in [
+            "ABABABABABABABABAB12",
+            "xxxxxxxxxxxx2026",
+            "ABABABABABABABABAB-12",
+            "ＡＢＡＢＡＢＡＢＡＢＡＢＡＢＡＢＡＢ－１２",
+            "12_abcdefghabcdefghabcdefghabcdefghabcdefghabcdefgh",
+            "xxxxxxxxxxxx２０２６",
+        ] {
+            let text = format!("いいねいいねいいねいいねいいねいいね、型番は{identifier}です");
+            assert_eq!(
+                collapse_repeats(&text),
+                format!("いいねいいねいいね、型番は{identifier}です")
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_international_hosts_and_paths_after_punctuation() {
+        let repeat = "いいね".repeat(6);
+        for (prefix, path) in [
+            ("", "例え.テスト/ああああああああああああ"),
+            ("", "aaaaaaaaaaaaaaaa.example?key=/aaaaaaaaaaaaaaaa"),
+            ("、", "/aaaaaaaaaaaaaaaa"),
+            ("。", "../aaaaaaaaaaaaaaaa"),
+            (":", "assets/aaaaaaaaaaaaaaaa"),
+            ("、", "例え.テスト/ああああああああああああ"),
+        ] {
+            let text = if prefix.is_empty() {
+                path.to_owned()
+            } else {
+                format!("{repeat}{prefix}{path}")
+            };
+            let expected = if prefix.is_empty() {
+                path.to_owned()
+            } else {
+                format!("{}{}{}", "いいね".repeat(3), prefix, path)
+            };
+            assert_eq!(collapse_repeats(&text), expected);
+        }
+    }
+
+    #[test]
+    fn shortens_non_numeric_phrases_containing_a_number_word_or_character() {
+        for (phrase, separator, copies) in [
+            ("一緒に行きましょう。", "", 24),
+            ("Oh my goodness!", " ", 13),
+            ("one more time", " ", 16),
+        ] {
+            let text = vec![phrase; copies].join(separator);
+            assert_eq!(collapse_repeats(&text), [phrase; 3].join(separator));
+        }
+    }
+
+    #[test]
+    fn keeps_removals_outside_graphemes_that_cross_a_url_boundary() {
+        let repeated = "\u{0600}\n";
+        let url = "\u{0600}https://example.org";
+        assert_eq!(
+            collapse_repeats(&format!("{}{url}", repeated.repeat(8))),
+            format!("{}{url}", repeated.repeat(3))
+        );
     }
 }
