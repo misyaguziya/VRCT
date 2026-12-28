@@ -300,18 +300,19 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
 
     if spec.feature_gate.is_none_or(|gate| app.config.get_bool(gate)) {
         if spec.osc_gate.is_some_and(|gate| app.config.get_bool(gate)) {
-            let osc_message = if !app.config.get_bool("SEND_ONLY_TRANSLATED_MESSAGES") {
-                format_message(app, spec.format, &translation, message)
+            let (original, translations) = if !app.config.get_bool("SEND_ONLY_TRANSLATED_MESSAGES") {
+                (message, translation.as_slice())
             } else if !translation_on {
-                format_message(app, spec.format, &[], message)
+                (message, &[][..])
             } else {
-                format_message(app, spec.format, &translation, "")
+                ("", translation.as_slice())
             };
+            let osc_message = format_message(app, spec.format, translations, original);
             let sent = app.model.osc.send_message(&osc_message, app.config.get_bool("NOTIFICATION_VRC_SFX"))?;
-            if sent && spec.local_send_sound && app.config.get_bool("LOCAL_CHAT_SEND_SOUND")
-                && !osc_message.trim().is_empty()
+            if sent && spec.local_send_sound
+                && (!original.trim().is_empty() || translations.iter().any(|text| !text.trim().is_empty()))
             {
-                app.local_chat_send_sound.play();
+                app.local_chat_send_sound.play(&app.config);
             }
         }
         let translit_translation = json!(translit_translation);
@@ -563,6 +564,29 @@ mod tests {
         r.process(&MIC, "hello", None); // duplicate
         assert_eq!(r.chatbox(), ["hello\nhello [English]\nhello [Korean]"]);
         assert_eq!(r.app.local_chat_send_sound.count(), 1);
+    }
+
+    #[test]
+    fn local_chat_send_sound_is_silent_when_only_format_marks_are_sent() {
+        let r = rig();
+        r.set("LOCAL_CHAT_SEND_SOUND", json!(true));
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.fake(echo);
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        let mut targets = r.app.config.get("SELECTED_TARGET_LANGUAGES");
+        for target in targets["1"].as_object_mut().unwrap().values_mut() {
+            target["enable"] = json!(false);
+        }
+        r.set("SELECTED_TARGET_LANGUAGES", targets);
+        let mut format = r.app.config.get("SEND_MESSAGE_FORMAT_PARTS");
+        format["message"]["prefix"] = json!("[");
+        format["message"]["suffix"] = json!("]");
+        r.set("SEND_MESSAGE_FORMAT_PARTS", format);
+
+        r.process(&CHAT, "typed", None);
+        r.process(&MIC, "dictated", None);
+        assert_eq!(r.chatbox(), ["[]", "[]"]);
+        assert_eq!(r.app.local_chat_send_sound.count(), 0);
     }
 
     #[test]
