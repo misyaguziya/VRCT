@@ -25,7 +25,6 @@ import styles from "./Translation.module.scss";
 
 import {
     ModelSelectorContainer,
-    CheckboxContainer,
     AuthKeyContainer,
     EntryWithSaveButtonContainer,
     DropdownMenuContainer,
@@ -56,24 +55,9 @@ import { useLLMConnection } from "@logics_common";
 export const Translation = () => {
     return (
         <div className={styles.container}>
-            <ChatBrackets_Setting />
             <AITranslation_Container />
             <TranslationServices_Container />
         </div>
-    );
-};
-
-const ChatBrackets_Setting = () => {
-    const { t } = useI18n();
-    const { currentProtectChatBrackets, toggleProtectChatBrackets } = useTranslation();
-    return (
-        <CheckboxContainer
-            setting_id="protect_chat_brackets"
-            label={t("config_page.translation.protect_chat_brackets.label")}
-            desc={t("config_page.translation.protect_chat_brackets.desc")}
-            variable={currentProtectChatBrackets}
-            toggleFunction={toggleProtectChatBrackets}
-        />
     );
 };
 
