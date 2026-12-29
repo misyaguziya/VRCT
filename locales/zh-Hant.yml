@@ -647,6 +647,16 @@ config_page:
         notification_vrc_sfx:
             label: "發送聊天時播放聊天框的通知音"
             desc: "停用此功能後，將不會播放其他人能聽到的聊天框通知音，靜默發送。"
+        local_chat_send_sound:
+            label: "傳送自己的聊天訊息時播放提示音"
+            desc: "當 VRCT 傳送你手動輸入的訊息或麥克風語音的轉錄內容時，提示音會透過 Windows 預設輸出裝置播放。"
+        local_chat_send_sound_volume: "傳送提示音音量"
+        local_chat_send_sound_variant:
+            label: "傳送提示音類型"
+            message_pop: "輕啵"
+            message_swoosh: "嗖聲"
+            ui_bubble: "氣泡"
+        local_chat_send_sound_preview: "試聽傳送提示音"
         send_received_message_to_vrc:
             label: "將接收到的訊息發送到 VRChat"
             desc: "將從喇叭聽到並轉錄的訊息發送到 VRChat。"

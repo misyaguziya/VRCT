@@ -10,6 +10,7 @@ mod dictionary;
 pub mod init;
 mod keyboard;
 mod llama;
+mod local_chat_send_sound;
 mod model;
 mod ocr;
 pub mod overlay;
@@ -116,6 +117,7 @@ pub struct App {
     /// The speech.cpp server for Japanese speech
     pub speech: speech::SpeechCpp,
     pub(crate) llama: llama::LlamaCpp,
+    local_chat_send_sound: local_chat_send_sound::LocalChatSendSound,
     me: Weak<App>,
 }
 
@@ -130,6 +132,7 @@ impl App {
                 audio: audio::Audio::default(),
                 speech: speech::SpeechCpp::default(),
                 llama: llama::LlamaCpp::default(),
+                local_chat_send_sound: Default::default(),
                 me: me.clone(),
             }
         });

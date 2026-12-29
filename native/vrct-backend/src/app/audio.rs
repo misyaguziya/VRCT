@@ -1607,6 +1607,25 @@ mod tests {
     }
 
     #[test]
+    fn local_chat_send_sound_is_silent_for_a_mic_transcript_dropped_by_mute_sync() {
+        let osc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        osc.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let app = super::super::test_app(osc.local_addr().unwrap().port());
+        for setting in ["LOCAL_CHAT_SEND_SOUND", "ENABLE_TRANSCRIPTION_SEND", "SEND_MESSAGE_TO_VRC", "VRC_MIC_MUTE_SYNC"] {
+            app.config.set(setting, json!(true)).unwrap();
+        }
+        *app.model.mic_mute_status.lock().unwrap() = Some(true);
+        handle_transcript(&app, Kind::Mic, text("muted")).unwrap();
+        assert!(osc.recv(&mut [0; 128]).is_err());
+        assert_eq!(app.local_chat_send_sound.count(), 0);
+
+        *app.model.mic_mute_status.lock().unwrap() = Some(false);
+        handle_transcript(&app, Kind::Mic, text("unmuted")).unwrap();
+        assert!(osc.recv(&mut [0; 128]).is_ok());
+        assert_eq!(app.local_chat_send_sound.count(), 1);
+    }
+
+    #[test]
     fn transcription_without_a_device_says_so_and_stays_off() {
         let app = app();
         let reply = set_enable_transcription_send(&app, None).unwrap();

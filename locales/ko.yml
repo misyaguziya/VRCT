@@ -647,6 +647,16 @@ config_page:
         notification_vrc_sfx:
             label: "채팅 전송 시 채팅창 알림음 재생"
             desc: "이 기능을 비활성화하면 다른 사람이 들을 수 있는 채팅창 알림음을 울리지 않고 조용히 전송합니다."
+        local_chat_send_sound:
+            label: "내 채팅 전송음 재생"
+            desc: "VRCT가 직접 입력한 메시지나 마이크 음성을 받아쓴 메시지를 보내면 Windows의 기본 출력 장치에서 소리가 납니다."
+        local_chat_send_sound_volume: "전송음 음량"
+        local_chat_send_sound_variant:
+            label: "전송음 종류"
+            message_pop: "팝"
+            message_swoosh: "스우시"
+            ui_bubble: "버블"
+        local_chat_send_sound_preview: "전송음 미리 듣기"
         send_received_message_to_vrc:
             label: "수신한 메시지를 VRChat에 전송"
             desc: "스피커에서 인식된 내용을 텍스트로 변환한 메시지가 VRChat에 전송됩니다."

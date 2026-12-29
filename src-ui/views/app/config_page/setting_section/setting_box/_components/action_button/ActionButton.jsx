@@ -5,6 +5,8 @@ import styles from "./ActionButton.module.scss";
 export const ActionButton = ({
     IconComponent,
     ClickedIconComponent,
+    label,
+    disabled = false,
     clicked_duration = 1000,
     onclickFunction,
     onErrorFunction,
@@ -32,8 +34,10 @@ export const ActionButton = ({
 
     return (
         <div className={styles.container}>
-            <button className={clsx(styles.button_wrapper, active_class)} onClick={onClick}>
-                <ShownIcon className={clsx(styles.button_svg, active_class)} />
+            <button type="button" className={clsx(styles.button_wrapper, active_class, { [styles.with_label]: label })}
+                onClick={onClick} disabled={disabled}>
+                {ShownIcon && <ShownIcon className={clsx(styles.button_svg, active_class)} aria-hidden={label ? true : undefined} />}
+                {label}
             </button>
         </div>
     );

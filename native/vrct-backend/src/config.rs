@@ -445,6 +445,7 @@ fn selected_languages(v: &Value, old: &Value, lang: &Value, loading: bool) -> Op
 fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
     let current = c.get(name);
     match name {
+        "LOCAL_CHAT_SEND_SOUND_VOLUME" => v.as_u64().filter(|&volume| volume <= 100).map(|_| v.clone()),
         "MAIN_WINDOW_GEOMETRY" => {
             let (map, cur) = (v.as_object()?, current.as_object()?);
             if map.len() != cur.len() || !map.keys().all(|k| cur.contains_key(k)) {
@@ -798,6 +799,12 @@ impl Config {
     /// The value (a copy)
     pub fn get(&self, name: &str) -> Value {
         self.0.values.lock().unwrap()[schema().1[name]].clone()
+    }
+
+    /// Read settings together before another request can change them.
+    pub(crate) fn get_many<const N: usize>(&self, names: [&str; N]) -> [Value; N] {
+        let values = self.0.values.lock().unwrap();
+        names.map(|name| values[schema().1[name]].clone())
     }
 
     pub fn get_bool(&self, name: &str) -> bool {

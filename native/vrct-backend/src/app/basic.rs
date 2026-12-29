@@ -49,6 +49,28 @@ switches! {
     set_enable_send_received_message_to_vrc, set_disable_send_received_message_to_vrc => "SEND_RECEIVED_MESSAGE_TO_VRC";
 }
 
+pub fn set_enable_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    app.local_chat_send_sound.set_enabled(&app.config, true)?;
+    current(app, "LOCAL_CHAT_SEND_SOUND")
+}
+
+pub fn set_disable_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    app.local_chat_send_sound.set_enabled(&app.config, false)?;
+    current(app, "LOCAL_CHAT_SEND_SOUND")
+}
+
+pub fn set_local_chat_send_sound_volume(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VOLUME", data_or_null(data))
+}
+
+pub fn preview_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(app.local_chat_send_sound.preview(&app.config)))
+}
+
+pub fn set_local_chat_send_sound_variant(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VARIANT", data_or_null(data))
+}
+
 pub fn set_disable_translation(app: &App, _: Data) -> Result<Reply> {
     if app.config.get_bool("ENABLE_TRANSLATION") {
         app.config.set("ENABLE_TRANSLATION", json!(false))?;
