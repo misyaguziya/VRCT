@@ -105,11 +105,13 @@ fn mask_value(value: &Value) -> Value {
     }
 }
 
-/// _maskSensitiveData: values under secret-looking keys, all the way down
+/// _maskSensitiveData: secret-looking keys and the keyboard's UI-only resend input.
 fn mask_data(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), if is_sensitive(k) { mask_value(v) } else { mask_data(v) })).collect())
+            Value::Object(map.iter().map(|(k, v)| {
+                (k.clone(), if k == "submitted_message" || is_sensitive(k) { mask_value(v) } else { mask_data(v) })
+            }).collect())
         }
         Value::Array(items) => Value::Array(items.iter().map(mask_data).collect()),
         _ => value.clone(),
@@ -471,5 +473,14 @@ mod tests {
         assert_eq!(lock_key("/set/enable/translation"), "/lock/set/translation");
         assert_eq!(lock_key("/set/disable/translation"), "/lock/set/translation");
         assert_eq!(lock_key("/get/data/x"), "/get/data/x");
+    }
+
+    #[test]
+    fn masks_keyboard_resend_input_in_ipc_logs() {
+        let push = json!({"to": "vrct", "submitted_message": r"Visit [Moon Garden] near \[the sign\].",
+            "message": {"original": {"message": "Visit Moon Garden near [the sign]."}}});
+        let masked = mask_data(&push);
+        assert_eq!(masked["submitted_message"], MASKED);
+        assert_eq!(masked["message"], push["message"]);
     }
 }

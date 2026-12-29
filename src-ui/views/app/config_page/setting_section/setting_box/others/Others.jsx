@@ -13,6 +13,7 @@ import {
 
 import {
     useOthers,
+    useTranslation,
     useVr,
 } from "@logics_configs";
 
@@ -41,6 +42,7 @@ export const Others = () => {
         <div className={styles.container}>
             <div>
                 <AutoClearMessageInputBoxContainer />
+                <ChatBrackets_Setting />
                 <SendOnlyTranslatedMessagesContainer />
                 <AutoExportMessageLogsContainer />
                 <VrcMicMuteSyncContainer />
@@ -83,6 +85,20 @@ const AutoClearMessageInputBoxContainer = () => {
         />
     );
 };
+const ChatBrackets_Setting = () => {
+    const { t } = useI18n();
+    const { currentProtectChatBrackets, toggleProtectChatBrackets } = useTranslation();
+    return (
+        <CheckboxContainer
+            setting_id="protect_chat_brackets"
+            label={t("config_page.translation.protect_chat_brackets.label")}
+            desc={t("config_page.translation.protect_chat_brackets.desc")}
+            variable={currentProtectChatBrackets}
+            toggleFunction={toggleProtectChatBrackets}
+        />
+    );
+};
+
 const SendOnlyTranslatedMessagesContainer = () => {
     const { t } = useI18n();
     const { currentEnableSendOnlyTranslatedMessages, toggleEnableSendOnlyTranslatedMessages } = useOthers();

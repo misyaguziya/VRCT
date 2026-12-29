@@ -9,7 +9,9 @@ export const useKeyboard = () => {
 
     const receiveKeyboardSend = (result) => {
         updateKeyboardState(result.state);
-        if (result.message) addSentMessageLog(result.message);
+        if (result.message) {
+            addSentMessageLog(result.message, result.to === "vrct" ? result.submitted_message : undefined);
+        }
         updateKeyboardSendResult({ to: result.to, pasted: result.pasted ?? null, at: Date.now() });
     };
 

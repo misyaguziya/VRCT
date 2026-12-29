@@ -226,6 +226,9 @@ config_page:
             label: "UI Language"
 
     translation:
+        protect_chat_brackets:
+            label: "Keep text in brackets unchanged"
+            desc: "In typed messages, use [Moon Garden] to keep the enclosed text unchanged when translating. To display brackets and translate the enclosed text, type \\[sign\\]."
         section_label_ai_translation: "Local AI translation"
         translation_services:
             label: "Translation APIs & Local LLMs"

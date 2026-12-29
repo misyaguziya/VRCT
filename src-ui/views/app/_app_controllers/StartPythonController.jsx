@@ -41,7 +41,11 @@ const useStartPython = () => {
             try {
                 receiveRoutes(message);
             } catch (error) {
-                console.log(error, message);
+                if (message?.endpoint === "/run/keyboard_sent" && typeof message.result?.submitted_message === "string") {
+                    console.log(error, message.endpoint);
+                } else {
+                    console.log(error, message);
+                }
             }
         });
         await invoke("connect_backend", { channel });

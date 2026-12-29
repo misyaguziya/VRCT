@@ -482,7 +482,8 @@ pub fn transcription_stopped(app: &App) {
 
 /// The text taken out (Korean's syllable being made included), sent: through VRCT as the message box
 /// sends it ({"to": "vrct", "message": its answer}) or pasted into VRChat ({"to": "paste", "pasted"}),
-/// told by keyboard_sent. On the keyboard's ordered worker, as the keys: sends go one at a time in
+/// told by keyboard_sent. Include the entered text for desktop history when the display text differs.
+/// On the keyboard's ordered worker, as the keys: sends go one at a time in
 /// the order typed, and the keys typed meanwhile wait (never pass them). What did not go (an error;
 /// only copied: no VRChat window took the focus) is put back, so nothing typed is lost.
 fn send(app: &App, text: String, to: &str) -> Result<()> {
@@ -495,6 +496,9 @@ fn send(app: &App, text: String, to: &str) -> Result<()> {
         Ok(pasted)
     } else {
         process(app, &CHAT, &text, None, None, None).map(|message| {
+            if message.as_ref().and_then(|m| m["original"]["message"].as_str()).is_some_and(|display| display != text.as_str()) {
+                out["submitted_message"] = json!(&text);
+            }
             out["message"] = message.unwrap_or(Value::Null);
             true
         })
@@ -681,12 +685,42 @@ mod tests {
         let sent: Vec<Value> = ipc::take_printed().into_iter().filter(|v| v["endpoint"] == "/run/keyboard_sent").map(|v| v["result"].clone()).collect();
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!((sent[0]["to"].clone(), sent[0]["message"]["original"]["message"].clone()), (json!("vrct"), json!("Hi ")));
+        assert!(sent[0].get("submitted_message").is_none());
         let got = osc_got(&osc);
         assert!(got.contains(&("/chatbox/typing".into(), "false".into())) && got.contains(&("/chatbox/input".into(), "Hi ".into())), "{got:?}");
         // nothing typed: nothing sent
         keys(&app, &["Enter"]);
         assert_eq!(osc_got(&osc), []);
         assert!(!ipc::take_printed().iter().any(|v| v["endpoint"] == "/run/keyboard_sent"));
+    }
+
+    #[test]
+    fn vrct_enter_sends_bracket_syntax_only_as_separate_ui_history_input() {
+        let (app, osc) = rig();
+        let input = r"Visit [Moon Garden] near \[the sign\].";
+        let original = "Visit Moon Garden near [the sign].";
+        let translated = "Meet Moon Garden by [the sign].";
+        set_keyboard_language(&app, Some(json!("en"))).unwrap();
+        app.config.set("KEYBOARD_TYPING_INDICATOR", json!(false)).unwrap();
+        app.config.set("ENABLE_TRANSLATION", json!(true)).unwrap();
+        app.config.set("PROTECT_CHAT_BRACKETS", json!(true)).unwrap();
+        app.config.set("SELECTED_TRANSLATION_ENGINES", json!({"1":"Google","2":"Google","3":"Google"})).unwrap();
+        app.model.translator.write().unwrap().fake = Some(|engine, target, text| {
+            assert_eq!((engine, target, text), ("Google", "English", "Visit ZXQ001QXZ near ZXQ002QXZ the sign ZXQ003QXZ ."));
+            crate::translate::Translation::Text("Meet ZXQ001QXZ by ZXQ002QXZ the sign ZXQ003QXZ.".into())
+        });
+        typing(&app).input.restore(input);
+        ipc::take_printed();
+        assert_eq!(keys(&app, &["Enter"])["text"], "");
+        let printed = ipc::take_printed();
+        let result = &printed.iter().find(|v| v["endpoint"] == "/run/keyboard_sent").unwrap()["result"];
+        assert_eq!(result["to"], "vrct");
+        assert_eq!(result["submitted_message"], input);
+        assert!(result["message"].get("submitted_message").is_none());
+        assert_eq!(result["message"]["original"]["message"], original);
+        assert_eq!(result["message"]["translations"][0]["message"], translated);
+        assert_eq!(osc_got(&osc), [("/chatbox/input".into(), format!("{original}\n{translated}"))]);
+        assert!(app.model.translation_history.lock().unwrap().is_empty());
     }
 
     #[test]

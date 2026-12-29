@@ -7,10 +7,12 @@ import { useMessage } from "@logics_common";
 import { useAppearance } from "@logics_configs";
 import { store } from "@store";
 
-export const MessageContainer = ({ messages, status, category, created_at, source }) => {
+export const MessageContainer = ({ entry }) => {
+    const { messages, status, category, created_at, source } = entry;
     const { t } = useI18n();
     const {
-        sendMessage,
+        resendMessage,
+        messageInputFromHistory,
         updateMessageInputValue,
     } = useMessage();
     const { currentShowResendButton } = useAppearance();
@@ -18,10 +20,10 @@ export const MessageContainer = ({ messages, status, category, created_at, sourc
     const [is_locked, setIsLocked] = useState(false);
 
     const resendFunction = () => {
-        sendMessage(messages.original.message);
+        resendMessage(entry);
     };
     const editFunction = () => {
-        updateMessageInputValue(messages.original.message);
+        updateMessageInputValue(messageInputFromHistory(entry));
     };
 
     const handleMouseEnter = () => {

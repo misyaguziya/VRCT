@@ -2,6 +2,10 @@
 //! message from the microphone, the speaker, OCR or the chat box goes through the word filter,
 //! translation and transliteration, then to VRChat (OSC), the overlays, the clipboard, the UI, the
 //! WebSocket clients and the chat log.
+#[path = "chat_brackets.rs"]
+mod chat_brackets;
+
+use self::chat_brackets::ChatBrackets;
 use super::engines::change_to_offline_process;
 use super::transcript_repeats::collapse_repeats;
 use super::{current, overlay, App};
@@ -137,6 +141,10 @@ pub(super) fn translate_one(app: &App, engine: &str, source: &str, target: &str,
     }
 
     // The same offline backend handles direct requests and fallback from a web engine.
+    #[cfg(test)]
+    if let Some(fake) = app.model.translator.read().unwrap().offline_fake {
+        return fake("CTranslate2", target, message);
+    }
     let result = app.llama.translate(app, source, target, message);
     if let Translation::Failed(reason) = &result {
         if offline { report(reason); }
@@ -239,23 +247,47 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
     let mut translate_ms = 0;
     let mut translated = false;
     let mut translation = vec![];
-    if app.config.get_bool("ENABLE_TRANSLATION") {
+    let translate_enabled = app.config.get_bool("ENABLE_TRANSLATION");
+    let bracket_mode = if translate_enabled && spec.kind == CHAT.kind && app.config.get_bool("PROTECT_CHAT_BRACKETS") {
+        ChatBrackets::parse(message)
+    } else {
+        Ok(None)
+    };
+    let brackets = bracket_mode.as_ref().ok().and_then(Option::as_ref);
+    let mut original_only = bracket_mode.is_err();
+    let mut display_message = message;
+    if let Some(brackets) = brackets.filter(|brackets| !brackets.needs_translation) {
+        original_only = true;
+        display_message = &brackets.original;
+    }
+    if translate_enabled && !original_only {
         let t = Instant::now();
         let selected_tab = tab(app);
         let engine = crate::pyjson::py_str(&app.config.get("SELECTED_TRANSLATION_ENGINES")[&selected_tab]);
         let offline = engine == "CTranslate2";
-        let results = translate(app, &engine, spec.input, message, language);
-        translated = results.iter().any(|r| matches!(r, Translation::Text(_)));
+        let results = translate(app, &engine, spec.input, brackets.map_or(message, |b| &b.masked), language);
         let failed = results.iter().any(|r| matches!(r, Translation::Failed(_)));
-        translation = results.into_iter().map(|r| match r {
-            Translation::Text(text) => text,
-            _ => message.to_owned(),
+        original_only = brackets.is_some() && results.is_empty();
+        translation = results.into_iter().map(|r| {
+            let restored = match (r, brackets) {
+                (Translation::Text(text), Some(brackets)) => brackets.restore(&text),
+                (Translation::Text(text), None) => Some(text),
+                _ => None,
+            };
+            translated |= restored.is_some();
+            restored.unwrap_or_else(|| message.to_owned())
         }).collect();
+        if let Some(brackets) = brackets.filter(|_| translated) {
+            display_message = &brackets.original;
+        }
         if failed && !offline && change_to_offline_process(app, &selected_tab, &engine)? {
             app.run_error("error_translation_engine", "TRANSLATION_ENGINE_LIMIT", Value::Null)?;
         }
         translate_ms = t.elapsed().as_millis();
     }
+    // Keep raw input for keyboard recall. All display and formatting use the processed original.
+    let entered_message = message;
+    let message = display_message;
 
     let translit_on = (app.config.get_bool("CONVERT_MESSAGE_TO_HIRAGANA") || app.config.get_bool("CONVERT_MESSAGE_TO_ROMAJI"))
         && app.model.transliterator.lock().unwrap().is_some();
@@ -278,7 +310,7 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             let targets = of_tab(app, "SELECTED_TARGET_LANGUAGES");
             for (i, no) in slots.iter().enumerate() {
                 let target = &targets[no.as_str()];
-                translit_translation.push(if translation_on && target["language"] == json!("Japanese") && target["enable"] == json!(true) {
+                translit_translation.push(if translation_on && !original_only && target["language"] == json!("Japanese") && target["enable"] == json!(true) {
                     transliterate(app, at(i)?)
                 } else {
                     json!([])
@@ -308,7 +340,7 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
 
     if spec.feature_gate.is_none_or(|gate| app.config.get_bool(gate)) {
         if spec.osc_gate.is_some_and(|gate| app.config.get_bool(gate)) {
-            let (original, translations) = if !app.config.get_bool("SEND_ONLY_TRANSLATED_MESSAGES") {
+            let (original, translations) = if original_only || !app.config.get_bool("SEND_ONLY_TRANSLATED_MESSAGES") {
                 (message, translation.as_slice())
             } else if !translation_on {
                 (message, &[][..])
@@ -367,10 +399,13 @@ pub fn process(app: &App, spec: &Spec, message: &str, language: Option<&str>, ms
             }
         }
     }
-    add_history(app, spec.kind, message);
+    // LLMs also receive recent translation history. Keep protected text out of later requests.
+    if matches!(bracket_mode, Ok(None)) {
+        add_history(app, spec.kind, message);
+    }
     if spec.input {
         // the main window logs it as sent: the VR keyboard's ↑ ↓ call back the same
-        super::keyboard::sent(app, message);
+        super::keyboard::sent(app, entered_message);
     }
 
     let elapsed = started.elapsed().as_millis();
@@ -512,6 +547,431 @@ mod tests {
 
     fn all_fail(engine: &str, _target: &str, _message: &str) -> Translation {
         Translation::Failed(format!("{engine} failed"))
+    }
+
+    const BRACKET_INPUT: &str = "Visit [Moon Garden] and [Moon Garden].";
+    const MASKED_INPUT: &str = "Visit ZXQ001QXZ and ZXQ002QXZ .";
+    const RESTORED: &str = "See Moon Garden, then Moon Garden.";
+
+    impl Rig {
+        fn send_box(&self, message: &str) -> Value {
+            let routes = super::super::routes::all_routes();
+            let route = &routes.iter().find(|(path, _)| *path == "/run/send_message_box").unwrap().1;
+            (route.handler)(&self.app, Some(json!({"id": "test", "message": message}))).unwrap().result
+        }
+
+        fn bracket_fake(&self, fake: fn(&str, &str, &str) -> Translation) {
+            self.fake(fake);
+            self.set("PROTECT_CHAT_BRACKETS", json!(true));
+        }
+    }
+
+    #[test]
+    fn brackets_on_every_selectable_engine() {
+        let r = rig();
+        r.set("SELECTED_LLAMA_MODEL", json!("plamo-3-translate-2b"));
+        r.set("NOTIFICATION_VRC_SFX", json!(false));
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        let engines = r.app.config.get("SELECTABLE_TRANSLATION_ENGINE_LIST");
+        for engine in engines.as_array().unwrap() {
+            r.app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine.as_str().unwrap(), json!(true));
+        }
+        assert_eq!(json!(super::super::engines::translation_engines(&r.app).unwrap()), engines);
+        for engine in engines.as_array().unwrap() {
+            let engine = engine.as_str().unwrap();
+            let select = || {
+                let answer = super::super::engines::set_selected_translation_engines(&r.app,
+                    Some(json!({"1":engine, "2":"CTranslate2", "3":"CTranslate2"}))).unwrap();
+                assert_eq!(answer.result["1"], engine);
+            };
+            let fake = |engine: &str, target: &str, input: &str| {
+                assert_eq!(target, "English");
+                assert_eq!(input, MASKED_INPUT);
+                Translation::Text(format!("{engine} See ZXQ002QXZ, then ZXQ001QXZ."))
+            };
+            r.bracket_fake(fake);
+            r.app.model.translator.write().unwrap().offline_fake = Some(fake);
+            select();
+            let reply = r.send_box(BRACKET_INPUT);
+            let expected = format!("{engine} {RESTORED}");
+            assert_eq!(reply["original"]["message"], "Visit Moon Garden and Moon Garden.");
+            assert_eq!(reply["translations"][0]["message"], expected);
+            let mut buf = [0; 512];
+            let size = r.osc.recv(&mut buf).unwrap();
+            let (_, OscPacket::Message(packet)) = rosc::decoder::decode_udp(&buf[..size]).unwrap() else {
+                panic!("expected a chatbox OSC message");
+            };
+            assert_eq!(packet.addr, "/chatbox/input");
+            assert_eq!(packet.args, [OscType::String(expected), OscType::Bool(true), OscType::Bool(false)]);
+            assert!(r.chatbox().is_empty(), "{engine}");
+
+            let bad = |_: &str, _: &str, input: &str| {
+                assert_eq!(input, MASKED_INPUT);
+                Translation::Text("A bad response with ZXQ001QXZ only".into())
+            };
+            r.bracket_fake(bad);
+            r.app.model.translator.write().unwrap().offline_fake = Some(bad);
+            select();
+            let reply = r.send_box(BRACKET_INPUT);
+            assert_eq!(reply["original"]["message"], BRACKET_INPUT);
+            assert_eq!(reply["translations"][0]["message"], BRACKET_INPUT);
+            assert_eq!(r.chatbox(), [BRACKET_INPUT], "{engine}");
+        }
+        assert!(r.app.model.translation_history.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn brackets_preserve_send_format_and_fall_back_per_target() {
+        let r = rig();
+        r.two_targets();
+        r.set("SEND_MESSAGE_FORMAT_PARTS", json!({"message":{"prefix":"<","suffix":">"},
+            "translation":{"prefix":"(","suffix":")","separator":" | "},"separator":" / ","translation_first":true}));
+        r.bracket_fake(|engine, target, input| {
+            assert_eq!(input, MASKED_INPUT);
+            match (engine, target) {
+                ("Google", "English") => Translation::Failed("mock error".into()),
+                ("CTranslate2", "English") => Translation::Text("See ZXQ002QXZ, then ZXQ001QXZ.".into()),
+                ("Google", "Korean") => Translation::Text("Unknown ZXQ003QXZ and ZXQ002QXZ.".into()),
+                _ => panic!("unexpected translation {engine} {target}"),
+            }
+        });
+        let mut translator = r.app.model.translator.write().unwrap();
+        translator.offline_fake = translator.fake;
+        drop(translator);
+        let reply = r.send_box(BRACKET_INPUT);
+        assert_eq!(reply["translations"][0]["message"], RESTORED);
+        assert_eq!(reply["translations"][1]["message"], BRACKET_INPUT);
+        assert_eq!(r.chatbox(), [format!("({RESTORED} | {BRACKET_INPUT}) / <Visit Moon Garden and Moon Garden.>")]);
+        assert_eq!(r.app.config.get("SELECTED_TRANSLATION_ENGINES")["1"], "Google");
+
+        let fail = |_: &str, _: &str, input: &str| {
+            assert_eq!(input, MASKED_INPUT);
+            Translation::Failed("mock error".into())
+        };
+        r.bracket_fake(fail);
+        r.app.model.translator.write().unwrap().offline_fake = Some(fail);
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        let reply = r.send_box(BRACKET_INPUT);
+        assert_eq!(reply["translations"][0]["message"], BRACKET_INPUT);
+        assert_eq!(reply["translations"][1]["message"], BRACKET_INPUT);
+        assert_eq!(r.chatbox(), [format!("({BRACKET_INPUT} | {BRACKET_INPUT})")]);
+        assert_eq!(r.app.config.get("SELECTED_TRANSLATION_ENGINES")["1"], "CTranslate2");
+    }
+
+    #[test]
+    fn brackets_skip_translation_for_whole_spans_and_invalid_syntax() {
+        let r = rig();
+        r.two_targets();
+        r.bracket_fake(|_, _, _| panic!("translation must not be called"));
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        for (input, expected) in [("[Moon Garden]、[ Star Garden ]!", "Moon Garden、 Star Garden !"),
+                                  ("Visit [] and [Valid].", "Visit [] and [Valid]."),
+                                  ("[ ]", "[ ]"), ("[Moon [Garden]]", "[Moon [Garden]]"),
+                                  ("[Moon", "[Moon"), ("Moon]", "Moon]")] {
+            let reply = r.send_box(input);
+            assert_eq!(reply["original"]["message"], expected);
+            assert_eq!(reply["translations"], json!([]));
+            assert_eq!(r.chatbox(), [expected]);
+        }
+        let mut targets = r.app.config.get("SELECTED_TARGET_LANGUAGES");
+        for target in targets["1"].as_object_mut().unwrap().values_mut() {
+            target["enable"] = json!(false);
+        }
+        r.set("SELECTED_TARGET_LANGUAGES", targets);
+        assert_eq!(r.send_box(BRACKET_INPUT)["translations"], json!([]));
+        assert_eq!(r.chatbox(), [BRACKET_INPUT]);
+    }
+
+    #[test]
+    fn brackets_default_off_and_only_apply_to_translated_chat() {
+        let r = rig();
+        assert_eq!(r.app.config.get("PROTECT_CHAT_BRACKETS"), false);
+        std::fs::write(r.app.config.path_config(), br#"{"NOTIFICATION_VRC_SFX":false}"#).unwrap();
+        r.app.config.load();
+        r.set("OSC_PORT", json!(r.osc.local_addr().unwrap().port()));
+        r.fake(echo);
+        let send_echo = |input: &str| {
+            let reply = r.send_box(input);
+            assert_eq!(reply["original"]["message"], input);
+            assert_eq!(reply["translations"][0]["message"], format!("{input} [English]"));
+            assert_eq!(r.chatbox(), [format!("{input}\n{input} [English]")]);
+        };
+        send_echo(BRACKET_INPUT);
+        let routes = super::super::routes::all_routes();
+        for (endpoint, expected) in [("/get/data/protect_chat_brackets", false),
+                                     ("/set/enable/protect_chat_brackets", true)] {
+            let route = &routes.iter().find(|(path, _)| *path == endpoint).unwrap().1;
+            assert_eq!((route.handler)(&r.app, None).unwrap().result, expected);
+        }
+        r.app.config.save_to_file().unwrap();
+        r.app.config.load();
+        assert_eq!(r.app.config.get("PROTECT_CHAT_BRACKETS"), true);
+        send_echo("Visit Moon Garden. ［案内］");
+        r.set("ENABLE_TRANSCRIPTION_SEND", json!(true));
+        r.process(&MIC, BRACKET_INPUT, None);
+        assert_eq!(r.chatbox(), [format!("{BRACKET_INPUT}\n{BRACKET_INPUT} [English]")]);
+        r.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true));
+        r.set("SEND_RECEIVED_MESSAGE_TO_VRC", json!(true));
+        r.process(&SPEAKER, BRACKET_INPUT, Some("English"));
+        assert_eq!(r.chatbox(), [format!("{BRACKET_INPUT}\n{BRACKET_INPUT} [Japanese]")]);
+        r.set("ENABLE_TRANSLATION", json!(false));
+        assert_eq!(r.send_box(BRACKET_INPUT)["translations"], json!([]));
+        assert_eq!(r.chatbox(), [BRACKET_INPUT]);
+    }
+
+    #[test]
+    fn brackets_reject_changed_markers_and_preserve_escapes() {
+        let brackets = ChatBrackets::parse(r"See \[the sign\], then [ Moon Garden ] at [Star Garden].").unwrap().unwrap();
+        assert_eq!(brackets.original, "See [the sign], then  Moon Garden  at Star Garden.");
+        assert_eq!(brackets.restore("At ZXQ004QXZ, see ZXQ001QXZ the sign ZXQ002QXZ , then ZXQ003QXZ.").unwrap(),
+            "At Star Garden, see [the sign], then  Moon Garden .");
+        for translated in ["ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ",
+                           "ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ ZXQ004QXZ ZXQ002QXZ",
+                           "ZXQ001QXZ zxq002qxz ZXQ003QXZ ZXQ004QXZ",
+                           "ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ ZXQ003QXZ",
+                           "ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ ZXQ005QXZ",
+                           "ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ ZXQ004QXZ ZXQ005QXZ",
+                           "ZXQ001QXZ ZXQ002QXZ ZXQ003QXZ AZXQ004QXZ"] {
+            assert_eq!(brackets.restore(translated), None, "{translated}");
+        }
+        let collision = ChatBrackets::parse("Visit zxq001qxz and [Moon Garden].").unwrap().unwrap();
+        assert_eq!(collision.masked, "Visit zxq001qxz and ZXQX001QXZ .");
+        assert_eq!(collision.restore("See zxq001qxz and ZXQX001QXZ.").unwrap(), "See zxq001qxz and Moon Garden.");
+        let adjacent = ChatBrackets::parse("先に[Moon Garden]へ。").unwrap().unwrap();
+        assert_eq!(adjacent.masked, "先に ZXQ001QXZ へ。");
+        assert_eq!(adjacent.restore("先到ZXQ001QXZ吧。").as_deref(), Some("先到Moon Garden吧。"));
+    }
+
+    #[test]
+    fn brackets_discard_invalid_translations_before_sending() {
+        let r = rig();
+        r.bracket_fake(|_, _, input| {
+            let (case, masked) = input.split_once(' ').unwrap();
+            assert_eq!(masked, MASKED_INPUT);
+            Translation::Text(match case {
+                "duplicate" => "ZXQ001QXZ ZXQ001QXZ ZXQ002QXZ",
+                "changed" => "zxq001qxz ZXQ002QXZ",
+                "substituted" => "ZXQ003QXZ ZXQ002QXZ",
+                "fullwidth" => "ZXQ001QXZ ZXQ002QXZ ＺＸＱ００１ＱＸＺ",
+                "split" => "ZXQ001QXZ ZXQ002QXZ Z XQ001 QXZ",
+                "zero-width" => "ZXQ001QXZ ZXQ002QXZ Z\u{200b}XQ001QXZ",
+                "missing-suffix" => "ZXQ001QXZ then ＺＸＱ００１ＱＸ and ZXQ002QXZ.",
+                "other-digits" => "ZXQ001QXZ and ZXQ002QXZ, then ＺＸＱ٠٠١ＱＸＺ.",
+                "mixed-prefix" => "Z Ｘ\u{200b}Ｑ, then ZXQ001QXZ and ZXQ002QXZ.",
+                _ => panic!("unexpected test case {case}"),
+            }.into())
+        });
+        for case in ["duplicate", "changed", "substituted", "fullwidth", "split", "zero-width",
+                     "missing-suffix", "other-digits", "mixed-prefix"] {
+            let input = format!("{case} {BRACKET_INPUT}");
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], input);
+            assert_eq!(r.chatbox(), [format!("{input}\n{input}")]);
+        }
+    }
+
+    #[test]
+    fn brackets_check_split_marker_collisions_in_the_send_path() {
+        let r = rig();
+        let lookalikes = "ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX";
+        let input = format!("Visit {lookalikes} [Moon Garden] and [Star Garden].");
+        r.bracket_fake(|_, _, message| {
+            let (text, masked) = message.rsplit_once(" ZXQXXX001QXZ").unwrap();
+            assert_eq!(text, "Visit ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX");
+            assert_eq!(masked, " and ZXQXXX002QXZ .");
+            Translation::Text(format!("先にZXQXXX002QXZ、次にZXQXXX001QXZへ。 {text}"))
+        });
+        let display = format!("Visit {lookalikes} Moon Garden and Star Garden.");
+        let translated = format!("先にStar Garden、次にMoon Gardenへ。 Visit {lookalikes}");
+        let reply = r.send_box(&input);
+        assert_eq!(reply["original"]["message"], display);
+        assert_eq!(reply["translations"][0]["message"], translated);
+        assert_eq!(r.chatbox(), [format!("{display}\n{translated}")]);
+
+        r.bracket_fake(|_, _, message| Translation::Text(format!("{message} Z XQXXX001QXZ")));
+        let reply = r.send_box(&input);
+        assert_eq!(reply["translations"][0]["message"], input);
+        assert_eq!(r.chatbox(), [format!("{input}\n{input}")]);
+    }
+
+    #[test]
+    fn brackets_allow_only_source_literals_from_shorter_prefixes() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        let bare = "Visit ZXQ and [Moon Garden].";
+        r.bracket_fake(|_, _, masked| {
+            assert_eq!(masked, "Visit ZXQ and ZXQX001QXZ .");
+            Translation::Text("Meet ZXQX001QXZ; stray ZXQ001QXZ.".into())
+        });
+        assert_eq!(r.send_box(bare)["translations"][0]["message"], bare);
+        assert_eq!(r.chatbox(), [bare]);
+
+        r.bracket_fake(|_, _, message| {
+            let (case, masked) = message.split_once(' ').unwrap();
+            let translated = match case {
+                "keep-bare" | "grow-bare" => {
+                    assert_eq!(masked, "Visit ZXQ and ZXQX001QXZ .");
+                    if case == "keep-bare" { "Meet ZXQX001QXZ and ZXQ." }
+                    else { "Meet ZXQ and ZXQX001QXZ and ZXQ." }
+                }
+                "hidden" => {
+                    assert_eq!(masked, "Visit ZXQX001QXZ today.");
+                    "Meet ZXQX001QXZ and ZXQ001QXZ."
+                }
+                _ => {
+                    assert_eq!(masked, "Visit ZXQXX and ZXQ001QXZ and ZXQXXX001QXZ .");
+                    match case {
+                        "keep-complete" => "Meet ZXQXXX001QXZ and ＺＸＱ００１ＱＸＺ and ZXQXX.",
+                        "grow-complete" => "zxq001qxz before ZXQXXX001QXZ and ＺＸＱ００１ＱＸＺ.",
+                        "unused-middle" => "Meet ZXQXXX001QXZ; stray ZXQX001QXZ.",
+                        "unused-deep" => "Meet ZXQXXX001QXZ; stray ZXQXX001QXZ.",
+                        _ => panic!("unexpected case {case}"),
+                    }
+                }
+            };
+            Translation::Text(translated.into())
+        });
+        let extended = "Visit ZXQXX and ZXQ001QXZ and [Moon Garden].";
+        for (case, source, restored) in [
+            ("keep-bare", bare, Some("Meet Moon Garden and ZXQ.")),
+            ("grow-bare", bare, None),
+            ("keep-complete", extended, Some("Meet Moon Garden and ＺＸＱ００１ＱＸＺ and ZXQXX.")),
+            ("grow-complete", extended, None),
+            ("unused-middle", extended, None),
+            ("unused-deep", extended, None),
+            ("hidden", "Visit [ZXQ001QXZ] today.", None),
+        ] {
+            let input = format!("{case} {source}");
+            let expected = restored.unwrap_or(&input);
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected, "{case}");
+            assert_eq!(r.chatbox(), [expected], "{case}");
+        }
+    }
+
+    #[test]
+    fn brackets_distinguish_damaged_literals_from_bare_prefixes() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, message| {
+            let (case, masked) = message.split_once(' ').unwrap();
+            let (literal, translated) = match case {
+                "missing-suffix" => ("ZXQ", "Meet ZXQX001QXZ and ZXQ001QX."),
+                "other-digits" => ("ZXQ", "Meet ZXQX001QXZ and ZXQ٠٠١QXZ."),
+                "split-extended" => ("ZXQ", "Meet ZXQX001QXZ and Z XQ Ｘ ٠٠١ ＱＸ."),
+                "keep-partial" => ("ZXQ001QX", "Meet ZXQX001QXZ with Z ＸＱ００１ Q X."),
+                "keep-inner-loss" => ("ZXQ001QZ", "Meet ZXQX001QXZ with Z XQ００１ Q Z."),
+                "keep-other-digits" => ("ZXQ٠٠١QXZ", "Meet ZXQX001QXZ with ＺＸＱ٠٠١ＱＸＺ."),
+                "grow-partial" => ("ZXQ001QX", "ZXQ001QX; meet ZXQX001QXZ with Z XQ001QX."),
+                "grow-other-digits" => ("ZXQ٠٠١QXZ", "ZXQ٠٠١QXZ; meet ZXQX001QXZ with ZXQ٠٠١QXZ."),
+                "replace-partial" => ("ZXQ001QX", "Meet ZXQX001QXZ with ZXQ٠٠١QXZ."),
+                "replace-inner-loss" => ("ZXQ001QZ", "Meet ZXQX001QXZ with ZXQ001XZ."),
+                _ => panic!("unexpected case {case}"),
+            };
+            assert_eq!(masked, format!("Visit {literal} and ZXQX001QXZ ."));
+            Translation::Text(translated.into())
+        });
+        for (case, literal, restored) in [
+            ("missing-suffix", "ZXQ", None),
+            ("other-digits", "ZXQ", None),
+            ("split-extended", "ZXQ", None),
+            ("keep-partial", "ZXQ001QX", Some("Meet Moon Garden with Z ＸＱ００１ Q X.")),
+            ("keep-inner-loss", "ZXQ001QZ", Some("Meet Moon Garden with Z XQ００１ Q Z.")),
+            ("keep-other-digits", "ZXQ٠٠١QXZ", Some("Meet Moon Garden with ＺＸＱ٠٠١ＱＸＺ.")),
+            ("grow-partial", "ZXQ001QX", None),
+            ("grow-other-digits", "ZXQ٠٠١QXZ", None),
+            ("replace-partial", "ZXQ001QX", None),
+            ("replace-inner-loss", "ZXQ001QZ", None),
+        ] {
+            let input = format!("{case} Visit {literal} and [Moon Garden].");
+            let expected = restored.unwrap_or(&input);
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected, "{case}");
+            assert_eq!(r.chatbox(), [expected], "{case}");
+        }
+    }
+
+    #[test]
+    fn brackets_keep_bare_prefix_separate_from_reordered_words() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, masked| {
+            assert_eq!(masked, "Bring the ZXQ xylophone to ZXQX001QXZ .");
+            Translation::Text("Prenez le xylophone ZXQ à ZXQX001QXZ.".into())
+        });
+        let reply = r.send_box("Bring the ZXQ xylophone to [Moon Garden].");
+        let expected = "Prenez le xylophone ZXQ à Moon Garden.";
+        assert_eq!(reply["translations"][0]["message"], expected);
+        assert_eq!(r.chatbox(), [expected]);
+    }
+
+    #[test]
+    fn brackets_keep_escaped_pairs_matched_in_the_send_path() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, input| {
+            let (case, masked) = input.split_once(' ').unwrap();
+            let answer = if case == "single" {
+                assert_eq!(masked, "Meet near ZXQ001QXZ the sign and ZXQ002QXZ .");
+                "See ZXQ002QXZ and ZXQ001QXZ the sign."
+            } else {
+                assert_eq!(masked, "Meet ZXQ001QXZ one ZXQ002QXZ and ZXQ003QXZ two ZXQ004QXZ at ZXQ005QXZ .");
+                match case {
+                    "reversed" => "ZXQ002QXZ one ZXQ001QXZ, ZXQ003QXZ two ZXQ004QXZ at ZXQ005QXZ.",
+                    "crossed" => "ZXQ001QXZ one ZXQ003QXZ two ZXQ002QXZ ZXQ004QXZ at ZXQ005QXZ.",
+                    "wrong-close" => "ZXQ001QXZ one ZXQ004QXZ, ZXQ003QXZ two ZXQ002QXZ at ZXQ005QXZ.",
+                    "moved" => "At ZXQ005QXZ, meet ZXQ003QXZ two ZXQ004QXZ and ZXQ001QXZ one ZXQ002QXZ.",
+                    _ => panic!("unexpected case {case}"),
+                }
+            };
+            Translation::Text(answer.into())
+        });
+        let paired = r"Meet \[one\] and \[two\] at [Moon].";
+        for case in ["reversed", "crossed", "wrong-close"] {
+            let input = format!("{case} {paired}");
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], input);
+            assert_eq!(r.chatbox(), [input]);
+        }
+        for (input, expected) in [(format!("moved {paired}"), "At Moon, meet [two] and [one]."),
+                                   (r"single Meet near \[the sign and [Moon].".into(), "See Moon and [the sign.")] {
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected);
+            assert_eq!(r.chatbox(), [expected]);
+        }
+    }
+
+    #[test]
+    fn brackets_keep_unpaired_escapes_from_taking_a_partner() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, input| {
+            let (case, masked) = input.split_once(' ').unwrap();
+            assert_eq!(masked, match case {
+                "wrong-open" | "move-open" => "Meet ZXQ001QXZ loose and ZXQ002QXZ one ZXQ003QXZ at ZXQ004QXZ .",
+                _ => "Meet loose ZXQ001QXZ and ZXQ002QXZ one ZXQ003QXZ at ZXQ004QXZ .",
+            });
+            Translation::Text(match case {
+                "wrong-open" => "Meet ZXQ002QXZ one and ZXQ001QXZ loose ZXQ003QXZ at ZXQ004QXZ.",
+                "wrong-close" => "Meet ZXQ002QXZ one ZXQ001QXZ then loose ZXQ003QXZ at ZXQ004QXZ.",
+                "move-open" => "At ZXQ004QXZ, ZXQ002QXZ one ZXQ003QXZ and ZXQ001QXZ loose.",
+                "move-close" => "At ZXQ004QXZ, ZXQ002QXZ one ZXQ003QXZ and loose ZXQ001QXZ.",
+                _ => panic!("unexpected case {case}"),
+            }.into())
+        });
+        let open = r"Meet \[loose and \[one\] at [Moon].";
+        let close = r"Meet loose\] and \[one\] at [Moon].";
+        for (input, translated) in [
+            (format!("wrong-open {open}"), None),
+            (format!("wrong-close {close}"), None),
+            (format!("move-open {open}"), Some("At Moon, [one] and [loose.")),
+            (format!("move-close {close}"), Some("At Moon, [one] and loose].")),
+        ] {
+            let expected = translated.unwrap_or(&input);
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected);
+            assert_eq!(r.chatbox(), [expected]);
+        }
     }
 
     #[test]
