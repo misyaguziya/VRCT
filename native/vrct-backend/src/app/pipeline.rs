@@ -850,6 +850,62 @@ mod tests {
     }
 
     #[test]
+    fn brackets_distinguish_damaged_literals_from_bare_prefixes() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, message| {
+            let (case, masked) = message.split_once(' ').unwrap();
+            let (literal, translated) = match case {
+                "missing-suffix" => ("ZXQ", "Meet ZXQX001QXZ and ZXQ001QX."),
+                "other-digits" => ("ZXQ", "Meet ZXQX001QXZ and ZXQ٠٠١QXZ."),
+                "split-extended" => ("ZXQ", "Meet ZXQX001QXZ and Z XQ Ｘ ٠٠١ ＱＸ."),
+                "keep-partial" => ("ZXQ001QX", "Meet ZXQX001QXZ with Z ＸＱ００１ Q X."),
+                "keep-inner-loss" => ("ZXQ001QZ", "Meet ZXQX001QXZ with Z XQ００１ Q Z."),
+                "keep-other-digits" => ("ZXQ٠٠١QXZ", "Meet ZXQX001QXZ with ＺＸＱ٠٠١ＱＸＺ."),
+                "grow-partial" => ("ZXQ001QX", "ZXQ001QX; meet ZXQX001QXZ with Z XQ001QX."),
+                "grow-other-digits" => ("ZXQ٠٠١QXZ", "ZXQ٠٠١QXZ; meet ZXQX001QXZ with ZXQ٠٠١QXZ."),
+                "replace-partial" => ("ZXQ001QX", "Meet ZXQX001QXZ with ZXQ٠٠١QXZ."),
+                "replace-inner-loss" => ("ZXQ001QZ", "Meet ZXQX001QXZ with ZXQ001XZ."),
+                _ => panic!("unexpected case {case}"),
+            };
+            assert_eq!(masked, format!("Visit {literal} and ZXQX001QXZ ."));
+            Translation::Text(translated.into())
+        });
+        for (case, literal, restored) in [
+            ("missing-suffix", "ZXQ", None),
+            ("other-digits", "ZXQ", None),
+            ("split-extended", "ZXQ", None),
+            ("keep-partial", "ZXQ001QX", Some("Meet Moon Garden with Z ＸＱ００１ Q X.")),
+            ("keep-inner-loss", "ZXQ001QZ", Some("Meet Moon Garden with Z XQ００１ Q Z.")),
+            ("keep-other-digits", "ZXQ٠٠١QXZ", Some("Meet Moon Garden with ＺＸＱ٠٠١ＱＸＺ.")),
+            ("grow-partial", "ZXQ001QX", None),
+            ("grow-other-digits", "ZXQ٠٠١QXZ", None),
+            ("replace-partial", "ZXQ001QX", None),
+            ("replace-inner-loss", "ZXQ001QZ", None),
+        ] {
+            let input = format!("{case} Visit {literal} and [Moon Garden].");
+            let expected = restored.unwrap_or(&input);
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected, "{case}");
+            assert_eq!(r.chatbox(), [expected], "{case}");
+        }
+    }
+
+    #[test]
+    fn brackets_keep_bare_prefix_separate_from_reordered_words() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, masked| {
+            assert_eq!(masked, "Bring the ZXQ xylophone to ZXQX001QXZ .");
+            Translation::Text("Prenez le xylophone ZXQ à ZXQX001QXZ.".into())
+        });
+        let reply = r.send_box("Bring the ZXQ xylophone to [Moon Garden].");
+        let expected = "Prenez le xylophone ZXQ à Moon Garden.";
+        assert_eq!(reply["translations"][0]["message"], expected);
+        assert_eq!(r.chatbox(), [expected]);
+    }
+
+    #[test]
     fn brackets_keep_escaped_pairs_matched_in_the_send_path() {
         let r = rig();
         r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));

@@ -5,9 +5,15 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 const MARKER_PREFIX: &str = "ZXQ";
-// A literal can be a complete marker or just a prefix. Count them separately.
+// Spaced Xs extend the prefix only when followed by an ID or a recognizable
+// suffix. Otherwise an ordinary word such as "ZXQ xylophone" stays separate.
 static MARKER_LITERALS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"{MARKER_PREFIX}X*(?:[0-9]+QXZ)?")).expect("valid marker syntax")
+    Regex::new(concat!(
+        r"Z\s*X\s*Q(?:(?:\s*X)*\s*(?:",
+        r"\p{Nd}+(?:\s+\p{Nd}+)*(?:\s*(?:Q(?:\s*X)?(?:\s*Z)?|X(?:\s*Z)?|Z)(?-u:\b))?",
+        r"|Q\s*X\s*Z(?-u:\b))|X*)",
+    ))
+    .expect("valid marker syntax")
 });
 
 pub(super) struct ChatBrackets<'a> {
@@ -33,16 +39,15 @@ enum DisplayBracket {
 }
 
 /// For detection only. Restoration still requires exact ASCII markers.
-fn fold_marker_text(text: &str) -> String {
+fn normalize_marker_text(text: &str) -> String {
     text.chars()
         .filter(|&c| {
-            !c.is_whitespace()
-                && !matches!(
-                    c,
-                    '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{180e}'
-                    | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                    | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
-                )
+            !matches!(
+                c,
+                '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{180e}'
+                | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+            )
         })
         .map(|c| match c {
             '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ' => {
@@ -54,10 +59,19 @@ fn fold_marker_text(text: &str) -> String {
         .collect()
 }
 
+fn marker_literals(normalized: &str) -> impl Iterator<Item = String> + '_ {
+    MARKER_LITERALS.find_iter(normalized).map(|literal| {
+        literal
+            .as_str()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect()
+    })
+}
+
 fn count_literals(plain: &str, counts: &mut HashMap<String, usize>) {
-    let folded = fold_marker_text(plain);
-    for literal in MARKER_LITERALS.find_iter(&folded) {
-        *counts.entry(literal.as_str().to_owned()).or_default() += 1;
+    for literal in marker_literals(&normalize_marker_text(plain)) {
+        *counts.entry(literal).or_default() += 1;
     }
 }
 
@@ -117,13 +131,18 @@ impl<'a> ChatBrackets<'a> {
             return Ok(None);
         }
 
-        // Use the same folding as response validation so ordinary user text
-        // resembling a split or fullwidth marker stays outside our namespace.
-        let folded_input = fold_marker_text(input);
-        let mut prefix = MARKER_PREFIX.to_owned();
-        while folded_input.contains(&prefix) {
-            prefix.push('X');
-        }
+        // Reserve beyond every input prefix recognized by the same rules as the response.
+        let extension = marker_literals(&normalize_marker_text(input))
+            .map(|literal| {
+                literal.as_bytes()[MARKER_PREFIX.len()..]
+                    .iter()
+                    .take_while(|&&c| c == b'X')
+                    .count()
+                    + 1
+            })
+            .max()
+            .unwrap_or(0);
+        let prefix = format!("{MARKER_PREFIX}{}", "X".repeat(extension));
         let mut original = String::new();
         let mut masked = String::new();
         let mut input_literals = HashMap::new();
@@ -248,15 +267,13 @@ impl<'a> ChatBrackets<'a> {
         plain: &str,
         remaining_literals: &mut HashMap<String, usize>,
     ) -> Option<()> {
-        let folded = fold_marker_text(plain);
-        // The chosen prefix has no literal allowance, even without an ID or suffix.
-        if folded.contains(&self.prefix) {
-            return None;
-        }
-        // Shorter prefixes were also candidates. Allow only literal forms that
-        // reached the engine outside the protected spans, up to their input counts.
-        for literal in MARKER_LITERALS.find_iter(&folded) {
-            let remaining = remaining_literals.get_mut(literal.as_str())?;
+        // Keep the chosen prefix reserved, even without an ID or suffix. Shorter
+        // forms may occur only as often as they reached the engine.
+        for literal in marker_literals(&normalize_marker_text(plain)) {
+            if literal.starts_with(&self.prefix) {
+                return None;
+            }
+            let remaining = remaining_literals.get_mut(&literal)?;
             *remaining = remaining.checked_sub(1)?;
         }
         Some(())
