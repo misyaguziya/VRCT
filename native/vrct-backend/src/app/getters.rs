@@ -90,6 +90,7 @@ getters! {
     get_received_message_format_parts => "RECEIVED_MESSAGE_FORMAT_PARTS",
     get_auto_clear_message_box => "AUTO_CLEAR_MESSAGE_BOX",
     get_send_only_translated_messages => "SEND_ONLY_TRANSLATED_MESSAGES",
+    get_protect_chat_brackets => "PROTECT_CHAT_BRACKETS",
     get_overlay_small_log => "OVERLAY_SMALL_LOG",
     get_overlay_small_log_settings => "OVERLAY_SMALL_LOG_SETTINGS",
     get_overlay_large_log => "OVERLAY_LARGE_LOG",

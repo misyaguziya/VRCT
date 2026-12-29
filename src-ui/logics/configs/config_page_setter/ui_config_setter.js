@@ -256,6 +256,14 @@ export const SETTINGS_ARRAY = [
         logics_template_id: "get_set",
         base_endpoint_name: "translation_prompt_settings",
     },
+    {
+        Category: "Translation",
+        Base_Name: "ProtectChatBrackets",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "protect_chat_brackets",
+    },
     // DeepL
     {
         Category: "Translation",

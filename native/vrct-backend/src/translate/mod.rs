@@ -37,6 +37,8 @@ pub struct Translator {
     /// In the tests: answers every pair the engine knows (engine, target language, message)
     #[cfg(test)]
     pub fake: Option<fn(&str, &str, &str) -> Translation>,
+    #[cfg(test)]
+    pub offline_fake: Option<fn(&str, &str, &str) -> Translation>,
 }
 
 impl Translator {
@@ -53,6 +55,8 @@ impl Translator {
             ollama_connected: false,
             #[cfg(test)]
             fake: None,
+            #[cfg(test)]
+            offline_fake: None,
         })
     }
 

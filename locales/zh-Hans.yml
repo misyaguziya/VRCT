@@ -226,6 +226,9 @@ config_page:
             label: "界面语言"
 
     translation:
+        protect_chat_brackets:
+            label: "保留方括号内的原文"
+            desc: "手动输入时，用 [Moon Garden] 这样的方括号括住要保留的原文。如果要显示方括号并翻译其中的内容，请输入 \\[告示\\]。"
         section_label_ai_translation: "本地 AI 翻译"
         translation_services:
             label: "外部翻译 API / 本地 LLM"
