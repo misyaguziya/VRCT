@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 use vrct_backend::app::routes::all_routes;
-use vrct_backend::ipc::{self, Dispatcher, Handler, Message, Reply, Route};
+use vrct_backend::ipc::{self, Dispatch, Dispatcher, Handler, Message, Reply, Route};
 
 type Told = Box<dyn Fn(Message) + Send>;
 type Ask = Box<dyn Fn(&str, Option<Value>)>;
@@ -101,7 +101,7 @@ fn echo(_: &Context, data: Option<Value>) -> anyhow::Result<Reply> {
 }
 
 fn route(during_init: bool, handler: Handler<Context>) -> Route<Context> {
-    Route { during_init, handler, ordered: false }
+    Route { during_init, handler, dispatch: Dispatch::Shared }
 }
 
 fn backend(initialized: bool) -> Arc<Dispatcher<Context>> {
@@ -220,7 +220,7 @@ fn blocked_requests_give_up_with_423() {
 // the VR keyboard's operations, sent without waiting for the answers, each first one slow
 #[test]
 fn the_ordered_operations_keep_their_order() {
-    let ordered: Vec<&'static str> = all_routes().into_iter().filter(|(_, r)| r.ordered).map(|(e, _)| e).collect();
+    let ordered: Vec<&'static str> = all_routes().into_iter().filter(|(_, r)| r.dispatch == Dispatch::Ordered).map(|(e, _)| e).collect();
     assert_eq!(ordered, ["/run/keyboard_key", "/run/keyboard_select", "/run/keyboard_clear", "/run/keyboard_cursor",
                          "/set/data/keyboard_language", "/set/enable/keyboard_chinese_simplified",
                          "/set/disable/keyboard_chinese_simplified", "/set/enable/keyboard_dictation",
@@ -234,7 +234,7 @@ fn the_ordered_operations_keep_their_order() {
         c.seen.lock().unwrap().push(n);
         Ok(Reply::ok(n))
     };
-    let routes = ordered.iter().map(|&e| (e, Route { during_init: true, handler, ordered: true })).collect();
+    let routes = ordered.iter().map(|&e| (e, Route { during_init: true, handler, dispatch: Dispatch::Ordered })).collect();
     let backend = Dispatcher::new(Arc::new(Context::default()), routes);
     backend.start_workers(3);
     let door = direct(backend.clone());

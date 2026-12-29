@@ -2,10 +2,10 @@
 //! Checked against native/testdata/ipc/routes.json (written from mainloop.py) by tests/routes.rs.
 use super::handlers as h;
 use super::App;
-use crate::ipc::{Handler, Route};
+use crate::ipc::{Dispatch, Handler, Route};
 
 fn r(during_init: bool, handler: Handler<App>) -> Route<App> {
-    Route { during_init, handler, ordered: false }
+    Route { during_init, handler, dispatch: Dispatch::Shared }
 }
 
 /// Runtime routes include Rust-only endpoints in addition to the Python reference below.
@@ -35,13 +35,17 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/set/data/local_chat_send_sound_volume", r(true, h::set_local_chat_send_sound_volume)));
     all.push(("/get/data/local_chat_send_sound_variant", r(true, h::get_local_chat_send_sound_variant)));
     all.push(("/set/data/local_chat_send_sound_variant", r(true, h::set_local_chat_send_sound_variant)));
-    all.push(("/run/preview_local_chat_send_sound", r(true, h::preview_local_chat_send_sound)));
+    all.push(("/run/preview_local_chat_send_sound", Route {
+        during_init: true,
+        handler: h::preview_local_chat_send_sound,
+        dispatch: Dispatch::Inline,
+    }));
     all
 }
 
 pub fn routes() -> Vec<(&'static str, Route<App>)> {
     // the VR keyboard's input: in the order typed (keys, candidates, the language it composes in)
-    let o = |handler: Handler<App>| Route { during_init: true, handler, ordered: true };
+    let o = |handler: Handler<App>| Route { during_init: true, handler, dispatch: Dispatch::Ordered };
     vec![
         ("/set/enable/translation", r(false, h::set_enable_translation)),
         ("/set/disable/translation", r(false, h::set_disable_translation)),

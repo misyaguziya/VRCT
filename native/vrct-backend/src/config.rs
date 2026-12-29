@@ -798,6 +798,12 @@ impl Config {
         self.0.values.lock().unwrap()[schema().1[name]].clone()
     }
 
+    /// Read settings together before another request can change them.
+    pub(crate) fn get_many<const N: usize>(&self, names: [&str; N]) -> [Value; N] {
+        let values = self.0.values.lock().unwrap();
+        names.map(|name| values[schema().1[name]].clone())
+    }
+
     pub fn get_bool(&self, name: &str) -> bool {
         self.get(name).as_bool().unwrap_or(false)
     }

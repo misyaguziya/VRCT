@@ -28,14 +28,31 @@ fn wav_at_volume(wav: &[u8], volume: i32) -> Option<Cow<'_, [u8]>> {
     Some(Cow::Owned(scaled))
 }
 
-fn play_configured(config: &Config, play: impl FnOnce(&[u8])) {
-    let volume = config.get(VOLUME).as_u64().unwrap_or(100) as i32;
-    if volume == 0 {
+#[derive(Clone, Copy)]
+struct Sound {
+    wav: &'static [u8],
+    volume: i32,
+}
+
+impl Sound {
+    fn configured(config: &Config) -> Self {
+        let [volume, variant] = config.get_many([VOLUME, VARIANT]);
+        let volume = volume.as_u64().unwrap_or(100) as i32;
+        let variant = variant.as_str().unwrap_or_default();
+        let (_, _, wav) = ASSETS.iter().find(|(id, _, _)| *id == variant).unwrap_or(&ASSETS[0]);
+        Self { wav, volume }
+    }
+}
+
+fn play_configured(config: &Config, request: Request, play: impl FnOnce(&[u8])) {
+    let sound = match request {
+        Request::Send => Sound::configured(config),
+        Request::Preview(sound) => sound,
+    };
+    if sound.volume == 0 {
         return;
     }
-    let variant = config.get_str(VARIANT);
-    let (_, _, wav) = ASSETS.iter().find(|(id, _, _)| *id == variant).unwrap_or(&ASSETS[0]);
-    if let Some(wav) = wav_at_volume(wav, volume) {
+    if let Some(wav) = wav_at_volume(sound.wav, sound.volume) {
         play(&wav);
     }
 }
@@ -53,22 +70,22 @@ impl LocalChatSendSound {
     }
 
     pub(super) fn preview(&self, config: &Config) -> bool {
-        self.request(config, Request::Preview)
+        self.request(config, Request::Preview(Sound::configured(config)))
     }
 
     fn request(&self, config: &Config, request: Request) -> bool {
         // Share the lock with set_enabled so disabling can discard every request still waiting.
         let player = &mut *self.player.lock().unwrap();
-        if request == Request::Send && !config.get_bool(SETTING) {
+        if matches!(request, Request::Send) && !config.get_bool(SETTING) {
             return false;
         }
         #[cfg(not(test))]
         if player.is_none() {
             let config = config.clone();
-            *player = Playback::start(move || play_configured(&config, play_tone)).ok().map(|(player, _)| player);
+            *player = Playback::start(move |request| play_configured(&config, request, play_tone)).ok().map(|(player, _)| player);
         }
         #[cfg(test)]
-        if request == Request::Send {
+        if matches!(request, Request::Send) {
             self.count.fetch_add(1, Ordering::Relaxed);
         }
         player.as_ref().is_some_and(|player| player.enqueue(request))
@@ -96,10 +113,10 @@ struct Playback {
     state: Arc<Mutex<PlaybackState>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Request {
     Send,
-    Preview,
+    Preview(Sound),
 }
 
 #[derive(Default)]
@@ -109,7 +126,7 @@ struct PlaybackState {
 }
 
 impl Playback {
-    fn start(mut play: impl FnMut() + Send + 'static) -> std::io::Result<(Self, std::thread::JoinHandle<()>)> {
+    fn start(mut play: impl FnMut(Request) + Send + 'static) -> std::io::Result<(Self, std::thread::JoinHandle<()>)> {
         let (wake, receiver) = mpsc::sync_channel(1);
         let state = Arc::new(Mutex::new(PlaybackState::default()));
         let worker_state = state.clone();
@@ -117,13 +134,14 @@ impl Playback {
             .name("local-chat-send-sound".into())
             .spawn(move || {
                 while receiver.recv().is_ok() {
-                    let play_now = {
+                    let request = {
                         let mut state = worker_state.lock().unwrap();
-                        state.playing = state.pending.take().is_some();
-                        state.playing
+                        let request = state.pending.take();
+                        state.playing = request.is_some();
+                        request
                     };
-                    if play_now {
-                        play();
+                    if let Some(request) = request {
+                        play(request);
                         worker_state.lock().unwrap().playing = false;
                     }
                 }
@@ -133,7 +151,12 @@ impl Playback {
 
     fn enqueue(&self, request: Request) -> bool {
         let mut state = self.state.lock().unwrap();
-        if state.pending.is_some() || (request == Request::Preview && state.playing) {
+        let busy = match request {
+            Request::Preview(_) => state.pending.is_some() || state.playing,
+            // A send takes priority over a preview that the worker has yet to claim.
+            Request::Send => matches!(state.pending, Some(Request::Send)),
+        };
+        if busy {
             return false;
         }
         state.pending = Some(request);
@@ -149,7 +172,7 @@ impl Playback {
 
     fn cancel_pending_send(&self) {
         let mut state = self.state.lock().unwrap();
-        if state.pending == Some(Request::Send) {
+        if matches!(state.pending, Some(Request::Send)) {
             state.pending = None;
         }
     }
@@ -177,8 +200,8 @@ mod tests {
         app.config.set(VOLUME, json!(0)).unwrap();
         let config = app.config.clone();
         let (played, heard) = mpsc::channel();
-        let (player, worker) = Playback::start(move || {
-            play_configured(&config, |_| played.send(()).unwrap());
+        let (player, worker) = Playback::start(move |request| {
+            play_configured(&config, request, |_| played.send(()).unwrap());
         }).unwrap();
         assert!(player.enqueue(Request::Send));
         drop(player);
@@ -191,8 +214,8 @@ mod tests {
         let app = crate::app::test_app(9);
         let (played, heard) = mpsc::channel();
         let config = app.config.clone();
-        let (player, worker) = Playback::start(move || {
-            play_configured(&config, |wav| played.send(wav.to_vec()).unwrap());
+        let (player, worker) = Playback::start(move |request| {
+            play_configured(&config, request, |wav| played.send(wav.to_vec()).unwrap());
         }).unwrap();
         let sound = &app.local_chat_send_sound;
         *sound.player.lock().unwrap() = Some(player);
@@ -315,7 +338,7 @@ mod tests {
     fn local_chat_send_sound_limits_waiting_to_one() {
         let (started, heard) = mpsc::channel();
         let (finish, blocked) = mpsc::channel::<()>();
-        let (player, worker) = Playback::start(move || {
+        let (player, worker) = Playback::start(move |_| {
             started.send(()).unwrap();
             let _ = blocked.recv();
         }).unwrap();
@@ -338,7 +361,7 @@ mod tests {
     fn local_chat_send_sound_cancel_discards_pending_before_playback_resumes() {
         let (started, heard) = mpsc::channel();
         let (finish, blocked) = mpsc::channel::<()>();
-        let (player, worker) = Playback::start(move || {
+        let (player, worker) = Playback::start(move |_| {
             started.send(()).unwrap();
             let _ = blocked.recv();
         }).unwrap();
@@ -358,7 +381,7 @@ mod tests {
     fn local_chat_send_sound_toggle_does_not_restore_the_discarded_request() {
         let (started, heard) = mpsc::channel();
         let (finish, blocked) = mpsc::channel::<()>();
-        let (player, worker) = Playback::start(move || {
+        let (player, worker) = Playback::start(move |_| {
             started.send(()).unwrap();
             let _ = blocked.recv();
         }).unwrap();
@@ -393,8 +416,8 @@ mod tests {
             app.config.set(VARIANT, json!("message_swoosh")).unwrap();
             let config = app.config.clone();
             let (played, heard) = mpsc::channel();
-            let (player, worker) = Playback::start(move || {
-                play_configured(&config, |wav| played.send(wav.to_vec()).unwrap());
+            let (player, worker) = Playback::start(move |request| {
+                play_configured(&config, request, |wav| played.send(wav.to_vec()).unwrap());
             }).unwrap();
             *app.local_chat_send_sound.player.lock().unwrap() = Some(player);
 
@@ -415,23 +438,92 @@ mod tests {
     fn local_chat_send_sound_preview_never_waits_behind_active_playback() {
         let (started, heard) = mpsc::channel();
         let (finish, blocked) = mpsc::channel::<()>();
-        let (player, worker) = Playback::start(move || {
+        let (player, worker) = Playback::start(move |_| {
             started.send(()).unwrap();
             let _ = blocked.recv();
         }).unwrap();
-        assert!(player.enqueue(Request::Preview));
+        let preview = Request::Preview(Sound { wav: ASSETS[0].2, volume: 100 });
+        assert!(player.enqueue(preview));
         heard.recv_timeout(WAIT).unwrap();
         for _ in 0..5 {
-            assert!(!player.enqueue(Request::Preview));
+            assert!(!player.enqueue(preview));
         }
         assert!(player.enqueue(Request::Send));
-        assert!(!player.enqueue(Request::Preview));
+        assert!(!player.enqueue(preview));
         finish.send(()).unwrap();
         heard.recv_timeout(WAIT).unwrap();
-        assert!(!player.enqueue(Request::Preview));
+        assert!(!player.enqueue(preview));
         drop(finish);
         drop(player);
         worker.join().unwrap();
         assert!(heard.try_recv().is_err());
+    }
+
+    #[test]
+    fn local_chat_send_sound_preview_does_not_wait_in_paused_ipc() {
+        let app = crate::app::test_app(9);
+        let backend = crate::ipc::Dispatcher::new(app.clone(), crate::app::routes::all_routes());
+        let (started, playing) = mpsc::channel();
+        let (finish, blocked) = mpsc::channel::<()>();
+        let (player, audio_worker) = Playback::start(move |_| {
+            started.send(()).unwrap();
+            let _ = blocked.recv();
+        }).unwrap();
+        *app.local_chat_send_sound.player.lock().unwrap() = Some(player);
+        assert!(app.local_chat_send_sound.preview(&app.config));
+        playing.recv_timeout(WAIT).unwrap();
+
+        // A normal request really is waiting: there are no IPC workers yet.
+        let (other_reply, other) = mpsc::channel();
+        backend.request("/get/data/local_chat_send_sound_volume".into(), None,
+            move |reply| other_reply.send(reply.result).unwrap());
+        assert!(other.try_recv().is_err());
+        let (replied, replies) = mpsc::channel();
+        for _ in 0..5 {
+            let replied = replied.clone();
+            backend.request("/run/preview_local_chat_send_sound".into(), None,
+                move |reply| { let _ = replied.send(reply.result); });
+        }
+        let rejected = (0..5).map(|_| replies.recv_timeout(WAIT)).collect::<std::result::Result<Vec<_>, _>>();
+
+        drop(finish);
+        backend.start_workers(1);
+        assert_eq!(other.recv_timeout(WAIT).unwrap(), json!(100));
+        drop(app.local_chat_send_sound.player.lock().unwrap().take());
+        audio_worker.join().unwrap();
+        assert_eq!(rejected, Ok(vec![json!(false); 5]));
+        assert!(playing.try_recv().is_err());
+    }
+
+    #[test]
+    fn local_chat_send_sound_send_replaces_unstarted_preview() {
+        let (wake, _receiver) = mpsc::sync_channel(1);
+        let player = Playback { wake, state: Arc::default() };
+        assert!(player.enqueue(Request::Preview(Sound { wav: ASSETS[0].2, volume: 100 })));
+        assert!(player.enqueue(Request::Send), "send must replace a preview that has not started");
+        assert!(matches!(player.state.lock().unwrap().pending, Some(Request::Send)));
+    }
+
+    #[test]
+    fn local_chat_send_sound_preview_keeps_the_settings_it_was_accepted_with() {
+        let app = crate::app::test_app(9);
+        app.config.set(VOLUME, json!(35)).unwrap();
+        app.config.set(VARIANT, json!("message_swoosh")).unwrap();
+        let config = app.config.clone();
+        let (start, wait_to_play) = mpsc::channel();
+        let (played, heard) = mpsc::channel();
+        let (player, worker) = Playback::start(move |request| {
+            wait_to_play.recv().unwrap();
+            play_configured(&config, request, |wav| played.send(wav.to_vec()).unwrap());
+        }).unwrap();
+        *app.local_chat_send_sound.player.lock().unwrap() = Some(player);
+        assert!(app.local_chat_send_sound.preview(&app.config));
+        app.config.set(VOLUME, json!(80)).unwrap();
+        app.config.set(VARIANT, json!("ui_bubble")).unwrap();
+        start.send(()).unwrap();
+        let wav = heard.recv_timeout(WAIT).unwrap();
+        drop(app.local_chat_send_sound.player.lock().unwrap().take());
+        worker.join().unwrap();
+        assert!(wav == wav_at_volume(ASSETS[1].2, 35).unwrap().as_ref(), "preview settings changed before playback");
     }
 }

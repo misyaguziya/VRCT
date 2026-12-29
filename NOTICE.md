@@ -181,6 +181,14 @@ pydub 0.25.1 (MIT).
 `vrct-graphics` (Windows.Graphics.Capture into a Direct3D 11 texture for the SteamVR
 overlay) uses the `windows` crates (MIT OR Apache-2.0) and their locked dependencies.
 
+## Bundled chat send sounds
+
+The three chat send sounds (Message Sent, Message Sent Swoosh and UI Bubble Pop)
+are dedicated to the public domain under
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+See the [sound source table](native/vrct-backend/src/app/local_chat_send_sound/SOURCE.md)
+for the creators, original pages and conversion details.
+
 ## VR keyboard dictionaries
 
 The VR keyboard's dictionaries are not shipped with VRCT. The first time the VR UI is turned on, the

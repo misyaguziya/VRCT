@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useRef } from "react";
 import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
@@ -208,7 +209,6 @@ const LocalChatSendSoundContainer = () => {
 
 const LocalChatSendSoundOptions = () => {
     const { t } = useI18n();
-    const { asyncStdoutToPython } = useStdoutToPython();
     const previewDispatching = useRef(false);
     const {
         currentLocalChatSendSoundVolume,
@@ -225,7 +225,8 @@ const LocalChatSendSoundOptions = () => {
         if (previewDispatching.current) return;
         previewDispatching.current = true;
         try {
-            await asyncStdoutToPython("/run/preview_local_chat_send_sound");
+            // Admit the preview immediately instead of queuing it behind other UI requests.
+            await invoke("backend_request", { request: { endpoint: "/run/preview_local_chat_send_sound" } });
         } finally {
             previewDispatching.current = false;
         }

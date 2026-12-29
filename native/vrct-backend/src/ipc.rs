@@ -7,6 +7,7 @@
 //! requeued every 50 ms, 423 after ~20 s). Endpoints not ready during initialization answer 423 after
 //! being requeued every 100 ms for ~30 s. Ordered endpoints (the VR keyboard's keys) go to their own
 //! worker instead, one at a time in the order they came (a busy one requeued would let a later key pass).
+//! Inline endpoints only admit or reject requests, without blocking the caller or waiting for workers.
 use crate::{logs, pyjson};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -162,12 +163,18 @@ impl Reply {
 
 pub type Handler<C> = fn(&C, Option<Value>) -> anyhow::Result<Reply>;
 
-/// An endpoint: its handler, whether it answers while the backend initializes, and whether its
-/// requests are handled strictly in the order they came
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Dispatch {
+    Shared,
+    Ordered,
+    Inline,
+}
+
+/// An endpoint's handler, scheduling, and availability during initialization.
 pub struct Route<C> {
     pub during_init: bool,
     pub handler: Handler<C>,
-    pub ordered: bool,
+    pub dispatch: Dispatch,
 }
 
 struct Request {
@@ -235,7 +242,7 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
     }
 
     fn enqueue(&self, request: Request) {
-        let ordered = self.routes.get(request.endpoint.as_str()).is_some_and(|r| r.ordered);
+        let ordered = self.routes.get(request.endpoint.as_str()).is_some_and(|r| r.dispatch == Dispatch::Ordered);
         if ordered {
             self.ordered.lock().unwrap().push_back(request);
             self.ordered_ready.notify_one();
@@ -245,16 +252,22 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
         self.ready.notify_one();
     }
 
-    /// A request, handled on another thread; ordered endpoints keep the order of these calls. `reply` gets
-    /// its answer, once, on that thread: it must not wait and not panic (the worker would end, and the
-    /// ordered endpoints have only one). The output gets the request's log on the calling thread, which
-    /// does not wait for the disk (it is the UI's).
+    /// Queue a request unless its handler only needs to make an inline admission decision.
+    /// Ordered endpoints keep the order of these calls. `reply` runs once on the thread handling
+    /// the request, so it must not wait or panic. The caller never waits for the request log.
     pub fn request(&self, endpoint: String, data: Option<Value>, reply: impl FnOnce(Reply) + Send + 'static) {
         let mut record = 0;
         if logged(Some(&endpoint)) {
             print_log_with(|line| record = logs::PROCESS.write_later(line), &endpoint, &json!({"receive_data": data}));
         }
-        self.enqueue(Request { record, endpoint, data, reply: Box::new(reply), attempt: 0 });
+        let mut request = Request { record, endpoint, data, reply: Box::new(reply), attempt: 0 };
+        if self.routes.get(request.endpoint.as_str()).is_some_and(|r| r.dispatch == Dispatch::Inline) {
+            // Admission must not wait for an IPC worker, the disk, or the admitted operation.
+            let (status, result) = self.call(0, &request.endpoint, request.data.take());
+            request.answer(status, result);
+        } else {
+            self.enqueue(request);
+        }
     }
 
     pub fn start_workers(self: &Arc<Self>, count: usize) {
@@ -286,7 +299,9 @@ impl<C: Send + Sync + 'static> Dispatcher<C> {
 
     fn call(&self, record: u64, endpoint: &str, data: Option<Value>) -> (i64, Value) {
         // the request's log is in the file before its handler, which may end the process
-        logs::PROCESS.wait(record);
+        if record != 0 {
+            logs::PROCESS.wait(record);
+        }
         // the result of an unknown or locked endpoint is None ("Invalid endpoint" / "Locked endpoint"
         // were never sent)
         let Some(route) = self.routes.get(endpoint) else { return (404, Value::Null) };
@@ -367,7 +382,7 @@ mod tests {
             seen.lock().unwrap().push(n);
             Ok(Reply::ok(n))
         }
-        let routes = vec![("/run/key", Route { during_init: true, handler: key as Handler<Mutex<Vec<i64>>>, ordered: true })];
+        let routes = vec![("/run/key", Route { during_init: true, handler: key as Handler<Mutex<Vec<i64>>>, dispatch: Dispatch::Ordered })];
         let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), routes);
         dispatcher.start_workers(3);
         for n in 1..=4 {
@@ -392,7 +407,7 @@ mod tests {
             seen.lock().unwrap().push(log.lines().filter_map(|l| l.split_once(&mark)?.1.chars().next()?.to_string().parse().ok()).collect());
             Ok(Reply::ok(true))
         }
-        let routes = vec![("/run/look", Route { during_init: true, handler: look as Handler<Mutex<Vec<Vec<i64>>>>, ordered: true })];
+        let routes = vec![("/run/look", Route { during_init: true, handler: look as Handler<Mutex<Vec<Vec<i64>>>>, dispatch: Dispatch::Ordered })];
         let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), routes);
         dispatcher.start_workers(1);
         let _one_at_a_time = STUCK_DISK.lock().unwrap_or_else(|e| e.into_inner());
@@ -428,7 +443,7 @@ mod tests {
             seen.lock().unwrap().push(data.unwrap().as_str().unwrap().into());
             Ok(Reply::ok(true))
         }
-        let route = || Route { during_init: true, handler: note as Handler<Mutex<Vec<String>>>, ordered: false };
+        let route = || Route { during_init: true, handler: note as Handler<Mutex<Vec<String>>>, dispatch: Dispatch::Shared };
         let dispatcher = Dispatcher::new(Arc::new(Mutex::new(vec![])), vec![("/run/note", route()), (UNLOGGED_ENDPOINTS[0], route())]);
         dispatcher.start_workers(1);
         let _one_at_a_time = STUCK_DISK.lock().unwrap_or_else(|e| e.into_inner());
