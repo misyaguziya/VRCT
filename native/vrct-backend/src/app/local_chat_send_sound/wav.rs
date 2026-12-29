@@ -1,9 +1,9 @@
 use std::ops::Range;
 
 pub(crate) const ASSETS: [(&str, &str, &[u8]); 3] = [
-    ("default", "local_chat_send_sound.wav", include_bytes!("../local_chat_send_sound.wav")),
-    ("pop", "local_chat_send_sound_pop.wav", include_bytes!("../local_chat_send_sound_pop.wav")),
-    ("tap", "local_chat_send_sound_tap.wav", include_bytes!("../local_chat_send_sound_tap.wav")),
+    ("message_pop", "local_chat_send_sound_message_pop.wav", include_bytes!("../local_chat_send_sound_message_pop.wav")),
+    ("message_swoosh", "local_chat_send_sound_swoosh.wav", include_bytes!("../local_chat_send_sound_swoosh.wav")),
+    ("ui_bubble", "local_chat_send_sound_bubble.wav", include_bytes!("../local_chat_send_sound_bubble.wav")),
 ];
 
 /// Validate the format used for send sounds and locate the signed PCM samples.

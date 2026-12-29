@@ -253,7 +253,7 @@ const LocalChatSendSoundOptions = () => {
                         label={variantLabel}
                         selected_id={currentLocalChatSendSoundVariant.data}
                         state={currentLocalChatSendSoundVariant.state}
-                        list={Object.fromEntries(["default", "pop", "tap"].map(id => [id, t(`${variant}.${id}`)]))}
+                        list={Object.fromEntries(["message_pop", "message_swoosh", "ui_bubble"].map(id => [id, t(`${variant}.${id}`)]))}
                         selectFunction={({ selected_id }) => setLocalChatSendSoundVariant(selected_id)}
                     />
                     <ActionButton

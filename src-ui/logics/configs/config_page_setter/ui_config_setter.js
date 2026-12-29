@@ -1146,7 +1146,7 @@ export const SETTINGS_ARRAY = [
     {
         Category: "Others",
         Base_Name: "LocalChatSendSoundVariant",
-        default_value: "default",
+        default_value: "message_pop",
         ui_template_id: "select",
         logics_template_id: "get_set",
         base_endpoint_name: "local_chat_send_sound_variant",

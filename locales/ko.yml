@@ -645,9 +645,9 @@ config_page:
         local_chat_send_sound_volume: "전송음 음량"
         local_chat_send_sound_variant:
             label: "전송음 종류"
-            default: "기본"
-            pop: "팝"
-            tap: "탭"
+            message_pop: "팝"
+            message_swoosh: "스우시"
+            ui_bubble: "버블"
         local_chat_send_sound_preview: "전송음 미리 듣기"
         send_received_message_to_vrc:
             label: "수신한 메시지를 VRChat에 전송"

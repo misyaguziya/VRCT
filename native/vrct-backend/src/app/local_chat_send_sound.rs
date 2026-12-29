@@ -278,33 +278,37 @@ mod tests {
         let volume = "/get/data/local_chat_send_sound_volume";
         let variant = "/get/data/local_chat_send_sound_variant";
         assert_eq!(request(volume, None).result, json!(100));
-        assert_eq!(request(variant, None).result, json!("default"));
+        assert_eq!(request(variant, None).result, json!("message_pop"));
         let set_volume = "/set/data/local_chat_send_sound_volume";
         let set_variant = "/set/data/local_chat_send_sound_variant";
         assert_eq!(request(set_volume, Some(json!(35))).result, json!(35));
-        assert_eq!(request(set_variant, Some(json!("tap"))).result, json!("tap"));
+        assert_eq!(request(set_variant, Some(json!("ui_bubble"))).result, json!("ui_bubble"));
         for invalid in [json!(null), json!(-1), json!(101), json!(true), json!("42"), json!(2.5)] {
             assert_ne!(request(set_volume, Some(invalid)).status, 200);
         }
-        for invalid in [json!(null), json!("other.wav"), json!(2)] {
+        for invalid in [json!(null), json!("other.wav"), json!(2), json!("default"), json!("pop"), json!("tap")] {
             assert_ne!(request(set_variant, Some(invalid)).status, 200);
         }
         assert_eq!(request(volume, None).result, json!(35));
-        assert_eq!(request(variant, None).result, json!("tap"));
+        assert_eq!(request(variant, None).result, json!("ui_bubble"));
         config.save_to_file().unwrap();
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
         assert_eq!(saved["LOCAL_CHAT_SEND_SOUND_VOLUME"], json!(35));
-        assert_eq!(saved["LOCAL_CHAT_SEND_SOUND_VARIANT"], json!("tap"));
+        assert_eq!(saved["LOCAL_CHAT_SEND_SOUND_VARIANT"], json!("ui_bubble"));
     }
 
     #[test]
     fn local_chat_send_sound_ignores_invalid_values_from_disk() {
-        let app = crate::app::test_app(9);
-        std::fs::write(app.config.path_config(),
-            br#"{"LOCAL_CHAT_SEND_SOUND_VOLUME":200,"LOCAL_CHAT_SEND_SOUND_VARIANT":"other.wav"}"#).unwrap();
-        app.config.load();
-        assert_eq!(app.config.get(VOLUME), json!(100));
-        assert_eq!(app.config.get_str(VARIANT), "default");
+        for invalid in ["other.wav", "default", "pop", "tap"] {
+            let app = crate::app::test_app(9);
+            std::fs::write(app.config.path_config(), json!({
+                "LOCAL_CHAT_SEND_SOUND_VOLUME": 200,
+                "LOCAL_CHAT_SEND_SOUND_VARIANT": invalid,
+            }).to_string()).unwrap();
+            app.config.load();
+            assert_eq!(app.config.get(VOLUME), json!(100));
+            assert_eq!(app.config.get_str(VARIANT), "message_pop", "{invalid}");
+        }
     }
 
     #[test]
@@ -386,7 +390,7 @@ mod tests {
             let app = crate::app::test_app(osc.local_addr().unwrap().port());
             app.config.set(SETTING, json!(enabled)).unwrap();
             app.config.set(VOLUME, json!(50)).unwrap();
-            app.config.set(VARIANT, json!("pop")).unwrap();
+            app.config.set(VARIANT, json!("message_swoosh")).unwrap();
             let config = app.config.clone();
             let (played, heard) = mpsc::channel();
             let (player, worker) = Playback::start(move || {

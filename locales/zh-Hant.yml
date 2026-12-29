@@ -645,9 +645,9 @@ config_page:
         local_chat_send_sound_volume: "傳送提示音音量"
         local_chat_send_sound_variant:
             label: "傳送提示音類型"
-            default: "預設"
-            pop: "輕啵"
-            tap: "輕敲"
+            message_pop: "輕啵"
+            message_swoosh: "嗖聲"
+            ui_bubble: "氣泡"
         local_chat_send_sound_preview: "試聽傳送提示音"
         send_received_message_to_vrc:
             label: "將接收到的訊息發送到 VRChat"

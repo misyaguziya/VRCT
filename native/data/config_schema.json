@@ -1545,12 +1545,12 @@
    "type": [
     "str"
    ],
-   "allowed": ["default", "pop", "tap"],
+   "allowed": ["message_pop", "message_swoosh", "ui_bubble"],
    "readonly": false,
    "serialize": true,
    "immediate_save": false,
    "mutable_tracking": false,
-   "default": "default"
+   "default": "message_pop"
   },
   {
    "name": "WEBSOCKET_HOST",

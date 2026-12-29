@@ -645,9 +645,9 @@ config_page:
         local_chat_send_sound_volume: "Send sound volume"
         local_chat_send_sound_variant:
             label: "Send sound"
-            default: "Default"
-            pop: "Pop"
-            tap: "Tap"
+            message_pop: "Pop"
+            message_swoosh: "Swoosh"
+            ui_bubble: "Bubble"
         local_chat_send_sound_preview: "Preview sound"
         send_received_message_to_vrc:
             label: "Send Received Message To VRChat"
