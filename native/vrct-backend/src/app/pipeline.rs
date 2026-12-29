@@ -737,6 +737,9 @@ mod tests {
         let collision = ChatBrackets::parse("Visit zxq001qxz and [Moon Garden].").unwrap().unwrap();
         assert_eq!(collision.masked, "Visit zxq001qxz and ZXQX001QXZ .");
         assert_eq!(collision.restore("See zxq001qxz and ZXQX001QXZ.").unwrap(), "See zxq001qxz and Moon Garden.");
+        let adjacent = ChatBrackets::parse("先に[Moon Garden]へ。").unwrap().unwrap();
+        assert_eq!(adjacent.masked, "先に ZXQ001QXZ へ。");
+        assert_eq!(adjacent.restore("先到ZXQ001QXZ吧。").as_deref(), Some("先到Moon Garden吧。"));
     }
 
     #[test]
@@ -752,10 +755,14 @@ mod tests {
                 "fullwidth" => "ZXQ001QXZ ZXQ002QXZ ＺＸＱ００１ＱＸＺ",
                 "split" => "ZXQ001QXZ ZXQ002QXZ Z XQ001 QXZ",
                 "zero-width" => "ZXQ001QXZ ZXQ002QXZ Z\u{200b}XQ001QXZ",
+                "missing-suffix" => "ZXQ001QXZ then ＺＸＱ００１ＱＸ and ZXQ002QXZ.",
+                "other-digits" => "ZXQ001QXZ and ZXQ002QXZ, then ＺＸＱ٠٠١ＱＸＺ.",
+                "mixed-prefix" => "Z Ｘ\u{200b}Ｑ, then ZXQ001QXZ and ZXQ002QXZ.",
                 _ => panic!("unexpected test case {case}"),
             }.into())
         });
-        for case in ["duplicate", "changed", "substituted", "fullwidth", "split", "zero-width"] {
+        for case in ["duplicate", "changed", "substituted", "fullwidth", "split", "zero-width",
+                     "missing-suffix", "other-digits", "mixed-prefix"] {
             let input = format!("{case} {BRACKET_INPUT}");
             let reply = r.send_box(&input);
             assert_eq!(reply["translations"][0]["message"], input);
@@ -766,16 +773,16 @@ mod tests {
     #[test]
     fn brackets_check_split_marker_collisions_in_the_send_path() {
         let r = rig();
-        let lookalikes = "ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX001QXZ";
+        let lookalikes = "ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX";
         let input = format!("Visit {lookalikes} [Moon Garden] and [Star Garden].");
         r.bracket_fake(|_, _, message| {
             let (text, masked) = message.rsplit_once(" ZXQXXX001QXZ").unwrap();
-            assert_eq!(text, "Visit ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX001QXZ");
+            assert_eq!(text, "Visit ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX");
             assert_eq!(masked, " and ZXQXXX002QXZ .");
-            Translation::Text(format!("ZXQXXX002QXZ then ZXQXXX001QXZ. {text}"))
+            Translation::Text(format!("先にZXQXXX002QXZ、次にZXQXXX001QXZへ。 {text}"))
         });
         let display = format!("Visit {lookalikes} Moon Garden and Star Garden.");
-        let translated = format!("Star Garden then Moon Garden. Visit {lookalikes}");
+        let translated = format!("先にStar Garden、次にMoon Gardenへ。 Visit {lookalikes}");
         let reply = r.send_box(&input);
         assert_eq!(reply["original"]["message"], display);
         assert_eq!(reply["translations"][0]["message"], translated);
@@ -817,6 +824,39 @@ mod tests {
         }
         for (input, expected) in [(format!("moved {paired}"), "At Moon, meet [two] and [one]."),
                                    (r"single Meet near \[the sign and [Moon].".into(), "See Moon and [the sign.")] {
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected);
+            assert_eq!(r.chatbox(), [expected]);
+        }
+    }
+
+    #[test]
+    fn brackets_keep_unpaired_escapes_from_taking_a_partner() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, input| {
+            let (case, masked) = input.split_once(' ').unwrap();
+            assert_eq!(masked, match case {
+                "wrong-open" | "move-open" => "Meet ZXQ001QXZ loose and ZXQ002QXZ one ZXQ003QXZ at ZXQ004QXZ .",
+                _ => "Meet loose ZXQ001QXZ and ZXQ002QXZ one ZXQ003QXZ at ZXQ004QXZ .",
+            });
+            Translation::Text(match case {
+                "wrong-open" => "Meet ZXQ002QXZ one and ZXQ001QXZ loose ZXQ003QXZ at ZXQ004QXZ.",
+                "wrong-close" => "Meet ZXQ002QXZ one ZXQ001QXZ then loose ZXQ003QXZ at ZXQ004QXZ.",
+                "move-open" => "At ZXQ004QXZ, ZXQ002QXZ one ZXQ003QXZ and ZXQ001QXZ loose.",
+                "move-close" => "At ZXQ004QXZ, ZXQ002QXZ one ZXQ003QXZ and loose ZXQ001QXZ.",
+                _ => panic!("unexpected case {case}"),
+            }.into())
+        });
+        let open = r"Meet \[loose and \[one\] at [Moon].";
+        let close = r"Meet loose\] and \[one\] at [Moon].";
+        for (input, translated) in [
+            (format!("wrong-open {open}"), None),
+            (format!("wrong-close {close}"), None),
+            (format!("move-open {open}"), Some("At Moon, [one] and [loose.")),
+            (format!("move-close {close}"), Some("At Moon, [one] and loose].")),
+        ] {
+            let expected = translated.unwrap_or(&input);
             let reply = r.send_box(&input);
             assert_eq!(reply["translations"][0]["message"], expected);
             assert_eq!(r.chatbox(), [expected]);

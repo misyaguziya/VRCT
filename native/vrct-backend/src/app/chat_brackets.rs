@@ -13,13 +13,13 @@ struct Part<'a> {
     text: &'a str,
     trim_before: bool,
     trim_after: bool,
-    pair: Option<BracketPair>,
+    bracket: Option<DisplayBracket>,
 }
 
 #[derive(Clone, Copy)]
-enum BracketPair {
+enum DisplayBracket {
     Open,
-    Close(usize),
+    Close(Option<usize>),
 }
 
 /// For detection only. Restoration still requires exact ASCII markers.
@@ -61,7 +61,7 @@ impl<'a> ChatBrackets<'a> {
                             trim_before: input[..start].ends_with(|c: char| !c.is_whitespace()),
                             trim_after: input[bracket + 1..]
                                 .starts_with(|c: char| !c.is_whitespace()),
-                            pair: None,
+                            bracket: None,
                         },
                     ));
                 }
@@ -88,7 +88,7 @@ impl<'a> ChatBrackets<'a> {
                             text: part,
                             trim_before: false,
                             trim_after: false,
-                            pair: None,
+                            bracket: None,
                         },
                     ));
                 }
@@ -123,12 +123,12 @@ impl<'a> ChatBrackets<'a> {
             }
             // Backends see each marker as a separate word, even next to CJK text.
             match part.text {
-                "[" => opens.push(parts.len()),
+                "[" => {
+                    opens.push(parts.len());
+                    part.bracket = Some(DisplayBracket::Open);
+                }
                 "]" => {
-                    if let Some(open) = opens.pop() {
-                        parts[open].pair = Some(BracketPair::Open);
-                        part.pair = Some(BracketPair::Close(open));
-                    }
+                    part.bracket = Some(DisplayBracket::Close(opens.pop()));
                 }
                 _ => {}
             }
@@ -154,17 +154,12 @@ impl<'a> ChatBrackets<'a> {
     }
 
     pub fn restore(&self, translated: &str) -> Option<String> {
-        if translated.trim() == self.masked.trim() {
-            // Same-language translation can return the input verbatim.
-            return Some(self.original.clone());
-        }
-        let upper = translated.to_ascii_uppercase();
         let mut out = String::new();
         let mut seen = vec![false; self.parts.len()];
-        let mut open_pairs = Vec::new();
+        let mut opens = Vec::new();
         let mut cursor = 0;
         let mut trim_after = false;
-        for (start, _) in upper.match_indices(&self.prefix) {
+        for (start, _) in translated.match_indices(&self.prefix) {
             let tail = &translated[start + self.prefix.len()..];
             let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
             let id = tail[..digits].parse::<usize>().ok()?;
@@ -184,16 +179,19 @@ impl<'a> ChatBrackets<'a> {
             {
                 return None;
             }
-            match part.pair {
-                Some(BracketPair::Open) => open_pairs.push(index),
-                Some(BracketPair::Close(open)) => {
-                    if open_pairs.pop() != Some(open) {
+            match part.bracket {
+                Some(DisplayBracket::Open) => opens.push(index),
+                Some(DisplayBracket::Close(open)) => {
+                    if opens.pop() != open {
                         return None;
                     }
                 }
                 None => {}
             }
             let plain = &translated[cursor..start];
+            if fold_marker_text(plain).contains(&self.prefix) {
+                return None;
+            }
             let plain = if trim_after {
                 plain.trim_start()
             } else {
@@ -208,28 +206,17 @@ impl<'a> ChatBrackets<'a> {
             cursor = end;
             trim_after = part.trim_after;
         }
-        if seen.contains(&false) {
+        // Look for any reserved prefix outside validated markers, independently of
+        // how much of the marker's ID and suffix survived the engine.
+        let tail = &translated[cursor..];
+        if seen.contains(&false) || fold_marker_text(tail).contains(&self.prefix) {
             return None;
         }
-        // Exact markers may all be present alongside an extra width-converted
-        // or split copy. Count only complete marker shapes in the folded text.
-        let folded = fold_marker_text(translated);
-        let marker_count = folded
-            .match_indices(&self.prefix)
-            .filter(|(start, _)| {
-                let tail = &folded[start + self.prefix.len()..];
-                let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
-                digits > 0 && tail[digits..].starts_with("QXZ")
-            })
-            .count();
-        if marker_count != self.parts.len() {
-            return None;
+        if translated.trim() == self.masked.trim() {
+            // Same-language translation can return the input verbatim.
+            return Some(self.original.clone());
         }
-        out.push_str(if trim_after {
-            translated[cursor..].trim_start()
-        } else {
-            &translated[cursor..]
-        });
+        out.push_str(if trim_after { tail.trim_start() } else { tail });
         Some(out)
     }
 }

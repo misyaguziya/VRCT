@@ -10,7 +10,9 @@ import { transcriptionNotice } from "./transcriptionNotice.js";
 
 const COOLDOWN = 2000; // 2 seconds
 
-const messageInputFromHistory = entry => entry.submittedMessage ?? entry.messages.original.message;
+// Keep the resend text on the local entry and out of the VR panel's serialized log.
+const submittedInput = Symbol("submittedMessage");
+const messageInputFromHistory = entry => entry[submittedInput] ?? entry.messages.original.message;
 
 export const useMessage = () => {
     const { currentMessageLogs, addMessageLogs, updateMessageLogs } = useStore_MessageLogs();
@@ -31,7 +33,7 @@ export const useMessage = () => {
             category: "sent",
             status: "pending",
             created_at: generateTimeData(),
-            submittedMessage: message,
+            [submittedInput]: message,
             messages: {
                 original: { message: message, transliteration: [] },
                 translations: [],
@@ -66,8 +68,11 @@ export const useMessage = () => {
         updateMessageLogs(updateItemById(payload.id, payload));
     };
 
-    const addSentMessageLog = (payload) => {
+    const addSentMessageLog = (payload, submittedMessage) => {
         const message_object = generateMessageObject(payload, "sent");
+        if (typeof submittedMessage === "string") {
+            message_object[submittedInput] = submittedMessage;
+        }
         updateMessageLogs((current) => [...current.data, message_object]);
     };
 

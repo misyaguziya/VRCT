@@ -7,7 +7,7 @@ import { useMessage } from "@logics_common";
 import { useAppearance } from "@logics_configs";
 import { store } from "@store";
 
-export const MessageContainer = (entry) => {
+export const MessageContainer = ({ entry }) => {
     const { messages, status, category, created_at, source } = entry;
     const { t } = useI18n();
     const {
