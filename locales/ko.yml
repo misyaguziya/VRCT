@@ -648,6 +648,7 @@ config_page:
             default: "기본"
             pop: "팝"
             tap: "탭"
+        local_chat_send_sound_preview: "전송음 미리 듣기"
         send_received_message_to_vrc:
             label: "수신한 메시지를 VRChat에 전송"
             desc: "스피커에서 인식된 내용을 텍스트로 변환한 메시지가 VRChat에 전송됩니다."

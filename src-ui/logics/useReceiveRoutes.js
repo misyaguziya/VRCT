@@ -80,6 +80,7 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/send_message_box", ns: common, hook_name: "useMessage", method_name: "updateSentMessageLogById" },
     { endpoint: "/run/typing_message_box", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/stop_typing_message_box", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/preview_local_chat_send_sound", ns: null, hook_name: null, method_name: null },
     // Message Transcription
     { endpoint: "/run/transcription_send_mic_message", ns: common, hook_name: "useMessage", method_name: "addSentMessageLog" },
     { endpoint: "/run/transcription_receive_speaker_message", ns: common, hook_name: "useMessage", method_name: "addReceivedMessageLog" },

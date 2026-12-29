@@ -35,6 +35,7 @@ pub fn all_routes() -> Vec<(&'static str, Route<App>)> {
     all.push(("/set/data/local_chat_send_sound_volume", r(true, h::set_local_chat_send_sound_volume)));
     all.push(("/get/data/local_chat_send_sound_variant", r(true, h::get_local_chat_send_sound_variant)));
     all.push(("/set/data/local_chat_send_sound_variant", r(true, h::set_local_chat_send_sound_variant)));
+    all.push(("/run/preview_local_chat_send_sound", r(true, h::preview_local_chat_send_sound)));
     all
 }
 

@@ -4,9 +4,8 @@ use crate::config::Config;
 use anyhow::Result;
 use serde_json::json;
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
 mod wav;
@@ -50,10 +49,18 @@ pub(super) struct LocalChatSendSound {
 
 impl LocalChatSendSound {
     pub(super) fn play(&self, config: &Config) {
+        self.request(config, Request::Send);
+    }
+
+    pub(super) fn preview(&self, config: &Config) -> bool {
+        self.request(config, Request::Preview)
+    }
+
+    fn request(&self, config: &Config, request: Request) -> bool {
         // Share the lock with set_enabled so disabling can discard every request still waiting.
         let player = &mut *self.player.lock().unwrap();
-        if !config.get_bool(SETTING) {
-            return;
+        if request == Request::Send && !config.get_bool(SETTING) {
+            return false;
         }
         #[cfg(not(test))]
         if player.is_none() {
@@ -61,16 +68,16 @@ impl LocalChatSendSound {
             *player = Playback::start(move || play_configured(&config, play_tone)).ok().map(|(player, _)| player);
         }
         #[cfg(test)]
-        self.count.fetch_add(1, Ordering::Relaxed);
-        if let Some(player) = player.as_ref() {
-            player.enqueue();
+        if request == Request::Send {
+            self.count.fetch_add(1, Ordering::Relaxed);
         }
+        player.as_ref().is_some_and(|player| player.enqueue(request))
     }
 
     pub(super) fn set_enabled(&self, config: &Config, enabled: bool) -> Result<()> {
         let player = self.player.lock().unwrap();
         if let Some(player) = player.as_ref().filter(|_| !enabled) {
-            player.cancel_pending();
+            player.cancel_pending_send();
         }
         if config.get(SETTING) == json!(!enabled) {
             config.set(SETTING, json!(enabled))?;
@@ -86,42 +93,65 @@ impl LocalChatSendSound {
 
 struct Playback {
     wake: mpsc::SyncSender<()>,
-    pending: Arc<AtomicBool>,
+    state: Arc<Mutex<PlaybackState>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Request {
+    Send,
+    Preview,
+}
+
+#[derive(Default)]
+struct PlaybackState {
+    pending: Option<Request>,
+    playing: bool,
 }
 
 impl Playback {
     fn start(mut play: impl FnMut() + Send + 'static) -> std::io::Result<(Self, std::thread::JoinHandle<()>)> {
         let (wake, receiver) = mpsc::sync_channel(1);
-        let pending = Arc::new(AtomicBool::new(false));
-        let waiting = pending.clone();
+        let state = Arc::new(Mutex::new(PlaybackState::default()));
+        let worker_state = state.clone();
         let thread = std::thread::Builder::new()
             .name("local-chat-send-sound".into())
             .spawn(move || {
                 while receiver.recv().is_ok() {
-                    if waiting.swap(false, Ordering::Relaxed) {
+                    let play_now = {
+                        let mut state = worker_state.lock().unwrap();
+                        state.playing = state.pending.take().is_some();
+                        state.playing
+                    };
+                    if play_now {
                         play();
+                        worker_state.lock().unwrap().playing = false;
                     }
                 }
             })?;
-        Ok((Self { wake, pending }, thread))
+        Ok((Self { wake, state }, thread))
     }
 
-    fn enqueue(&self) -> bool {
-        if self.pending.swap(true, Ordering::Relaxed) {
+    fn enqueue(&self, request: Request) -> bool {
+        let mut state = self.state.lock().unwrap();
+        if state.pending.is_some() || (request == Request::Preview && state.playing) {
             return false;
         }
+        state.pending = Some(request);
         // A wake can remain in the channel after cancellation. It will serve the new request.
         match self.wake.try_send(()) {
             Ok(()) | Err(mpsc::TrySendError::Full(())) => true,
             Err(mpsc::TrySendError::Disconnected(())) => {
-                self.cancel_pending();
+                state.pending = None;
                 false
             }
         }
     }
 
-    fn cancel_pending(&self) {
-        self.pending.store(false, Ordering::Relaxed);
+    fn cancel_pending_send(&self) {
+        let mut state = self.state.lock().unwrap();
+        if state.pending == Some(Request::Send) {
+            state.pending = None;
+        }
     }
 }
 
@@ -150,7 +180,7 @@ mod tests {
         let (player, worker) = Playback::start(move || {
             play_configured(&config, |_| played.send(()).unwrap());
         }).unwrap();
-        assert!(player.enqueue());
+        assert!(player.enqueue(Request::Send));
         drop(player);
         worker.join().unwrap();
         assert!(heard.try_recv().is_err(), "0% must not call the player");
@@ -286,10 +316,10 @@ mod tests {
             let _ = blocked.recv();
         }).unwrap();
 
-        assert!(player.enqueue());
+        assert!(player.enqueue(Request::Send));
         heard.recv_timeout(WAIT).unwrap();
-        assert!(player.enqueue());
-        let excess = player.enqueue();
+        assert!(player.enqueue(Request::Send));
+        let excess = player.enqueue(Request::Send);
         finish.send(()).unwrap();
         heard.recv_timeout(WAIT).unwrap();
         drop(finish);
@@ -309,10 +339,10 @@ mod tests {
             let _ = blocked.recv();
         }).unwrap();
 
-        assert!(player.enqueue());
+        assert!(player.enqueue(Request::Send));
         heard.recv_timeout(WAIT).unwrap();
-        assert!(player.enqueue());
-        player.cancel_pending();
+        assert!(player.enqueue(Request::Send));
+        player.cancel_pending_send();
         drop(finish);
         drop(player);
         worker.join().unwrap();
@@ -345,6 +375,59 @@ mod tests {
         drop(sound.player.lock().unwrap().take());
         worker.join().unwrap();
 
+        assert!(heard.try_recv().is_err());
+    }
+
+    #[test]
+    fn local_chat_send_sound_preview_uses_current_sound_and_volume_without_osc() {
+        for enabled in [false, true] {
+            let osc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            osc.set_nonblocking(true).unwrap();
+            let app = crate::app::test_app(osc.local_addr().unwrap().port());
+            app.config.set(SETTING, json!(enabled)).unwrap();
+            app.config.set(VOLUME, json!(50)).unwrap();
+            app.config.set(VARIANT, json!("pop")).unwrap();
+            let config = app.config.clone();
+            let (played, heard) = mpsc::channel();
+            let (player, worker) = Playback::start(move || {
+                play_configured(&config, |wav| played.send(wav.to_vec()).unwrap());
+            }).unwrap();
+            *app.local_chat_send_sound.player.lock().unwrap() = Some(player);
+
+            let (_, route) = crate::app::routes::all_routes().into_iter()
+                .find(|(endpoint, _)| *endpoint == "/run/preview_local_chat_send_sound").unwrap();
+            let reply = (route.handler)(&app, None).unwrap();
+            assert_eq!(reply.result, json!(true));
+            let actual = heard.recv_timeout(WAIT).unwrap();
+            assert_eq!(actual, wav_at_volume(ASSETS[1].2, 50).unwrap().as_ref());
+            drop(app.local_chat_send_sound.player.lock().unwrap().take());
+            worker.join().unwrap();
+            assert!(heard.try_recv().is_err());
+            assert_eq!(osc.recv(&mut [0; 512]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        }
+    }
+
+    #[test]
+    fn local_chat_send_sound_preview_never_waits_behind_active_playback() {
+        let (started, heard) = mpsc::channel();
+        let (finish, blocked) = mpsc::channel::<()>();
+        let (player, worker) = Playback::start(move || {
+            started.send(()).unwrap();
+            let _ = blocked.recv();
+        }).unwrap();
+        assert!(player.enqueue(Request::Preview));
+        heard.recv_timeout(WAIT).unwrap();
+        for _ in 0..5 {
+            assert!(!player.enqueue(Request::Preview));
+        }
+        assert!(player.enqueue(Request::Send));
+        assert!(!player.enqueue(Request::Preview));
+        finish.send(()).unwrap();
+        heard.recv_timeout(WAIT).unwrap();
+        assert!(!player.enqueue(Request::Preview));
+        drop(finish);
+        drop(player);
+        worker.join().unwrap();
         assert!(heard.try_recv().is_err());
     }
 }

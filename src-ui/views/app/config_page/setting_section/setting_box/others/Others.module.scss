@@ -30,3 +30,11 @@
 .dictionary_desc {
     white-space: pre-line;
 }
+
+.send_sound_controls {
+    display: grid;
+    grid-template-columns: minmax(0, 20rem) auto;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.8rem;
+}

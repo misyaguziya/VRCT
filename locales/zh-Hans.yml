@@ -648,6 +648,7 @@ config_page:
             default: "默认"
             pop: "轻啵"
             tap: "轻敲"
+        local_chat_send_sound_preview: "试听发送提示音"
         send_received_message_to_vrc:
             label: "将接收到的消息发送到 VRChat"
             desc: "将从扬声器听到并转录的消息发送到 VRChat。"

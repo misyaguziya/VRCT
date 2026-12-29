@@ -648,6 +648,7 @@ config_page:
             default: "Default"
             pop: "Pop"
             tap: "Tap"
+        local_chat_send_sound_preview: "Preview sound"
         send_received_message_to_vrc:
             label: "Send Received Message To VRChat"
             desc: "Send the message you received from the speaker's voice to VRChat's chatbox."

@@ -63,6 +63,10 @@ pub fn set_local_chat_send_sound_volume(app: &App, data: Data) -> Result<Reply> 
     validated(app, "LOCAL_CHAT_SEND_SOUND_VOLUME", data_or_null(data))
 }
 
+pub fn preview_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(app.local_chat_send_sound.preview(&app.config)))
+}
+
 pub fn set_local_chat_send_sound_variant(app: &App, data: Data) -> Result<Reply> {
     validated(app, "LOCAL_CHAT_SEND_SOUND_VARIANT", data_or_null(data))
 }

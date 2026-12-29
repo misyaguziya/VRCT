@@ -648,6 +648,7 @@ config_page:
             default: "標準"
             pop: "ポップ"
             tap: "タップ"
+        local_chat_send_sound_preview: "送信音を試聴"
         send_received_message_to_vrc:
             label: "受信したメッセージをVRChatに送信する"
             desc: "スピーカーから聞き取り、文字起こしされたメッセージをVRChatに送信します。"
