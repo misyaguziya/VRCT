@@ -131,11 +131,10 @@ export const useConfigSearch = () => {
                     .map((s) => cleanTemplateStr(s).toLowerCase())
                     .filter(Boolean);
 
-                const settingTab = tab === "translation" && key === "protect_chat_brackets" ? "others" : tab;
-                const tabLabel = t(TAB_LABEL_KEYS[settingTab] ?? settingTab);
+                const tabLabel = t(TAB_LABEL_KEYS[tab] ?? tab);
 
                 entries.push({
-                    tab: settingTab,
+                    tab,
                     setting_id: key,
                     label: cleanTemplateStr(rawLabel),
                     desc: cleanTemplateStr(rawDesc),
