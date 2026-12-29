@@ -10,6 +10,8 @@ import { transcriptionNotice } from "./transcriptionNotice.js";
 
 const COOLDOWN = 2000; // 2 seconds
 
+const messageInputFromHistory = entry => entry.submittedMessage ?? entry.messages.original.message;
+
 export const useMessage = () => {
     const { currentMessageLogs, addMessageLogs, updateMessageLogs } = useStore_MessageLogs();
     const { currentMessageInputValue, updateMessageInputValue } = useStore_MessageInputValue();
@@ -29,12 +31,15 @@ export const useMessage = () => {
             category: "sent",
             status: "pending",
             created_at: generateTimeData(),
+            submittedMessage: message,
             messages: {
                 original: { message: message, transliteration: [] },
                 translations: [],
             },
         });
     };
+
+    const resendMessage = entry => sendMessage(messageInputFromHistory(entry));
 
     const addSystemMessageLog = (message) => {
         const uuid = crypto.randomUUID();
@@ -86,6 +91,8 @@ export const useMessage = () => {
     return {
         currentMessageLogs,
         sendMessage,
+        resendMessage,
+        messageInputFromHistory,
         addSystemMessageLog,
         addSystemMessageLog_FromBackend,
         updateSentMessageLogById,
@@ -127,11 +134,14 @@ const updateItemById = (id, updated_data) => (current_items) => {
             if (updated_data.messages) {
                 return { ...item, ...updated_data, created_at: item.created_at };
             }
+            const original = updated_data.original && updated_data.original.message !== item.messages.original.message
+                ? updated_data.original : item.messages.original;
             return {
                 ...item,
                 status: "ok",
                 messages: {
                     ...item.messages,
+                    original,
                     translations: updated_data.translations ?? item.messages.translations,
                 },
             };

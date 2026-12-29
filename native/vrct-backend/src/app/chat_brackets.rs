@@ -13,6 +13,35 @@ struct Part<'a> {
     text: &'a str,
     trim_before: bool,
     trim_after: bool,
+    pair: Option<BracketPair>,
+}
+
+#[derive(Clone, Copy)]
+enum BracketPair {
+    Open,
+    Close(usize),
+}
+
+/// For detection only. Restoration still requires exact ASCII markers.
+fn fold_marker_text(text: &str) -> String {
+    text.chars()
+        .filter(|&c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{180e}'
+                    | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                    | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+                )
+        })
+        .map(|c| match c {
+            '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ' => {
+                // The fullwidth ASCII range has a fixed offset from ASCII.
+                ((c as u32 - 0xfee0) as u8 as char).to_ascii_uppercase()
+            }
+            _ => c.to_ascii_uppercase(),
+        })
+        .collect()
 }
 
 impl<'a> ChatBrackets<'a> {
@@ -32,6 +61,7 @@ impl<'a> ChatBrackets<'a> {
                             trim_before: input[..start].ends_with(|c: char| !c.is_whitespace()),
                             trim_after: input[bracket + 1..]
                                 .starts_with(|c: char| !c.is_whitespace()),
+                            pair: None,
                         },
                     ));
                 }
@@ -58,6 +88,7 @@ impl<'a> ChatBrackets<'a> {
                             text: part,
                             trim_before: false,
                             trim_after: false,
+                            pair: None,
                         },
                     ));
                 }
@@ -69,18 +100,20 @@ impl<'a> ChatBrackets<'a> {
             return Ok(None);
         }
 
-        // Reserve a case-insensitive namespace absent from the user's input.
-        let input_upper = input.to_ascii_uppercase();
+        // Use the same folding as response validation so ordinary user text
+        // resembling a split or fullwidth marker stays outside our namespace.
+        let folded_input = fold_marker_text(input);
         let mut prefix = String::from("ZXQ");
-        while input_upper.contains(&prefix) {
+        while folded_input.contains(&prefix) {
             prefix.push('X');
         }
         let mut original = String::new();
         let mut masked = String::new();
-        let mut parts = Vec::new();
+        let mut parts: Vec<Part<'_>> = Vec::new();
+        let mut opens: Vec<usize> = Vec::new();
         let mut needs_translation = false;
         let mut cursor = 0;
-        for (range, part) in replacements {
+        for (range, mut part) in replacements {
             let plain = &input[cursor..range.start];
             original.push_str(plain);
             original.push_str(part.text);
@@ -89,6 +122,16 @@ impl<'a> ChatBrackets<'a> {
                 masked.push(' ');
             }
             // Backends see each marker as a separate word, even next to CJK text.
+            match part.text {
+                "[" => opens.push(parts.len()),
+                "]" => {
+                    if let Some(open) = opens.pop() {
+                        parts[open].pair = Some(BracketPair::Open);
+                        part.pair = Some(BracketPair::Close(open));
+                    }
+                }
+                _ => {}
+            }
             parts.push(part);
             masked.push_str(&format!("{prefix}{:03}QXZ", parts.len()));
             if input[range.end..].starts_with(|c: char| !c.is_whitespace()) {
@@ -118,6 +161,7 @@ impl<'a> ChatBrackets<'a> {
         let upper = translated.to_ascii_uppercase();
         let mut out = String::new();
         let mut seen = vec![false; self.parts.len()];
+        let mut open_pairs = Vec::new();
         let mut cursor = 0;
         let mut trim_after = false;
         for (start, _) in upper.match_indices(&self.prefix) {
@@ -140,6 +184,15 @@ impl<'a> ChatBrackets<'a> {
             {
                 return None;
             }
+            match part.pair {
+                Some(BracketPair::Open) => open_pairs.push(index),
+                Some(BracketPair::Close(open)) => {
+                    if open_pairs.pop() != Some(open) {
+                        return None;
+                    }
+                }
+                None => {}
+            }
             let plain = &translated[cursor..start];
             let plain = if trim_after {
                 plain.trim_start()
@@ -156,6 +209,20 @@ impl<'a> ChatBrackets<'a> {
             trim_after = part.trim_after;
         }
         if seen.contains(&false) {
+            return None;
+        }
+        // Exact markers may all be present alongside an extra width-converted
+        // or split copy. Count only complete marker shapes in the folded text.
+        let folded = fold_marker_text(translated);
+        let marker_count = folded
+            .match_indices(&self.prefix)
+            .filter(|(start, _)| {
+                let tail = &folded[start + self.prefix.len()..];
+                let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+                digits > 0 && tail[digits..].starts_with("QXZ")
+            })
+            .count();
+        if marker_count != self.parts.len() {
             return None;
         }
         out.push_str(if trim_after {

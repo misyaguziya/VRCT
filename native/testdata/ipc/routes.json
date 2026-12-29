@@ -1461,6 +1461,21 @@
    "handler": "setDisableSendOnlyTranslatedMessages"
   },
   {
+   "endpoint": "/get/data/protect_chat_brackets",
+   "during_init": true,
+   "handler": "getProtectChatBrackets"
+  },
+  {
+   "endpoint": "/set/enable/protect_chat_brackets",
+   "during_init": true,
+   "handler": "setEnableProtectChatBrackets"
+  },
+  {
+   "endpoint": "/set/disable/protect_chat_brackets",
+   "during_init": true,
+   "handler": "setDisableProtectChatBrackets"
+  },
+  {
    "endpoint": "/get/data/logger_feature",
    "during_init": true,
    "handler": "getLoggerFeature"

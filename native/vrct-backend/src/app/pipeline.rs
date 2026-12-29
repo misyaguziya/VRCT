@@ -749,14 +749,77 @@ mod tests {
                 "duplicate" => "ZXQ001QXZ ZXQ001QXZ ZXQ002QXZ",
                 "changed" => "zxq001qxz ZXQ002QXZ",
                 "substituted" => "ZXQ003QXZ ZXQ002QXZ",
+                "fullwidth" => "ZXQ001QXZ ZXQ002QXZ ＺＸＱ００１ＱＸＺ",
+                "split" => "ZXQ001QXZ ZXQ002QXZ Z XQ001 QXZ",
+                "zero-width" => "ZXQ001QXZ ZXQ002QXZ Z\u{200b}XQ001QXZ",
                 _ => panic!("unexpected test case {case}"),
             }.into())
         });
-        for case in ["duplicate", "changed", "substituted"] {
+        for case in ["duplicate", "changed", "substituted", "fullwidth", "split", "zero-width"] {
             let input = format!("{case} {BRACKET_INPUT}");
             let reply = r.send_box(&input);
             assert_eq!(reply["translations"][0]["message"], input);
             assert_eq!(r.chatbox(), [format!("{input}\n{input}")]);
+        }
+    }
+
+    #[test]
+    fn brackets_check_split_marker_collisions_in_the_send_path() {
+        let r = rig();
+        let lookalikes = "ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX001QXZ";
+        let input = format!("Visit {lookalikes} [Moon Garden] and [Star Garden].");
+        r.bracket_fake(|_, _, message| {
+            let (text, masked) = message.rsplit_once(" ZXQXXX001QXZ").unwrap();
+            assert_eq!(text, "Visit ＺＸＱ００１ＱＸＺ Z XQX001QXZ Z\u{200b}XQXX001QXZ");
+            assert_eq!(masked, " and ZXQXXX002QXZ .");
+            Translation::Text(format!("ZXQXXX002QXZ then ZXQXXX001QXZ. {text}"))
+        });
+        let display = format!("Visit {lookalikes} Moon Garden and Star Garden.");
+        let translated = format!("Star Garden then Moon Garden. Visit {lookalikes}");
+        let reply = r.send_box(&input);
+        assert_eq!(reply["original"]["message"], display);
+        assert_eq!(reply["translations"][0]["message"], translated);
+        assert_eq!(r.chatbox(), [format!("{display}\n{translated}")]);
+
+        r.bracket_fake(|_, _, message| Translation::Text(format!("{message} Z XQXXX001QXZ")));
+        let reply = r.send_box(&input);
+        assert_eq!(reply["translations"][0]["message"], input);
+        assert_eq!(r.chatbox(), [format!("{input}\n{input}")]);
+    }
+
+    #[test]
+    fn brackets_keep_escaped_pairs_matched_in_the_send_path() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        r.bracket_fake(|_, _, input| {
+            let (case, masked) = input.split_once(' ').unwrap();
+            let answer = if case == "single" {
+                assert_eq!(masked, "Meet near ZXQ001QXZ the sign and ZXQ002QXZ .");
+                "See ZXQ002QXZ and ZXQ001QXZ the sign."
+            } else {
+                assert_eq!(masked, "Meet ZXQ001QXZ one ZXQ002QXZ and ZXQ003QXZ two ZXQ004QXZ at ZXQ005QXZ .");
+                match case {
+                    "reversed" => "ZXQ002QXZ one ZXQ001QXZ, ZXQ003QXZ two ZXQ004QXZ at ZXQ005QXZ.",
+                    "crossed" => "ZXQ001QXZ one ZXQ003QXZ two ZXQ002QXZ ZXQ004QXZ at ZXQ005QXZ.",
+                    "wrong-close" => "ZXQ001QXZ one ZXQ004QXZ, ZXQ003QXZ two ZXQ002QXZ at ZXQ005QXZ.",
+                    "moved" => "At ZXQ005QXZ, meet ZXQ003QXZ two ZXQ004QXZ and ZXQ001QXZ one ZXQ002QXZ.",
+                    _ => panic!("unexpected case {case}"),
+                }
+            };
+            Translation::Text(answer.into())
+        });
+        let paired = r"Meet \[one\] and \[two\] at [Moon].";
+        for case in ["reversed", "crossed", "wrong-close"] {
+            let input = format!("{case} {paired}");
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], input);
+            assert_eq!(r.chatbox(), [input]);
+        }
+        for (input, expected) in [(format!("moved {paired}"), "At Moon, meet [two] and [one]."),
+                                   (r"single Meet near \[the sign and [Moon].".into(), "See Moon and [the sign.")] {
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected);
+            assert_eq!(r.chatbox(), [expected]);
         }
     }
 
