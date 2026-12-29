@@ -1,11 +1,21 @@
 //! Protect inline text before chat translation, then verify every marker before publishing the result.
+use regex::Regex;
+use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::LazyLock;
+
+const MARKER_PREFIX: &str = "ZXQ";
+// A literal can be a complete marker or just a prefix. Count them separately.
+static MARKER_LITERALS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"{MARKER_PREFIX}X*(?:[0-9]+QXZ)?")).expect("valid marker syntax")
+});
 
 pub(super) struct ChatBrackets<'a> {
     pub original: String,
     pub masked: String,
     pub needs_translation: bool,
     prefix: String,
+    input_literals: HashMap<String, usize>,
     parts: Vec<Part<'a>>,
 }
 
@@ -42,6 +52,13 @@ fn fold_marker_text(text: &str) -> String {
             _ => c.to_ascii_uppercase(),
         })
         .collect()
+}
+
+fn count_literals(plain: &str, counts: &mut HashMap<String, usize>) {
+    let folded = fold_marker_text(plain);
+    for literal in MARKER_LITERALS.find_iter(&folded) {
+        *counts.entry(literal.as_str().to_owned()).or_default() += 1;
+    }
 }
 
 impl<'a> ChatBrackets<'a> {
@@ -103,18 +120,22 @@ impl<'a> ChatBrackets<'a> {
         // Use the same folding as response validation so ordinary user text
         // resembling a split or fullwidth marker stays outside our namespace.
         let folded_input = fold_marker_text(input);
-        let mut prefix = String::from("ZXQ");
+        let mut prefix = MARKER_PREFIX.to_owned();
         while folded_input.contains(&prefix) {
             prefix.push('X');
         }
         let mut original = String::new();
         let mut masked = String::new();
+        let mut input_literals = HashMap::new();
         let mut parts: Vec<Part<'_>> = Vec::new();
         let mut opens: Vec<usize> = Vec::new();
         let mut needs_translation = false;
         let mut cursor = 0;
         for (range, mut part) in replacements {
             let plain = &input[cursor..range.start];
+            if prefix != MARKER_PREFIX {
+                count_literals(plain, &mut input_literals);
+            }
             original.push_str(plain);
             original.push_str(part.text);
             masked.push_str(plain);
@@ -141,6 +162,9 @@ impl<'a> ChatBrackets<'a> {
             cursor = range.end;
         }
         let tail = &input[cursor..];
+        if prefix != MARKER_PREFIX {
+            count_literals(tail, &mut input_literals);
+        }
         original.push_str(tail);
         masked.push_str(tail);
         needs_translation |= tail.chars().any(char::is_alphanumeric);
@@ -149,6 +173,7 @@ impl<'a> ChatBrackets<'a> {
             masked,
             needs_translation,
             prefix,
+            input_literals,
             parts,
         }))
     }
@@ -157,6 +182,7 @@ impl<'a> ChatBrackets<'a> {
         let mut out = String::new();
         let mut seen = vec![false; self.parts.len()];
         let mut opens = Vec::new();
+        let mut remaining_literals = self.input_literals.clone();
         let mut cursor = 0;
         let mut trim_after = false;
         for (start, _) in translated.match_indices(&self.prefix) {
@@ -189,9 +215,7 @@ impl<'a> ChatBrackets<'a> {
                 None => {}
             }
             let plain = &translated[cursor..start];
-            if fold_marker_text(plain).contains(&self.prefix) {
-                return None;
-            }
+            self.validate_plain(plain, &mut remaining_literals)?;
             let plain = if trim_after {
                 plain.trim_start()
             } else {
@@ -206,17 +230,35 @@ impl<'a> ChatBrackets<'a> {
             cursor = end;
             trim_after = part.trim_after;
         }
-        // Look for any reserved prefix outside validated markers, independently of
-        // how much of the marker's ID and suffix survived the engine.
         let tail = &translated[cursor..];
-        if seen.contains(&false) || fold_marker_text(tail).contains(&self.prefix) {
+        if seen.contains(&false) {
             return None;
         }
+        self.validate_plain(tail, &mut remaining_literals)?;
         if translated.trim() == self.masked.trim() {
             // Same-language translation can return the input verbatim.
             return Some(self.original.clone());
         }
         out.push_str(if trim_after { tail.trim_start() } else { tail });
         Some(out)
+    }
+
+    fn validate_plain(
+        &self,
+        plain: &str,
+        remaining_literals: &mut HashMap<String, usize>,
+    ) -> Option<()> {
+        let folded = fold_marker_text(plain);
+        // The chosen prefix has no literal allowance, even without an ID or suffix.
+        if folded.contains(&self.prefix) {
+            return None;
+        }
+        // Shorter prefixes were also candidates. Allow only literal forms that
+        // reached the engine outside the protected spans, up to their input counts.
+        for literal in MARKER_LITERALS.find_iter(&folded) {
+            let remaining = remaining_literals.get_mut(literal.as_str())?;
+            *remaining = remaining.checked_sub(1)?;
+        }
+        Some(())
     }
 }

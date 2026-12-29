@@ -795,6 +795,61 @@ mod tests {
     }
 
     #[test]
+    fn brackets_allow_only_source_literals_from_shorter_prefixes() {
+        let r = rig();
+        r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
+        let bare = "Visit ZXQ and [Moon Garden].";
+        r.bracket_fake(|_, _, masked| {
+            assert_eq!(masked, "Visit ZXQ and ZXQX001QXZ .");
+            Translation::Text("Meet ZXQX001QXZ; stray ZXQ001QXZ.".into())
+        });
+        assert_eq!(r.send_box(bare)["translations"][0]["message"], bare);
+        assert_eq!(r.chatbox(), [bare]);
+
+        r.bracket_fake(|_, _, message| {
+            let (case, masked) = message.split_once(' ').unwrap();
+            let translated = match case {
+                "keep-bare" | "grow-bare" => {
+                    assert_eq!(masked, "Visit ZXQ and ZXQX001QXZ .");
+                    if case == "keep-bare" { "Meet ZXQX001QXZ and ZXQ." }
+                    else { "Meet ZXQ and ZXQX001QXZ and ZXQ." }
+                }
+                "hidden" => {
+                    assert_eq!(masked, "Visit ZXQX001QXZ today.");
+                    "Meet ZXQX001QXZ and ZXQ001QXZ."
+                }
+                _ => {
+                    assert_eq!(masked, "Visit ZXQXX and ZXQ001QXZ and ZXQXXX001QXZ .");
+                    match case {
+                        "keep-complete" => "Meet ZXQXXX001QXZ and ＺＸＱ００１ＱＸＺ and ZXQXX.",
+                        "grow-complete" => "zxq001qxz before ZXQXXX001QXZ and ＺＸＱ００１ＱＸＺ.",
+                        "unused-middle" => "Meet ZXQXXX001QXZ; stray ZXQX001QXZ.",
+                        "unused-deep" => "Meet ZXQXXX001QXZ; stray ZXQXX001QXZ.",
+                        _ => panic!("unexpected case {case}"),
+                    }
+                }
+            };
+            Translation::Text(translated.into())
+        });
+        let extended = "Visit ZXQXX and ZXQ001QXZ and [Moon Garden].";
+        for (case, source, restored) in [
+            ("keep-bare", bare, Some("Meet Moon Garden and ZXQ.")),
+            ("grow-bare", bare, None),
+            ("keep-complete", extended, Some("Meet Moon Garden and ＺＸＱ００１ＱＸＺ and ZXQXX.")),
+            ("grow-complete", extended, None),
+            ("unused-middle", extended, None),
+            ("unused-deep", extended, None),
+            ("hidden", "Visit [ZXQ001QXZ] today.", None),
+        ] {
+            let input = format!("{case} {source}");
+            let expected = restored.unwrap_or(&input);
+            let reply = r.send_box(&input);
+            assert_eq!(reply["translations"][0]["message"], expected, "{case}");
+            assert_eq!(r.chatbox(), [expected], "{case}");
+        }
+    }
+
+    #[test]
     fn brackets_keep_escaped_pairs_matched_in_the_send_path() {
         let r = rig();
         r.set("SEND_ONLY_TRANSLATED_MESSAGES", json!(true));
