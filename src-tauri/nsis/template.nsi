@@ -699,10 +699,16 @@ Function .onInit
 
   ; Pin the downloaded app package to a specific released version instead of
   ; always fetching the latest from the HF "main" revision (e.g.
-  ; "/VERSION=3.4.2" for rollback). Falls back to latest when omitted.
+  ; "/VERSION=3.4.2" for rollback).
   ${GetOptions} $CMDLINE "/VERSION=" $0
   IfErrors +2 0
     StrCpy $TargetVersion $0
+  !if "${VERSION}" == "4.1.0-beta.1"
+    ; The 4.1.0-beta.1 fixed release keeps beta main on the older beta.
+    ${If} $TargetVersion == ""
+      StrCpy $TargetVersion "${VERSION}"
+    ${EndIf}
+  !endif
 
   ; Default the release channel page to whatever channel this very
   ; installer was itself built/published for (a setup.exe downloaded from
@@ -1103,7 +1109,7 @@ Section Install
   ; New releases publish a SHA-256 sidecar next to each package. Download it
   ; before the large archive so a package can be rejected before extraction.
   ; A missing sidecar is treated as a legacy release for backward-compatible
-  ; rollback support; other sidecar download failures are fatal.
+  ; rollback support, except when this fixed beta installs its own version.
   StrCpy $package_hash_path "$PLUGINSDIR\$file_name.sha256"
   Delete "$package_hash_path"
   StrCpy $package_hash_available "0"
@@ -1117,6 +1123,34 @@ Section Install
     ClearErrors
     FileOpen $0 "$package_hash_path" r
     IfErrors package_hash_file_invalid
+    !if "${VERSION}" == "4.1.0-beta.1"
+      ${If} $TargetVersion == "${VERSION}"
+        ; The published checksum is exactly 64 ASCII hex bytes with no newline.
+        FileSeek $0 0 END $1
+        IfErrors package_hash_read_invalid
+        ${If} $1 != 64
+          FileClose $0
+          Goto package_hash_invalid
+        ${EndIf}
+        FileSeek $0 0 SET
+        IfErrors package_hash_read_invalid
+        ${For} $2 1 64
+          FileReadByte $0 $1
+          IfErrors package_hash_read_invalid
+          ${If} $1 < 48
+          ${OrIf} $1 > 57
+            IntOp $1 $1 | 0x20
+            ${If} $1 < 97
+            ${OrIf} $1 > 102
+              FileClose $0
+              Goto package_hash_invalid
+            ${EndIf}
+          ${EndIf}
+        ${Next}
+        FileSeek $0 0 SET
+        IfErrors package_hash_read_invalid
+      ${EndIf}
+    !endif
     FileRead $0 $expected_package_hash
     IfErrors package_hash_read_invalid
     FileClose $0
@@ -1132,6 +1166,9 @@ Section Install
   NScurl::query /ID $package_hash_id "@ERRORTYPE@|@ERRORCODE@"
   Pop $1
   ${If} $1 == "HTTP|404"
+  !if "${VERSION}" == "4.1.0-beta.1"
+  ${AndIf} $TargetVersion != "${VERSION}"
+  !endif
     DetailPrint "Package checksum is unavailable; using legacy size-only validation"
     Delete "$package_hash_path"
     Goto package_hash_ready

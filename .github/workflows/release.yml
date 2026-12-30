@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*' # タグが 'v' で始まる場合にトリガー (例: v1.0.0)
+      - '!v4.1.0-beta.1'
 
 jobs:
   release:

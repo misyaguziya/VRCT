@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 const GITHUB_URL: &str = "https://api.github.com/repos/misyaguziya/VRCT/releases/latest";
 const GITHUB_RELEASES_LIST_URL: &str = "https://api.github.com/repos/misyaguziya/VRCT/releases";
+const FIXED_REPAIR_VERSION: &str = "4.1.0-beta.1";
 /// The version picker UI exists from 3.6.0: older releases stay out of the picker and the checks
 /// (their prereleases, 3.6.0-beta.N, are in)
 const MIN_SUPPORTED_VERSION: &str = "3.6.0";
@@ -465,13 +466,50 @@ impl Updater<'_> {
         failure
     }
 
+    fn download_fixed_repair_setup(&self) -> Option<&'static str> {
+        let version = FIXED_REPAIR_VERSION;
+        let tag = format!("v{version}");
+        let name = format!("VRCT_{version}_x64-setup.exe.sha256");
+        let checksum_url = format!("https://github.com/misyaguziya/VRCT/releases/download/{tag}/{name}");
+        let digest = self.get_json(&format!("{GITHUB_RELEASES_LIST_URL}/tags/{tag}")).ok()
+            .filter(|release| {
+                release.get("tag_name").and_then(Value::as_str) == Some(tag.as_str())
+                    && release.get("name").and_then(Value::as_str) == Some(version)
+                    && release.get("draft").and_then(Value::as_bool) == Some(false)
+                    && release.get("prerelease").and_then(Value::as_bool) == Some(true)
+            })
+            .and_then(|release| {
+                let assets = release.get("assets")?.as_array()?;
+                assets.iter().any(|asset| {
+                    asset.get("name").and_then(Value::as_str) == Some(name.as_str())
+                        && asset.get("browser_download_url").and_then(Value::as_str) == Some(checksum_url.as_str())
+                }).then_some(())
+            })
+            .and_then(|()| self.fetch_sha256_digest(&checksum_url));
+        let Some(digest) = digest else {
+            (self.log)(&format!("Could not verify the fixed repair setup checksum for {tag}. Aborting repair."));
+            return Some(SETUP_VERIFY_FAILED);
+        };
+        let url = self.setup_download_url(Some(version), Some(&tag));
+        self.download_setup(Some(&digest), &url)
+    }
+
     /// _updateAndRestart(edition, target_version): download and verify the installer, then
     /// `launch(args, cwd)` it (the caller quits the app). Returns one of the SETUP_* outcomes.
     pub fn update(&self, edition: &str, target_version: Option<&str>, launch: &dyn Fn(&[String], &Path)) -> &'static str {
         if target_version.is_some_and(|v| !is_version_supported(v)) {
             return SETUP_DOWNLOAD_FAILED;
         }
-        if let Some(failure) = self.download_verified_setup(target_version) {
+        // The error screen omits the target, while the version picker can request the same version.
+        // Repair this beta via its fixed release while beta main stays on the older release.
+        let fixed_repair = self.settings.version == FIXED_REPAIR_VERSION
+            && target_version.unwrap_or(FIXED_REPAIR_VERSION) == FIXED_REPAIR_VERSION;
+        let (target_version, failure) = if fixed_repair {
+            (Some(FIXED_REPAIR_VERSION), self.download_fixed_repair_setup())
+        } else {
+            (target_version, self.download_verified_setup(target_version))
+        };
+        if let Some(failure) = failure {
             return failure;
         }
         let channel = target_version.map(channel_for_version).unwrap_or(&self.settings.channel).to_string();
