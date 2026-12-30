@@ -140,7 +140,7 @@ fn extract_wheel(wheel: &Path, files: &[String], dest: &Path, relative_to: Optio
     Ok(())
 }
 
-/// The `files` of a 7z archive (librime's releases) into `dest`, by Windows' own tar (bsdtar reads 7z)
+/// Extract selected files from a librime 7z archive.
 fn extract_7z(archive: &Path, files: &[String], dest: &Path) -> Result<()> {
     let unpacked = archive.with_extension("d");
     if !unpacked.is_dir() {
@@ -149,11 +149,21 @@ fn extract_7z(archive: &Path, files: &[String], dest: &Path) -> Result<()> {
             fs::remove_dir_all(&tmp)?;
         }
         fs::create_dir_all(&tmp)?;
-        let tar = Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\tar.exe");
-        let ok = std::process::Command::new(&tar).arg("-xf").arg(archive).arg("-C").arg(&tmp).status()
-            .with_context(|| format!("run {}", tar.display()))?.success();
-        if !ok {
-            bail!("{} could not unpack {}", tar.display(), archive.display());
+        let mut command = if let Some(extractor) = std::env::var_os("VRCT_7Z") {
+            let mut output = std::ffi::OsString::from("-o");
+            output.push(&tmp);
+            let mut command = std::process::Command::new(extractor);
+            command.arg("x").arg("-y").arg(output).arg("--").arg(archive);
+            command
+        } else {
+            let tar = Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\tar.exe");
+            let mut command = std::process::Command::new(tar);
+            command.arg("-xf").arg(archive).arg("-C").arg(&tmp);
+            command
+        };
+        let tool = command.get_program().to_string_lossy().into_owned();
+        if !command.status().with_context(|| format!("run {tool}"))?.success() {
+            bail!("{tool} could not unpack {}", archive.display());
         }
         fs::rename(&tmp, &unpacked)?;
     }

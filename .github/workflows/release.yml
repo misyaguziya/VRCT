@@ -79,6 +79,8 @@ jobs:
         run: npm install
 
       - name: Fetch and stage what the backend reads (DLLs, data, models)
+        env:
+          VRCT_7Z: 'C:\Program Files\7-Zip\7z.exe'
         run: |
           npm run clean-soft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
