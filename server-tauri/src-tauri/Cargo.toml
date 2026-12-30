@@ -1,7 +1,7 @@
 [package]
 name = "vrct-server-app"
 # the app's version, its one source: tauri.conf.json has none (Tauri takes this one), package.json is checked against it (src/update.test.js)
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 description = "VRCT-Server: the window and the tray around vrct-server"
 edition = "2021"
 rust-version = "1.92"
