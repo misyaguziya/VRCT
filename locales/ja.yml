@@ -226,6 +226,7 @@ config_page:
             label: "UIの言語"
 
     translation:
+        section_label_typed_messages: "手入力メッセージの翻訳"
         protect_chat_brackets:
             label: "角括弧で原文を残す"
             desc: "手入力で [Moon Garden] のように囲むと、その部分を翻訳せずに残します。括弧を表示して中の文を翻訳するには、\\[案内\\] のように入力します。"

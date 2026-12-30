@@ -258,7 +258,7 @@ const LocalChatSendSoundOptions = () => {
                         selectFunction={({ selected_id }) => setLocalChatSendSoundVariant(selected_id)}
                     />
                     <ActionButton
-                        label={t("config_page.others.local_chat_send_sound_preview")}
+                        button_label={t("config_page.others.local_chat_send_sound_preview")}
                         disabled={changingSound}
                         onclickFunction={previewSound}
                     />

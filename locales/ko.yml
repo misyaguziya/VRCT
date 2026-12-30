@@ -226,6 +226,7 @@ config_page:
             label: "UI 언어"
 
     translation:
+        section_label_typed_messages: "직접 입력한 메시지 번역"
         protect_chat_brackets:
             label: "대괄호 안의 원문 유지"
             desc: "직접 입력할 때 [Moon Garden]처럼 묶으면 번역 시 해당 부분의 원문이 유지됩니다. 대괄호를 표시하고 안의 내용을 번역하려면 \\[안내\\]처럼 입력하세요."

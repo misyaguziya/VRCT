@@ -54,11 +54,15 @@ import {
 import { useLLMConnection } from "@logics_common";
 
 export const Translation = () => {
+    const { t } = useI18n();
     return (
         <div className={styles.container}>
             <AITranslation_Container />
-            <ChatBrackets_Setting />
             <TranslationServices_Container />
+            <div data-setting-id="section_label_typed_messages">
+                <SectionLabelComponent label={t("config_page.translation.section_label_typed_messages")} />
+                <ChatBrackets_Setting />
+            </div>
         </div>
     );
 };
