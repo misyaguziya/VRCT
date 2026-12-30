@@ -25,3 +25,7 @@ reqwest = "0.12"
 sha2 = "0.10"
 semver = "1"
 vrct-server = { path = "../../native/vrct-server" }
+
+[patch.crates-io]
+# Keep literal apostrophes in Windows resource strings until winres #46 is released.
+tauri-winres = { path = "../../third_party/tauri-winres" }
