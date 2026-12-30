@@ -5,9 +5,10 @@
 
 common:
     loading: "読み込み中…"
-    starting: "起動中…"
-    downloading_models: "AI モデルをダウンロード中…"
     download_size: "約 {{size}}"
+    startup_download:
+        retry: "再試行"
+        open_without_models: "モデルなしで開く"
     check_status: "VRCT の稼働状況を確認"
     seconds: "{{value}} 秒"
     close_button_label: "閉じる"
@@ -15,6 +16,15 @@ common:
     default_label: "デフォルト"
 
 common_error:
+    google_transcription_stopped:
+        http: "Google の音声認識を停止しました。Google から HTTP {{status}} が返されました。"
+        timeout: "Google の音声認識を停止しました。Google へのリクエストがタイムアウトしました。"
+        connection: "Google の音声認識を停止しました。Google との通信に失敗しました。"
+        redirect: "Google の音声認識を停止しました。Google への通信でリダイレクトに失敗しました。"
+        response: "Google の音声認識を停止しました。Google から想定外の形式の応答が返されました。"
+        request: "Google の音声認識を停止しました。Google に音声認識をリクエストできませんでした。"
+        cleanup_timeout: "音声認識の終了処理もタイムアウトしました。"
+    remote_models_missing: "接続先に、この機能で利用できるモデルがありません。VRCT-Server を使っている場合は、VRCT-Server でモデルをダウンロードしてください。"
     network_unavailable: "ネットワークに接続できません。一部の機能は利用できません。"
     models_missing: "AI モデルが見つかりません。ネットワーク接続を確認し、VRCT を再起動してダウンロードしてください。"
     manual_install: "解決しない場合は、手動インストールの手順を確認してください。"
@@ -24,16 +34,17 @@ common_error:
     no_device_speaker: "スピーカーデバイスが検出されませんでした。"
     copy_to_clipboard_failed: "クリップボードへのコピーに失敗しました。"
     threshold_invalid_value: "{{min}} から {{max}} までの数値で設定できます。"
-    failed_download_weight_ctranslate2: "CTranslate2 モデルのダウンロードに失敗しました。"
     failed_download_weight_whisper: "Whisper モデルのダウンロードに失敗しました。"
-    failed_download_weight_speech: "speech.cpp モデルのダウンロードに失敗しました。"
-    failed_download_weight_llama: "llama.cpp モデルのダウンロードに失敗しました。"
+    failed_download_weight_speech: "ローカル AI 音声認識モデルのダウンロードに失敗しました。"
+    failed_download_weight_llama: "ローカル AI 翻訳モデルのダウンロードに失敗しました。"
     llama_unavailable_model_missing: "オフライン翻訳のモデルが取得されていません。設定の「モデル」で取得してください。"
-    llama_unavailable_start_failed: "オフライン翻訳（llama.cpp）を起動できませんでした。AI翻訳の処理デバイスを CPU にすると直ることがあります。"
-    llama_unavailable_crashed: "オフライン翻訳（llama.cpp）が停止し、起動し直せませんでした。"
-    speech_unavailable_model_missing: "speech.cpp のモデルが取得されていないため、その側の文字起こしを止めました。"
-    speech_unavailable_start_failed: "speech.cpp を起動できなかったため、その側の文字起こしを止めました。"
-    speech_unavailable_crashed: "speech.cpp が停止したため、その側の文字起こしを止めました。"
+    llama_unavailable_license_required: "ローカル AI 翻訳の PLaMo を使うには、PLaMo Community License への同意が必要です。設定の「モデル」タブで同意してください。"
+    llama_unavailable_start_failed: "ローカル AI 翻訳を起動できませんでした。AI翻訳の処理デバイスを CPU にすると直ることがあります。"
+    llama_unavailable_crashed: "ローカル AI 翻訳が停止し、起動し直せませんでした。"
+    whisper_ggml_missing: "「モデル」タブで Whisper {{model}} をダウンロードしてください。以前のバージョンの VRCT でダウンロードしたファイルは使われませんが、削除されずに残ります。"
+    speech_unavailable_model_missing: "ローカル AI 音声認識のモデルが取得されていないため、その側の文字起こしを止めました。"
+    speech_unavailable_start_failed: "ローカル AI 音声認識を起動できなかったため、その側の文字起こしを止めました。"
+    speech_unavailable_crashed: "ローカル AI 音声認識が停止したため、その側の文字起こしを止めました。"
     speech_fallback: "{{side}}のモデル（{{model}}）は「{{language}}」に対応していないため、予備のエンジン「{{engine}}」で認識します。モデルは設定の音声認識タブで変えられます。"
     speech_off: "{{side}}のモデル（{{model}}）は「{{language}}」に対応しておらず、予備のエンジンも無いため、{{side}}は認識しません。設定の音声認識タブでモデルか予備のエンジンを変えてください。"
     failed_update_software: "インストーラのダウンロードに失敗しました。しばらくしてからもう一度お試しください。"
@@ -54,6 +65,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "OSC IP Address の設定によりOSCデータの受信ができないため、以下の機能が自動的に無効になっています。"
+    unclean_exit: "前回、VRCT は正常に終了しませんでした。原因が記録されていれば、VRCT のフォルダーの error.log にあります。"
 
 main_page:
     translation: "翻訳"
@@ -98,18 +110,12 @@ update_modal:
     summary_up_to_date_desc: "最新版を使用中です。アップデートの必要はありません。"
     channel_stable: "安定版"
     channel_beta: "Beta版"
-    compute_mode_cpu: "CPU版"
-    compute_mode_cuda: "GPU版 (CUDA)"
-    compute_mode_amd: "GPU版 (AMD)"
     latest_label: "最新"
     install_latest_button: "最新バージョンへ更新"
     install_button: "この設定で再インストール"
-    section_pick_variant: "別のバージョン・構成を選ぶ"
     refresh_button: "更新を確認"
     channel_label: "リリースチャンネル"
     channel_desc: "Beta版は新機能を先取りできますが、動作が不安定な場合があります。"
-    compute_mode_label: "デバイス構成"
-    compute_mode_desc: "GPU版は高速に動作します。CUDA は NVIDIA GPU 用で約 5GB、AMD は Radeon RX 7000／9000 または Ryzen AI 300 シリーズ用で約 1GB の追加ディスク容量が必要です。"
     version_label: "インストールするバージョン"
     version_desc: "選択したチャンネルで公開されているリリースから選べます。"
     no_versions_available: "選択中のチャンネルには利用可能なバージョンがありません。"
@@ -117,8 +123,6 @@ update_modal:
     change_col_current: "現在"
     change_col_after: "インストール後"
     warn_downgrade: "{{from}} から {{to}} へのダウングレードになります。設定ファイルの互換性は保証されません。"
-    warn_cuda_extra_size: "GPU版は約 5GB の追加ダウンロードが必要です。"
-    warn_amd_extra_size: "AMD GPU版は約 400MB の追加ダウンロードが必要です。"
     warn_switch_channel: "{{channel}}チャンネルに切り替わります。次回以降のアップデート通知も{{channel}}が対象になります。"
 
 config_page:
@@ -222,6 +226,9 @@ config_page:
             label: "UIの言語"
 
     translation:
+        protect_chat_brackets:
+            label: "角括弧で原文を残す"
+            desc: "手入力で [Moon Garden] のように囲むと、その部分を翻訳せずに残します。括弧を表示して中の文を翻訳するには、\\[案内\\] のように入力します。"
         section_label_ai_translation: "ローカル AI 翻訳"
         translation_services:
             label: "外部翻訳 API・ローカル LLM"
@@ -266,12 +273,14 @@ config_page:
                 light: "軽い（CPU でも速い）"
             option_not_installed: "{{label}}（未取得 {{size}}・選ぶと取得）"
             option_downloading: "{{label}}（取得中）"
+            option_license_required: "{{label}}（ライセンスへの同意が必要）"
             state:
                 stopped: "翻訳が必要になると起動します"
                 starting: "起動中…"
                 ready: "使用できます"
             reason:
                 model_missing: "モデルが未取得です"
+                license_required: "PLaMo Community License への同意が必要です（「モデル」タブ）"
                 start_failed: "起動できませんでした（処理デバイスを CPU にすると直ることがあります）"
                 crashed: "停止しました"
                 unknown: "使用できません"
@@ -279,11 +288,6 @@ config_page:
             manage_models:
                 label: "ローカル AI 翻訳モデルの管理"
                 desc: "モデルの取得・中止・削除と容量の確認は「モデル」タブで行えます。"
-        ctranslate2_weight_type:
-            label: "CTranslate2 のモデルタイプ"
-            desc: "翻訳エンジン「CTranslate2」で翻訳する際に、使用する翻訳モデルを選択できます。"
-            small: "通常モデル （{{capacity}}）"
-            large: "高精度モデル （{{capacity}}）"
         translation_compute_device:
             label: "AI翻訳の処理デバイス"
 
@@ -406,7 +410,7 @@ config_page:
                 speaker: "スピーカー"
         transcription_compute_device:
             label: "AI音声認識で使用する処理デバイス"
-            note: "この PC で音声を認識するときは、Whisper と speech.cpp のどちらもこのデバイスを使います。"
+            note: "GPU を選ぶと対応 GPU で認識し、利用できない場合は CPU で認識します。CPU を選ぶと常に CPU を使います。大きい Whisper モデルは CPU では発話時間より処理に時間がかかることがあります。"
         transcription_routes:
             label: "今の認識"
             line: "{{side}}: {{target}}"
@@ -418,7 +422,7 @@ config_page:
             desc: "OFF のときは、マイクとスピーカーを同じエンジンで認識します。ON にすると、スピーカー用のエンジンを別に選べます。"
         local_transcription_model:
             label: "ローカル AI 音声認識モデル"
-            desc: "この PC で認識するモデルです。Whisper のモデルは全言語に対応し、マイクとスピーカーで共通です。speech.cpp のモデルは対応言語が限られますが高速です。対応していない言語は下の「予備のエンジン」で認識します。"
+            desc: "この PC で認識するモデルです。Whisper のモデルは全言語に対応し、マイクとスピーカーで共通です。それ以外のモデルは対応言語が限られますが高速です。対応していない言語は下の「予備のエンジン」で認識します。"
             all_languages: "全言語"
             not_installed: "{{label}}（未取得）"
             traits:
@@ -485,7 +489,6 @@ config_page:
             directions: "入力：{{input}} ／ 出力：{{output}}"
         whisper_models: "ローカル AI 音声認識モデル（Whisper）"
         speech_models: "ローカル AI 音声認識モデル（言語別・多言語）"
-        ctranslate2_models: "翻訳モデル（CTranslate2）"
         offline_translation_models: "ローカル AI 翻訳モデル"
         in_use: "使用中"
         downloaded: "ダウンロード済み"
@@ -501,6 +504,12 @@ config_page:
         total_size: "この PC のモデルの合計：{{size}}"
         select_model: "モデルを選択"
         non_commercial: "非商用"
+        plamo_consent:
+            download_desc: "PLaMo は PLaMo Community License で提供されています。全文を読み、同意してからダウンロードしてください。"
+            download: "同意してダウンロード"
+            use_desc: "PLaMo は PLaMo Community License で提供されています。全文を読み、同意してから使ってください。"
+            use: "同意して使う"
+            agree: "同意する"
         license:
             for_model: "{{model}} の対応言語とライセンス"
             commercial_use: "商用利用"
@@ -540,6 +549,8 @@ config_page:
         error_network: "通信が途切れました。接続を確認して、もう一度ダウンロードしてください。"
         error_sha256: "ファイルがカタログの SHA-256 と一致しません。取得元を確認して、取り直してください。"
         error_disk_space: "空き容量が足りません。{{size}} の空きを確保してから、もう一度お試しください。"
+        error_write: "ファイルを保存できませんでした。保存先に書き込めるか確認して、もう一度お試しください。"
+        error_not_found: "ダウンロード元にファイルが見つかりませんでした。しばらくしてから、もう一度お試しください。"
         error_download: "モデルを読み込めませんでした。もう一度ダウンロードしてください。"
         error_in_use: "使用中のモデルは削除できません。別のモデルを選ぶか、ダウンロードを中止してください。"
         error_delete: "すべてのファイルを削除できませんでした。使用中のアプリを閉じて、必要に応じて入れ直してください。"
@@ -639,6 +650,16 @@ config_page:
         notification_vrc_sfx:
             label: "チャット送信時にチャットボックスの通知音を鳴らす"
             desc: "この機能を無効にすると、他の人が聞こえるチャットボックスの通知音を鳴らさず、静かに送信します。"
+        local_chat_send_sound:
+            label: "自分のチャット送信音を鳴らす"
+            desc: "VRCT から手入力やマイクの文字起こしを送ると、Windows の既定の出力先で鳴ります。"
+        local_chat_send_sound_volume: "送信音の音量"
+        local_chat_send_sound_variant:
+            label: "送信音の種類"
+            message_pop: "ポップ"
+            message_swoosh: "スウッシュ"
+            ui_bubble: "バブル"
+        local_chat_send_sound_preview: "送信音を試聴"
         send_received_message_to_vrc:
             label: "受信したメッセージをVRChatに送信する"
             desc: "スピーカーから聞き取り、文字起こしされたメッセージをVRChatに送信します。"
@@ -721,9 +742,6 @@ config_page:
             channel_label: "リリースチャンネル"
             channel_stable: "安定版"
             channel_beta: "β版"
-            compute_mode_label: "デバイス構成"
-            compute_mode_cpu: "CPU版"
-            compute_mode_gpu: "GPU版 (CUDA)"
             version_label: "インストールするバージョン"
             version_desc: "過去のバージョンを選ぶとダウングレードできます。リストは選択中のチャンネルで絞り込まれます。"
             no_versions_available: "選択中のチャンネルには利用可能なバージョンがありません。"

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import yaml from "js-yaml";
-import { getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
+import { formatModelSize, getInstalledModelBytes, getModelStatus, reconcileWeights, splitModelRows } from "./modelInventory.js";
 
 test("model license labels are translated in every locale", () => {
     for (const locale of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
@@ -66,16 +66,22 @@ test("model rows distinguish the selection, active downloads, and resumable file
     assert.equal(getModelStatus(weight, undefined, "base"), "not_downloaded", "a missing selection is not shown as in use");
 });
 
-test("rows are split by family so speech.cpp models never land in the CTranslate2 list", () => {
+test("rows are split by family and legacy CT2 models are excluded", () => {
     const rows = ["whisper", "speech", "m2m100", "nllb", "other"].map(family => ({ id: family, family }));
-    const { whisper, speech, ctranslate2 } = splitModelRows(rows);
+    const { whisper, speech, llama } = splitModelRows(rows);
     assert.deepEqual(whisper.map(r => r.id), ["whisper"]);
     assert.deepEqual(speech.map(r => r.id), ["speech"]);
-    assert.deepEqual(ctranslate2.map(r => r.id), ["m2m100", "nllb"]);
+    assert.ok(llama.every(row => row.family !== "m2m100" && row.family !== "nllb"));
 });
 
 test("a speech model is in use when the backend says so, not by a single selected id", () => {
     const weight = { id: "haas-ja-v1.0", is_downloaded: true };
     assert.equal(getModelStatus(weight, { in_use: true }), "in_use");
     assert.equal(getModelStatus(weight, { in_use: false }), "downloaded");
+});
+
+test("the space to free up is never rounded down", () => {
+    const bytes = 100.01 * 1024 ** 2;
+    assert.equal(formatModelSize(bytes, "en"), "100 MB");
+    assert.equal(formatModelSize(bytes, "en", "ceil"), "100.1 MB");
 });

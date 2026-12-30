@@ -36,6 +36,10 @@
     "_note": "MPL-2.0 without its text in the package or repository: the license (as the Servo project ships it)",
     "urls": ["https://raw.githubusercontent.com/servo/servo/f5ab95786f9cbbf5804d87f265812325fc80ad7b/LICENSE"]
   },
+  "dwrote 0.11.5": {
+    "_note": "as 0.11.3",
+    "urls": ["https://raw.githubusercontent.com/servo/servo/f5ab95786f9cbbf5804d87f265812325fc80ad7b/LICENSE"]
+  },
   "fxhash 0.2.1": {
     "_note": "Apache-2.0 / MIT without a license file anywhere: taken under Apache-2.0",
     "urls": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
@@ -52,6 +56,10 @@
   "pathfinder_simd 0.5.4": {
     "urls": ["https://raw.githubusercontent.com/servo/pathfinder/6ef6ccb519d7771dbea02e7ef50cc0ee34b3020b/LICENSE-APACHE",
              "https://raw.githubusercontent.com/servo/pathfinder/6ef6ccb519d7771dbea02e7ef50cc0ee34b3020b/LICENSE-MIT"]
+  },
+  "pathfinder_simd 0.5.7": {
+    "urls": ["https://raw.githubusercontent.com/servo/pathfinder/c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0/LICENSE-APACHE",
+             "https://raw.githubusercontent.com/servo/pathfinder/c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0/LICENSE-MIT"]
   },
   "phf 0.10.1": {
     "urls": ["https://raw.githubusercontent.com/sfackler/rust-phf/bed01538ae576876f11189d541875d228acef9e8/LICENSE"]
@@ -83,6 +91,10 @@
   "selectors 0.22.0": {
     "urls": ["https://raw.githubusercontent.com/servo/servo/7fea21d888f111f9e4c0f2dd2a5550a097dfcf4b/LICENSE"]
   },
+  "selectors 0.41.0": {
+    "_note": "MPL-2.0 without its text in the package or repository (servo/stylo): the license (as the Servo project ships it)",
+    "urls": ["https://raw.githubusercontent.com/servo/servo/f5ab95786f9cbbf5804d87f265812325fc80ad7b/LICENSE"]
+  },
   "servo_arc 0.1.1": {
     "_note": "MIT / Apache-2.0 without a license file (servo's components have none): taken under Apache-2.0",
     "urls": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
@@ -91,6 +103,11 @@
     "urls": ["https://raw.githubusercontent.com/tauri-apps/tauri/977c4b496cbf96b811c0c5080263e31b83d8e084/LICENSE.spdx",
              "https://raw.githubusercontent.com/tauri-apps/tauri/977c4b496cbf96b811c0c5080263e31b83d8e084/LICENSE_APACHE-2.0",
              "https://raw.githubusercontent.com/tauri-apps/tauri/977c4b496cbf96b811c0c5080263e31b83d8e084/LICENSE_MIT"]
+  },
+  "tauri-plugin 2.8.0": {
+    "urls": ["https://raw.githubusercontent.com/tauri-apps/tauri/9379ff12ec0d87b969bb3e845acc5e34f19f5b31/LICENSE.spdx",
+             "https://raw.githubusercontent.com/tauri-apps/tauri/9379ff12ec0d87b969bb3e845acc5e34f19f5b31/LICENSE-APACHE-2.0",
+             "https://raw.githubusercontent.com/tauri-apps/tauri/9379ff12ec0d87b969bb3e845acc5e34f19f5b31/LICENSE-MIT"]
   },
   "thin-slice 0.1.1": {
     "_note": "MPL-2.0 without its text in the package or repository: the license (as the Servo project ships it)",
@@ -119,10 +136,19 @@
   "webview2-com 0.37.0": {
     "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/a0bd05ce3a557552318c0dff5a52fcb9faa37638/LICENSE"]
   },
+  "webview2-com 0.39.1": {
+    "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"]
+  },
   "webview2-com-macros 0.8.0": {
     "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/2a4d92c91002f91b49fd282abbbe8ec8d3318339/LICENSE"]
   },
+  "webview2-com-macros 0.8.1": {
+    "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE"]
+  },
   "webview2-com-sys 0.37.0": {
     "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/a0bd05ce3a557552318c0dff5a52fcb9faa37638/LICENSE"]
+  },
+  "webview2-com-sys 0.39.1": {
+    "urls": ["https://raw.githubusercontent.com/wravery/webview2-rs/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"]
   }
 }

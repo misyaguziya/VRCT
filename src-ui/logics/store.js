@@ -14,7 +14,6 @@ import {
 import { keepNewestVrLayout } from "./common/vrPanelTooltip";
 
 export const store = {
-    backend_subprocess: null,
     setting_box_scroll_container: null,
     log_box_ref: null,
     text_area_ref: null,
@@ -141,11 +140,8 @@ export const registerMany = (settingsArray = []) => {
 
 // Common
 export const { atomInstance: Atom_IsBackendReady, useHook: useStore_IsBackendReady } = createAtomWithHook(false, "IsBackendReady");
-export const { atomInstance: Atom_IsVrctAvailable, useHook: useStore_IsVrctAvailable } = createAtomWithHook(true, "IsVrctAvailable");
 export const { atomInstance: Atom_IsOscAvailable, useHook: useStore_IsOscAvailable } = createAtomWithHook(true, "IsOscAvailable");
-export const { atomInstance: Atom_ComputeMode, useHook: useStore_ComputeMode } = createAtomWithHook("cpu", "ComputeMode");
 // インストール済みの版 ("cpu" | "cuda" | "amd")。GPU を使えず CPU で動くときも COMPUTE_MODE と違い版のまま
-export const { atomInstance: Atom_InstalledEdition, useHook: useStore_InstalledEdition } = createAtomWithHook(null, "InstalledEdition");
 export const { atomInstance: Atom_IsOpenedConfigPage, useHook: useStore_IsOpenedConfigPage } = createAtomWithHook(false, "IsOpenedConfigPage");
 export const { atomInstance: Atom_MainFunctionsStateMemory, useHook: useStore_MainFunctionsStateMemory } = createAtomWithHook({
     transcription_send: false,
@@ -157,6 +153,8 @@ export const { atomInstance: Atom_LatestSoftwareVersionInfo, useHook: useStore_L
     new_version: "0.0.0",
 }, "LatestSoftwareVersionInfo");
 export const { atomInstance: Atom_InitProgress, useHook: useStore_InitProgress } = createAtomWithHook(0, "InitProgress");
+export const { atomInstance: Atom_StartupDownloadFailures, useHook: useStore_StartupDownloadFailures } = createAtomWithHook([], "StartupDownloadFailures");
+export const { atomInstance: Atom_IsStartupDownloadSlow, useHook: useStore_IsStartupDownloadSlow } = createAtomWithHook(false, "IsStartupDownloadSlow");
 export const { atomInstance: Atom_IsBreakPoint, useHook: useStore_IsBreakPoint } = createAtomWithHook(false, "IsBreakPoint");
 export const { atomInstance: Atom_IsSoftwareUpdating, useHook: useStore_IsSoftwareUpdating } = createAtomWithHook(false, "IsSoftwareUpdating");
 export const { atomInstance: Atom_NotificationStatus, useHook: useStore_NotificationStatus } = createAtomWithHook({

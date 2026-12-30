@@ -5,13 +5,20 @@ import {
 } from "@store";
 
 import { useStdoutToPython } from "@useStdoutToPython";
+import { useI18n } from "@useI18n";
+import { transcriptionNotice } from "./transcriptionNotice.js";
 
 const COOLDOWN = 2000; // 2 seconds
+
+// Keep the resend text on the local entry and out of the VR panel's serialized log.
+const submittedInput = Symbol("submittedMessage");
+const messageInputFromHistory = entry => entry[submittedInput] ?? entry.messages.original.message;
 
 export const useMessage = () => {
     const { currentMessageLogs, addMessageLogs, updateMessageLogs } = useStore_MessageLogs();
     const { currentMessageInputValue, updateMessageInputValue } = useStore_MessageInputValue();
     const { asyncStdoutToPython } = useStdoutToPython();
+    const { i18n } = useI18n();
 
     const sendMessage = (message) => {
         const uuid = crypto.randomUUID();
@@ -26,12 +33,15 @@ export const useMessage = () => {
             category: "sent",
             status: "pending",
             created_at: generateTimeData(),
+            [submittedInput]: message,
             messages: {
                 original: { message: message, transliteration: [] },
                 translations: [],
             },
         });
     };
+
+    const resendMessage = entry => sendMessage(messageInputFromHistory(entry));
 
     const addSystemMessageLog = (message) => {
         const uuid = crypto.randomUUID();
@@ -50,15 +60,19 @@ export const useMessage = () => {
     };
 
     const addSystemMessageLog_FromBackend = (payload) => {
-        addSystemMessageLog(payload.message);
+        // The backend channel keeps this callback from startup, before the UI language is loaded.
+        addSystemMessageLog(transcriptionNotice(payload, (key, options) => i18n.t(key, options)));
     };
 
     const updateSentMessageLogById = (payload) => {
         updateMessageLogs(updateItemById(payload.id, payload));
     };
 
-    const addSentMessageLog = (payload) => {
+    const addSentMessageLog = (payload, submittedMessage) => {
         const message_object = generateMessageObject(payload, "sent");
+        if (typeof submittedMessage === "string") {
+            message_object[submittedInput] = submittedMessage;
+        }
         updateMessageLogs((current) => [...current.data, message_object]);
     };
 
@@ -82,6 +96,8 @@ export const useMessage = () => {
     return {
         currentMessageLogs,
         sendMessage,
+        resendMessage,
+        messageInputFromHistory,
         addSystemMessageLog,
         addSystemMessageLog_FromBackend,
         updateSentMessageLogById,
@@ -123,11 +139,14 @@ const updateItemById = (id, updated_data) => (current_items) => {
             if (updated_data.messages) {
                 return { ...item, ...updated_data, created_at: item.created_at };
             }
+            const original = updated_data.original && updated_data.original.message !== item.messages.original.message
+                ? updated_data.original : item.messages.original;
             return {
                 ...item,
                 status: "ok",
                 messages: {
                     ...item.messages,
+                    original,
                     translations: updated_data.translations ?? item.messages.translations,
                 },
             };

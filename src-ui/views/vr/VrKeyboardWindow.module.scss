@@ -509,7 +509,18 @@
     width: min(560px, calc(100% - 32px));
     padding: 10px;
     box-sizing: border-box;
-    .settings { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+    // スクロールバーは右の余白 (10px) の中に出す: 場所をいつも空けておき、出ても行の幅が変わらないように
+    .settings {
+        flex: 1;
+        min-height: 0;
+        margin-right: -8px;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        &::-webkit-scrollbar { width: 8px; }
+        &::-webkit-scrollbar-thumb { background-color: var(--dark_600_color); }
+    }
+    // 入りきらないときに行を縮めない (縮むと、行の中の部品が次の行に重なる)
+    .settings > * { flex-shrink: 0; }
 }
 @container (max-width: 560px) {
     .settings_menu .setting { height: auto; min-height: 44px; flex-shrink: 0; }
@@ -725,6 +736,8 @@
     position: relative;
     width: 220px;
     height: 36px;
+    // つまみの半分は帯の端から出る: 100% で右の数字に、最小でラベルに重ならないように
+    margin: 0 12px;
     cursor: pointer;
     &::before { content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 6px; border-radius: 3px; background: var(--dark_700_color); }
     &[data-vr-hover] .slider_thumb, &[data-vr-hover2] .slider_thumb { box-shadow: 0 0 0 3px var(--primary_200_color); }

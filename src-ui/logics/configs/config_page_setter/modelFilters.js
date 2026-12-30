@@ -4,15 +4,15 @@ import { offlineModelGroups } from "./offlineTranslation.js";
 const defaultValue = key => schema.properties.find(property => property.name === key).default;
 const defaultModels = {
     recognition: defaultValue("WHISPER_WEIGHT_TYPE"),
-    translation: defaultValue("SELECTED_LLAMA_MODEL") || defaultValue("CTRANSLATE2_WEIGHT_TYPE"),
+    translation: "nllb-200-distilled-600m-q4_k_m",
 };
 const recommendationAudiences = new Map([
     ["small", "cpu"],
     ["cohere-transcribe-2.0-nano", "gpu"],
     ["plamo-3-translate-0.8b", "japanese_english"],
-    ["nllb-200-distilled-600M-ct2-int8", "multilingual"],
+    ["nllb-200-distilled-600m-q4_k_m", "multilingual"],
 ]);
-const kinds = { recognition: ["whisper", "speech"], translation: ["llama", "ct2"] };
+const kinds = { recognition: ["whisper", "speech"], translation: ["llama"] };
 
 export const filterModels = (weights, catalog, purpose, priority) => {
     const candidates = kinds[purpose].flatMap(kind => weights[kind].map(weight => {

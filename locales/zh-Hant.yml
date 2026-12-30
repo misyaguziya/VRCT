@@ -5,9 +5,10 @@
 
 common:
     loading: "載入中…"
-    starting: "啟動中…"
-    downloading_models: "正在下載 AI 模型…"
     download_size: "約 {{size}}"
+    startup_download:
+        retry: "重試"
+        open_without_models: "不使用模型直接開啟"
     check_status: "查看 VRCT 狀態"
     seconds: "{{value}} 秒"
     close_button_label: "關閉"
@@ -15,6 +16,15 @@ common:
     default_label: "預設"
 
 common_error:
+    google_transcription_stopped:
+        http: "Google 語音辨識已停止。Google 回傳了 HTTP {{status}}。"
+        timeout: "Google 語音辨識已停止。傳送至 Google 的請求已逾時。"
+        connection: "Google 語音辨識已停止。與 Google 通訊失敗。"
+        redirect: "Google 語音辨識已停止。與 Google 通訊時無法完成重新導向。"
+        response: "Google 語音辨識已停止。Google 回傳了格式異常的回應。"
+        request: "Google 語音辨識已停止。無法向 Google 傳送語音辨識請求。"
+        cleanup_timeout: "語音辨識的結束處理也已逾時。"
+    remote_models_missing: "伺服器上沒有可用於此功能的模型。如果您使用 VRCT-Server，請在 VRCT-Server 中下載模型。"
     network_unavailable: "未連上網路，部分功能無法使用。"
     models_missing: "找不到 AI 模型。請檢查網路連線並重新啟動 VRCT 以下載模型。"
     manual_install: "若問題持續發生，請參閱手動安裝指南。"
@@ -24,16 +34,17 @@ common_error:
     no_device_speaker: "未偵測到喇叭裝置。"
     copy_to_clipboard_failed: "複製到剪貼簿失敗。"
     threshold_invalid_value: "可以設置 {{min}} 到 {{max}} 之間的值。"
-    failed_download_weight_ctranslate2: "CTranslate2 模型下載失敗。"
     failed_download_weight_whisper: "Whisper 模型下載失敗。"
-    failed_download_weight_speech: "speech.cpp 模型下載失敗。"
-    failed_download_weight_llama: "llama.cpp 模型下載失敗。"
+    failed_download_weight_speech: "本機 AI 語音辨識模型下載失敗。"
+    failed_download_weight_llama: "本機 AI 翻譯模型下載失敗。"
     llama_unavailable_model_missing: "尚未下載離線翻譯模型。請在設定的「模型」中下載。"
-    llama_unavailable_start_failed: "無法啟動離線翻譯（llama.cpp）。將 AI 翻譯的處理裝置改為 CPU 可能會解決。"
-    llama_unavailable_crashed: "離線翻譯（llama.cpp）已停止，且無法重新啟動。"
-    speech_unavailable_model_missing: "尚未下載 speech.cpp 模型，因此已停止該側的語音辨識。"
-    speech_unavailable_start_failed: "無法啟動 speech.cpp，因此已停止該側的語音辨識。"
-    speech_unavailable_crashed: "speech.cpp 已停止，因此已停止該側的語音辨識。"
+    llama_unavailable_license_required: "要在本機 AI 翻譯中使用 PLaMo，需要同意 PLaMo Community License。請在設定的「模型」分頁中同意。"
+    llama_unavailable_start_failed: "無法啟動本機 AI 翻譯。將 AI 翻譯的處理裝置改為 CPU 可能會解決。"
+    llama_unavailable_crashed: "本機 AI 翻譯已停止，且無法重新啟動。"
+    whisper_ggml_missing: "請在模型分頁下載 Whisper {{model}}。以前版本的 VRCT 下載的檔案不再使用，但會保留在磁碟上。"
+    speech_unavailable_model_missing: "尚未下載本機 AI 語音辨識模型，因此已停止該側的語音辨識。"
+    speech_unavailable_start_failed: "無法啟動本機 AI 語音辨識，因此已停止該側的語音辨識。"
+    speech_unavailable_crashed: "本機 AI 語音辨識已停止運作，因此已停止該側的語音辨識。"
     speech_fallback: "{{side}}的模型（{{model}}）不支援「{{language}}」，因此使用備用引擎「{{engine}}」辨識。可在設定的語音辨識分頁中變更模型。"
     speech_off: "{{side}}的模型（{{model}}）不支援「{{language}}」，且沒有備用引擎，因此{{side}}不進行辨識。請在設定的語音辨識分頁中變更模型或備用引擎。"
     failed_update_software: "安裝程式下載失敗。請稍後再試。"
@@ -54,6 +65,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "由於 OSC IP Address 的設定無法接收 OSC 資料，以下功能已自動停用。"
+    unclean_exit: "上次 VRCT 未正常結束。如果記錄了原因，可在 VRCT 資料夾中的 error.log 裡查看。"
 
 main_page:
     translation: "翻譯"
@@ -98,18 +110,12 @@ update_modal:
     summary_up_to_date_desc: "您正在使用最新版本，無需更新。"
     channel_stable: "穩定版"
     channel_beta: "測試版"
-    compute_mode_cpu: "CPU 版"
-    compute_mode_cuda: "GPU 版 (CUDA)"
-    compute_mode_amd: "GPU 版 (AMD)"
     latest_label: "最新"
     install_latest_button: "更新至最新版本"
     install_button: "以此設定重新安裝"
-    section_pick_variant: "選擇其他版本或組建"
     refresh_button: "檢查更新"
     channel_label: "發布頻道"
     channel_desc: "測試版可搶先體驗新功能，但可能不穩定。"
-    compute_mode_label: "裝置組建"
-    compute_mode_desc: "GPU 版運行更快：CUDA 適用於 NVIDIA GPU，需要約 5GB 額外磁碟空間；AMD 適用於 Radeon RX 7000 / 9000 或 Ryzen AI 300 系列，需要約 1GB 額外磁碟空間。"
     version_label: "要安裝的版本"
     version_desc: "可從所選頻道公開發布的版本中選擇。"
     no_versions_available: "所選頻道暫無可用版本。"
@@ -117,8 +123,6 @@ update_modal:
     change_col_current: "目前"
     change_col_after: "安裝後"
     warn_downgrade: "這是從 {{from}} 到 {{to}} 的降級。設定檔的相容性無法保證。"
-    warn_cuda_extra_size: "GPU 版大約需要 5GB 的額外下載。"
-    warn_amd_extra_size: "AMD GPU 版大約需要 400MB 的額外下載。"
     warn_switch_channel: "將切換至{{channel}}頻道，之後的更新通知也將以{{channel}}為主。"
 
 config_page:
@@ -222,6 +226,9 @@ config_page:
             label: "介面語言"
 
     translation:
+        protect_chat_brackets:
+            label: "保留方括號內的原文"
+            desc: "手動輸入時，用 [Moon Garden] 這樣的方括號括住要保留的原文。如果要顯示方括號並翻譯其中的內容，請輸入 \\[告示\\]。"
         section_label_ai_translation: "本機 AI 翻譯"
         translation_services:
             label: "外部翻譯 API / 本地 LLM"
@@ -266,12 +273,14 @@ config_page:
                 light: "輕量（CPU 上也很快）"
             option_not_installed: "{{label}}（未下載 {{size}}，選擇即下載）"
             option_downloading: "{{label}}（下載中）"
+            option_license_required: "{{label}}（需要同意授權條款）"
             state:
                 stopped: "需要翻譯時啟動"
                 starting: "啟動中…"
                 ready: "可以使用"
             reason:
                 model_missing: "模型未下載"
+                license_required: "需要同意 PLaMo Community License（「模型」分頁）"
                 start_failed: "無法啟動（可嘗試將處理裝置改為 CPU）"
                 crashed: "已停止"
                 unknown: "無法使用"
@@ -279,11 +288,6 @@ config_page:
             manage_models:
                 label: "管理本機 AI 翻譯模型"
                 desc: "可在「模型」分頁下載、取消、刪除模型並查看大小。"
-        ctranslate2_weight_type:
-            label: "選擇離線翻譯模型"
-            desc: "你可以選擇用於離線翻譯引擎的翻譯模型。"
-            small: "基本模型（{{capacity}}）"
-            large: "高準確率模型（{{capacity}}）"
         translation_compute_device:
             label: "AI 翻譯的處理裝置"
 
@@ -406,7 +410,7 @@ config_page:
                 speaker: "喇叭"
         transcription_compute_device:
             label: "AI 語音辨識使用的處理裝置"
-            note: "Whisper 和 speech.cpp 在本機轉寫時都會使用此裝置。"
+            note: "選擇 GPU 時，語音辨識會使用相容的顯示卡，顯示卡無法使用時改用 CPU。選擇 CPU 將一律使用 CPU。較大的 Whisper 模型在 CPU 上的處理時間可能超過錄音長度。"
         transcription_routes:
             label: "目前的辨識"
             line: "{{side}}：{{target}}"
@@ -418,7 +422,7 @@ config_page:
             desc: "關閉時，麥克風與喇叭使用同一引擎辨識。開啟後可為喇叭另外選擇引擎。"
         local_transcription_model:
             label: "本機 AI 語音辨識模型"
-            desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。speech.cpp 模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
+            desc: "在本機上進行辨識的模型。Whisper 模型支援所有語言，麥克風與喇叭共用。其他模型支援的語言較少但速度快，不支援的語言使用下方的備用引擎辨識。"
             all_languages: "所有語言"
             not_installed: "{{label}}（未下載）"
             traits:
@@ -485,7 +489,6 @@ config_page:
             directions: "輸入：{{input}} ／ 輸出：{{output}}"
         whisper_models: "本機 AI 語音辨識模型（Whisper）"
         speech_models: "本機 AI 語音辨識模型（特定語言和多語言）"
-        ctranslate2_models: "翻譯模型（CTranslate2）"
         offline_translation_models: "本機 AI 翻譯模型"
         in_use: "使用中"
         downloaded: "已下載"
@@ -501,6 +504,12 @@ config_page:
         total_size: "這台電腦上已安裝模型的總大小：{{size}}"
         select_model: "選擇模型"
         non_commercial: "非商用"
+        plamo_consent:
+            download_desc: "PLaMo 依據 PLaMo Community License 提供。請閱讀全文並同意後再下載。"
+            download: "同意並下載"
+            use_desc: "PLaMo 依據 PLaMo Community License 提供。請閱讀全文並同意後再使用。"
+            use: "同意並使用"
+            agree: "同意"
         license:
             for_model: "{{model}} 支援的語言與授權條款"
             commercial_use: "商業使用"
@@ -540,6 +549,8 @@ config_page:
         error_network: "下載中斷。請檢查網路連線後重試。"
         error_sha256: "檔案未通過 SHA-256 驗證。請確認下載來源並重新下載。"
         error_disk_space: "磁碟空間不足。請騰出 {{size}} 後重試。"
+        error_write: "無法儲存檔案。請確認儲存位置可以寫入後重試。"
+        error_not_found: "在下載來源找不到檔案。請稍後再試。"
         error_download: "無法載入模型。請重新下載。"
         error_in_use: "請先選取其他模型或取消下載，再刪除此模型。"
         error_delete: "部分檔案無法刪除。請關閉使用模型的應用程式，必要時重新安裝模型。"
@@ -639,6 +650,16 @@ config_page:
         notification_vrc_sfx:
             label: "發送聊天時播放聊天框的通知音"
             desc: "停用此功能後，將不會播放其他人能聽到的聊天框通知音，靜默發送。"
+        local_chat_send_sound:
+            label: "傳送自己的聊天訊息時播放提示音"
+            desc: "當 VRCT 傳送你手動輸入的訊息或麥克風語音的轉錄內容時，提示音會透過 Windows 預設輸出裝置播放。"
+        local_chat_send_sound_volume: "傳送提示音音量"
+        local_chat_send_sound_variant:
+            label: "傳送提示音類型"
+            message_pop: "輕啵"
+            message_swoosh: "嗖聲"
+            ui_bubble: "氣泡"
+        local_chat_send_sound_preview: "試聽傳送提示音"
         send_received_message_to_vrc:
             label: "將接收到的訊息發送到 VRChat"
             desc: "將從喇叭聽到並轉錄的訊息發送到 VRChat。"
@@ -717,9 +738,6 @@ config_page:
             channel_label:
             channel_stable:
             channel_beta:
-            compute_mode_label:
-            compute_mode_cpu: "CPU"
-            compute_mode_gpu: "GPU (CUDA)"
             version_label: "要安裝的版本"
             version_desc:
             no_versions_available:

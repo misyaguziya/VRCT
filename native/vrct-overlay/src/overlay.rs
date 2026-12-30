@@ -11,6 +11,7 @@
 //!
 //! Images go to SteamVR as D3D11 textures (SetOverlayTexture, then Flush: SteamVR's copy is queued
 //! on this device), not SetOverlayRaw, which keeps failing after ~190 calls (overlay.py).
+use crate::host::PanelSource;
 use crate::image::Image;
 use crate::layout::{self, Layout, PointerKind, Region, Tooltip, TooltipShown};
 use crate::math::{position_transform, to_hmd, Mat34, Mat4, Tracker};
@@ -33,8 +34,6 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
 
 const STEAMVR_POLL: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
-/// After SteamVR quit: not back into it before its server has gone, waiting up to this
-const QUIT_WAIT: Duration = Duration::from_secs(30);
 /// The lasers' tilt up from the controllers' tips by default (degrees)
 pub const LASER_PITCH_UP_DEG: f64 = 12.0;
 pub(crate) const COLOR_NORMAL: [f32; 3] = [1.0, 1.0, 1.0];
@@ -157,7 +156,7 @@ pub struct Overlay {
     thread: Option<std::thread::JoinHandle<Worker>>,
     idle: Option<Worker>,
     shared: Arc<Mutex<Shared>>,
-    panel_owner_pid: Option<u32>,
+    panel_source: Option<PanelSource>,
 }
 
 /// Overlay::keyboard_trigger_level
@@ -180,12 +179,12 @@ impl Overlay {
         let (commands, received) = command_wait::channel();
         let worker = Worker::new(sizes, received, log.clone(), events.clone());
         let shared = worker.shared.clone();
-        Self { commands, log, events, thread: None, idle: Some(worker), shared, panel_owner_pid: None }
+        Self { commands, log, events, thread: None, idle: Some(worker), shared, panel_source: None }
     }
 
-    /// The process that creates the VR panel. A standalone overlay can still show classic subtitles.
-    pub fn with_panel_owner(mut self, pid: Option<u32>) -> Self {
-        self.panel_owner_pid = pid;
+    /// Where the VR panel is. A standalone overlay can still show classic subtitles.
+    pub fn with_panel_source(mut self, source: Option<PanelSource>) -> Self {
+        self.panel_source = source;
         self
     }
 
@@ -202,7 +201,7 @@ impl Overlay {
             Some(w) => w,
             None => return,
         };
-        worker.panel_owner_pid = self.panel_owner_pid;
+        worker.panel_source = self.panel_source.clone();
         worker.stopped = false;
         self.thread = std::thread::Builder::new().name("overlay".into()).spawn(move || worker.run()).ok();
     }
@@ -403,7 +402,7 @@ pub(crate) struct Worker {
     pub stopped: bool,
     connect_failure_logged: bool,
     pub vr_panel_enabled: bool,
-    pub panel_owner_pid: Option<u32>,
+    pub panel_source: Option<PanelSource>,
     pub panel_enabled_requests: VecDeque<bool>,
     pub panel_locked: bool,
     /// the log window's form ("history" or a subtitle's)
@@ -465,7 +464,7 @@ impl Worker {
         }));
         Self {
             sizes, commands, log, events, shared, stopped: false, connect_failure_logged: false,
-            vr_panel_enabled: true, panel_owner_pid: None, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
+            vr_panel_enabled: true, panel_source: None, panel_enabled_requests: VecDeque::new(), panel_locked: false, panel_form: PANEL_FORM_HISTORY.into(),
             keyboard_locked: false, launcher_auto_hide: true,
             laser_pitch_up_deg: LASER_PITCH_UP_DEG, shortcut: Default::default(), keyboard_trigger_depth: None,
             launcher_defaults: None, launcher_reset_requested: false, launcher_reset_keep_hand: false,
@@ -664,8 +663,14 @@ impl Worker {
                 self.wait(STEAMVR_POLL, None);
                 continue;
             }
-            let session = match vrct_openvr::acquire(ApplicationType::Background) {
+            // SteamVR shutting down still takes a connection that dies with it: wait for its server to go
+            if vrct_openvr::is_quitting() {
+                self.wait(Duration::from_secs(1), None);
+                continue;
+            }
+            let session = match vrct_openvr::acquire(ApplicationType::Background, "overlay") {
                 Ok(s) => s,
+                Err(_) if vrct_openvr::is_quitting() => continue,
                 Err(e) => {
                     // SteamVR runs but the headset is not found yet: try again, logging once
                     if !self.connect_failure_logged {
@@ -677,27 +682,18 @@ impl Worker {
                 }
             };
             self.connect_failure_logged = false;
-            let ended = match self.connected(&session) {
-                Ok(()) => {
-                    (self.log)("overlay: 止めました".into());
-                    true
-                }
-                Err(e) => {
-                    (self.log)(format!("overlay: {e}"));
-                    self.wait(STEAMVR_POLL, None);
-                    false
-                }
-            };
+            let ended = self.connected(&session);
+            // the connection is let go at once, as SteamVR's quit asks (it ends the apps that stay):
+            // before anything that may wait
+            drop(session);
             self.publish(false);
             // after it stops, nothing is shown as lost
             self.notify_panel_out_of_view(false);
-            if ended {
-                // the connection is let go at once, as SteamVR's quit asks (it ends the apps that stay)
-                drop(session);
-                // SteamVR shutting down still takes a connection that dies with it: wait for its server to go
-                let until = Instant::now() + QUIT_WAIT;
-                while !self.stopped && Instant::now() < until && vrct_openvr::is_process_running("vrserver.exe") {
-                    self.wait(Duration::from_secs(1), None);
+            match ended {
+                Ok(()) => (self.log)("overlay: 止めました".into()),
+                Err(e) => {
+                    (self.log)(format!("overlay: {e}"));
+                    self.wait(STEAMVR_POLL, None);
                 }
             }
         }
@@ -715,26 +711,27 @@ impl Worker {
     fn connected(&mut self, session: &Session) -> anyhow::Result<()> {
         let system = session.system()?;
         let (device, context) = device(system.dxgi_output_info())?;
-        let dir = std::env::temp_dir().join("VRCT").join("input");
-        let actions = match session.input().map_err(anyhow::Error::from).and_then(|input| crate::input::Actions::new(input, &dir)) {
+        if session.quitting() {
+            return Ok(());
+        }
+        let actions = match session.actions_registered().and_then(|()| session.input()).and_then(crate::input::Actions::new) {
             Ok(actions) => Some(actions),
             Err(e) => {
-                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e:#}"));
+                (self.log)(format!("overlay: SteamVR Input を使えないので、手を古い読み方で読みます (VRChat の操作は止めません): {e}"));
                 None
             }
         };
-        let system = crate::vr::SteamVrSystem { system, actions };
+        let system = crate::vr::SteamVrSystem { session, system, actions };
         let vr = Vr { overlay: Box::new(session.overlay()?), system: Box::new(system), render_models: Box::new(session.render_models()?) };
         let mut run = Run::new(vr, device, context);
-        // the server this connection is to (one running now may be a newer one, the connection held elsewhere)
-        run.server = session.server();
         let result = run.init(self).map(|()| {
             (self.log)(format!("overlay: 起動しました (vr_panel: {})", run.panel_ready));
             self.publish(true);
             run.frames(self);
         });
         run.teardown(self);
-        result
+        // (a quit ends `init` half way)
+        if session.quitting() { Ok(()) } else { result }
     }
 }
 
@@ -903,8 +900,6 @@ pub(crate) struct Run<'s> {
     pub faded_panel_pointed_since: Option<Instant>,
     /// this frame's tracked poses
     pub poses: Vec<vrct_openvr::TrackedDevicePose>,
-    /// SteamVR's server: the connection is dead once it ends (None: not watched)
-    server: Option<vrct_openvr::ProcessWatch>,
 }
 
 impl<'s> Run<'s> {
@@ -924,8 +919,14 @@ impl<'s> Run<'s> {
             tooltip_manipulating: false, resizing: None, corner_prev: HashMap::new(), ghost_key: None, resize_undo: None,
             panel_input: HashMap::new(), panel_scroll: HashMap::new(), trigger_blocked: HashSet::new(), input_suspended: HashSet::new(), input_update_failed: false, input_hands: None, mouse_owner: None, mouse_owner_keyboard: false, trigger_aim: HashMap::new(), trigger_value: HashMap::new(), mouse: Default::default(), tip_offsets: HashMap::new(), smoothed_rays: HashMap::new(), keyboard_triggers: HashMap::new(),
             debug_state: HashMap::new(), shortcut_presses: HashMap::new(), panel: crate::panel::Panel::new(), panel_ready: false,
-            panel_reveal_at: None, panel_hidden_since: None, faded_panel_pointed_since: None, poses: vec![], server: None,
+            panel_reveal_at: None, panel_hidden_since: None, faded_panel_pointed_since: None, poses: vec![],
         }
+    }
+
+    /// Err as SteamVR quits: between the steps of `init`, which takes a while
+    fn still_on(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.vr.system.quitting(), "SteamVR is quitting");
+        Ok(())
     }
 
     /// overlay.init: the overlays (VR UI windows hidden until captured), the pointers, the VR UI's
@@ -940,6 +941,7 @@ impl<'s> Run<'s> {
             w.launcher_reset_keep_hand = false;
         }
         for (i, size) in w.sizes.iter().enumerate() {
+            self.still_on()?;
             let handle = self.vr.overlay.create_overlay(&format!("VRCT{i}"), &format!("VRCT{i}"))?;
             self.handles.push(handle);
             self.textures.push(None);
@@ -953,6 +955,7 @@ impl<'s> Run<'s> {
             }
         }
         for kind in PointerKind::ALL {
+            self.still_on()?;
             let key = format!("VRCT_pointer_{}", kind.name());
             let handle = self.vr.overlay.create_overlay(&key, &key)?;
             self.vr.overlay.set_overlay_sort_order(handle, 100)?;
@@ -963,6 +966,7 @@ impl<'s> Run<'s> {
         self.vr.overlay.set_overlay_sort_order(handle, 100)?;
         let texture = self.texture(handle, &layout::pointer_image(PointerKind::Dot))?;
         self.other_dot = Some((handle, texture));
+        self.still_on()?;
         // the VR UI's extra overlays only when it is on (no GPU work for subtitle-only users)
         self.vr_resources_tried = false;
         self.apply_vr_panel_enabled(w);
@@ -972,6 +976,7 @@ impl<'s> Run<'s> {
         self.launcher_alpha = if self.launcher_shown { 1.0 } else { 0.0 };
         self.launcher_interactive = self.launcher_shown && w.intro == Intro::Idle;
         for i in 0..w.sizes.len() {
+            self.still_on()?;
             self.update_image(w, i, Image::new(1, 1, [0; 4]));
             self.vr.overlay.set_overlay_color(self.handles[i], 1.0, 1.0, 1.0)?;
             let s = w.sizes[i].settings.clone();
@@ -1213,13 +1218,7 @@ impl<'s> Run<'s> {
         crate::panel::raise_thread_priority();
         while !w.stopped {
             let started = Instant::now();
-            while let Some(event) = self.vr.system.poll_next_event() {
-                if event.event_type == vrct_openvr::EVENT_QUIT {
-                    return;
-                }
-            }
-            if self.server.as_ref().is_some_and(vrct_openvr::ProcessWatch::exited) {
-                (w.log)("overlay: SteamVR (vrserver) が終了の知らせなしに終わりました".into());
+            if self.vr.system.quitting() {
                 return;
             }
             // the laser (pointer, hover) before the capture: it does not wait for it

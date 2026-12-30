@@ -34,11 +34,25 @@
     width: 280px;
     transform: translate(-50%, -50%);
 }
-.download_label {
+.vrct_now_downloading_img {
     position: absolute;
     bottom: 2px;
     right: 10px;
-    font-size: 16px;
+    width: 300px;
+}
+
+// The button comes between the logo and the progress.
+.is_slow .logo_img {
+    top: 32%;
+    width: 210px;
+}
+
+.slow_button {
+    position: absolute;
+    top: 55%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
 }
 
 .progress_bar_container {
@@ -61,4 +75,53 @@
     text-align: end;
     font-size: 12px;
     color: var(--dark_400_color);
+}
+
+// The start-up window is only 450 x 220 px.
+.failed {
+    height: 100%;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.failed_logo_img { width: 110px; }
+
+.failures {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.failed_model { color: var(--dark_400_color); }
+
+.failed_buttons {
+    display: flex;
+    gap: 10px;
+}
+
+.retry_button, .open_button {
+    padding: 7px 14px;
+    border-radius: 4px;
+    font-size: 12px;
+    &:focus-visible { outline: 2px solid var(--primary_200_color); outline-offset: 2px; }
+}
+
+.retry_button {
+    background-color: var(--primary_600_color);
+    &:hover { background-color: var(--primary_500_color); }
+}
+
+.open_button {
+    background-color: var(--dark_800_color);
+    &:hover { background-color: var(--dark_750_color); }
 }

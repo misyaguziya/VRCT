@@ -90,7 +90,19 @@
     .source_links a { margin-inline-start: 0; }
 }
 
-.model_toggle:focus-visible, .license_details a:focus-visible {
+.consent {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.8rem 1.4rem;
+    line-height: 1.5;
+    > p { flex: 1 1 28rem; overflow-wrap: anywhere; }
+    a { display: inline-block; margin-inline-start: 0.8rem; color: var(--primary_200_color); text-decoration: underline; }
+}
+
+.model_toggle:focus-visible, .license_details a:focus-visible, .consent :focus-visible {
     outline: 0.2rem solid var(--primary_200_color);
     outline-offset: 0.2rem;
 }

@@ -345,14 +345,14 @@ impl LlmClient {
 
     fn remember_from_auth(&mut self, models: Result<Vec<String>>) {
         if let Ok(models) = models {
-            if !models.is_empty() {
+            if !models.is_empty() || self.engine == Engine::OpenAiCompatible {
                 self.auth_models = Some((Instant::now(), models));
             }
         }
     }
 
     fn take_auth_models(&mut self) -> Option<Vec<String>> {
-        self.auth_models.take().filter(|(t, _)| t.elapsed() <= RECENT).map(|(_, m)| m).filter(|m| !m.is_empty())
+        self.auth_models.take().filter(|(t, _)| t.elapsed() <= RECENT).map(|(_, m)| m)
     }
 
     /// setModel: checked against the recent list, or a fresh one

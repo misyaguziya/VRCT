@@ -1,0 +1,105 @@
+// The sidecar-only tests from b4e9558a: native/vrct-backend/src/stdio.rs.
+// Reproduce them in a checkout of that revision with:
+//   cd native
+//   cargo test -p vrct-backend --bin VRCT-sidecar
+// The former transport and its fixtures are required. These tests are kept as
+// source here because their assertions describe the removed protocol only.
+// Current dispatcher checks are in tests/ipc_dispatch.rs.
+
+#[test]
+fn broken_lines_are_dropped_or_answered_as_before() {
+    let _alone = alone();
+    let (mut stdin, mut lines) = piped(backend(true), Arc::default());
+    for dropped in ["", "not json", "{", "null", "{}", "[1]", "\"text\"", "\u{0}"] {
+        writeln!(stdin, "{dropped}").unwrap();
+    }
+    stdin.write_all(b"{\"endpoint\": \"\xff\xfe\"}\n").unwrap();
+    let mut next = move || lines.find(|l| !l.starts_with("{\"status\": 348")).unwrap();
+    for (line, answer) in [
+        (r#"{"endpoint": "/run/echo"}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": null}"#),
+        (r#"{"endpoint": "/run/echo", "data": null}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": null}"#),
+        (r#"{"endpoint": "/run/echo", "data": "eyJhIjogMX0="}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": {"a": 1}}"#),
+        (r#"{"endpoint": "/run/echo", "data": "%%%"}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": {}}"#),
+        (r#"{"endpoint": "/run/echo", "data": "bm90IGpzb24="}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": {}}"#),
+        (r#"{"endpoint": "/run/echo", "data": 5}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": {}}"#),
+        (r#"{"endpoint": "/run/echo", "data": "IuaXpSI="}"#, r#"{"status": 200, "endpoint": "/run/echo", "result": "\u65e5"}"#),
+        (r#"{"data": "e30="}"#, r#"{"status": 404, "endpoint": null, "result": null}"#),
+        (r#"{"endpoint": 3}"#, r#"{"status": 404, "endpoint": null, "result": null}"#),
+    ] {
+        writeln!(stdin, "{line}\r").unwrap();
+        assert_eq!(next(), answer, "{line}");
+    }
+}
+
+/// Holds the first write until `go`, then keeps the lines (or fails every write)
+struct Slow {
+    go: Receiver<()>,
+    kept: Arc<Mutex<String>>,
+}
+
+impl Write for Slow {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = self.go.recv();
+        self.kept.lock().unwrap().push_str(std::str::from_utf8(buf).unwrap());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn answers_go_first_and_only_the_oldest_logs_are_dropped() {
+    let (go, wait) = mpsc::channel();
+    let kept = Arc::new(Mutex::new(String::new()));
+    let output = Output::start(Slow { go: wait, kept: kept.clone() }, || {});
+    output.answer(Some("/first"), Reply::ok(true));
+    std::thread::sleep(Duration::from_millis(100)); // being written
+    for n in 0..LOG_QUEUE_MAX + 5 {
+        output.message(Message::Log { log: format!("log {n}"), data: "None".into() });
+    }
+    for n in 0..300 {
+        output.message(Message::Push { endpoint: Some("/push".into()), reply: Reply::ok(n) });
+    }
+    drop(go);
+    let expected = 1 + 300 + LOG_QUEUE_MAX;
+    let end = Instant::now() + Duration::from_secs(10);
+    while kept.lock().unwrap().lines().count() < expected && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let kept = kept.lock().unwrap();
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines.len(), expected);
+    assert_eq!(lines[0], r#"{"status": 200, "endpoint": "/first", "result": true}"#);
+    assert_eq!(lines[300], r#"{"status": 200, "endpoint": "/push", "result": 299}"#);
+    assert_eq!(lines[301], r#"{"status": 348, "log": "log 5", "data": "None"}"#);
+    assert_eq!(lines[expected - 1], r#"{"status": 348, "log": "log 204", "data": "None"}"#);
+}
+
+/// Fails every write but the 40th
+struct Broken(u32);
+
+impl Write for Broken {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += 1;
+        // (a written line is two writes: the line and its end)
+        if self.0 == 40 || self.0 == 41 { Ok(buf.len()) } else { Err(std::io::ErrorKind::BrokenPipe.into()) }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn fifty_failed_writes_in_a_row_mean_the_ui_is_gone() {
+    let _alone = alone();
+    let (tx, gone) = mpsc::channel();
+    let output = Output::start(Broken(0), move || { let _ = tx.send(()); });
+    // 39 fail, one is written, 49 fail
+    for _ in 0..39 + 1 + 49 {
+        output.answer(None, Reply::ok(true));
+    }
+    assert!(gone.recv_timeout(Duration::from_millis(500)).is_err());
+    output.answer(None, Reply::ok(true));
+    gone.recv_timeout(Duration::from_secs(5)).unwrap();
+}

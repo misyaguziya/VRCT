@@ -267,8 +267,20 @@ pub fn validate_tooltip(data: &Value) -> Result<Tooltip, &'static str> {
 
 /// marker_points: the marker's pixel row and its 80 sample columns in a capture `width` px wide
 pub fn marker_points(width: u32, layout: &Layout) -> (u32, [u32; 80]) {
+    let [x, y, _, _] = layout.region(Region::Tooltip);
+    marker_at(x, y, width, layout)
+}
+
+/// The same for the number the VR view was asked to draw (PanelHost::probe): in the gap over the
+/// keyboard, which no window reaches and the mask keeps clear
+pub fn probe_points(width: u32, layout: &Layout) -> (u32, [u32; 80]) {
+    let [x, y, _, _] = layout.region(Region::Keyboard);
+    marker_at(x, y - 8, width, layout)
+}
+
+fn marker_at(x: u32, y: u32, width: u32, layout: &Layout) -> (u32, [u32; 80]) {
     let scale = width as f64 / layout.atlas.0 as f64;
-    let [x, y, _, _] = layout.region(Region::Tooltip).map(f64::from);
+    let (x, y) = (x as f64, y as f64);
     (round((y + 4.0) * scale), std::array::from_fn(|i| round((x + i as f64 * 4.0 + 2.0) * scale)))
 }
 

@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { atom, useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import { store, useStore_SelectedConfigTabId } from "@store";
 
 import {
     useTranslation,
     useModels,
+    useOfflineModelSelection,
     useRefreshModelListOnOpen,
 
     useSaveButtonLogic,
 } from "@logics_configs";
 import { formatModelSize } from "@logics_configs/config_page_setter/modelInventory";
+import { consentRequestAtom } from "@logics_configs/config_page_setter/useModels";
 import { openTranslationPromptFromSearchAtom } from "@logics_configs/config_page_setter/_aux/useConfigSearch";
 import {
-    PLAMO_LICENSE_URL, isPlamoModel, offlineModelChoices, offlineModelDetail, offlineModelName, offlineSelectActions,
-    offlineSelectedId, resolvePendingLlama,
+    PLAMO_LICENSE_URL, isPlamoModel, needsPlamoConsent, offlineModelChoices, offlineModelDetail, offlineModelName,
+    offlineSelectedId,
 } from "@logics_configs/config_page_setter/offlineTranslation";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 import { TranslationPromptPanel } from "./TranslationPromptPanel";
@@ -23,6 +25,7 @@ import styles from "./Translation.module.scss";
 
 import {
     ModelSelectorContainer,
+    CheckboxContainer,
     AuthKeyContainer,
     EntryWithSaveButtonContainer,
     DropdownMenuContainer,
@@ -54,6 +57,7 @@ export const Translation = () => {
     return (
         <div className={styles.container}>
             <AITranslation_Container />
+            <ChatBrackets_Setting />
             <TranslationServices_Container />
         </div>
     );
@@ -67,6 +71,20 @@ const AITranslation_Container = () => {
             <OfflineModel_Box />
             <TranslationComputeDevice_Box />
         </div>
+    );
+};
+
+const ChatBrackets_Setting = () => {
+    const { t } = useI18n();
+    const { currentProtectChatBrackets, toggleProtectChatBrackets } = useTranslation();
+    return (
+        <CheckboxContainer
+            setting_id="protect_chat_brackets"
+            label={t("config_page.translation.protect_chat_brackets.label")}
+            desc={t("config_page.translation.protect_chat_brackets.desc")}
+            variable={currentProtectChatBrackets}
+            toggleFunction={toggleProtectChatBrackets}
+        />
     );
 };
 
@@ -160,69 +178,43 @@ const TranslationServices_Container = () => {
     );
 };
 
-// llama.cpp model chosen before its download; outside the component so it survives a tab switch
-const pendingLlamaAtom = atom(null);
-// the last llama.cpp model whose download was started here, to show its error after the pending choice is dropped
-const failedLlamaAtom = atom(null);
-
-// One menu for offline translation (proposal A): llama.cpp models first, then the installed CTranslate2 models.
 const OfflineModel_Box = () => {
     const { t, i18n } = useI18n();
     const {
-        currentLlamaWeightTypeStatus, currentSelectedLlamaModel, setSelectedLlamaModel, currentLlamaServerState,
-        pendingLlamaWeightTypeStatus, downloadLlamaWeightTypeStatus,
-        currentCTranslate2WeightTypeStatus, currentSelectedCTranslate2WeightType, setSelectedCTranslate2WeightType,
+        currentLlamaWeightTypeStatus, currentSelectedLlamaModel, currentLlamaServerState, currentPlamoLicenseAccepted,
     } = useTranslation();
     const { catalog } = useModels();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
-    const [pending, setPending] = useAtom(pendingLlamaAtom);
-    const [failed, setFailed] = useAtom(failedLlamaAtom);
+    const requestConsent = useSetAtom(consentRequestAtom);
+    const { pending, failed, select } = useOfflineModelSelection(id => {
+        requestConsent(id);
+        updateSelectedConfigTabId("models");
+    });
+    const plamoAccepted = currentPlamoLicenseAccepted.data;
     useRefreshModelListOnOpen();
     const prefix = "config_page.translation.offline_model";
 
     const llamaWeights = currentLlamaWeightTypeStatus.data;
     const selectedLlama = currentSelectedLlamaModel.data ?? "";
-    const selectedCt2 = currentSelectedCTranslate2WeightType.data ?? "";
-    const choices = offlineModelChoices(llamaWeights, currentCTranslate2WeightTypeStatus.data, selectedCt2);
-
-    // Select a model chosen before its download once it has arrived.
-    useEffect(() => {
-        if (!pending) return;
-        const resolved = resolvePendingLlama(pending, llamaWeights);
-        if (resolved.select) setSelectedLlamaModel(resolved.select);
-        if (resolved.pending !== pending) setPending(resolved.pending);
-    }, [pending, llamaWeights]);
+    const choices = offlineModelChoices(llamaWeights);
 
     const size = id => {
         const bytes = catalog.find(model => model.id === id)?.size;
         return bytes ? formatModelSize(bytes, i18n.language) : (llamaWeights.find(w => w.id === id)?.capacity ?? "");
     };
-    const label = ({ id, kind, group, status }) => {
+    const label = ({ id, group, status }) => {
         const name = offlineModelName(id);
         const base = `${name} ・ ${t(`${prefix}.groups.${group}`)}`;
-        if (status === "installed" || kind === "ct2") return base;
+        if (needsPlamoConsent(id, plamoAccepted)) return t(`${prefix}.option_license_required`, { label: base });
+        if (status === "installed") return base;
         return t(`${prefix}.${status === "downloading" ? "option_downloading" : "option_not_installed"}`, { label: base, size: size(id) });
     };
     const list = Object.fromEntries(choices.map(choice => [choice.id, label(choice)]));
 
-    const selectFunction = ({ selected_id }) => {
-        for (const action of offlineSelectActions(selected_id, choices, { selectedLlama, selectedCt2 })) {
-            if (action.type === "clear_pending") setPending(null);
-            if (action.type === "pending_llama") setPending(action.id);
-            if (action.type === "set_llama") setSelectedLlamaModel(action.id);
-            if (action.type === "set_ct2") setSelectedCTranslate2WeightType(action.id);
-            if (action.type === "download_llama") {
-                setFailed(action.id);
-                pendingLlamaWeightTypeStatus(action.id);
-                downloadLlamaWeightTypeStatus(action.id);
-            }
-        }
-    };
-
     const detail = offlineModelDetail({ selectedLlama, pendingLlama: pending, failedLlama: failed, llamaWeights,
-        serverState: currentLlamaServerState.data });
+        serverState: currentLlamaServerState.data, plamoAccepted });
     const desc = [t(`${prefix}.desc`), detail && t(detail.key, detail.values)].filter(Boolean).join(" ・ ");
-    const shown = offlineSelectedId(selectedLlama, selectedCt2, pending);
+    const shown = offlineSelectedId(selectedLlama, pending);
     const hasModels = choices.some(choice => choice.status === "installed");
 
     return (
@@ -234,8 +226,8 @@ const OfflineModel_Box = () => {
                 placeholder={t("config_page.models.select_model")}
                 selected_id={list[shown] ? shown : ""}
                 list={list}
-                selectFunction={selectFunction}
-                state={currentSelectedLlamaModel.state === "pending" ? "pending" : currentSelectedCTranslate2WeightType.state}
+                selectFunction={({ selected_id }) => select(selected_id)}
+                state={currentSelectedLlamaModel.state}
                 remove_border_bottom={isPlamoModel(shown)}
             />
             {isPlamoModel(shown) && (
@@ -266,8 +258,6 @@ const TranslationComputeDevice_Box = () => {
         currentSelectableTranslationComputeDeviceList,
         currentSelectedTranslationComputeDevice,
         setSelectedTranslationComputeDevice,
-        currentSelectedTranslationComputeType,
-        setSelectedTranslationComputeType,
     } = useTranslation();
 
     return (
@@ -277,8 +267,6 @@ const TranslationComputeDevice_Box = () => {
             currentDeviceList={currentSelectableTranslationComputeDeviceList}
             currentSelectedDevice={currentSelectedTranslationComputeDevice}
             setSelectedDevice={setSelectedTranslationComputeDevice}
-            currentSelectedComputeType={currentSelectedTranslationComputeType}
-            setSelectedComputeType={setSelectedTranslationComputeType}
         />
     );
 };

@@ -99,7 +99,8 @@ pub fn send(http: &Http, method: Method, url: &str, headers: &[(&str, String)], 
 pub fn list_models(http: &Http, base: &str, api_key: &str, timeout: Duration) -> Result<Vec<Value>, Error> {
     let headers = [("accept", "application/json".to_string()), ("authorization", format!("Bearer {api_key}"))];
     let response = send(http, Method::GET, &url(base, "models"), &headers, &|| None, timeout)?;
-    Ok(response.get("data").and_then(Value::as_array).cloned().unwrap_or_default())
+    response.get("data").and_then(Value::as_array).cloned()
+        .ok_or_else(|| Error::Other("model list response is missing its data array".into()))
 }
 
 #[cfg(test)]

@@ -61,6 +61,7 @@ dist-ssr
 error.txt
 config.json
 config.json.tmp
+config.old-*.json
 
 
 # Personal Claude Code settings (not shared with the team)

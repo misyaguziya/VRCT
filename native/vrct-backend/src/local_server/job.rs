@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, GetProcessIoCounters, InitializeProcThreadAttributeList, IO_COUNTERS,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
     PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES,
     STARTUPINFOEXW,
@@ -94,9 +94,10 @@ pub(super) struct ServerProcess {
 }
 
 impl ServerProcess {
-    pub(super) fn spawn(exe: &Path, args: impl Iterator<Item = String>, log: File) -> Result<Self> {
+    pub(super) fn spawn(exe: &Path, args: impl Iterator<Item = String>, log: File, directory: Option<&Path>) -> Result<Self> {
         let exe = std::path::absolute(exe)?;
-        let directory = wide(exe.parent().context("server directory")?.as_os_str())?;
+        let directory = std::path::absolute(directory.or_else(|| exe.parent()).context("server directory")?)?;
+        let directory = wide(directory.as_os_str())?;
         let image = wide(exe.as_os_str())?;
         let mut line = vec![u16::from(b'"')];
         line.extend_from_slice(&image[..image.len() - 1]);
@@ -136,6 +137,12 @@ impl ServerProcess {
             drop(OwnedHandle::from_raw_handle(child.hThread));
             Ok(Self { process: OwnedHandle::from_raw_handle(child.hProcess), job, pid: child.dwProcessId })
         }
+    }
+
+    pub(super) fn bytes_read(&self) -> Option<u64> {
+        let mut counters = IO_COUNTERS::default();
+        let ok = unsafe { GetProcessIoCounters(self.process.as_raw_handle(), &mut counters) };
+        (ok != 0).then_some(counters.ReadTransferCount)
     }
 
     pub(super) fn try_wait(&self) -> io::Result<Option<ExitStatus>> {

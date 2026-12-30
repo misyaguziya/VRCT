@@ -21,7 +21,7 @@ export const LogBox = () => {
         <div id="log_container" className={styles.container} ref={logContainerRef}>
             <MessageLogUiSizeController />
             {currentMessageLogs.data.map((message_data) => (
-                <MessageContainer key={message_data.id} {...message_data} />
+                <MessageContainer key={message_data.id} entry={message_data} />
             ))}
         </div>
     );

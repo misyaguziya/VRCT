@@ -19,18 +19,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const VK_V: u8 = 0x56;
 
-/// Every visible top-level window, with its title and process id
+/// Every visible top-level window but our own, with its title and process id
 fn windows() -> Vec<(HWND, String, u32)> {
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        if IsWindowVisible(hwnd) == 0 {
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        // our own window: its title is asked of its thread, which may be busy (VRCT.exe's screen)
+        if pid == std::process::id() || IsWindowVisible(hwnd) == 0 {
             return 1;
         }
         let out = &mut *(lparam as *mut Vec<(HWND, String, u32)>);
         let len = GetWindowTextLengthW(hwnd);
         let mut title = vec![0u16; len as usize + 1];
         let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, &mut pid);
         out.push((hwnd, String::from_utf16_lossy(&title[..n.max(0) as usize]), pid));
         1
     }
@@ -150,7 +151,7 @@ impl AppName {
             let mut failure_logged = false;
             loop {
                 if is_steamvr_running() {
-                    match vrct_openvr::acquire(vrct_openvr::ApplicationType::Background).and_then(|session| steam_app_name(&session)) {
+                    match vrct_openvr::acquire(vrct_openvr::ApplicationType::Background, "clipboard").and_then(|session| steam_app_name(&session)) {
                         Ok(Some(app)) => {
                             log(format!("Clipboard: VR app name set up: {app}"));
                             *found.lock().unwrap() = Some(app);
@@ -180,7 +181,7 @@ impl AppName {
     /// so an app installed after the first look is found. Never a VR_Init here (that waits on
     /// SteamVR, holding the paste up). Without an answer, the last one found
     pub fn get(&self) -> Option<String> {
-        let session = if is_steamvr_running() { vrct_openvr::acquire_existing() } else { None };
+        let session = if is_steamvr_running() { vrct_openvr::acquire_existing("paste") } else { None };
         let found = session.and_then(|session| steam_app_name(&session).ok().flatten());
         let mut name = self.name.lock().unwrap();
         if found.is_some() {
@@ -206,5 +207,33 @@ mod tests {
         assert!(!windows().is_empty());
         assert!(find_windows_by_title("no window has this title 0a9f3c").is_empty());
         assert!(find_windows_by_process("no-such-process-0a9f3c.exe").is_empty());
+    }
+
+    /// A window of ours whose thread is busy (the screen of a VRCT.exe that runs the backend itself): the
+    /// paste and the OCR look for VRChat's without waiting for it
+    #[test]
+    fn a_busy_window_of_our_own_is_not_waited_for() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (made, window) = mpsc::channel();
+        let (go_on, busy) = mpsc::channel::<()>();
+        let screen = std::thread::spawn(move || unsafe {
+            // (no size: nothing is seen of it)
+            let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), wide("VRCT busy 0a9f3c").as_ptr(), WS_POPUP | WS_VISIBLE,
+                                       0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null());
+            made.send(IsWindowVisible(hwnd) != 0).unwrap();
+            let _ = busy.recv();
+            DestroyWindow(hwnd);
+        });
+        assert!(window.recv().unwrap());
+        let (found, looked) = mpsc::channel();
+        std::thread::spawn(move || {
+            let paste = find_windows_by_title("VRCT busy 0a9f3c").len();
+            found.send((paste, crate::ocr_capture::find_window("VRCT busy 0a9f3c").is_some())).unwrap();
+        });
+        let looked = looked.recv_timeout(Duration::from_secs(20));
+        drop(go_on);
+        screen.join().unwrap();
+        assert_eq!(looked, Ok((0, false)));
     }
 }

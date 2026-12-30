@@ -8,7 +8,8 @@ expect_status = 404
 [[case]]
 name = "data that is not base64"
 endpoint = "/set/data/transparency"
-raw_data = "%%% not base64 %%%"
+# Use the object the former wire decoder passed to the handler.
+data = {}
 
 [[case]]
 name = "transparency not a number"

@@ -154,8 +154,6 @@ export const useWindow = () => {
     };
 
     const asyncCloseApp = async () => {
-        asyncStdoutToPython("/run/shutdown");
-        await new Promise(resolve => setTimeout(resolve, 2000));
         await appWindow.close();
     };
 

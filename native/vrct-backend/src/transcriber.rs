@@ -8,7 +8,6 @@ use crate::recorder::{Failure, Recorder};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use vrct_audio::audioop;
-use vrct_whisper::{TranscribeOptions, WhisperModel};
 
 const MAX_PHRASE_DURATION_SECONDS: f64 = 15.0;
 /// Phrases skipped in a row for a transient failure before the session stops as for any other
@@ -18,7 +17,7 @@ const MAX_TRANSIENT_FAILURES: u32 = 5;
 #[allow(clippy::large_enum_variant)]
 pub enum Engine {
     Google,
-    Whisper(WhisperModel),
+    WhisperCpp(crate::app::speech::WhisperSession),
     Speech(Box<dyn SpeechServer>),
     Api(WhisperApi),
     Deepgram(Deepgram),
@@ -30,7 +29,7 @@ impl Engine {
     fn name(&self) -> &str {
         match self {
             Engine::Google => "Google",
-            Engine::Whisper(_) => "Whisper",
+            Engine::WhisperCpp(_) => "Whisper",
             Engine::Speech(s) => s.name(),
             Engine::Api(api) => &api.engine_name,
             Engine::Deepgram(_) => "Deepgram",
@@ -157,7 +156,7 @@ impl Transcriber {
     /// One candidate language
     #[allow(clippy::too_many_arguments)]
     fn transcribe_one(&mut self, languages: &Languages, pcm: &[u8], language: &str, country: &str, avg_logprob: f64,
-                      no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str], force: bool) -> Result<Heard, AsrError> {
+                      no_speech_prob: f64, hint_words: &[&str], force: bool) -> Result<Heard, AsrError> {
         let at_16k = || audioop::convert(pcm, self.sample_rate, 2, 16000, 2).map_err(String::from);
         let code = |engine: &str| languages.code(language, country, engine).map(String::from)
             .ok_or_else(|| format!("KeyError: {language}/{country}/{engine}"));
@@ -189,23 +188,24 @@ impl Transcriber {
                 let (text, confidence) = asr::google_recognize(&self.http, &flac, rate, &code)?;
                 Ok((text, confidence, false))
             }
-            Engine::Whisper(model) => {
-                let audio: Vec<f32> = at_16k()?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
-                let wanted = code("Whisper")?;
-                let options = TranscribeOptions {
-                    language: force.then(|| model.language_code(&wanted).to_owned()),
-                    initial_prompt: whisper_initial_prompt(hint_words, &wanted),
-                    log_prob_threshold: Some(avg_logprob),
-                    no_speech_threshold: Some(no_speech_prob),
-                    without_timestamps: true,
-                    no_repeat_ngram_size,
-                    ..Default::default()
+            Engine::WhisperCpp(owner) => {
+                let app = owner.app().ok_or_else(|| "whisper.cpp stopped".to_owned())?;
+                let id = app.config.get_str("WHISPER_WEIGHT_TYPE");
+                let model = crate::weights::model(&id).filter(|m| m.is_whisper_ggml()).ok_or_else(|| "unknown Whisper model".to_owned())?;
+                let api = match app.speech.serve(&app, model) {
+                    Ok(api) => api,
+                    Err(None) => return Ok((String::new(), 0.0, true)),
+                    Err(Some(reason)) => return Err(format!("whisper.cpp: {reason}").into()),
                 };
-                let (segments, info) = model.transcribe(&audio, &options).map_err(|e| format!("{e:#}"))?;
-                let text: String = segments.iter()
-                    .filter(|s| !(s.avg_logprob < avg_logprob || f64::from(s.no_speech_prob) > no_speech_prob))
-                    .map(|s| s.text.as_str()).collect();
-                Ok((text, f64::from(info.language_probability), force || model.language_code(&wanted) == info.language))
+                let requested = code("Whisper")?;
+                let wanted = crate::whisper_cpp::language_code(&id, &requested);
+                let result = crate::whisper_cpp::recognize(&api, audioop::wav(&at_16k()?, 16000, 2), wanted, force,
+                    whisper_initial_prompt(hint_words, &requested), avg_logprob, no_speech_prob);
+                app.speech.done(&app, &api, result.as_ref().err());
+                if result.is_ok() && (id != app.config.get_str("WHISPER_WEIGHT_TYPE") || !app.speech.current(&api)) {
+                    return Ok((String::new(), 0.0, true));
+                }
+                result.map_err(api_error)
             }
             Engine::Api(api) => {
                 let wav = audioop::wav(&at_16k()?, 16000, 2);
@@ -223,12 +223,12 @@ impl Transcriber {
     /// until MAX_TRANSIENT_FAILURES phrases in a row had one.
     #[allow(clippy::too_many_arguments)]
     fn finalize_and_transcribe(&mut self, languages: &Languages, candidates: &[(String, String)], avg_logprob: f64,
-                               no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
+                               no_speech_prob: f64, hint_words: &[&str],
                                log: &dyn Fn(String)) -> Result<bool, Failure> {
         if matches!(self.engine, Engine::Idle) {
             return Ok(false);
         }
-        if !matches!(self.engine, Engine::Whisper(_)) {
+        if !matches!(self.engine, Engine::WhisperCpp(_)) {
             self.last_recognition_error = false;
         }
         // a speech.cpp model hears its one language
@@ -241,37 +241,31 @@ impl Transcriber {
             _ => candidates,
         };
         let mut best = Transcript { text: String::new(), language: None, confidence: 0.0, asr_ms: 0 };
-        let mut provider_error: Option<String> = None;
-        let mut fatal = false;
+        let mut provider_error: Option<AsrError> = None;
         let started = Instant::now();
         let mut calls: Vec<String> = vec![];
         match self.mono() {
             Err(e) => {
-                provider_error = Some(e);
-                fatal = true;
+                provider_error = Some(AsrError::Fatal(e));
             }
             Ok(pcm) => {
                 let force = candidates.len() == 1;
                 for (language, country) in candidates {
                     let t = Instant::now();
-                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, force) {
+                    match self.transcribe_one(languages, &pcm, language, country, avg_logprob, no_speech_prob, hint_words, force) {
                         Err(e) => {
-                            let e = match e {
-                                AsrError::Transient(e) => e,
-                                AsrError::Fatal(e) => {
-                                    fatal = true;
-                                    e
-                                }
-                            };
                             self.last_recognition_error = true;
                             crate::logs::error(&format!("transcribe ({})", self.engine.name()), &e);
-                            provider_error.get_or_insert(e);
+                            // A fatal error is the reason for stopping even if an earlier language timed out.
+                            if provider_error.as_ref().is_none_or(|previous| previous.is_transient() && !e.is_transient()) {
+                                provider_error = Some(e);
+                            }
                             calls.push(format!("{language}=error"));
                         }
                         Ok((text, confidence, definitive)) => {
                             let ms = t.elapsed().as_millis();
                             calls.push(if text.is_empty() { format!("{language}=nomatch({ms}ms)") } else { format!("{language}={ms}ms") });
-                            if confidence > best.confidence {
+                            if confidence > best.confidence || (matches!(self.engine, Engine::WhisperCpp(_)) && definitive && !text.is_empty()) {
                                 best = Transcript { text, language: Some(language.clone()), confidence, asr_ms: 0 };
                             }
                             if definitive {
@@ -286,8 +280,8 @@ impl Transcriber {
         self.attempts += 1;
         let succeeded = !best.text.is_empty();
         let calls_text = format!("calls={}/{} [{}]", calls.len(), candidates.len(), calls.join(" "));
-        if provider_error.is_some() && !succeeded {
-            if !fatal {
+        if let Some(error) = provider_error.filter(|_| !succeeded) {
+            if error.is_transient() {
                 if self.phrase_started.is_none() || self.failed_phrase != self.phrase_started {
                     self.transient_failures += 1;
                     self.failed_phrase = self.phrase_started;
@@ -299,7 +293,11 @@ impl Transcriber {
                 }
             }
             log(format!("[ASR-error][{}][{}] asr={asr_ms}ms {calls_text}", self.label, self.engine.name()));
-            return Err(Failure { code: "ASR_ERROR", stage: "asr" });
+            let mut failure = Failure::new("ASR_ERROR", "asr");
+            if let AsrError::Google(reason) = error {
+                failure.google = Some(reason);
+            }
+            return Err(failure);
         }
         self.transient_failures = 0;
         self.failed_phrase = None;
@@ -323,14 +321,14 @@ impl Transcriber {
     /// after a pause or the duration limit. Returns true when something was sent.
     #[allow(clippy::too_many_arguments)]
     pub fn transcribe_queue(&mut self, recorder: &Recorder, languages: &Languages, candidates: &[(String, String)],
-                            avg_logprob: f64, no_speech_prob: f64, no_repeat_ngram_size: usize, hint_words: &[&str],
+                            avg_logprob: f64, no_speech_prob: f64, _no_repeat_ngram_size: usize, hint_words: &[&str],
                             log: &dyn Fn(String)) -> Result<bool, Failure> {
         let mut transcribed = false;
         let kind = if self.speaker { "speaker" } else { "mic" };
         macro_rules! send_current {
             () => {{
                 !self.last_sample.is_empty()
-                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, no_repeat_ngram_size, hint_words, log)?
+                    && self.finalize_and_transcribe(languages, candidates, avg_logprob, no_speech_prob, hint_words, log)?
             }};
         }
         macro_rules! finalize {
@@ -426,11 +424,6 @@ fn api_error(e: ApiError) -> AsrError {
     if e.1 { AsrError::Transient(e.0.to_string()) } else { AsrError::Fatal(e.0.to_string()) }
 }
 
-/// getWhisperModel: a CUDA allocation failure is told apart (VRAM_OUT_OF_MEMORY)
-pub fn load_whisper(path: &std::path::Path, device: &str, index: i32, compute_type: &str) -> anyhow::Result<WhisperModel> {
-    WhisperModel::new(path, device, index, compute_type)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,7 +490,7 @@ mod tests {
         let candidates: Vec<(String, String)> = candidates.iter()
             .map(|l| (l.to_string(), if *l == "Japanese" { "Japan" } else { "United States" }.to_string())).collect();
         let lines = RefCell::new(vec![]);
-        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, 0, &[], &|l| lines.borrow_mut().push(l));
+        let result = t.finalize_and_transcribe(&languages, &candidates, -0.8, 0.6, &[], &|l| lines.borrow_mut().push(l));
         (result, lines.into_inner())
     }
 
@@ -529,7 +522,7 @@ mod tests {
         // transient and fatal: stopped at once
         let mut t = google(&server(&[503, 401]));
         t.phrase_started = Some(Instant::now());
-        assert_eq!(send(&mut t, &["Japanese", "English"]).0, STOPPED);
+        assert_eq!(send(&mut t, &["Japanese", "English"]).0, stopped_with_http(401));
         // transient and nothing heard: skipped and counted
         let mut t = google(&server(&[503, 200]));
         t.phrase_started = Some(Instant::now());
@@ -772,49 +765,57 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs VRCT_MODEL_ROOT, VRCT_MODEL_ID and VRCT_CT2_DEVICE"]
-    fn whisper_wav_through_the_app() {
-        let (model, root, device) = crate::app::ct2_test_selection();
-        assert_eq!(model.family, crate::weights::Family::Whisper);
-        let compute = crate::compute::best_compute_type(&device);
+    #[ignore = "needs VRCT_WHISPER_RESOURCES, VRCT_MODEL_ROOT, VRCT_MODEL_ID and VRCT_WHISPER_WAV"]
+    fn whisper_cpp_recording_uses_the_selected_model_and_stops() {
+        use crate::app::{test_app_with_resources, Resources};
+        let var = |key| std::path::PathBuf::from(std::env::var_os(key).expect(key));
+        let app = test_app_with_resources(9, Http::local().unwrap(), Resources { dir: var("VRCT_WHISPER_RESOURCES") },
+                                          vec![crate::compute::transcription_device(true)]);
+        let id = std::env::var("VRCT_MODEL_ID").unwrap();
+        let m = crate::weights::model(&id).unwrap();
+        let dir = m.dir(&app.config.env().path_local);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = &m.weights.files[0].path;
+        std::fs::hard_link(m.dir(&var("VRCT_MODEL_ROOT")).join(name), dir.join(name)).unwrap();
+        app.config.set("WHISPER_WEIGHT_TYPE", serde_json::json!(id)).unwrap();
+        app.config.set("MIC_TRANSCRIPTION_ENGINE", serde_json::json!("Whisper")).unwrap();
+        let cpu = std::env::var("VRCT_WHISPER_DEVICE").as_deref() == Ok("cpu");
+        app.config.set("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE", crate::compute::transcription_device(cpu)).unwrap();
         let mut t = google("http://127.0.0.1:9");
-        let whisper = load_whisper(&model.dir(&root), device["device"].as_str().unwrap(),
-            device["device_index"].as_i64().unwrap() as i32, compute).unwrap();
-        let expected = if ["tiny", "base", "small", "medium", "large-v1", "large-v2"].contains(&model.id.as_str()) { "zh" } else { "yue" };
-        assert_eq!(whisper.language_code("yue"), expected, "{}", model.id);
-        t.engine = Engine::Whisper(whisper);
-        t.last_sample = japanese_pcm();
-        let (result, lines) = send(&mut t, &["Japanese"]);
-        assert_eq!(result, Ok(true), "{}: {lines:?}", model.id);
-        let text = t.take_transcript().expect("Whisper transcript").text;
-        println!("WHISPER {} {device} {compute} transcript={text}", model.id);
-        assert!(!text.trim().is_empty());
-    }
-
-    #[test]
-    #[ignore = "needs VRCT_MODEL_ROOT, VRCT_MODEL_ID, VRCT_CT2_DEVICE and a 16 kHz mono PCM16 VRCT_CANTONESE_WAV"]
-    fn whisper_recognizes_the_saved_hong_kong_locale() {
-        let (model, root, device) = crate::app::ct2_test_selection();
-        let whisper = load_whisper(&model.dir(&root), device["device"].as_str().unwrap(), device["device_index"].as_i64().unwrap() as i32,
-                                   crate::compute::best_compute_type(&device)).unwrap();
-        let languages = Languages::new(serde_json::from_str(include_str!("../../data/transcription_languages.json")).unwrap());
-        let candidate = [("Chinese Traditional".to_owned(), "Hong Kong".to_owned())];
-        let pcm = wav_pcm(std::path::Path::new(&std::env::var_os("VRCT_CANTONESE_WAV").unwrap()));
-        let mut t = google("http://127.0.0.1:9");
-        println!("{} Cantonese token: {}", model.id, whisper.language_code("yue"));
-        t.engine = Engine::Whisper(whisper);
-        for speaker in [false, true] {
-            t.speaker = speaker;
-            t.last_sample.clone_from(&pcm);
-            t.finalize_and_transcribe(&languages, &candidate, -0.8, 0.6, 0, &[], &|line| println!("{line}")).unwrap();
-            let heard = t.take_transcript().expect("Hong Kong transcript");
-            assert_eq!(heard.language.as_deref(), Some("Chinese Traditional"));
-            println!("{} speaker={speaker}: {}", model.id, heard.text);
-            assert!(!heard.text.trim().is_empty());
+        t.engine = crate::app::handlers::engine_named(&app, "Whisper").unwrap();
+        let ready = || {
+            let deadline = Instant::now() + crate::local_server::WHISPER_READY_LIMIT * 2 + Duration::from_secs(10);
+            loop {
+                if let Some(pid) = app.speech.pid(&id) { return pid; }
+                assert!(app.speech.failed(&id).is_none() && Instant::now() < deadline, "server could not start");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let original_pid = ready();
+        t.last_sample = wav_pcm(&var("VRCT_WHISPER_WAV"));
+        for candidates in [&["English"][..], &["Japanese","English"][..]] {
+            let (r, log) = send(&mut t, candidates);
+            assert_eq!(r, Ok(true), "{log:?}");
+            let heard = t.take_transcript().expect("English transcript");
+            assert_eq!(heard.language.as_deref(), Some("English"));
+            assert!(heard.text.to_lowercase().contains("country"), "{}", heard.text);
         }
+        // An unanswered request exercises the same recovery path as a child crash.
+        let api = app.speech.serve(&app, m).unwrap();
+        app.speech.done(&app, &api, Some(&crate::asr::TIMEOUT));
+        assert_ne!(ready(), original_pid);
+        assert!(!app.speech.current(&api));
+        assert_eq!(send(&mut t, &["English"]).0, Ok(true));
+        drop(t);
+        assert!(app.speech.pid(&id).is_none());
+        std::fs::remove_file(dir.join(name)).unwrap();
     }
 
-    const STOPPED: Result<bool, Failure> = Err(Failure { code: "ASR_ERROR", stage: "asr" });
+    const STOPPED: Result<bool, Failure> = Err(Failure::new("ASR_ERROR", "asr"));
+
+    fn stopped_with_http(status: u16) -> Result<bool, Failure> {
+        Err(Failure { google: Some(asr::GoogleFailure::Http(status)), ..Failure::new("ASR_ERROR", "asr") })
+    }
 
     #[test]
     fn transient_failure_skips_the_phrase() {
@@ -871,13 +872,13 @@ mod tests {
         for status in [401, 403, 429, 400] {
             let mut t = google(&server(&[status]));
             let (result, lines) = phrase(&mut t);
-            assert_eq!(result, STOPPED, "{status}");
+            assert_eq!(result, stopped_with_http(status), "{status}");
             assert!(lines[0].starts_with("[ASR-error][mic][Google] asr="), "{lines:?}");
         }
         // a failure on this PC (a candidate language the engine does not have)
         let mut t = google(&server(&[]));
         let languages = Languages::new(serde_json::json!({}));
-        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, 0, &[], &|_| ()), STOPPED);
+        assert_eq!(t.finalize_and_transcribe(&languages, &[("Japanese".into(), "Japan".into())], -0.8, 0.6, &[], &|_| ()), STOPPED);
     }
 
     #[test]
@@ -887,7 +888,7 @@ mod tests {
             assert_eq!(phrase(&mut t).0, Ok(true), "{n}");
         }
         let (result, lines) = phrase(&mut t);
-        assert_eq!(result, STOPPED);
+        assert_eq!(result, stopped_with_http(503));
         assert!(lines[0].starts_with("[ASR-error][mic][Google] asr="), "{lines:?}");
     }
 
@@ -899,6 +900,6 @@ mod tests {
             assert_eq!(phrase(&mut t).0, Ok(true), "{n}");
         }
         assert_eq!(t.transient_failures, 4);
-        assert_eq!(phrase(&mut t).0, STOPPED);
+        assert_eq!(phrase(&mut t).0, stopped_with_http(503));
     }
 }

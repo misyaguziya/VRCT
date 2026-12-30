@@ -33,6 +33,7 @@ pub enum Family {
     /// speech.cpp's GGUF models
     Speech,
     Llama,
+    NllbCpp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +48,8 @@ impl Family {
         match self {
             Family::Whisper => "whisper",
             Family::Speech => "speech",
-            Family::Llama => "llama",
+            // Share the existing selectable GGUF model setting and download IPC.
+            Family::Llama | Family::NllbCpp => "llama",
             Family::M2m100 | Family::Nllb => "ctranslate2",
         }
     }
@@ -59,6 +61,7 @@ impl Family {
             Family::Nllb => "nllb",
             Family::Speech => "speech",
             Family::Llama => "llama",
+            Family::NllbCpp => "nllb-cpp",
         }
     }
 }
@@ -102,7 +105,7 @@ pub struct CatalogModel {
     pub family: Family,
     /// Recognition models offered by the Models tab's "Try higher accuracy" filter.
     pub high_accuracy: bool,
-    /// CTranslate2: the key of languages.yml["CTranslate2"]
+    /// Offline translation: the key in the selected language table
     pub languages: Option<String>,
     pub prompt_style: Option<PromptStyle>,
     /// speech.cpp: the VRCT languages (names of transcription_languages.json) it recognizes
@@ -118,6 +121,8 @@ pub struct CatalogModel {
     pub notice_url: Option<String>,
     pub license_details: Option<LicenseDetails>,
     pub weights: CatalogRepo,
+    /// Temporary loopback distribution while the quantized model has no public host.
+    pub local_endpoint: Option<String>,
     /// CTranslate2: the tokenizer, kept in the Hugging Face cache layout under `tokenizer/`
     pub tokenizer: Option<CatalogRepo>,
 }
@@ -130,16 +135,29 @@ impl CatalogModel {
 
     /// `<root>/weights/<kind>/<id>`
     pub fn dir(&self, root: &Path) -> PathBuf {
-        root.join("weights").join(self.family.kind()).join(&self.id)
+        let folder = if self.is_whisper_ggml() { "whisper-ggml" } else { self.family.kind() };
+        root.join("weights").join(folder).join(&self.id)
+    }
+
+    pub fn is_whisper_ggml(&self) -> bool {
+        self.family == Family::Whisper && self.weights.repo == "ggerganov/whisper.cpp"
+    }
+
+    /// The PLaMo Community License has to be accepted before the desktop app gets or uses the model.
+    pub fn is_plamo_licensed(&self) -> bool {
+        self.license == "PLaMo Community License"
+    }
+
+    pub fn verifies_weight_hash(&self) -> bool {
+        self.is_whisper_ggml() || self.family == Family::NllbCpp
     }
 }
 
-/// A file path of the catalog: plain names under the folder only, no pickles (only model.bin of the
-/// .bin files, which is CTranslate2's own format)
-fn safe_path(path: &str) -> bool {
+/// Only relative paths and safe formats. Binary weights must be CT2 model.bin or the expected GGML file.
+fn safe_path(path: &str, ggml: Option<&str>) -> bool {
     let p = Path::new(path);
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let pickle = ["pt", "pth", "pkl", "pickle", "ckpt"].contains(&ext.as_str()) || (ext == "bin" && path != "model.bin");
+    let pickle = ["pt", "pth", "pkl", "pickle", "ckpt"].contains(&ext.as_str()) || (ext == "bin" && path != "model.bin" && Some(path) != ggml);
     !path.is_empty() && !path.contains([':', '\\']) && !pickle && p.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
@@ -147,7 +165,7 @@ fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn parse_repo(v: &Value) -> Result<CatalogRepo> {
+fn parse_repo(v: &Value, ggml: Option<&str>) -> Result<CatalogRepo> {
     let str_of = |key: &str| v[key].as_str().map(String::from).ok_or_else(|| anyhow::anyhow!("no {key}"));
     let (repo, revision) = (str_of("repo")?, str_of("revision")?);
     let name_ok = |s: &str| !s.is_empty() && !s.starts_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
@@ -164,7 +182,7 @@ fn parse_repo(v: &Value) -> Result<CatalogRepo> {
             size: f["size"].as_u64().unwrap_or(0),
             sha256: f["sha256"].as_str().unwrap_or("").to_string(),
         };
-        if !safe_path(&file.path) || file.size == 0 || !hex(&file.sha256, 64) {
+        if !safe_path(&file.path, ggml) || file.size == 0 || !hex(&file.sha256, 64) {
             bail!("{repo}: bad file {f}");
         }
         if files.iter().any(|g: &CatalogFile| g.path == file.path) {
@@ -204,6 +222,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             Some("nllb") => Family::Nllb,
             Some("speech") => Family::Speech,
             Some("llama") => Family::Llama,
+            Some("nllb-cpp") => Family::NllbCpp,
             other => bail!("{id}: unknown family {other:?}"),
         };
         let languages = m["languages"].as_str().map(String::from);
@@ -228,17 +247,34 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         } else {
             (vec![], None)
         };
-        let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"]).map_err(|e| e.context(id.clone()))?) };
+        let tokenizer = if m["tokenizer"].is_null() { None } else { Some(parse_repo(&m["tokenizer"], None).map_err(|e| e.context(id.clone()))?) };
         let ct2 = family.kind() == "ctranslate2";
-        if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family == Family::Llama) {
+        if tokenizer.is_some() != ct2 || languages.as_deref().is_some_and(|s| !s.is_empty()) != (ct2 || family.kind() == "llama") {
             bail!("{id}: invalid tokenizer or language table for {}", family.name());
         }
-        let weights = parse_repo(m).map_err(|e| e.context(id.clone()))?;
+        let ggml = (family == Family::Whisper && m["repo"] == "ggerganov/whisper.cpp").then(|| {
+            format!("ggml-{}.bin", if id == "large-v3-turbo-int8" { "large-v3-turbo-q8_0" } else { &id })
+        });
+        let weights = parse_repo(m, ggml.as_deref()).map_err(|e| e.context(id.clone()))?;
+        if ggml.is_some_and(|name| weights.files.len() != 1 || weights.files[0].path != name) {
+            bail!("{id}: expected one GGML file for this Whisper model");
+        }
+        if family.kind() == "llama" && (weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf")) {
+            bail!("{id}: expected one GGUF");
+        }
+        let local_endpoint = match &m["local_endpoint"] {
+            Value::Null => None,
+            Value::String(url) if family == Family::NllbCpp => {
+                let endpoint = reqwest::Url::parse(url)?;
+                if !endpoint.port().is_some_and(|port| *url == format!("http://127.0.0.1:{port}")) {
+                    bail!("{id}: expected a loopback HTTP origin with an explicit port");
+                }
+                Some(url.clone())
+            }
+            _ => bail!("{id}: unexpected local_endpoint"),
+        };
         let prompt_style = match (family, &m["prompt_style"]) {
             (Family::Llama, style) => {
-                if weights.files.len() != 1 || !weights.files[0].path.ends_with(".gguf") {
-                    bail!("{id}: llama.cpp models require one GGUF");
-                }
                 Some(match style.as_str() {
                     Some("hy") => PromptStyle::Hy,
                     Some("plamo") => PromptStyle::Plamo,
@@ -258,6 +294,7 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
             notice_url: m["notice_url"].as_str().map(String::from),
             license_details: serde_json::from_value(m["license_details"].clone())?,
             weights,
+            local_endpoint,
             prompt_style,
             id,
             family,
@@ -270,6 +307,11 @@ pub fn parse_catalog(text: &str) -> Result<Vec<CatalogModel>> {
         });
     }
     Ok(models)
+}
+
+pub fn ct2_whisper_catalog() -> &'static [CatalogModel] {
+    static MODELS: std::sync::OnceLock<Vec<CatalogModel>> = std::sync::OnceLock::new();
+    MODELS.get_or_init(|| parse_catalog(include_str!("../../data/ct2_whisper_catalog.json")).expect("CT2 Whisper catalog"))
 }
 
 pub fn catalog() -> &'static [CatalogModel] {
@@ -338,8 +380,13 @@ fn file_stats(root: &Path) -> Map<String, Value> {
 
 /// The files under `root` are the ones recorded when they last loaded (same set, sizes and mtimes)
 pub fn is_verified(root: &Path) -> bool {
+    verified_for(root, None)
+}
+
+fn verified_for(root: &Path, digest: Option<&str>) -> bool {
     let Ok(text) = std::fs::read(root.join(MARKER)) else { return false };
     let Ok(marker) = serde_json::from_slice::<Value>(&text) else { return false };
+    if digest.is_some() && marker["sha256"].as_str() != digest { return false; }
     let Some(recorded) = marker.get("verified_files").and_then(Value::as_object).filter(|r| !r.is_empty()) else {
         return false;
     };
@@ -352,9 +399,21 @@ pub fn is_verified(root: &Path) -> bool {
 }
 
 pub fn write_verified(root: &Path) {
+    write_marker(root, None);
+}
+
+/// The marker of a verified download, for a stand-in file
+#[cfg(test)]
+pub(crate) fn write_marker_for_test(root: &Path, m: &CatalogModel) {
+    write_marker(root, Some(&m.weights.files[0].sha256));
+}
+
+fn write_marker(root: &Path, digest: Option<&str>) {
     let stats = file_stats(root);
     if !stats.is_empty() {
-        let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&json!({"verified_files": stats})).unwrap());
+        let mut marker = json!({"verified_files": stats});
+        if let Some(digest) = digest { marker["sha256"] = json!(digest); }
+        let _ = std::fs::write(root.join(MARKER), serde_json::to_vec(&marker).unwrap());
     }
 }
 
@@ -379,12 +438,20 @@ pub fn gguf_loads(m: &CatalogModel, dir: &Path) -> bool {
 
 /// checkWhisperWeight / checkCTranslate2Weight: the marker, else whether the model loads (then the marker is written)
 pub fn check(path: &Path, loads: &dyn Fn(&Path) -> bool) -> bool {
-    if is_verified(path) {
+    check_for(path, None, loads)
+}
+
+pub(crate) fn single_weight_verified(m: &CatalogModel, dir: &Path) -> bool {
+    check_for(dir, Some(&m.weights.files[0].sha256), &|p| weight_files_match(m, p))
+}
+
+fn check_for(path: &Path, digest: Option<&str>, loads: &dyn Fn(&Path) -> bool) -> bool {
+    if verified_for(path, digest) {
         return true;
     }
     let ok = loads(path);
     if ok {
-        write_verified(path);
+        write_marker(path, digest);
     }
     ok
 }
@@ -443,8 +510,9 @@ pub(crate) fn download_file(http: &Http, url: &str, path: &Path, progress: Optio
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Done,
-    /// why, for the UI: "network" (not got: the connection, the server or writing the file),
-    /// "sha256" (got, but not the catalog's file) or "disk_space" (not started)
+    /// why, for the UI: "network" (not got: the connection or the server), "not_found" (the source
+    /// does not have it), "write" (the file cannot be written), "sha256" (got, but not the catalog's
+    /// file) or "disk_space". `download_model` tells "not_found" and "write" as "network".
     Failed(&'static str),
     /// stopped (`cancel`): the `.part` files are kept for the next time
     Cancelled,
@@ -568,12 +636,13 @@ pub(crate) fn download_verified(http: &Http, url: &str, path: &Path, size: u64, 
             },
             Err(DownloadError::Status(status @ 400..=499)) if status != 429 => {
                 log(&format!("weight file download failed ({status})"), url);
-                return Outcome::Failed("network");
+                return Outcome::Failed(if matches!(status, 404 | 410) { "not_found" } else { "network" });
             }
             Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData) => {
                 let _ = std::fs::remove_file(&part);
                 return Outcome::Failed("sha256");
             }
+            Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull) => Some("disk_full"),
             Err(DownloadError::Other(e)) if e.downcast_ref::<std::io::Error>().is_some() => Some("write"),
             Err(DownloadError::Other(e)) if e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_connect() || e.is_timeout()) => Some("offline"),
             Err(_) => Some("network"),
@@ -600,12 +669,40 @@ pub(crate) fn download_verified(http: &Http, url: &str, path: &Path, size: u64, 
 #[allow(clippy::too_many_arguments)]
 pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
                       cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
+    // The reasons VRCT Server knows
+    match fetch(http, endpoint, root, m, loads, cancel, progress, log) {
+        Outcome::Failed("write" | "disk_full" | "not_found" | "offline") => Outcome::Failed("network"),
+        other => other,
+    }
+}
+
+/// The bytes of a desktop app's model still to get: a stopped download goes on from its `.part`
+pub(crate) fn bytes_left(root: &Path, m: &CatalogModel) -> u64 {
+    let dir = m.dir(root);
+    m.weights.files.iter().map(|f| f.size.saturating_sub(size_of(&part_of(&dir.join(&f.path))))).sum()
+}
+
+/// `download_model` with every reason, for the desktop app
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
+                          cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
+    match fetch(http, endpoint, root, m, loads, cancel, progress, log) {
+        Outcome::Failed("disk_full") => Outcome::Failed("disk_space"),
+        Outcome::Failed("offline") => Outcome::Failed("network"),
+        other => other,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel, loads: &dyn Fn(&Path) -> bool,
+         cancel: &AtomicBool, progress: &dyn Fn(f64), log: &dyn Fn(&str, &str)) -> Outcome {
     let dir = m.dir(root);
     let tokenizer = m.tokenizer.as_ref().map(|t| (t, dir.join("tokenizer").join(format!("models--{}", t.repo.replace('/', "--")))));
     let tokenizer_there = m.tokenizer.as_ref().is_none_or(|t| {
         crate::hf_cache::snapshot_dir(&dir.join("tokenizer"), &t.repo).is_ok_and(|s| t.files.iter().all(|f| s.join(&f.path).is_file()))
     });
-    if tokenizer_there && check(&dir, loads) {
+    let verify_hash = m.verifies_weight_hash();
+    if tokenizer_there && (if verify_hash { single_weight_verified(m, &dir) } else { check(&dir, loads) }) {
         progress(1.0);
         return Outcome::Done;
     }
@@ -614,16 +711,18 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
         .chain(tokenizer.iter().map(|(t, cache)| (*t, cache.join("snapshots").join(&t.revision)))) {
         for f in &repo.files {
             let path = f.path.split('/').fold(base.clone(), |p, part| p.join(part));
-            files.push((resolve_url(endpoint, &repo.repo, &repo.revision, &f.path), path, f));
+            let source = m.local_endpoint.as_deref().unwrap_or(endpoint);
+            files.push((resolve_url(source, &repo.repo, &repo.revision, &f.path), path, f));
         }
     }
-    let there = |path: &Path, f: &CatalogFile| path.is_file() && size_of(path) == f.size;
+    // A failed digest check above requires a replacement even at the expected size.
+    let there = |path: &Path, f: &CatalogFile| !verify_hash && path.is_file() && size_of(path) == f.size;
     let todo: Vec<_> = files.iter().filter(|(_, path, f)| !there(path, f)).collect();
     let mut done: u64 = files.iter().filter(|(_, path, f)| there(path, f)).map(|(_, _, f)| f.size).sum();
     if !todo.is_empty() {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log(&format!("cannot make the weights folder: {e}"), &m.id);
-            return Outcome::Failed("network");
+            return Outcome::Failed("write");
         }
         let need = todo.iter().map(|(_, path, f)| f.size.saturating_sub(size_of(&part_of(path)))).sum::<u64>() + DISK_MARGIN;
         if let Some(free) = crate::platform::free_space(&dir) {
@@ -639,7 +738,6 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
             &|got| progress(((done + got) as f64 / total).min(1.0)), &|| {}, log);
         match outcome {
             Outcome::Done => {}
-            Outcome::Failed("write" | "offline") => return Outcome::Failed("network"),
             other => return other,
         }
         done += f.size;
@@ -649,7 +747,7 @@ pub fn download_model(http: &Http, endpoint: &str, root: &Path, m: &CatalogModel
         let named = std::fs::create_dir_all(cache.join("refs")).and_then(|()| std::fs::write(cache.join("refs").join("main"), &t.revision));
         if let Err(e) = named {
             log(&format!("cannot name the tokenizer snapshot: {e}"), &t.repo);
-            return Outcome::Failed("network");
+            return Outcome::Failed("write");
         }
     }
     progress(1.0);
@@ -684,9 +782,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The desktop app tells why a download failed; VRCT Server keeps the reasons it knows
+    #[test]
+    fn the_desktop_gets_the_reason_of_a_failed_download() {
+        let dir = std::env::temp_dir().join(format!("vrct-weights-reason-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("file");
+        std::fs::write(&file, b"").unwrap();
+        let m = model("base").unwrap();
+        let cancel = AtomicBool::new(false);
+        let both = |status: u16, root: &Path| {
+            let http = Http::redirected(&crate::app::test_server(move |_| (status, vec![]))).unwrap();
+            let loads: &dyn Fn(&Path) -> bool = &|_| false;
+            (fetch_model(&http, "https://huggingface.co", root, m, loads, &cancel, &|_| {}, &|_, _| {}),
+             download_model(&http, "https://huggingface.co", root, m, loads, &cancel, &|_| {}, &|_, _| {}))
+        };
+        let failed = Outcome::Failed;
+        assert_eq!(both(404, &dir), (failed("not_found"), failed("network")));
+        assert_eq!(both(403, &dir), (failed("network"), failed("network")));
+        // the folder cannot be made below a file
+        assert_eq!(both(200, &file), (failed("write"), failed("network")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_catalog_is_the_selectable_weight_types_in_their_order() {
-        for kind in ["whisper", "ctranslate2", "speech", "llama"] {
+        for kind in ["whisper", "speech", "llama"] {
             let upper = kind.to_uppercase();
             let catalog: Vec<&str> = catalog().iter().filter(|m| m.family.kind() == kind).map(|m| m.id.as_str()).collect();
             let list = crate::config::default_of(&format!("SELECTABLE_{upper}_WEIGHT_TYPE_LIST")).unwrap();
@@ -694,6 +816,41 @@ mod tests {
             assert_eq!(catalog, ids(list), "{kind}");
             assert_eq!(catalog, dict.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(), "{kind}");
         }
+    }
+
+    #[test]
+    fn desktop_and_server_whisper_ids_keep_separate_weights() {
+        let legacy = ct2_whisper_catalog();
+        assert_eq!(legacy.len(), 9);
+        for old in legacy {
+            assert!(old.weights.files.iter().any(|f| f.path == "model.bin"));
+            if matches!(old.id.as_str(), "large-v1" | "large-v2") {
+                assert!(model(&old.id).is_none(), "{} is now Server-only", old.id);
+                continue;
+            }
+            let desktop = model(&old.id).unwrap();
+            assert!(desktop.is_whisper_ggml());
+            assert_eq!(desktop.weights.files.len(), 1);
+            assert_ne!(desktop.dir(Path::new("root")), old.dir(Path::new("root")));
+        }
+    }
+
+    #[test]
+    fn ggml_marker_requires_the_catalog_digest() {
+        let dir = std::env::temp_dir().join(format!("vrct-ggml-marker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut m = parse_catalog(CATALOG).unwrap().into_iter().find(|m| m.id == "base").unwrap();
+        let file = dir.join(&m.weights.files[0].path);
+        std::fs::write(&file, b"data").unwrap();
+        m.weights.files[0].size = 4;
+        write_verified(&dir); // An old-style marker, even at the expected size, is insufficient.
+        assert!(!single_weight_verified(&m, &dir));
+        m.weights.files[0].sha256 = sha256_of(&file).unwrap();
+        assert!(single_weight_verified(&m, &dir));
+        assert!(verified_for(&dir, Some(&m.weights.files[0].sha256)));
+        m.weights.files[0].sha256 = "0".repeat(64);
+        assert!(!single_weight_verified(&m, &dir));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -724,12 +881,28 @@ mod tests {
             assert_eq!(offline_language_table(&m.id), ("LlamaCpp", language_key.as_str()));
             assert_eq!(m.dir(Path::new("root")), Path::new("root").join("weights/llama").join(&m.id));
         }
-        let entry = catalog["models"].as_array_mut().unwrap().pop().unwrap();
+        let entry = catalog["models"].as_array_mut().unwrap().iter().find(|m| m["id"] == hy.id).unwrap();
         for (key, value) in [("prompt_style", json!("other")), ("languages", Value::Null), ("files", json!([]))] {
             let mut bad = entry.clone();
             bad[key] = value;
             assert!(parse_catalog(&json!({"version":1, "models":[bad]}).to_string()).is_err(), "{key}");
         }
+    }
+
+    #[test]
+    fn nllb_cpp_uses_the_same_flores_codes_as_the_ct2_model() {
+        let model = model("nllb-200-distilled-600m-q4_k_m").unwrap();
+        let table = offline_language_table(&model.id);
+        assert_eq!(table, offline_language_table("nllb-200-distilled-600M-ct2-int8"));
+        let yaml: serde_yaml::Value = serde_yaml::from_str(include_str!("../../data/translation_settings/languages/languages.yml")).unwrap();
+        let languages = &yaml[table.0][table.1];
+        for side in ["source", "target"] {
+            assert_eq!(languages[side].as_mapping().unwrap().len(), 202);
+            for (name, code) in [("Japanese", "jpn_Jpan"), ("English", "eng_Latn"), ("Chinese Traditional", "zho_Hant")] {
+                assert_eq!(languages[side][name], code);
+            }
+        }
+        assert!(model.verifies_weight_hash() && model.tokenizer.is_none() && model.prompt_style.is_none());
     }
 
     /// speech info FILE --json reads general.name and the supported languages from the pinned GGUF.

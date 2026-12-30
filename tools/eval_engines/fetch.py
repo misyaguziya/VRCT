@@ -2,7 +2,7 @@
 
     python tools/eval_engines/fetch.py --root D:/path/to/vrct-eval
 
-manifest.json の実行ファイル・モデルと、カタログ (native/data/model_catalog.json) の Whisper を
+manifest.json の実行ファイル・モデルと、カタログ (native/data/ct2_whisper_catalog.json) の Whisper を
 <root> に置き、FLEURS のテスト分から 4 言語に共通の文を n 件取り出す。どれも SHA-256 (FLEURS の
 TSV は git の blob SHA-1) を照合し、合わなければ止まる。途中で切れたものは .part から再開する。
 """
@@ -88,7 +88,7 @@ def extract_zip(archive, into):
 
 
 def fetch_whisper(root, ids):
-    catalog = json.loads((REPO / "native/data/model_catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads((REPO / "native/data/ct2_whisper_catalog.json").read_text(encoding="utf-8"))
     for model in catalog["models"]:
         if model["id"] not in ids:
             continue

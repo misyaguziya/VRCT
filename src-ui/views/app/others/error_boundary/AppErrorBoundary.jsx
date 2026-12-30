@@ -13,9 +13,7 @@ import {
     useUpdateSoftware,
     useIsSoftwareUpdating,
     useSoftwareVersion,
-    useComputeMode,
     useCopyToClipboard,
-    UPDATE_SOFTWARE_ENDPOINTS,
 } from "@logics_common";
 import { CloseButton } from "@common_components";
 
@@ -105,17 +103,14 @@ const ActionButtons = () => {
     const { updateSoftware } = useUpdateSoftware();
     const { currentIsSoftwareUpdating, updateIsSoftwareUpdating } = useIsSoftwareUpdating();
     const { currentLatestSoftwareVersionInfo } = useSoftwareVersion();
-    const { currentInstalledEdition } = useComputeMode();
 
     const is_update_available = currentLatestSoftwareVersionInfo?.data?.is_update_available === true;
     const is_updating = currentIsSoftwareUpdating?.data === true;
     // 導入済みの版が分かるまでは更新先を決められない
-    const edition = currentInstalledEdition?.data;
-    const is_edition_known = Object.hasOwn(UPDATE_SOFTWARE_ENDPOINTS, edition);
 
     const onClickUpdate = () => {
         try {
-            if (updateSoftware(edition)) updateIsSoftwareUpdating(true);
+            if (updateSoftware()) updateIsSoftwareUpdating(true);
         } catch (e) {
             console.error("[AppErrorBoundary] Update failed:", e);
         }
@@ -128,7 +123,7 @@ const ActionButtons = () => {
                 <button
                     className={styles.update_button}
                     onClick={onClickUpdate}
-                    disabled={is_updating || !is_edition_known}
+                    disabled={is_updating}
                 >
                     {is_updating ? t("main_page.updating") : t("update_modal.install_latest_button")}
                 </button>

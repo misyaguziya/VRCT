@@ -30,6 +30,9 @@ export const useNotificationStatus = () => {
         });
     };
 
+    // 前回の実行が終了処理を通らずに終わった (src-tauri/src/backend.rs が、次の起動で 1 回だけ送る)
+    const showNotification_UncleanExit = () => showNotification_Warning(t("common_warning.unclean_exit"), { hide_duration: null });
+
     const closeNotification = () => {
         updateNotificationStatus((prev) => ({
             ...prev.data,
@@ -45,6 +48,7 @@ export const useNotificationStatus = () => {
         showNotification_Error,
         showNotification_Success,
         showNotification_SaveSuccess,
+        showNotification_UncleanExit,
         closeNotification,
     };
 };

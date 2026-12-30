@@ -51,11 +51,42 @@ fn threads_from(env: Option<&str>) -> usize {
     }
 }
 
-/// A CPU session as VRCT opens them (intra = `threads`, inter = 1).
+/// onnxruntime's threads of the OCR's sessions, below normal priority from their start (so VR UI and
+/// VRChat come first). No other thread of the process is touched.
+struct LoweredThreads;
+
+impl ort::environment::ThreadManager for LoweredThreads {
+    type Thread = std::thread::JoinHandle<()>;
+
+    fn create(&self, work: impl FnOnce() + Send + 'static) -> ort::Result<Self::Thread> {
+        std::thread::Builder::new().name("ocr_onnx".into()).spawn(move || {
+            lower_current_thread();
+            work();
+        }).map_err(ort::Error::wrap)
+    }
+
+    fn join(thread: Self::Thread) -> ort::Result<()> {
+        let _ = thread.join();
+        Ok(())
+    }
+}
+
+fn lower_current_thread() {
+    // (declared here: a dependency more would change VRCT-Server's lockfile)
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut std::ffi::c_void;
+        fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
+    }
+    const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+}
+
+/// A CPU session as the OCR opens them (intra = `threads`, inter = 1), its threads below normal priority.
 pub fn cpu_session(path: &Path, threads: usize) -> R<Session> {
     init_ort()?;
     fn open(path: &Path, threads: usize) -> ort::Result<Session> {
-        Session::builder()?.with_intra_threads(threads)?.with_inter_threads(1)?.commit_from_file(path)
+        Session::builder()?.with_intra_threads(threads)?.with_inter_threads(1)?.with_thread_manager(LoweredThreads)?.commit_from_file(path)
     }
     Ok(open(path, threads)?)
 }

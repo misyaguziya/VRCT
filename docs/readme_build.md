@@ -20,6 +20,7 @@
 - **Python 3.x** (Rust のクレートのライセンス表 `tools/collect_rust_licenses.py` の生成用。開発・ビルド・リリースには不要)
 - **Rust** (Tauri とバックエンド用。MSVC ツールチェーン)
 - **Git**
+- **Visual Studio 2022 または Build Tools 2022**（x64 MSVC 14.44、Windows SDK 10.0.26100.0）
 
 ### 推奨環境
 
@@ -44,36 +45,24 @@ npm install
 
 ### 3. バックエンドの依存
 
-バックエンドは Rust 製 (`native/vrct-backend`、出力は `VRCT-sidecar.exe`) です。
-DLL (CTranslate2・ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
+バックエンドは Rust 製 (`native/vrct-backend`) で、`VRCT.exe` に入ります。
+DLL (ONNX Runtime・OpenVR など)、Sudachi の辞書、Silero VAD、
 RapidOCR のモデルは `native/third_party.toml` に版と SHA-256 が書いてあり、
-ビルド時に `cargo xtask fetch-native` が取得・検証して `native/third_party/` に置きます
-（`build-sidecar` の中で自動実行。手動の準備は不要）。
+ビルド時に `cargo xtask fetch-native --desktop` が取得・検証して `native/third_party/` に置きます
+（`build-resources` の中で自動実行。手動の準備は不要）。
 
-> **注意**: CUDA版を使用する場合は、CUDA 12.8対応のNVIDIA GPUドライバーが必要です。
-> CUDA Toolkit のインストールは不要です。ctranslate2 が使う cuBLAS / cuDNN は
-> `fetch-native --cuda` が `nvidia-*-cu12` wheel から取り出し、ビルド時に同梱されます。
+VRCT は共通の配布物を使います。ローカルモデルは CPU または Vulkan で動作します。
+`build-resources` は [nllb.cpp と whisper.cpp の固定 ZIP](../native/README.md#nllbcpp-と-whispercpp-の取得)も取得します。
 
-## ビルドの種類
+### バックエンドの入れ方
 
-VRCTには3つのエディションがあります。
-
-### CPU版
-標準的なCPUで動作するバージョン。GPUは不要。
-
-### CUDA版
-NVIDIA GPUを活用した高速処理版。CUDA対応GPUが必要。
-
-### AMD版
-Radeon RX 7000 / 9000 シリーズ、Ryzen AI 300 / Strix Halo の対応 iGPU（gfx1150 / gfx1151）で動作します。
-HIP ランタイム（`amdhip64_7.dll`）を含む最近の AMD Adrenalin ドライバーが必要です。
-ドライバーや GPU が対応していない場合は CPU で動作します。
+バックエンドは `VRCT.exe` の中で動きます。
+配布の CI では、統計の鍵 `VRCT_TELEMETRY_APP_KEY` は環境変数のまま、`VRCT.exe` のビルドにも同じように届きます。
 
 ## 開発ビルド
 
 開発中にアプリケーションを実行・テストするためのビルドです。
 
-### CPU版の開発ビルド
 
 ```bash
 npm run dev
@@ -82,20 +71,8 @@ npm run dev
 このコマンドは以下を実行します:
 1. 実行中のプロセスを終了 (`task-kill`)
 2. ビルドファイルのクリーンアップ (`clean`)
-3. バックエンドのビルド (`build-sidecar`)
+3. バックエンドが読む DLL とデータの配置 (`build-resources`)
 4. ViteとTauriの開発サーバー起動
-
-### CUDA版の開発ビルド
-
-```bash
-npm run dev-cuda
-```
-
-CPU版と同様ですが、cuBLAS / cuDNN を同梱したバックエンドをビルドします (`build-sidecar-cuda`)。
-
-### AMD版の開発ビルド
-
-`npm run dev-amd` は `build-sidecar-amd` で ROCm ライブラリを配置してから開発サーバーを起動します。
 
 ### UIのみの開発
 
@@ -107,29 +84,24 @@ npm run dev-ui
 
 ### 高速開発ビルド（推奨: 日常検証用）
 
-インストーラー用の配置を毎回作らず、dev 用 sidecar ラッパーから、`native/` に配置した
-バックエンド（`native/target/sidecar-stage/VRCT-sidecar.exe`）を直接起動する高速ループです。
-バックエンドを作り直したときも、配置し直してアプリを再起動するだけで反映されます。
+インストーラー用の配置を毎回作らない高速ループです。
 
 ```bash
 npm run dev-fast
 ```
 
-`dev-fast` の前に、`native/` でバックエンドをビルドして配置しておきます
-（設定ファイル・ログは `native/target/sidecar-stage/` に書かれます。`fetch-native` と `stage-sidecar` には CUDA 版なら `--cuda`、AMD 版なら `--amd` を付けます）:
+`dev-fast` の前に、`native/` で DLL とデータを配置しておきます。設定ファイルとログは `src-tauri/target/debug/` に書かれます。
 
 ```bash
 cd native
-cargo xtask fetch-native
-cargo build -p vrct-backend --bin VRCT-sidecar
-cargo xtask stage-sidecar --out target\sidecar-stage
+cargo xtask fetch-native --desktop
+cargo xtask stage-resources --out target\resource-stage
 ```
 
 `dev-fast` は以下を実行します:
 
 1. 実行中のプロセスを終了 (`task-kill`)
-2. dev 用 sidecar ラッパー（`utils/dev_sidecar/`, Rust 製の薄いバイナリ）を
-   ビルドして `src-tauri/bin/` に配置 (`sidecar-dev`)
+2. `native/target/resource-stage/_internal` を `src-tauri/bin/_internal` に写す
 3. Vite と Tauri の開発サーバー起動 (`dev-ui`)
 
 配布形式そのものを確認したい場合は `npm run dev` / `npm run build` を使ってください。
@@ -137,8 +109,7 @@ cargo xtask stage-sidecar --out target\sidecar-stage
 ## リリースビルド
 
 配布用のインストーラーを作成するビルドです。
-
-### CPU版のリリースビルド
+`_internal` の配置前に、nllb.cpp と whisper.cpp の Windows x64 ZIP を取得し、固定した SHA-256 と照合します。
 
 ```bash
 npm run build
@@ -153,34 +124,6 @@ npm run release
 生成されるファイル:
 - インストーラー: `src-tauri/target/release/bundle/nsis/`
 - ZIPファイル: `VRCT.zip` (releaseコマンド使用時)
-
-### CUDA版のリリースビルド
-
-```bash
-npm run build-cuda
-```
-
-または、ZIP形式でパッケージング:
-
-```bash
-npm run release-cuda
-```
-
-生成されるファイル:
-- インストーラー: `src-tauri/target/release/bundle/nsis/`
-- ZIPファイル: `VRCT_cuda.zip` (release-cudaコマンド使用時)
-
-### AMD版のリリースビルド
-
-`npm run build-amd` でインストーラーを生成します。`npm run release-amd` は同じビルドを行い、配布用の `VRCT_amd.zip` も生成します。
-
-### 全エディションのビルド
-
-CPU 版、CUDA 版、AMD 版を順にビルドして ZIP にまとめるには、次を実行します。
-
-```bash
-npm run release-all
-```
 
 ## ビルドプロセスの詳細
 
@@ -197,41 +140,28 @@ npm run release-all
 - **設定箇所**: `package.json` の `version` だけ。
 - **成果物への影響**:
 	- インストーラー（NSIS）は `package.json` の `version` をプロダクトバージョンとして反映。
-	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`、`VRCT_cuda.zip`、`VRCT_amd.zip`）。
+	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`）。
 
-### バックエンドのビルド
+### バックエンドが読むファイルの配置
 
-#### CPU版
 
 ```bash
-npm run build-sidecar
+npm run build-resources
 ```
 
 実行内容 (`bat/build.bat`、`native/` で):
 
-- `cargo xtask fetch-native` — DLL・辞書・モデル・ライセンスを取得し SHA-256 を検証
-- `cargo build --release -p vrct-backend --bin VRCT-sidecar`
-- `cargo xtask stage-sidecar --release` — exe と `_internal/` を `src-tauri/bin/` に配置
+- `cargo xtask fetch-native --desktop` — nllb.cpp と whisper.cpp の ZIP、DLL・辞書・モデルなどを取得し、SHA-256 を検証して実行物とライセンスを配置
+- `cargo xtask stage-resources --out ..\src-tauri\bin` — `_internal/` を `src-tauri/bin/` に配置
 
 `_internal/` の中身:
 
-- DLL (ctranslate2・onnxruntime・openvr_api・OpenBLAS・`rime.dll` など)
+- DLL (onnxruntime・openvr_api・`rime.dll` など)
 - `translation_settings/`, `fonts/`, `sudachi/` (system.dic), `silero/`, `speech/` (speech.cpp — `speech.exe` と、その隣で読む `ggml*.dll`), `ocr/` (YOLOX と RapidOCR のモデル)
+- `nllb/` と `nllb/cpu/` — nllb-server.exe と各版の ggml DLL
+- `whisper/` — whisper-server.exe と CPU／Vulkan の ggml DLL
 - `rime/opencc/` — VR キーボードの繁体字・簡体字の変換データ (辞書は同梱せず、VR UI を初めて ON にしたときに `ime/` へ取得)
-- `licenses/` — 同梱物のライセンス。Rust のクレートの分は `native/vrct-backend/THIRD_PARTY_LICENSES.txt`
-  （依存を変えたら `python tools/collect_rust_licenses.py native/vrct-backend` で作り直す）
-
-#### CUDA版
-
-```bash
-npm run build-sidecar-cuda
-```
-
-CPU版の手順に `--cuda` を付けたもの (`bat/build_cuda.bat`)。cuBLAS / cuDNN の DLL が `_internal/` に加わります。
-
-#### AMD版
-
-`npm run build-sidecar-amd`（`bat/build_amd.bat`）は `fetch-native` と `stage-sidecar` に `--amd` を指定します。実行ファイルは全版共通で、AMD 版には `_internal/ct2-rocm/` とそのライセンスが加わります。
+- `licenses/` — 同梱物のライセンス。`VRCT.exe` の Rust のクレートの分は `src-tauri/THIRD_PARTY_LICENSES.txt`（依存を変えたら `python tools/collect_rust_licenses.py src-tauri` で作り直す）
 
 ### フロントエンドのビルド
 
@@ -263,64 +193,75 @@ Windows用のReleaseをGitHub Actionsで自動生成・公開する例です。`
 name: Release (Windows)
 
 on:
-	workflow_dispatch: {}
-	push:
-		tags:
-			- 'v*'
+  workflow_dispatch: {}
+  push:
+    tags:
+      - 'v*'
 
 jobs:
-	build-release-windows:
-		runs-on: windows-latest
+  build-release-windows:
+    runs-on: windows-2022
 
-		steps:
-			- name: Checkout
-				uses: actions/checkout@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
 
-			- name: Setup Node
-				uses: actions/setup-node@v4
-				with:
-					node-version: '20'
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.15.0'
 
-			- name: Setup Rust
-				uses: dtolnay/rust-toolchain@stable
+      - name: Setup Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-			- name: Install dependencies
-				run: |
-					npm ci
+      - name: Install dependencies
+        run: npm install
 
-			- name: Build (CPU)
-				run: |
-					npm run build
+      - name: Fetch and stage what the backend reads (DLLs, data, models)
+        run: |
+          npm run clean-soft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build-resources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-			- name: Package ZIP (CPU)
-				run: |
-					cd native && cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
+      - name: Build the desktop app and installer
+        run: |
+          npm run vite-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run tauri build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-			- name: Read version from package.json
-				id: pkg
-				shell: pwsh
-				run: |
-					$version = (Get-Content package.json | ConvertFrom-Json).version
-					echo "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Package the update ZIP
+        working-directory: native
+        run: cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
 
-			- name: Upload artifacts
-				uses: actions/upload-artifact@v4
-				with:
-					name: VRCT-windows-${{ steps.pkg.outputs.version }}
-					path: |
-						src-tauri/target/release/bundle/nsis/**/*
-						VRCT.zip
+      - name: Read version from package.json
+        id: pkg
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          echo "version=$version" >> $env:GITHUB_OUTPUT
 
-			- name: Create GitHub Release
-				uses: softprops/action-gh-release@v2
-				with:
-					tag_name: v${{ steps.pkg.outputs.version }}
-					name: VRCT v${{ steps.pkg.outputs.version }}
-					files: |
-						src-tauri/target/release/bundle/nsis/**/*
-						VRCT.zip
-				env:
-					GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRCT-windows-${{ steps.pkg.outputs.version }}
+          path: |
+            src-tauri/target/release/bundle/nsis/**/*
+            VRCT.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.pkg.outputs.version }}
+          name: VRCT v${{ steps.pkg.outputs.version }}
+          files: |
+            src-tauri/target/release/bundle/nsis/**/*
+            VRCT.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 ### ポイント
@@ -328,7 +269,7 @@ jobs:
 - アーティファクトのパスは既定構成に合わせています：
 	- インストーラー: `src-tauri/target/release/bundle/nsis/`
 	- ZIP: ルート直下の `VRCT.zip`
-- 実際の `.github/workflows/release.yml` は `npm run release-all` で全版を作り、3 つの ZIP と各 `.sha256` を Hugging Face の同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
+- 実際の `.github/workflows/release.yml` は `windows-2022` でサイドカーのビルドと配置、アプリとインストーラーのビルド、更新 ZIP の作成を順に行います。Hugging Face には共通 ZIP と `.sha256`、インストーラーを同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
 
 ## ユーティリティコマンド
 
@@ -359,17 +300,16 @@ npm run clean-soft
 npm run task-kill
 ```
 
-VRCTに関連する実行中のプロセスを終了します。
+この作業ツリーで作った `VRCT.exe`（`src-tauri/target/` の `debug` と `release`）と、旧版の作業ツリー内に残っている
+`VRCT-sidecar.exe` を終了します。別の作業ツリーやインストールした VRCT には触れません。
 
 ## ディレクトリ構成
 
 ```
 VRCT/
 ├── bat/                    # バッチスクリプト
-│   ├── build.bat          # CPU版バックエンドのビルドと配置
-│   ├── build_cuda.bat     # CUDA版バックエンドのビルドと配置
-│   ├── build_amd.bat      # AMD版バックエンドのビルドと配置
-│   └── sidecar_dev.bat    # dev-fast用sidecarラッパービルド
+│   ├── build.bat          # バックエンドが使う DLL とデータの配置
+│   └── stage_dev_resources.bat # dev-fast 用リソースの配置
 ├── native/                # Rust バックエンド (vrct-backend) とその部品、xtask
 │   ├── data/             # 配布に入れるデータ (翻訳設定・フォント・OCR モデルなど)
 │   └── third_party.toml  # 同梱する DLL・辞書・モデルの版と SHA-256
@@ -379,7 +319,6 @@ VRCT/
 ├── src-ui/               # Reactフロントエンドソースコード
 ├── utils/                # ユーティリティスクリプト
 │   ├── clean.js         # クリーンアップスクリプト
-│   ├── dev_sidecar/     # dev-fast用の、配置済みバックエンドを起動するラッパー(Rust)
 └── package.json          # Node.js設定とバージョン管理 (版はここだけ)
 ```
 
@@ -402,20 +341,13 @@ npm install
 npm run build
 ```
 
-### CUDA版が動作しない
-
-- NVIDIA GPUドライバーが最新か確認（CUDA Toolkit のインストールは不要）
-- `_internal/` に `cublas64_12.dll` / `cudnn64_9.dll` などの CUDA の DLL があるか確認
-  (`build-sidecar-cuda` で入る)。ctranslate2 はGPU実行時にこれらを
-  実行時ロードする。無ければGPUは計算デバイス一覧に出ない
-
 ### プロセスが残っている
 
 ```bash
 npm run task-kill
 ```
 
-を実行して、すべてのVRCTプロセスを終了してください。
+を実行して、この作業ツリーの VRCT を終了してください。
 
 ## 参考情報
 
@@ -459,7 +391,7 @@ GitHub Releasesで配布されるsetup.exeは、実行時にHugging Faceから�
 チャンネル・バージョンの指定はGUI画面ではなく `/CHANNEL=` `/VERSION=` の
 CLI引数でのみ行えます(setup.exe自体はどのバージョン・チャンネルのものでも
 構いません)。setup.exeを単体でダブルクリックした場合はこれらの引数が付かない
-ため、CPU / NVIDIA GPU / AMD GPU の選択のみでビルド元チャンネルの最新版がインストールされます
+ため、ビルド元チャンネルの最新版がインストールされます
 (GUI上に選択肢を増やさないための意図的な設計です)。VRCT本体のUpdaterタブ
 からの更新はこれらの引数を自動的に付与して起動します。
 
@@ -479,8 +411,8 @@ Hugging Face上に存在しない場合はダウンロードに失敗し、イ�
 ### リリースパッケージの内容
 
 ZIPファイルには以下が含まれます:
-- `VRCT.exe` - メインアプリケーション
-- `VRCT-sidecar.exe` - バックエンド (Rust)
+- `VRCT.exe` - メインアプリケーション (バックエンドを含む)
+- `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` - Visual C++ のランタイム（インストーラーと同じもの。`_internal/llama/` にも、`msvcp140_1.dll` のほかの 3 つが入る）
 - `_internal/` - 必要な依存ファイル
 
 ## ライセンス

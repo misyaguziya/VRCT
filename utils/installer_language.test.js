@@ -35,7 +35,7 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
         "Function .onInit", "  StrCpy $INSTDIR $EXEDIR", "  Call SelectInstallerLanguage", "FunctionEnd",
         "Section", "  Call WriteInstallerLanguage", "SectionEnd",
         "Function .onInstSuccess",
-        '  FileOpen $0 "$EXEDIR\\page.txt" w', '  FileWriteUTF16LE $0 "$(EditionTitle)"', "  FileClose $0",
+        '  FileOpen $0 "$EXEDIR\\page.txt" w', '  FileWriteUTF16LE $0 "$(AppLocale)"', "  FileClose $0",
         "FunctionEnd",
     ].join("\n");
     await writeFile(path.join(dir, "test.nsi"), fixture, "utf8");
@@ -50,12 +50,10 @@ test("NSIS passes its active UI language to VRCT before launch", { skip: process
     const other = path.join(dir, "other-installation.txt");
     await writeFile(other, "preserve");
     await link(other, marker + ".tmp");
-    for (const [lang, title] of Object.entries({
-        en: "Initial settings", ja: "初期設定", ko: "초기 설정", "zh-Hant": "初始設定", "zh-Hans": "初始设置",
-    })) {
+    for (const lang of ["en", "ja", "ko", "zh-Hant", "zh-Hans"]) {
         run(installer, ["/S", "/UILANG=" + lang]);
         assert.equal(await readFile(marker, "utf8"), lang);
-        assert.equal(await readFile(path.join(dir, "page.txt"), "utf16le"), title);
+        assert.equal(await readFile(path.join(dir, "page.txt"), "utf16le"), lang);
     }
     assert.equal(await readFile(other, "utf8"), "preserve");
     for (const flags of [[], ["/UILANG=invalid"]]) {

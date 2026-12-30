@@ -30,6 +30,10 @@ fn checks_match_python() {
         let result = config.set(name, case["value"].clone());
         let ok = match (&result, case.get("stored")) {
             (Err(_), None) => true,
+            // Python used CT2. A desktop GGML choice has its own precision and device descriptor.
+            (Err(_), Some(stored)) if name == "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" => stored != "auto",
+            (Ok(()), Some(stored)) if name == "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" =>
+                config.get(name) == vrct_backend::compute::transcription_device(stored["device"] == "cpu"),
             (Ok(()), Some(stored)) if name == "HOTKEYS" => {
                 // Python's fixtures predate the optional shortcut for chat transcription.
                 let mut expected = stored.clone();

@@ -124,72 +124,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 Var PassiveMode
 
-; 4-2. Choose CPU, NVIDIA or AMD edition
-Var RadioCpuEdition
-Var RadioGpuEdition
-Var RadioAmdEdition
-Var DialogChooseEdition
-Var SelectedEdition
-Function InheritInstalledEdition
-  ${If} $SelectedEdition == "amd"
-  ${OrIf} $SelectedEdition == "gpu"
-  ${OrIf} $SelectedEdition == "cpu"
-    Return
-  ${EndIf}
-  ; Keep this in sync with installed_edition in vrct-backend/src/compute.rs.
-  StrCpy $0 "$INSTDIR\_internal"
-  ${IfNot} ${FileExists} "$0\."
-    StrCpy $0 "$INSTDIR\_internal.old"
-  ${EndIf}
-  ${If} ${FileExists} "$0\ct2-rocm\ctranslate2.dll"
-    StrCpy $SelectedEdition "amd"
-  ${ElseIf} ${FileExists} "$0\cublas64_12.dll"
-    StrCpy $SelectedEdition "gpu"
-  ${Else}
-    StrCpy $SelectedEdition "cpu"
-  ${EndIf}
-FunctionEnd
-Page custom PageChooseEdition PageLeaveChooseEdition
-Function PageChooseEdition
-    Call SkipIfPassive
-    !insertmacro MUI_HEADER_TEXT "$(EditionTitle)" "$(EditionDescription)"
-    nsDialogs::Create 1018
-    Pop $DialogChooseEdition
-
-    ${If} $DialogChooseEdition == error
-        Abort
-    ${EndIf}
-
-    ${NSD_CreateRadioButton} 0 20u 100% 12u "$(EditionCpu)"
-    Pop $RadioCpuEdition
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "$(EditionNvidia)"
-    Pop $RadioGpuEdition
-    ${NSD_CreateRadioButton} 0 60u 100% 24u "$(EditionAmd)"
-    Pop $RadioAmdEdition
-
-    ${If} $SelectedEdition == "gpu"
-        SendMessage $RadioGpuEdition ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${ElseIf} $SelectedEdition == "amd"
-        SendMessage $RadioAmdEdition ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${Else}
-        SendMessage $RadioCpuEdition ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${EndIf}
-
-    nsDialogs::Show
-FunctionEnd
-
-Function PageLeaveChooseEdition
-    ${NSD_GetState} $RadioGpuEdition $0
-    ${NSD_GetState} $RadioAmdEdition $1
-    ${If} $0 == ${BST_CHECKED}
-        StrCpy $SelectedEdition "gpu"
-    ${ElseIf} $1 == ${BST_CHECKED}
-        StrCpy $SelectedEdition "amd"
-    ${Else}
-        StrCpy $SelectedEdition "cpu"
-    ${EndIf}
-FunctionEnd
-
 ; Release channel (stable/beta) and specific-version pinning are controlled
 ; only via the /CHANNEL= and /VERSION= CLI flags (set by VRCT's own Updater
 ; tab -- see .onInit below and Section Install). Deliberately no GUI page
@@ -397,7 +331,6 @@ Function PageLeaveReinstall
       IfErrors 0 +2
         Abort "$(unableToUninstall)"
       ; Preserve the legacy dictionary before the uninstaller removes _internal.
-      Call InheritInstalledEdition
       Push "_internal"
       Call PreserveDictionary
       Push "_internal.old"
@@ -764,13 +697,6 @@ Function .onInit
   IfErrors +2 0
     StrCpy $PassiveMode 1
 
-  ; Preselect the edition when launched from within the app
-  ; (/EDITION=cpu, /EDITION=gpu or /EDITION=amd). The page
-  ; is still shown so the user can change their mind before installing.
-  ${GetOptions} $CMDLINE "/EDITION=" $0
-  IfErrors +2 0
-    StrCpy $SelectedEdition $0
-
   ; Pin the downloaded app package to a specific released version instead of
   ; always fetching the latest from the HF "main" revision (e.g.
   ; "/VERSION=3.4.2" for rollback). Falls back to latest when omitted.
@@ -793,7 +719,7 @@ Function .onInit
   ${EndIf}
 
   ; Launched from within the app (e.g. the user is on the beta channel and
-  ; clicks "reinstall"/"switch edition"): use VRCT's current channel setting
+  ; clicks "reinstall"): use VRCT's current channel setting
   ; instead of the baked-in default above.
   ${GetOptions} $CMDLINE "/CHANNEL=" $0
   IfErrors +2 0
@@ -1052,22 +978,10 @@ Section Install
   !define SOFTWARE_RELEASE_REPO "ms-software/VRCT"
   !define SOFTWARE_RELEASE_REPO_BETA "ms-software/VRCT-beta"
   !define SOFTWARE_DOWNLOAD_FILENAME "VRCT.zip"
-  !define SOFTWARE_DOWNLOAD_FILENAME_GPU "VRCT_cuda.zip"
-  !define SOFTWARE_DOWNLOAD_FILENAME_AMD "VRCT_amd.zip"
 
-  ; Free-space budget (MiB) per edition. The compressed archive is written to
-  ; %TEMP%, the extracted tree to $INSTDIR, and both exist at once during
-  ; extraction, so a same-drive install needs DOWNLOAD + EXTRACT together.
-  ; Measured 2026-08: VRCT.zip ~485MB / ~1.5GB unpacked; VRCT_cuda.zip
-  ; ~3461MB / ~5757MB unpacked. AMD adds 363 MiB deflated / 975 MiB unpacked
-  ; to CPU (ct2-rocm, measured 2026-11). Values below add headroom -- re-measure and
-  ; bump them when the packages grow.
-  !define REQ_DOWNLOAD_MB_CPU 1024
-  !define REQ_EXTRACT_MB_CPU 3072
-  !define REQ_DOWNLOAD_MB_GPU 4096
-  !define REQ_EXTRACT_MB_GPU 7168
-  !define REQ_DOWNLOAD_MB_AMD 1536
-  !define REQ_EXTRACT_MB_AMD 4096
+  ; The archive and the extracted files coexist during installation.
+  !define REQ_DOWNLOAD_MB 1024
+  !define REQ_EXTRACT_MB 3072
 
   Var /GLOBAL i
   Var /GLOBAL cmder_dl
@@ -1095,20 +1009,9 @@ Section Install
   Var /GLOBAL package_hash_available
   Var /GLOBAL expected_package_hash
   Var /GLOBAL actual_package_hash
-  Call InheritInstalledEdition
-  ${If} $SelectedEdition == "gpu"
-    StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_GPU}"
-    StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_GPU}
-    StrCpy $req_extract_mb ${REQ_EXTRACT_MB_GPU}
-  ${ElseIf} $SelectedEdition == "amd"
-    StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME_AMD}"
-    StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_AMD}
-    StrCpy $req_extract_mb ${REQ_EXTRACT_MB_AMD}
-  ${Else}
-    StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME}"
-    StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB_CPU}
-    StrCpy $req_extract_mb ${REQ_EXTRACT_MB_CPU}
-  ${EndIf}
+  StrCpy $file_name "${SOFTWARE_DOWNLOAD_FILENAME}"
+  StrCpy $req_dl_mb ${REQ_DOWNLOAD_MB}
+  StrCpy $req_extract_mb ${REQ_EXTRACT_MB}
 
   ; --- Pre-flight: refuse to start if either target volume is too small ---
   ; Each setup's $PLUGINSDIR holds its own download. When it and $INSTDIR are
@@ -1126,20 +1029,20 @@ Section Install
     ${If} $R2 >= 0
     ${AndIf} $R2 < $R4
       DetailPrint "Aborted: need $R4 MB free on $R0, only $R2 MB available"
-      MessageBox MB_OK|MB_ICONSTOP "Not enough free disk space on drive $R0 to install the $SelectedEdition version.$\r$\n$\r$\nRequired: about $R4 MB$\r$\nAvailable: $R2 MB$\r$\n$\r$\nFree up space (or pick an install folder on another drive) and run the installer again." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "Not enough free disk space on drive $R0 to install VRCT.$\r$\n$\r$\nRequired: about $R4 MB$\r$\nAvailable: $R2 MB$\r$\n$\r$\nFree up space (or pick an install folder on another drive) and run the installer again." /SD IDOK
       Abort
     ${EndIf}
   ${Else}
     ${If} $R2 >= 0
     ${AndIf} $R2 < $req_dl_mb
       DetailPrint "Aborted: need $req_dl_mb MB free on TEMP drive $R0, only $R2 MB available"
-      MessageBox MB_OK|MB_ICONSTOP "Not enough free space on the temporary-files drive $R0 to download the $SelectedEdition package.$\r$\n$\r$\nRequired: about $req_dl_mb MB$\r$\nAvailable: $R2 MB$\r$\n$\r$\nFree up space on $R0 and run the installer again." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "Not enough free space on the temporary-files drive $R0 to download the VRCT package.$\r$\n$\r$\nRequired: about $req_dl_mb MB$\r$\nAvailable: $R2 MB$\r$\n$\r$\nFree up space on $R0 and run the installer again." /SD IDOK
       Abort
     ${EndIf}
     ${If} $R3 >= 0
     ${AndIf} $R3 < $req_extract_mb
       DetailPrint "Aborted: need $req_extract_mb MB free on install drive $R1, only $R3 MB available"
-      MessageBox MB_OK|MB_ICONSTOP "Not enough free space on the install drive $R1 for the $SelectedEdition version.$\r$\n$\r$\nRequired: about $req_extract_mb MB$\r$\nAvailable: $R3 MB$\r$\n$\r$\nFree up space (or choose another drive) and run the installer again." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "Not enough free space on the install drive $R1 for VRCT.$\r$\n$\r$\nRequired: about $req_extract_mb MB$\r$\nAvailable: $R3 MB$\r$\n$\r$\nFree up space (or choose another drive) and run the installer again." /SD IDOK
       Abort
     ${EndIf}
   ${EndIf}
@@ -1509,7 +1412,7 @@ Section Install
     ; version) use 32-bit file I/O in their glue code and silently fail on
     ; multi-GB archives -- that is what broke the GPU install. Shell out to
     ; Windows' bundled bsdtar instead: a real 64-bit process that reads Zip64
-    ; and returns a usable exit code. Verified on VRCT_cuda.zip (Zip64, 4985
+    ; and returns a usable exit code. Tested with Zip64 (4985
     ; entries, ~5.8GB unpacked). -v prints each file as it is written so the
     ; details view scrolls during extraction instead of sitting on
     ; "Extracting ..." until done.
@@ -1519,7 +1422,6 @@ Section Install
     ${EnableX64FSRedirection}
     ${If} $0 == 0
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\${MAINBINARYNAME}.exe"
-    ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\VRCT-sidecar.exe"
     ${AndIf} ${FileExists} "$INSTDIR\.vrct-update\new\_internal\*.*"
       Goto install_ready
     ${EndIf}
@@ -1842,8 +1744,17 @@ Section Uninstall
   {{#each binaries}}
     !insertmacro RemoveInstalled Delete "{{this}}"
   {{/each}}
+  ; Clean up a sidecar left by an earlier release when a newer ZIP was
+  ; unpacked over it by hand.
+  !insertmacro RemoveInstalled Delete "VRCT-sidecar.exe"
   ${If} $DeleteAppDataCheckboxState == 1
     !insertmacro RemoveInstalled Delete "config.json"
+    !insertmacro RemoveInstalled Delete "config.json.tmp" ; left when a save was cut off
+    ; What VRCT could not read it keeps under these names (KEPT_CONFIGS in
+    ; config.rs). They can hold API keys too. A folder stays, as config.json does.
+    ${For} $2 1 10
+      !insertmacro RemoveInstalled Delete "config.old-$2.json"
+    ${Next}
     !insertmacro RemoveInstalled Delete "process.log"
     !insertmacro RemoveInstalled Delete "error.log"
     !insertmacro RemoveInstalled Delete "crash_trace.log"
@@ -1883,8 +1794,8 @@ Section Uninstall
 SectionEnd
 
 Function RestorePreviousInstallLocation
-  ; The in-app updater saves setup beside the running app and supplies both
-  ; flags. Use that copy as the default when no explicit /D= was supplied.
+  ; The updater supplies both flags and saves setup beside the running app.
+  ; /EDITION= is only a marker here, independent of the package downloaded.
   ${GetOptions} $CMDLINE "/EDITION=" $4
   ${IfNot} ${Errors}
     ${GetOptions} $CMDLINE "/CHANNEL=" $4

@@ -105,14 +105,6 @@
    "user_action_required": true
   },
   {
-   "code": "TRANSLATION_VRAM_ENABLE",
-   "has_metadata": true,
-   "category": "translation",
-   "message": "VRAM out of memory enabling translation",
-   "severity": "critical",
-   "user_action_required": true
-  },
-  {
    "code": "TRANSLATION_DISABLED_VRAM",
    "has_metadata": true,
    "category": "translation",
@@ -157,6 +149,14 @@
    "has_metadata": true,
    "category": "transcription",
    "message": "Transcription API rejected the configured API key",
+   "severity": "error",
+   "user_action_required": true
+  },
+  {
+   "code": "REMOTE_MODELS_MISSING",
+   "has_metadata": true,
+   "category": "general",
+   "message": "No models are available for this feature on the server. If you use VRCT-Server, download a model in VRCT-Server.",
    "severity": "error",
    "user_action_required": true
   },
@@ -207,14 +207,6 @@
    "message": "llama.cpp could not be used for translation",
    "severity": "warning",
    "user_action_required": false
-  },
-  {
-   "code": "WEIGHT_CTRANSLATE2_DOWNLOAD",
-   "has_metadata": true,
-   "category": "weight",
-   "message": "CTranslate2 weight download error",
-   "severity": "error",
-   "user_action_required": true
   },
   {
    "code": "WEIGHT_WHISPER_DOWNLOAD",

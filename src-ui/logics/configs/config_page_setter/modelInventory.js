@@ -1,8 +1,8 @@
 // 1024-based like the existing model lists (Whisper base = 141MB), so both screens show the same number
-export const formatModelSize = (bytes, locale) => {
+export const formatModelSize = (bytes, locale, roundingMode = "halfExpand") => {
     const gb = bytes >= 1024 ** 3;
     return new Intl.NumberFormat(locale, { style: "unit", unit: gb ? "gigabyte" : "megabyte",
-        maximumFractionDigits: gb ? 2 : 1 }).format(bytes / (gb ? 1024 ** 3 : 1024 ** 2));
+        maximumFractionDigits: gb ? 2 : 1, roundingMode }).format(bytes / (gb ? 1024 ** 3 : 1024 ** 2));
 };
 
 export const reconcileWeights = (weights, rows) => {
@@ -19,12 +19,11 @@ export const reconcileWeights = (weights, rows) => {
     });
 };
 
-// Rows carry family: whisper / speech (speech.cpp) / llama (llama.cpp) / m2m100 and nllb (CTranslate2). Unknown families are ignored.
+// The GGUF translation models share the llama weight IPC.
 export const splitModelRows = rows => ({
-    llama: rows.filter(row => row.family === "llama"),
+    llama: rows.filter(row => row.family === "llama" || row.family === "nllb-cpp"),
     whisper: rows.filter(row => row.family === "whisper"),
     speech: rows.filter(row => row.family === "speech"),
-    ctranslate2: rows.filter(row => row.family === "m2m100" || row.family === "nllb"),
 });
 
 export const getInstalledModelBytes = rows =>

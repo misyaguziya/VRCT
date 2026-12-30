@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useRef } from "react";
 import { useI18n } from "@useI18n";
 import styles from "./Others.module.scss";
 import { DownloadProgress } from "../_components/_atoms/_download_button/_DownloadButton";
@@ -16,6 +18,7 @@ import {
 
 import {
     CheckboxContainer,
+    SliderContainer,
     TemplatesContainerWrapper,
     MessageFormatContainer,
 } from "../_templates/Templates";
@@ -23,6 +26,7 @@ import {
 import {
     LabelComponent,
     ActionButton,
+    DropdownMenu,
     SectionLabelComponent,
 } from "../_components";
 import { Checkbox } from "@common_components";
@@ -46,6 +50,8 @@ export const Others = () => {
             <div>
                 <SectionLabelComponent label={t("config_page.others.section_label_sounds")} />
                 <EnableNotificationVrcSfxContainer />
+                <LocalChatSendSoundContainer />
+                <LocalChatSendSoundOptions />
             </div>
             <div>
                 <SectionLabelComponent label="Speaker2Chatbox" />
@@ -183,6 +189,82 @@ const EnableNotificationVrcSfxContainer = () => {
             variable={currentEnableNotificationVrcSfx}
             toggleFunction={toggleEnableNotificationVrcSfx}
         />
+    );
+};
+
+const LocalChatSendSoundContainer = () => {
+    const { t } = useI18n();
+    const { currentLocalChatSendSound, toggleLocalChatSendSound } = useOthers();
+
+    return (
+        <CheckboxContainer
+            setting_id="local_chat_send_sound"
+            label={t("config_page.others.local_chat_send_sound.label")}
+            desc={t("config_page.others.local_chat_send_sound.desc")}
+            variable={currentLocalChatSendSound}
+            toggleFunction={toggleLocalChatSendSound}
+        />
+    );
+};
+
+const LocalChatSendSoundOptions = () => {
+    const { t } = useI18n();
+    const previewDispatching = useRef(false);
+    const {
+        currentLocalChatSendSoundVolume,
+        setLocalChatSendSoundVolume,
+        currentLocalChatSendSoundVariant,
+        setLocalChatSendSoundVariant,
+    } = useOthers();
+    const volumeLabel = t("config_page.others.local_chat_send_sound_volume");
+    const variant = "config_page.others.local_chat_send_sound_variant";
+    const variantLabel = t(`${variant}.label`);
+    const changingSound = currentLocalChatSendSoundVolume.state === "pending"
+        || currentLocalChatSendSoundVariant.state === "pending";
+    const previewSound = async () => {
+        if (previewDispatching.current) return;
+        previewDispatching.current = true;
+        try {
+            // Admit the preview immediately instead of queuing it behind other UI requests.
+            await invoke("backend_request", { request: { endpoint: "/run/preview_local_chat_send_sound" } });
+        } finally {
+            previewDispatching.current = false;
+        }
+    };
+
+    return (
+        <>
+            <SliderContainer
+                setting_id="local_chat_send_sound_volume"
+                label={volumeLabel}
+                ariaLabel={volumeLabel}
+                valueLabelFormat="value %"
+                variable={currentLocalChatSendSoundVolume.data}
+                setterFunction={setLocalChatSendSoundVolume}
+                min={0}
+                max={100}
+                step={1}
+                show_label_values={[0, 25, 50, 75, 100]}
+            />
+            <TemplatesContainerWrapper setting_id="local_chat_send_sound_variant" label={variantLabel}>
+                <LabelComponent label={variantLabel} />
+                <div className={styles.send_sound_controls}>
+                    <DropdownMenu
+                        dropdown_id="local_chat_send_sound_variant"
+                        label={variantLabel}
+                        selected_id={currentLocalChatSendSoundVariant.data}
+                        state={currentLocalChatSendSoundVariant.state}
+                        list={Object.fromEntries(["message_pop", "message_swoosh", "ui_bubble"].map(id => [id, t(`${variant}.${id}`)]))}
+                        selectFunction={({ selected_id }) => setLocalChatSendSoundVariant(selected_id)}
+                    />
+                    <ActionButton
+                        label={t("config_page.others.local_chat_send_sound_preview")}
+                        disabled={changingSound}
+                        onclickFunction={previewSound}
+                    />
+                </div>
+            </TemplatesContainerWrapper>
+        </>
     );
 };
 

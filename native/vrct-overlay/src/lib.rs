@@ -1,4 +1,5 @@
 //! VRCT's SteamVR overlays (models/overlay): the log images, the log overlays and the VR UI.
+pub mod host;
 pub mod image;
 mod input;
 pub mod layout;

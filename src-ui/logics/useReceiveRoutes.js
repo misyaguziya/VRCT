@@ -11,11 +11,11 @@ import { receiveLanguageMutation, resetLanguageMutations } from "./main/language
 
 export const STATIC_ROUTE_META_LIST = [
     // Common
-    { endpoint: "/run/feed_watchdog", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/initialization_progress", ns: common, hook_name: "useInitProgress", method_name: "updateInitProgress" },
-    { endpoint: "/run/enable_ai_models", ns: common, hook_name: "useIsVrctAvailable", method_name: "handleAiModelsAvailability" },
-    { endpoint: "/get/data/compute_mode", ns: common, hook_name: "useComputeMode", method_name: "updateComputeMode" },
-    { endpoint: "/get/data/installed_edition", ns: common, hook_name: "useComputeMode", method_name: "updateInstalledEdition" },
+    { endpoint: "/run/startup_download_failed", ns: common, hook_name: "useStartupDownload", method_name: "updateStartupDownloadFailures" },
+    { endpoint: "/run/startup_download_slow", ns: common, hook_name: "useStartupDownload", method_name: "updateIsStartupDownloadSlow" },
+    { endpoint: "/run/retry_startup_download", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/open_without_models", ns: null, hook_name: null, method_name: null },
 
     // Legacy microphone-host endpoints remain in the backend protocol, but no longer
     // have frontend state or controls. Accept their startup/device-change notifications.
@@ -24,12 +24,14 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/selectable_mic_host_list", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/selected_mic_host", ns: null, hook_name: null, method_name: null },
 
+    { endpoint: "/run/unclean_exit", ns: common, hook_name: "useNotificationStatus", method_name: "showNotification_UncleanExit" },
+
     { endpoint: "/run/update_software", ns: null, hook_name: null, method_name: null },
 
     // VR UI のポインタ位置 (ホバー表示用)。VR ウィンドウへ転送する
     { endpoint: "/run/vr_panel_pointer", ns: common, hook_name: "useVrPanelPointer", method_name: "forwardVrPanelPointer" },
-    // VR UI のウィンドウ開閉の応答 (VR画面が状態を持つので受け取るだけ)
-    { endpoint: "/run/vr_panel_windows", ns: null, hook_name: null, method_name: null },
+    // VR UI のウィンドウ開閉の応答。作り直したメイン画面には最後のものが届くので、覚えておく (VR 画面が開き直す)
+    { endpoint: "/run/vr_panel_windows", ns: common, hook_name: "useVrPanelWindows", method_name: "rememberVrPanelWindows" },
     // ログウィンドウが視線から外れた・戻った / 呼び戻しの応答
     { endpoint: "/run/vr_panel_log_out_of_view", ns: common, hook_name: "useVrPanelLogOutOfView", method_name: "updateVrPanelLogOutOfView" },
     { endpoint: "/run/vr_panel_launcher_intro", ns: common, hook_name: "useVrPanelLauncherIntro", method_name: "updateVrPanelLauncherIntro" },
@@ -43,8 +45,6 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/vr_panel_layout_rendered", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_log_rendered", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/vr_panel_tooltip", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/update_cuda_software", ns: null, hook_name: null, method_name: null },
-    { endpoint: "/run/update_amd_software", ns: null, hook_name: null, method_name: null },
 
     // VRキーボード: キー・候補・クリアの応答はキーボードの表示そのもの。Enter で送った結果はログにも出す
     { endpoint: "/run/keyboard_key", ns: configs, hook_name: "useVr", method_name: "updateFromBackendKeyboardState" },
@@ -80,6 +80,7 @@ export const STATIC_ROUTE_META_LIST = [
     { endpoint: "/run/send_message_box", ns: common, hook_name: "useMessage", method_name: "updateSentMessageLogById" },
     { endpoint: "/run/typing_message_box", ns: null, hook_name: null, method_name: null },
     { endpoint: "/run/stop_typing_message_box", ns: null, hook_name: null, method_name: null },
+    { endpoint: "/run/preview_local_chat_send_sound", ns: null, hook_name: null, method_name: null },
     // Message Transcription
     { endpoint: "/run/transcription_send_mic_message", ns: common, hook_name: "useMessage", method_name: "addSentMessageLog" },
     { endpoint: "/run/transcription_receive_speaker_message", ns: common, hook_name: "useMessage", method_name: "addReceivedMessageLog" },

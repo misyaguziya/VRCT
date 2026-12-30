@@ -13,10 +13,7 @@ macro_rules! getters {
 
 getters! {
     get_version => "VERSION",
-    get_compute_mode => "COMPUTE_MODE",
-    get_compute_device_list => "SELECTABLE_COMPUTE_DEVICE_LIST",
     get_selected_translation_compute_device => "SELECTED_TRANSLATION_COMPUTE_DEVICE",
-    get_selectable_ctranslate2_weight_type_dict => "SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT",
     get_hf_endpoint => "HF_ENDPOINT",
     get_selected_transcription_compute_device => "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE",
     get_selected_tab_no => "SELECTED_TAB_NO",
@@ -73,16 +70,18 @@ getters! {
     get_osc_ip_address => "OSC_IP_ADDRESS",
     get_osc_port => "OSC_PORT",
     get_notification_vrc_sfx => "NOTIFICATION_VRC_SFX",
+    get_local_chat_send_sound => "LOCAL_CHAT_SEND_SOUND",
+    get_local_chat_send_sound_volume => "LOCAL_CHAT_SEND_SOUND_VOLUME",
+    get_local_chat_send_sound_variant => "LOCAL_CHAT_SEND_SOUND_VARIANT",
     get_translator_lm_studio_url => "LMSTUDIO_URL",
     get_open_ai_compatible_url => "OPENAI_COMPATIBLE_URL",
     get_open_ai_compatible_model_list => "SELECTABLE_OPENAI_COMPATIBLE_MODEL_LIST",
     get_open_ai_compatible_model => "SELECTED_OPENAI_COMPATIBLE_MODEL",
-    get_ctranslate2_weight_type => "CTRANSLATE2_WEIGHT_TYPE",
-    get_selected_translation_compute_type => "SELECTED_TRANSLATION_COMPUTE_TYPE",
     get_whisper_weight_type => "WHISPER_WEIGHT_TYPE",
     get_selectable_llama_models => "SELECTABLE_LLAMA_WEIGHT_TYPE_LIST",
     get_selectable_llama_weight_type_dict => "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT",
     get_selected_llama_model => "SELECTED_LLAMA_MODEL",
+    get_plamo_license_accepted => "PLAMO_LICENSE_ACCEPTED",
     get_mic_speech_model => "MIC_SPEECH_MODEL",
     get_speaker_speech_model => "SPEAKER_SPEECH_MODEL",
     get_transcription_fallback_engine => "TRANSCRIPTION_FALLBACK_ENGINE",
@@ -91,6 +90,7 @@ getters! {
     get_received_message_format_parts => "RECEIVED_MESSAGE_FORMAT_PARTS",
     get_auto_clear_message_box => "AUTO_CLEAR_MESSAGE_BOX",
     get_send_only_translated_messages => "SEND_ONLY_TRANSLATED_MESSAGES",
+    get_protect_chat_brackets => "PROTECT_CHAT_BRACKETS",
     get_overlay_small_log => "OVERLAY_SMALL_LOG",
     get_overlay_small_log_settings => "OVERLAY_SMALL_LOG_SETTINGS",
     get_overlay_large_log => "OVERLAY_LARGE_LOG",
@@ -128,7 +128,6 @@ getters! {
     get_ocr_bubble_min_text_length => "OCR_BUBBLE_MIN_TEXT_LENGTH",
 }
 
-/// The installed edition, for the updater (COMPUTE_MODE is "cpu" when the AMD edition runs on the CPU)
-pub fn get_installed_edition(_: &App, _: Option<Value>) -> anyhow::Result<Reply> {
-    Ok(Reply::ok(crate::compute::installed_edition(&crate::config::executable_dir().join("_internal"))))
+pub fn get_transcription_device_list(_: &App, _: Option<Value>) -> anyhow::Result<Reply> {
+    Ok(Reply::ok(serde_json::json!([crate::compute::transcription_device(false), crate::compute::transcription_device(true)])))
 }

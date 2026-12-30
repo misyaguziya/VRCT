@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const nsis = fileURLToPath(new URL("../src-tauri/nsis/", import.meta.url));
 
-test("installer scopes maintenance and preflights the selected runtime", { skip: process.platform !== "win32" }, async t => {
+test("installer scopes maintenance and uses one package", { skip: process.platform !== "win32" }, async t => {
     const bundled = path.join(process.env.LOCALAPPDATA, "tauri", "NSIS-3.13", "makensis.exe");
     const compiler = process.env.MAKENSIS ?? (existsSync(bundled) ? bundled : "makensis.exe");
     if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).error?.code === "ENOENT") {
@@ -30,6 +30,8 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     assert.match(template, /!insertmacro MUI_PAGE_DIRECTORY[\s\S]*?Page custom PageReinstall PageLeaveReinstall[\s\S]*?!insertmacro MUI_PAGE_INSTFILES/);
     assert.match(template, /Function PageReinstall\s+Call FindMaintenanceRegistration\s+\$\{IfThen\} \$R7 == "" \$\{\|\} Abort/);
     assert.match(template, /Section Uninstall\s+!insertmacro CheckIfAppIsRunning "" "un\."\s+Call un\.LockRegistration\s+!insertmacro RecheckStopped "" "un\."/);
+    assert.doesNotMatch(template, /PageChooseEdition|ct2-rocm|VRCT_(?:cuda|amd)\.zip/);
+    assert.match(template, /!define SOFTWARE_DOWNLOAD_FILENAME "VRCT\.zip"/);
     const guard = template.match(/^!macro RunTargetProcess mode[\s\S]*?^Function CheckInstallProcesses[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\target-process.ps1", path.join(nsis, "target-process.ps1"));
     const registryFunctions = template.match(/^!macro MaintenanceDirectoryFunctions[\s\S]*?^!insertmacro MaintenanceDirectoryFunctions "un\."/m)[0];
@@ -37,7 +39,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
     const packageFunctions = template.match(/^!macro PackageTransaction[\s\S]*?^Function RecoverPackage[\s\S]*?^FunctionEnd/m)[0]
         .replace("..\\..\\..\\..\\nsis\\package-transaction.ps1", path.join(nsis, "package-transaction.ps1"));
     const functions = [registryFunctions, shortcutFunctions, packageFunctions, ...["RestorePreviousInstallLocation", "FindMaintenanceRegistration", "MatchMsiProduct",
-        "PreserveDictionary", "PageLeaveReinstall", "InheritInstalledEdition", "WriteOwnedRegistration",
+        "PreserveDictionary", "PageLeaveReinstall", "WriteOwnedRegistration",
         "CreateOwnedShortcut", "un.onInit"].map(name =>
         template.match(new RegExp("^Function " + name + "\\r?\\n[\\s\\S]*?^FunctionEnd", "m"))[0])].map(source => {
         // Simulate legacy MSI discovery. NSIS uses a unique real HKCU fixture.
@@ -85,7 +87,7 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         '!define PRODUCTNAME "Fixture"', '!define MANUFACTURER "Test"', '!define MAINBINARYNAME "app"',
         'LangString unableToUninstall 1033 "Could not uninstall"', "Var RegisteredDirectory",
         "Var PassiveMode", "Var DeleteAppDataCheckboxState", "Var MatchesInstallDirectory", '!define INSTALLMODE "currentUser"',
-        "Var RemovePreviousPackage", "Var SelectedInstallPath", "Var InstallDirectoryHandle", "Var CreatedInstallDirectory", "Var SelectedEdition", "Var DestinationShortcut",
+        "Var RemovePreviousPackage", "Var SelectedInstallPath", "Var InstallDirectoryHandle", "Var CreatedInstallDirectory", "Var DestinationShortcut",
         '!define BUNDLEID "VRCT.fixture.' + process.pid + '"', '!define ESTIMATEDSIZE "1"', '!define VERSION "1.0.0"',
         "!macro SetLnkAppUserModelId shortcut", "!macroend",
         '!define ARCH "x64"', '!include "' + path.join(nsis, "registration.nsh") + '"',
@@ -96,8 +98,6 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         "Function .onInit", "!insertmacro SetContext", "Call SelectInstallerLanguage", '${If} $INSTDIR == ""', 'StrCpy $INSTDIR "$EXEDIR\\default"',
         "Call RestorePreviousInstallLocation", "${EndIf}", "FunctionEnd",
         "Section", 'WriteUninstaller "$EXEDIR\\fixture-uninstaller.exe"', "Call PinInstallDirectory", "Call FindMaintenanceRegistration",
-        '${GetOptions} $CMDLINE "/EDITION=" $SelectedEdition', "Call InheritInstalledEdition",
-        'FileOpen $0 "$EXEDIR\\edition.txt" w', 'FileWrite $0 "$SelectedEdition"', "FileClose $0",
         '${GetOptions} $CMDLINE "/REGISTER" $0', "${IfNot} ${Errors}", "Call LockRegistration", "Call MatchNsisRegistration", '${IfThen} $RegistrationState == "error" ${|} Abort ${|}', "Call WriteOwnedRegistration", "Call UnlockRegistration", "${EndIf}",
         '${GetOptions} $CMDLINE "/SHORTCUT" $0', "${IfNot} ${Errors}", 'StrCpy $DestinationShortcut "$EXEDIR\\shared.lnk"',
         "Call CreateOwnedShortcut", "${EndIf}",
@@ -148,7 +148,11 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         await check([], a, "nsis");
         await check(["/D=" + b], b, "");
         await check(["/PICK"], b, "");
+        await check(["/CHANNEL=beta"], a, "nsis");
+        await check(["/EDITION=gpu"], a, "nsis");
         await check(["/EDITION=cpu", "/CHANNEL=stable"], b, "");
+        await check(["/EDITION=gpu", "/CHANNEL=stable"], b, "");
+        await check(["/EDITION=amd", "/CHANNEL=beta"], b, "");
         await check(["/EDITION=cpu", "/CHANNEL=stable", "/D=" + a], a, "nsis");
         assert.notEqual(run(["/STALE"]), 0);
         assert.equal(await readFile(path.join(a, "app.exe"), "utf8"), "fixture");
@@ -215,25 +219,6 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
         assert.equal(await realpath(alias), await realpath(b));
         for (const folder of [a, b]) assert.equal(await readFile(path.join(folder, "payload.txt"), "utf8"), "preserve");
     });
-    await t.test("unattended edition selection uses the chosen runtime unless an edition was supplied", async () => {
-        const target = path.join(dir, "edition");
-        const runtime = path.join(target, "_internal");
-        await mkdir(path.join(runtime, "ct2-rocm"), { recursive: true });
-        async function edition(flags, expected) {
-            assert.equal(run([...flags, "/D=" + target]), 0);
-            assert.equal(await readFile(path.join(b, "edition.txt"), "utf8"), expected);
-        }
-        await edition([], "cpu");
-        await writeFile(path.join(runtime, "cublas64_12.dll"), "cuda");
-        await edition(["/P"], "gpu");
-        await writeFile(path.join(runtime, "ct2-rocm", "ctranslate2.dll"), "amd");
-        await edition([], "amd");
-        await rename(runtime, runtime + ".old");
-        await edition(["/P"], "amd");
-        await rm(path.join(runtime + ".old", "ct2-rocm", "ctranslate2.dll"));
-        await edition([], "gpu");
-        await edition(["/P", "/EDITION=cpu"], "cpu");
-    });
     await t.test("verification and extraction use the same setup-private download directory", () => {
         assert.doesNotMatch(template, /\$TEMP\\\$file_name/);
         for (const name of ["", ".p0", ".p1", ".p2", ".p3", ".sha256"]) {
@@ -274,6 +259,12 @@ test("installer scopes maintenance and preflights the selected runtime", { skip:
             assert.equal(run(["/APPLY", "/D=" + a]), 0);
             assert.equal(existsSync(path.join(a, "payload.txt")), false);
         });
+        for (const server of ["whisper/whisper-server.exe", "nllb/nllb-server.exe", "nllb/cpu/nllb-server.exe"]) {
+            await withServer("_internal/" + server, async () => {
+                assert.notEqual(run(["/APPLY", "/D=" + b]), 0, server);
+                assert.equal(await readFile(payload, "utf8"), "preserve");
+            });
+        }
         await rm(path.join(b, "app.exe"));
         const uninstaller = path.join(b, "fixture-uninstaller.exe");
         await withServer("_internal.old/speech/speech.exe", async () => {

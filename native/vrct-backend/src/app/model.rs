@@ -1,6 +1,6 @@
 //! The services behind the handlers (model.py's Model) and the language tables' questions
 //! (which engine speaks which language).
-use super::services::{Osc, Servers, Watchdog};
+use super::services::{Osc, Servers};
 use crate::asr::{self, Languages};
 use crate::clipboard::AppName;
 use crate::config::Config;
@@ -50,9 +50,6 @@ pub struct Model {
     pub transcription_lang: Languages,
     /// read: translations (several targets at once); write: everything that changes it
     pub translator: RwLock<Translator>,
-    /// isChangedTranslatorParameters: the CTranslate2 model loads again on the next use
-    pub translator_changed: AtomicBool,
-    pub watchdog: Arc<Watchdog>,
     pub osc: Osc,
     pub servers: Servers,
     pub telemetry: Telemetry,
@@ -78,6 +75,9 @@ pub struct Model {
     pub keyboard: super::keyboard::Keyboard,
     /// the weight downloads running: model id -> its cancel flag
     pub downloads: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
+    /// the start-up's downloads and their question to the user
+    pub startup_models: super::startup_models::StartupModels,
+    pub(super) closing: Mutex<Option<std::time::Instant>>, // when init::shutdown began (held while it runs)
     /// where the overlay's events go (set when the app is made)
     pub overlay_app: Arc<std::sync::OnceLock<std::sync::Weak<super::App>>>,
 }
@@ -95,8 +95,6 @@ impl Model {
             translation_lang,
             transcription_lang: Languages::new(transcription_lang),
             translator: RwLock::new(translator),
-            translator_changed: AtomicBool::new(false),
-            watchdog: Arc::default(),
             osc: Osc::new(&config.get_str("OSC_IP_ADDRESS"), config.get("OSC_PORT").as_i64().unwrap_or(9000)),
             servers: Servers::default(),
             telemetry: Telemetry::new(option_env!("VRCT_TELEMETRY_APP_KEY").map(String::from)),
@@ -113,6 +111,8 @@ impl Model {
             overlay_app,
             keyboard: super::keyboard::Keyboard::new(config),
             downloads: Mutex::default(),
+            startup_models: Default::default(),
+            closing: Mutex::default(),
             app_name: {
                 crate::ipc::log("Clipboard initialized. Waiting for SteamVR.");
                 AppName::watch(crate::ipc::log)
@@ -130,10 +130,7 @@ impl Model {
     /// getTranslationLanguagesForEngine: the source languages of the engine and its selected model.
     pub fn translation_languages_for_engine(&self, config: &Config, engine: &str) -> Vec<String> {
         let table = if engine == "CTranslate2" {
-            let mut model = config.get_str("SELECTED_LLAMA_MODEL");
-            if model.is_empty() {
-                model = config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-            }
+            let model = config.get_str("SELECTED_LLAMA_MODEL");
             let (section, key) = crate::weights::offline_language_table(&model);
             &self.translation_lang[section][key]
         } else if engine == "Plamo_API" && is_plamo_translate(&config.get_str("SELECTED_PLAMO_MODEL")) {

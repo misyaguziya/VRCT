@@ -13,12 +13,10 @@ export const ComputeDevice = ({
     currentDeviceList,
     currentSelectedDevice,
     setSelectedDevice,
-    currentSelectedComputeType,
-    setSelectedComputeType,
 }) => {
     const { t } = useI18n();
 
-    const { device_labels, selected_device_id, compute_type_labels } = buildComputeDeviceOptions(
+    const { device_labels, selected_device_id } = buildComputeDeviceOptions(
         currentDeviceList.data, currentSelectedDevice.data, t
     );
 
@@ -29,17 +27,13 @@ export const ComputeDevice = ({
         }
     };
 
-    const selectFunction_ComputeType = (selected_data) => {
-        setSelectedComputeType(selected_data.selected_id);
-    };
-
-    const is_disabled_selector = currentSelectedDevice.state === "pending" || currentSelectedComputeType.state === "pending";
+    const is_disabled_selector = currentSelectedDevice.state === "pending";
 
     return (
         <MultiDropdownMenuContainer
             setting_id={`${dropdownIdPrefix}_compute_device`}
             label={label}
-            desc={[note, t("config_page.common.compute_device.desc")].filter(Boolean).join("\n")}
+            desc={note}
             dropdown_settings={[
                 {
                     dropdown_id: `${dropdownIdPrefix}_compute_device`,
@@ -50,15 +44,6 @@ export const ComputeDevice = ({
                     state: currentSelectedDevice.state,
                     is_disabled: is_disabled_selector,
                 },
-                {
-                    dropdown_id: `${dropdownIdPrefix}_compute_type`,
-                    secondary_label: t("config_page.common.compute_device.label_type"),
-                    selected_id: currentSelectedComputeType.data,
-                    list: compute_type_labels,
-                    selectFunction: selectFunction_ComputeType,
-                    state: currentSelectedComputeType.state,
-                    is_disabled: is_disabled_selector,
-                }
             ]}
         />
     );

@@ -1,5 +1,5 @@
-//! The services that keep state between requests (model.py): the watchdog, OSC with VRChat, the
-//! WebSocket and OBS browser source servers.
+//! The services that keep state between requests (model.py): OSC with VRChat, the WebSocket
+//! and OBS browser source servers.
 use crate::config::Config;
 use crate::logs;
 use crate::obs::{build_overlay_html, ObsServer};
@@ -7,52 +7,7 @@ use crate::osc::{self, OscEvent, OscReceiver, OscSender};
 use crate::websocket::WebSocketServer;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
-
-// ---------------------------------------------------------------------------------- watchdog
-
-/// models/watchdog: the UI feeds it every 20 s; checked every `interval`, a feed older than
-/// `timeout` calls the callback (again at each check until it ends the process)
-pub struct Watchdog {
-    last_feed: Mutex<Instant>,
-    started: AtomicBool,
-    stopped: Arc<AtomicBool>,
-}
-
-impl Default for Watchdog {
-    fn default() -> Self {
-        Self { last_feed: Mutex::new(Instant::now()), started: AtomicBool::new(false), stopped: Arc::new(AtomicBool::new(false)) }
-    }
-}
-
-impl Watchdog {
-    pub fn feed(&self) {
-        *self.last_feed.lock().unwrap() = Instant::now();
-    }
-
-    pub fn start(self: &Arc<Self>, timeout: Duration, interval: Duration, on_timeout: impl Fn() + Send + 'static) {
-        if self.started.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        self.feed();
-        let me = self.clone();
-        let _ = std::thread::Builder::new().name("watchdog".into()).spawn(move || {
-            while !me.stopped.load(Ordering::SeqCst) {
-                if me.last_feed.lock().unwrap().elapsed() > timeout {
-                    on_timeout();
-                }
-                std::thread::sleep(interval);
-            }
-        });
-    }
-
-    /// The thread ends at its next check (a daemon thread in Python too)
-    pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-    }
-}
 
 // ------------------------------------------------------------------------------------ servers
 
@@ -89,6 +44,15 @@ impl Servers {
 
     pub fn stop_websocket(&self) {
         if let Some(server) = self.websocket.lock().unwrap().take() {
+            server.stop();
+        }
+    }
+
+    /// stop_websocket for the shutdown: not locked while the clients are closed, so that a transcription
+    /// does not wait for them. (A start meanwhile would not wait either: the settings use stop_websocket)
+    pub fn close_websocket(&self) {
+        let server = self.websocket.lock().unwrap().take();
+        if let Some(server) = server {
             server.stop();
         }
     }
@@ -216,7 +180,7 @@ impl Osc {
         osc::is_osc_query_enabled(&self.state.lock().unwrap().ip)
     }
 
-    fn with_sender(&self, send: impl FnOnce(&OscSender) -> std::io::Result<()>) -> Result<()> {
+    fn with_sender<T>(&self, send: impl FnOnce(&OscSender) -> std::io::Result<T>) -> Result<T> {
         let state = self.state.lock().unwrap();
         let sender = state.sender.as_ref().ok_or_else(|| anyhow!("no OSC sender for {}", state.ip))?;
         Ok(send(sender)?)
@@ -226,7 +190,7 @@ impl Osc {
         self.with_sender(|s| s.send_typing(flag))
     }
 
-    pub fn send_message(&self, message: &str, notification: bool) -> Result<()> {
+    pub fn send_message(&self, message: &str, notification: bool) -> Result<bool> {
         self.with_sender(|s| s.send_message(message, notification))
     }
 
@@ -237,53 +201,5 @@ impl Osc {
             logs::error("OSC MuteSelf", &e);
             None
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::AtomicUsize;
-
-    const TIMEOUT: Duration = Duration::from_millis(150);
-    const INTERVAL: Duration = Duration::from_millis(20);
-
-    fn counted(dog: &Arc<Watchdog>) -> Arc<AtomicUsize> {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let c = calls.clone();
-        dog.start(TIMEOUT, INTERVAL, move || {
-            c.fetch_add(1, Ordering::SeqCst);
-        });
-        calls
-    }
-
-    #[test]
-    fn a_fed_watchdog_stays_quiet_and_a_hungry_one_calls() {
-        let dog = Arc::new(Watchdog::default());
-        let calls = counted(&dog);
-        for _ in 0..10 {
-            std::thread::sleep(Duration::from_millis(50));
-            dog.feed();
-        }
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        std::thread::sleep(TIMEOUT * 3);
-        // every check after the timeout calls (main.rs's escalate runs once)
-        assert!(calls.load(Ordering::SeqCst) >= 2);
-        dog.stop();
-    }
-
-    #[test]
-    fn starting_twice_watches_once_and_stop_ends_it() {
-        let dog = Arc::new(Watchdog::default());
-        let first = counted(&dog);
-        let second = counted(&dog);
-        std::thread::sleep(TIMEOUT * 2);
-        assert!(first.load(Ordering::SeqCst) >= 1);
-        assert_eq!(second.load(Ordering::SeqCst), 0);
-        dog.stop();
-        std::thread::sleep(INTERVAL * 3);
-        let after_stop = first.load(Ordering::SeqCst);
-        std::thread::sleep(INTERVAL * 5);
-        assert_eq!(first.load(Ordering::SeqCst), after_stop);
     }
 }

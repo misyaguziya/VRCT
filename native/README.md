@@ -1,6 +1,6 @@
 # native/
 
-Rust バックエンドのワークスペース（設計: `docs/rust_backend_design_2026-10-11.md`）。
+Rust バックエンドのワークスペース。
 `poc-oscquery` はワークスペースの外（単独でビルドする）。
 
 Python 版のコードは削除した。基準データ（`testdata/`）は、削除の前に Python 版から書き出したもの。書き出したスクリプトは git の履歴にある（Python のコードが残っている最後のコミットは `6c68cfd6`。ただし配布用のデータは `c71c465d` で `native/data/` へ移したので、Python 版を動かすならその前の `051aed5d`）。契約テストの基準（`vrct-contract/baseline.json`）は Rust 版の確認済みの応答。
@@ -16,7 +16,7 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 |---|---|
 | `third_party.toml` | 同梱するネイティブ DLL（CTranslate2・onnxruntime・OpenBLAS・CUDA・ROCm・speech.cpp）と辞書・モデルの版と SHA-256 |
 | `xtask/` | `cargo xtask fetch-native [--cuda \| --amd]` で DLL と CTranslate2 のヘッダーを `third_party/`（git 管理外）に置く |
-| `vrct-contract/` | IPC の契約テスト。バックエンドを stdin / stdout だけで動かし、確認済みの応答 (`baseline.json`) と比べる |
+| `vrct-contract/` | IPC の契約テスト。バックエンドをテスト用プロセスで直接呼ぶか、Tauri のテスト用ブリッジで動かし、確認済みの応答 (`baseline.json`) と比べる |
 | `vrct-ct2/` | CTranslate2（wheel の `ctranslate2.dll`）の受け口。C の shim と安全な Rust の型 |
 | `vrct-whisper/` | faster-whisper 1.1.1 の `transcribe`（VRCT が通る経路）。メル特徴量は numpy と同じ計算 |
 | `vrct-ocr/` | 吹き出し検出（YOLOX）と RapidOCR 3.9.2 の移植（OpenCV / numpy の該当処理、Clipper、bidi） |
@@ -29,42 +29,33 @@ Python 版のコードは削除した。基準データ（`testdata/`）は、�
 
 ## ネイティブ DLL
 
+VRCT 本体が使う DLL とデータを配置する。
+
 ```powershell
 cd native
-cargo xtask fetch-native          # CPU 版の分
-cargo xtask fetch-native --cuda   # cuBLAS / cuDNN も (約 1.3 GB のダウンロード)
-cargo xtask fetch-native --amd    # ROCm 版 CT2 と AMD 公式の BLAS・カーネルも
-
-# AMD 版を組み立てる（exe は全版共通）
-cargo build --release -p vrct-backend
-cargo xtask stage-sidecar --out target\sidecar-stage-amd --release --amd
+cargo xtask fetch-native --desktop
+cargo xtask stage-resources --out target\resource-stage
 ```
 
-AMD 版は CPU 版の `_internal/` に `ct2-rocm/` を加える。中身は `ctranslate2.dll`、`hipblas.dll`、`rocsolver.dll`、`rocblas.dll`、`libhipblaslt.dll` と、DLL からの位置を保った `rocblas/library/`・`hipblaslt/library/`（RDNA3・3.5・4 用）。ライセンスは `_internal/licenses/ctranslate2-rocm/` と `_internal/licenses/rocm-libraries/` に置く。`--amd` と `--cuda` はどちらか一方を指定する。
+Server と workspace のテストで使う CT2・OpenBLAS は `cargo xtask fetch-native` で取得する。Server は共有コードの `server-ct2` feature を既定で使い、VRCT 本体のビルドではこの feature を無効にする。
 
-サイドカーは起動直後に自身の環境変数 `AMD_COMGR_CACHE` を `0` にする。`ct2-rocm/ctranslate2.dll` があれば、System32 の HIP ランタイム（Adrenalin ドライバ）を確認して ROCm 版 CT2 を読み込む。失敗した場合は理由を `process.log` に記録し、共通の `_internal/ctranslate2.dll` で CPU を使う。
+### nllb.cpp と whisper.cpp の取得
 
-ROCm 版 CT2 を読み込むと、`ROCBLAS_TENSILE_LIBPATH` と `HIPBLASLT_TENSILE_LIBPATH` をそれぞれ exe からの相対パス `_internal\ct2-rocm\rocblas\library` と `_internal\ct2-rocm\hipblaslt\library` に設定する。両方に対応するカーネルがある Radeon だけを元の HIP デバイス番号で表示する。各 GPU の gfx 名と採否は `process.log` に記録し、該当する GPU がなければ CPU を使う。
+`npm run build-resources`（リポジトリのルートで実行）は Visual Studio 2022 の x64 MSVC 14.44 と Windows SDK 10.0.26100.0 を選び、`fetch-native --desktop` で [nllb.cpp](https://github.com/misyaguziya/nllb.cpp/releases/tag/vrct-7a2f48a-r1) と [whisper.cpp](https://github.com/misyaguziya/whisper.cpp/releases/tag/vrct-v1.9.6-r1) の Windows x64 ZIP を取得する。
 
-版を上げるときは `third_party.toml` の `version` / `wheel` / `sha256`（PyPI の JSON の `digests.sha256`）を書き換え、取り直してビルドし、回帰テストを流す。
+`third_party.toml` にタグ、ZIP の URL、SHA-256 を固定する。更新するときは公開 ZIP の SHA-256 を確認し、同梱ファイルとライセンスの一覧も確認してから固定値を更新する。
+
+`stage-resources` は nllb.cpp の Vulkan 版を `_internal/nllb/` に、CPU 専用版を `_internal/nllb/cpu/` に置く。CPU 専用版は Vulkan ローダーがない場合にも起動できる。ライセンスは `_internal/licenses/nllb-cpp/` に入れる。
+
+whisper.cpp の Vulkan と CPU 9種のバックエンドは独立した DLL として `_internal/whisper/` のサーバーと同じフォルダーに配置する。CPU でも同じサーバーを使う。ライセンスは `_internal/licenses/whisper-cpp/` に入れる。
+
+### nllb.cpp のモデル
+
+NLLB-200 distilled 600M Q4_K_M を選ぶと、`data/model_catalog.json` で固定した Hugging Face のリビジョンから GGUF を取得し、サイズと SHA-256 を照合する。 [固定リビジョンのモデルカード](https://huggingface.co/ms-software/nllb-200-distilled-600m-gguf-q4_k_m/blob/9e285ace1f2a894b745202493cde32a03d965918/README.md)
 
 ## 推論の照合（P1）
 
-VRCT 自身の処理（翻訳のトークン化・ターゲット接頭辞・デコード、Whisper の抑制トークン・メル特徴量など）は、Python 版の基準（`testdata/`）と照合する。CT2 の翻訳結果と文字起こし結果は、各クレートの `tests/*-ct2-<ver>/` にある Rust 版の基準と照合する。重み・辞書・モデルは環境変数で場所を渡す（無ければそのテストは「SKIPPED」と出して飛ばす）。
-
-```powershell
-cd native
-$env:VRCT_WEIGHTS_ROOTS = "<weights を置いたフォルダの親>;<M2M100 を置いた weights の親>"
-$env:VRCT_SUDACHI_DICT = "<venv>\Lib\site-packages\sudachidict_full\resources\system.dic"
-$env:VRCT_RAPIDOCR_MODELS = "<venv>\Lib\site-packages\rapidocr\models"
-$env:VRCT_OCR_DATASET_REF = "<repo>\tmp\ocr-dataset-cpu.json"   # 実際のスクリーンショットの基準 (任意、リポジトリに置かない)
-cargo test --release -p vrct-whisper -p vrct-ocr -p vrct-backend -- --nocapture
-```
-
-- `VRCT_TEST_CUDA=1` で `*-cuda.json` も比べる。cuBLAS / cuDNN（`fetch-native --cuda`）を PATH に入れておく。
-- CT2 を更新したら、まず旧版の基準でテストを実行して差分を読む。出力を確認したら、両テストの `CT2` を `third_party.toml` の版に合わせ、`VRCT_TEST_ACCEPT=1` で再実行して基準を保存する（保存した回は失敗として終わる。Python 版の基準との差があると保存しない）。その後は変数を外して照合する。
-- Python 版の基準を足す・作り直すときは、Python 版が残っているコミット（上）を別の worktree に出し、そこの `reference/export_*.py` を使う。音声は `reference/make_audio_corpus.ps1` で作る（声は PC で違うので、作り直したら基準も作り直す）。
-- 数値の一致は AVX2 / FMA を持つ x64 CPU が前提（numpy・OpenBLAS が CPU で計算方法を変えるため）。
+VRCT 本体の処理は Python 版の基準（`testdata/`）と、GGUF／GGML の個別テストで照合する。重みや辞書の場所は各テストが指定する環境変数で渡す。旧 CT2 の文字起こしテストと CPU／GPU の照合は共有の `vrct-whisper` と `vrct-server` にある。
 
 ## 外部 API・ファイルの照合（P2）
 
@@ -92,7 +83,7 @@ cargo test -p vrct-backend -p vrct-translator-engines
 - `error` は `error_code` と詳細の値の組ごとに1日1回。詳細はラベルの `engine`・`model`・`reason`・`source`・`stage`・`weight_type` だけを送る（メッセージやパスは送らない）。
   - エラー応答・エラー push になる全コード（`errors::error_response` を通るもの。モデル取得の失敗は `weight_type`・`reason`・取得元 `source` 付き）。
   - 文字起こしの停止・失敗（`ASR_ERROR` などの停止コードと、一時的な失敗の `TRANSCRIPTION_RECOGNITION_FAILED`。`source` は mic / speaker、`stage`、その側の `engine` と `model`）。
-  - 翻訳エンジンの失敗 `TRANSLATION_FAILED`（`engine` と、エラー文から推定した `reason`: timeout / auth / rate_limit / server / network / other。CTranslate2 への切り替えで訳が出た場合も送る）。
+  - 翻訳エンジンの失敗 `TRANSLATION_FAILED`（`engine` と、エラー文から推定した `reason`: timeout / auth / rate_limit / server / network / other。オフライン翻訳への切り替えで訳が出た場合も送る）。
   - 前回の異常終了は `UNCLEAN_EXIT`（`/run/shutdown` を通らない終了: クラッシュのほか、kill や `/run/shutdown` を呼ばない閉じ方も含む）、初期化失敗は `INIT_FAILED`、panic は `PANIC`。panic の発生位置が分かる場合だけ、`location` にソースのファイル名と行番号を入れる。
 
 無効化すると未送信のキューとセッション集計を破棄する。メッセージ本文、音声、フルパス、ユーザー名、機器のモデル名、IP アドレスをイベントに含めない。
@@ -101,22 +92,23 @@ cargo test -p vrct-backend -p vrct-translator-engines
 
 ## 契約テスト
 
-Rust 版をいつもの UI と同じく stdin / stdout だけで動かし、確認済みの応答 `vrct-contract/baseline.json` と比べる
-（画面からの操作の回帰テスト）。最初の 216 件は Python 版の応答と一致を確かめたもの、残りは Rust 版の応答を読んで
+バックエンドを直接呼び、確認済みの応答 `vrct-contract/baseline.json` と比べる（画面からの操作の回帰テスト）。最初の 216 件は Python 版の応答と一致を確かめたもの、残りは Rust 版の応答を読んで
 確かめたもの。
 
 ```powershell
 cd native
 cargo build --release -p vrct-contract
-# 配布と同じ形 (exe の隣の _internal に DLL・データ・モデル・ライセンス) に並べる
-# DLL・Sudachi の辞書・Silero・RapidOCR のモデルは third_party.toml から (fetch-native が SHA-256 を確かめて取る)
-cargo xtask fetch-native
-cargo xtask stage-sidecar --out target\sidecar-stage --release
-.\target\release\vrct-contract.exe run --exe target\sidecar-stage\VRCT-sidecar.exe --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
+# npm run release で作った VRCT.zip を検証用フォルダーに展開しておく。
+.\target\release\vrct-contract.exe run --exe <展開先>\VRCT.exe --direct --weights <weights のフォルダ> --name rust --out target\contract\rust.json --against vrct-contract\baseline.json
 ```
 
+- `run --direct` は、`--exe` の隣の `_internal` を使い、テスト用プロセス内でバックエンドを直接呼ぶ。
+- 同じ PC で取った 2 つの記録は `vrct-contract compare a.json b.json --pushes` で、起動から終了までに届いた通知も名前・状態・値で比べられる。`shape` のケースも値まで比べる。順序だけの違いは表示するだけで、差には数えない（同じ名前の通知どうしの順序は比べる）。起動ごとに作り直す `tooltip_epoch` と WebSocket のトークンは比べない。
+- `vrct-contract/app-bridge/bridge.py` は、バックエンドが中で動く VRCT.exe を、見えないデスクトップで動かし、画面と同じ Tauri コマンドと Channel で同じケースを流す橋。使い方はファイルの先頭にある。画面（JavaScript）を通ると `1.0` は `1` になるので、比べるときは `--screen` を付ける。
+- `run --config <config.json>` は、その設定から始める（既定では製品の初期値）。`OSC_IP_ADDRESS` を VRChat のない番地にすれば、VRChat へは何も届かず、OSCQuery も始まらない。
+- 要求が送った順に届くことは、この 465 件では確かめられない（返事をもらってから次を送るため）。待たずに続けて送る別の確認 `order` で確かめる（実際の画面から、順番を守る操作を 483 件続けて送る。台本は作業用で、リポジトリには入れていない）。
+- 記録に `problems` か stderr の行があれば、それも差に数える。
 - 差が無ければ終了コード 0。差があれば `DIFF` に、ケース名と基準・今回の応答が出る。
-- 重みは CPU 版の `nllb-200-distilled-600M-ct2-int8` が要る（チャットの翻訳の結果を完全一致で比べる。CUDA 版では訳が変わりうる）。
 - 挙動を意図して変えたときは、差が意図どおりか読んでから、基準を取り直す: `.\target\release\vrct-contract.exe accept target\contract\rust.json`（問題のある記録は受け付けない）。
 - 基準には規則で比べるものだけが残る（`shape` の値は形を保って空にし、`status` の結果は捨てる）。デバイス名・GPU・トークンは入らないのでコミットしてよい。
 - バックエンドは `target/contract-run/<name>/` にコピーして動かす（`config.json` やログはそこに書かれ、本物には触れない）。重みはジャンクションで本物を読む。

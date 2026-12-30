@@ -233,6 +233,7 @@ dependencies = [
  "matchit",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
@@ -1844,6 +1845,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin",
+ "version_check",
+]
+
+[[package]]
 name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3275,6 +3293,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+
+[[package]]
 name = "spm_precompiled"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4059,6 +4083,7 @@ dependencies = [
  "tokio-tungstenite",
  "unicode-bidi",
  "unicode-bidi-mirroring",
+ "unicode-segmentation",
  "uuid",
  "vrchat_osc",
  "vrct-audio",
@@ -4079,10 +4104,10 @@ name = "vrct-contract"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "serde",
  "serde_json",
  "toml",
+ "vrct-backend",
 ]
 
 [[package]]
@@ -4127,6 +4152,7 @@ dependencies = [
 name = "vrct-openvr"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "windows-sys 0.61.2",
 ]
 
@@ -4141,7 +4167,32 @@ dependencies = [
  "vrct-graphics",
  "vrct-openvr",
  "windows 0.61.1",
+ "windows-numerics",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "vrct-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "tiny_http",
+ "tokio",
+ "vrct-audio",
+ "vrct-backend",
+ "vrct-ct2",
+ "vrct-whisper",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
@@ -4721,6 +4772,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "flate2",
+ "object",
  "serde",
  "sha2",
  "tar",

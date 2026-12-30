@@ -55,6 +55,16 @@ pub fn get_list_language_and_country(app: &App, _: Data) -> Result<Reply> {
 /// also when a target is the source language), the languages the engine cannot speak reset; both
 /// told to the UI
 pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
+    {
+        let _selection = app.translation_selection.lock().unwrap();
+        update_translation_candidates(app)?;
+    }
+    super::audio::follow_transcription_plans(app);
+    Ok(())
+}
+
+/// Recompute and publish under the caller's translation selection lock.
+fn update_translation_candidates(app: &App) -> Result<()> {
     let tab = tab(app);
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
     let mut engine = at(&engines, &tab)?.clone();
@@ -80,17 +90,12 @@ pub fn update_translation_engine_and_engine_list(app: &App) -> Result<()> {
         selectable = translation_engines(app)?;
     }
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))?;
-    // the tab or the languages may have changed what the sides recognize
-    super::audio::follow_transcription_plans(app);
-    Ok(())
+    app.run(200, "translation_engines", json!(selectable))
 }
 
 /// A change to either offline model can change the available engine and language choices.
 pub(super) fn offline_model_changed(app: &App) -> Result<()> {
-    let ct2 = app.config.get_str("CTRANSLATE2_WEIGHT_TYPE");
-    let installed = app.config.get("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_DICT")[&ct2] == true;
-    let available = installed || !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
+    let available = !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty();
     app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "CTranslate2", json!(available));
     update_translation_engine_and_engine_list(app)?;
     app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))
@@ -146,34 +151,36 @@ fn fallback_unsupported_languages_for_engine(app: &App, tab: &str, engine: &str)
 }
 
 pub fn set_selected_tab_no(app: &App, data: Data) -> Result<Reply> {
-    let data = data.unwrap_or(Value::Null);
-    ipc::print_log("setSelectedTabNo", &data);
-    app.config.set("SELECTED_TAB_NO", data)?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TAB_NO")
+    ipc::print_log("setSelectedTabNo", data.as_ref().unwrap_or(&Value::Null));
+    set_translation_selection(app, "SELECTED_TAB_NO", data)
 }
 
 pub fn set_selected_translation_engines(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_TRANSLATION_ENGINES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TRANSLATION_ENGINES")
+    set_translation_selection(app, "SELECTED_TRANSLATION_ENGINES", data)
 }
 
 pub fn set_selected_your_languages(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_YOUR_LANGUAGES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_YOUR_LANGUAGES")
+    set_translation_selection(app, "SELECTED_YOUR_LANGUAGES", data)
 }
 
 pub fn set_selected_target_languages(app: &App, data: Data) -> Result<Reply> {
-    app.config.set("SELECTED_TARGET_LANGUAGES", data.unwrap_or(Value::Null))?;
-    update_translation_engine_and_engine_list(app)?;
-    current(app, "SELECTED_TARGET_LANGUAGES")
+    set_translation_selection(app, "SELECTED_TARGET_LANGUAGES", data)
+}
+
+fn set_translation_selection(app: &App, key: &str, data: Data) -> Result<Reply> {
+    let selection = app.translation_selection.lock().unwrap();
+    app.config.set(key, data.unwrap_or(Value::Null))?;
+    update_translation_candidates(app)?;
+    let reply = current(app, key);
+    drop(selection);
+    super::audio::follow_transcription_plans(app);
+    reply
 }
 
 /// The tab's source and first target swapped, and with them the sides' transcription engines and
 /// speech.cpp models (the recognition follows the language)
 pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Reply> {
+    let selection = app.translation_selection.lock().unwrap();
     let tab = tab(app);
     for [mic, speaker] in [TRANSCRIPTION_ENGINE_KEYS, ["MIC_SPEECH_MODEL", "SPEAKER_SPEECH_MODEL"]] {
         let (m, s) = (app.config.get(mic), app.config.get(speaker));
@@ -190,7 +197,10 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     target[&tab]["1"] = your_first;
     // both languages in place before the plans follow: half a swap would send a side to its fallback
     app.config.set("SELECTED_YOUR_LANGUAGES", your)?;
-    set_selected_target_languages(app, Some(target))?;
+    app.config.set("SELECTED_TARGET_LANGUAGES", target)?;
+    update_translation_candidates(app)?;
+    drop(selection);
+    super::audio::follow_transcription_plans(app);
     // a Deepgram side may not know its new language
     if fallback_unsupported_languages_for_transcription_engine(app)? {
         app.run(200, "selectable_language_list", app.model.list_language_and_country(&app.config))?;
@@ -199,17 +209,21 @@ pub fn swap_your_language_and_target_language(app: &App, _: Data) -> Result<Repl
     Ok(Reply::ok(json!({"your": app.config.get("SELECTED_YOUR_LANGUAGES"), "target": app.config.get("SELECTED_TARGET_LANGUAGES")})))
 }
 
-/// changeToCTranslate2Process: the tab's failing engine marked unavailable, CTranslate2 instead
-pub fn change_to_ctranslate2_process(app: &App) -> Result<()> {
-    let tab = tab(app);
+/// The tab falls back to offline translation after `engine` failed on it. False, with nothing changed,
+/// when the tab or its engine was changed meanwhile.
+pub fn change_to_offline_process(app: &App, failed_tab: &str, engine: &str) -> Result<bool> {
+    let _selection = app.translation_selection.lock().unwrap();
     let mut engines = app.config.get("SELECTED_TRANSLATION_ENGINES");
-    let selected = py_str(at(&engines, &tab)?);
-    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", &selected, json!(false));
-    engines[&tab] = json!("CTranslate2");
+    if tab(app) != failed_tab || engines[failed_tab] != engine {
+        return Ok(false);
+    }
+    app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(false));
+    engines[failed_tab] = json!("CTranslate2");
     app.config.set("SELECTED_TRANSLATION_ENGINES", engines)?;
     let selectable = translation_engines(app)?;
     app.run(200, "selected_translation_engines", app.config.get("SELECTED_TRANSLATION_ENGINES"))?;
-    app.run(200, "translation_engines", json!(selectable))
+    app.run(200, "translation_engines", json!(selectable))?;
+    Ok(true)
 }
 
 // ------------------------------------------------------------------------------------- transcription
@@ -220,8 +234,8 @@ const TRANSCRIPTION_API_ENGINES: [&str; 3] = ["Groq_Whisper", "OpenAI_Whisper", 
 pub const TRANSCRIPTION_ENGINE_KEYS: [&str; 2] = ["MIC_TRANSCRIPTION_ENGINE", "SPEAKER_TRANSCRIPTION_ENGINE"];
 
 /// updateTranscriptionEngine: `requested` first ((key, engine), set by the UI), then each side's engine kept if
-/// available: Whisper / Google fall back to each other (or Whisper without its weights), the API
-/// engines to Whisper. A change resets the languages it cannot recognize and sends the list.
+/// available. A local selection stays local while waiting for a model download. A change resets
+/// the languages the selected engine cannot recognize and sends the list.
 pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> Result<()> {
     let previous = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get(key));
     for (key, engine) in requested {
@@ -243,18 +257,18 @@ pub fn update_transcription_engine(app: &App, requested: &[(&str, String)]) -> R
 }
 
 fn keep_available_transcription_engine(app: &App, key: &str) -> Result<()> {
+    let current_engine = app.config.get_str(key);
+    if current_engine == "Whisper" { return Ok(()); }
     let weight_type = app.config.get_str("WHISPER_WEIGHT_TYPE");
     let weight_available = app.config.get("SELECTABLE_WHISPER_WEIGHT_TYPE_DICT").get(&weight_type).is_some_and(truthy);
-    let current_engine = app.config.get_str(key);
     let status = app.config.get("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS");
     let selected: Vec<&String> = status.as_object().into_iter().flatten().filter(|(_, v)| **v == json!(true)).map(|(k, _)| k).collect();
     let available = |e: &str| selected.iter().any(|s| *s == e);
     let engine_value = app.config.get(key);
-    if engine_value.is_string() && ["Whisper", "Google"].contains(&current_engine.as_str()) {
+    if current_engine == "Google" {
         if !available(&current_engine) {
             if weight_available {
-                let alternate = if current_engine == "Whisper" { "Google" } else { "Whisper" };
-                app.config.set(key, if available(alternate) { json!(alternate) } else { Value::Null })?;
+                app.config.set(key, if available("Whisper") { json!("Whisper") } else { Value::Null })?;
             } else {
                 app.config.set(key, json!("Whisper"))?;
             }
@@ -284,6 +298,7 @@ pub fn truthy(v: &Value) -> bool {
 /// fallbackUnsupportedLanguagesForTranscriptionEngine: on every tab (the engines are for every tab), your
 /// language for the microphone's engine and the targets for the speaker's
 pub fn fallback_unsupported_languages_for_transcription_engine(app: &App) -> Result<bool> {
+    let _selection = app.translation_selection.lock().unwrap();
     let [mic, speaker] = TRANSCRIPTION_ENGINE_KEYS.map(|key| app.config.get_str(key));
     let mut changed = false;
     let mut your_languages = app.config.get("SELECTED_YOUR_LANGUAGES");

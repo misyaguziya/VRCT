@@ -8,6 +8,8 @@ use crate::pyjson::py_float;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
+pub use vrct_overlay::host;
+use vrct_overlay::host::PanelSource;
 use vrct_overlay::image::{Image, OverlayImage, Token};
 use vrct_overlay::layout::{validate_tooltip, Layout, Region};
 use vrct_overlay::overlay::{Event, Overlay, Settings, PANEL_FORM_HISTORY as HISTORY};
@@ -117,6 +119,17 @@ fn layout_json(layout: &Layout, tooltip_epoch: u64) -> Value {
     json!({"atlas": [layout.atlas.0, layout.atlas.1], "regions": regions, "tooltip_epoch": tooltip_epoch})
 }
 
+static PANEL_SOURCE: std::sync::OnceLock<PanelSource> = std::sync::OnceLock::new();
+
+/// The source VRCT.exe registers before opening the backend: a composition visual or a developer preview.
+pub fn set_panel_source(source: PanelSource) {
+    let _ = PANEL_SOURCE.set(source);
+}
+
+fn panel_source() -> Option<PanelSource> {
+    PANEL_SOURCE.get().cloned()
+}
+
 /// The overlay and the log images (Model.init's part)
 pub struct Overlays {
     pub overlay: Mutex<Overlay>,
@@ -170,8 +183,9 @@ impl Overlays {
                 }
             }
         };
+        vrct_openvr::set_log(ipc::log);
         let overlay = Overlay::new(sizes, std::sync::Arc::new(ipc::log), std::sync::Arc::new(events))
-            .with_panel_owner(crate::platform::parent_process_id());
+            .with_panel_source(panel_source());
         overlay.set_launcher_defaults(settings_of(&default_launcher()));
         let locked = panel.locked;
         overlay.set_panel_form(&form, panel, locked, false);
@@ -770,8 +784,8 @@ fn chrono_ms() -> u64 {
 }
 
 /// The controller bindings of VRCT's VR UI opened in SteamVR on the desktop (to change them, or for a
-/// controller without default bindings). {"status": "requested" / "not_running" / "not_ready" (the VR
-/// UI has not set up its actions) / "failed"}. Never starts SteamVR
+/// controller without default bindings). {"status": "requested" / "not_running" / "not_ready"
+/// (SteamVR does not have VRCT's actions) / "failed"}. Never starts SteamVR
 pub fn steamvr_bindings(_: &App, _: Data) -> Result<Reply> {
     Ok(Reply::ok(json!({"status": binding_status(vrct_openvr::is_steamvr_running(), open_bindings)})))
 }
@@ -790,10 +804,10 @@ fn binding_status(running: bool, open: impl FnOnce() -> Result<bool>) -> &'stati
     }
 }
 
-/// Through the overlay's session, once it has set up its actions (else SteamVR would open bindings
-/// of an app without them)
+/// Through the session running (the overlay's, the OCR's), once SteamVR has its actions (else it would
+/// open bindings of an app without them)
 fn open_bindings() -> Result<bool> {
-    let Some(session) = vrct_openvr::acquire_existing() else { return Ok(false) };
+    let Some(session) = vrct_openvr::acquire_existing("bindings") else { return Ok(false) };
     let input = session.input()?;
     if input.action_set_handle("/actions/main").unwrap_or(0) == 0 {
         return Ok(false);

@@ -6,7 +6,6 @@ use crate::ipc::{self, Reply};
 use crate::pyjson::{py_float, py_int, py_str};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering;
 
 type Data = Option<Value>;
 
@@ -45,9 +44,32 @@ switches! {
     set_enable_notification_vrc_sfx, set_disable_notification_vrc_sfx => "NOTIFICATION_VRC_SFX";
     set_enable_auto_clear_message_box, set_disable_auto_clear_message_box => "AUTO_CLEAR_MESSAGE_BOX";
     set_enable_send_only_translated_messages, set_disable_send_only_translated_messages => "SEND_ONLY_TRANSLATED_MESSAGES";
+    set_enable_protect_chat_brackets, set_disable_protect_chat_brackets => "PROTECT_CHAT_BRACKETS";
     set_enable_overlay_show_only_translated_messages, set_disable_overlay_show_only_translated_messages => "OVERLAY_SHOW_ONLY_TRANSLATED_MESSAGES";
     set_enable_send_message_to_vrc, set_disable_send_message_to_vrc => "SEND_MESSAGE_TO_VRC";
     set_enable_send_received_message_to_vrc, set_disable_send_received_message_to_vrc => "SEND_RECEIVED_MESSAGE_TO_VRC";
+}
+
+pub fn set_enable_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    app.local_chat_send_sound.set_enabled(&app.config, true)?;
+    current(app, "LOCAL_CHAT_SEND_SOUND")
+}
+
+pub fn set_disable_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    app.local_chat_send_sound.set_enabled(&app.config, false)?;
+    current(app, "LOCAL_CHAT_SEND_SOUND")
+}
+
+pub fn set_local_chat_send_sound_volume(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VOLUME", data_or_null(data))
+}
+
+pub fn preview_local_chat_send_sound(app: &App, _: Data) -> Result<Reply> {
+    Ok(Reply::ok(app.local_chat_send_sound.preview(&app.config)))
+}
+
+pub fn set_local_chat_send_sound_variant(app: &App, data: Data) -> Result<Reply> {
+    validated(app, "LOCAL_CHAT_SEND_SOUND_VARIANT", data_or_null(data))
 }
 
 pub fn set_disable_translation(app: &App, _: Data) -> Result<Reply> {
@@ -207,7 +229,13 @@ pub fn set_selected_release_channel(app: &App, data: Data) -> Result<Reply> {
 
 /// The Whisper weight (local transcription's model of the sides on "") and the routes that name it
 pub fn set_whisper_weight_type(app: &App, data: Data) -> Result<Reply> {
+    let before = app.config.get("WHISPER_WEIGHT_TYPE");
     let reply = validated(app, "WHISPER_WEIGHT_TYPE", json!(py_str(&data_or_null(data))))?;
+    if before != app.config.get("WHISPER_WEIGHT_TYPE") {
+        let installed = super::features::whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE"));
+        app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", "Whisper", json!(installed));
+        app.speech.follow_sides(app);
+    }
     super::speech::publish_routes(app);
     Ok(reply)
 }
@@ -224,26 +252,6 @@ pub fn set_received_message_format_parts(app: &App, data: Data) -> Result<Reply>
     validated(app, "RECEIVED_MESSAGE_FORMAT_PARTS", dict_of(data)?)
 }
 
-/// The settings that make the CTranslate2 model load again on the next use
-fn translator_setting(app: &App, name: &str, data: Data) -> Result<Reply> {
-    app.config.set(name, json!(py_str(&data_or_null(data))))?;
-    app.model.translator_changed.store(true, Ordering::SeqCst);
-    current(app, name)
-}
-
-pub fn set_ctranslate2_weight_type(app: &App, data: Data) -> Result<Reply> {
-    let before = app.config.get("CTRANSLATE2_WEIGHT_TYPE");
-    let reply = translator_setting(app, "CTRANSLATE2_WEIGHT_TYPE", data)?;
-    if before != reply.result {
-        super::engines::offline_model_changed(app)?;
-    }
-    Ok(reply)
-}
-
-pub fn set_selected_translation_compute_type(app: &App, data: Data) -> Result<Reply> {
-    translator_setting(app, "SELECTED_TRANSLATION_COMPUTE_TYPE", data)
-}
-
 /// The compute device; its type back to "auto" (told to the UI)
 fn compute_device(app: &App, device: &str, kind: &str, data: Data) -> Result<Reply> {
     let device_name = format!("SELECTED_{kind}_COMPUTE_DEVICE");
@@ -257,9 +265,8 @@ fn compute_device(app: &App, device: &str, kind: &str, data: Data) -> Result<Rep
 
 pub fn set_selected_translation_compute_device(app: &App, data: Data) -> Result<Reply> {
     let (reply, _) = super::llama::update_selection(app, "SELECTED_TRANSLATION_COMPUTE_DEVICE", || {
-        compute_device(app, "setSelectedTranslationComputeDevice", "TRANSLATION", data)
+        validated(app, "SELECTED_TRANSLATION_COMPUTE_DEVICE", data_or_null(data))
     })?;
-    app.model.translator_changed.store(true, Ordering::SeqCst);
     Ok(reply)
 }
 

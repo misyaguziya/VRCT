@@ -45,3 +45,12 @@ from it or from its outputs.
 
 See NOTICE.md for details and for the other third-party model weights
 bundled with VRCT.
+
+The MIT License above does not apply to the Microsoft Visual C++ Runtime
+DLLs included with VRCT (such as msvcp140.dll and vcruntime140.dll). They
+are provided under the Microsoft Software License Terms. The files and the
+terms that apply to them are described in:
+
+    native/data/vc_runtime_notice.txt
+    (_internal/licenses/microsoft-visual-cpp-runtime.txt in the built
+    application)

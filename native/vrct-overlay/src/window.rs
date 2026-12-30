@@ -1,9 +1,10 @@
-//! The VR view's window (models/overlay/window_capture.py): Tauri's hidden "VRCT VR Panel" window,
-//! kept off-screen. Its size follows the layout; it is captured with PrintWindow when
-//! Windows.Graphics.Capture (vrct-graphics) has no frame of the right size yet, and mouse input
-//! is posted to it (the OS cursor does not move).
-//! All sizes and coordinates are physical px: the sidecar is Per-Monitor V2 DPI aware (vrct-backend's main).
+//! The optional desktop preview window follows the VR panel layout. PrintWindow provides a frame
+//! until Windows.Graphics.Capture has one of the right size. Mouse input is posted to the window
+//! without moving the OS cursor. Composition hosting uses `Mouse` with a panel host.
+//! Sizes and coordinates use physical pixels because VRCT.exe uses Per-Monitor V2 DPI awareness.
+use crate::host::{MouseEvent, PanelHost};
 use std::ffi::c_void;
+use std::sync::Arc;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -180,14 +181,23 @@ fn lparam(x: i32, y: i32) -> LPARAM {
 }
 
 /// Posted mouse input. WebView2 takes it in a descendant (Chrome_RenderWidgetHostHWND), found once.
+/// With a `host`, given to it instead (`hwnd` is then the view's id).
 #[derive(Default)]
 pub struct Mouse {
+    pub host: Option<Arc<dyn PanelHost>>,
     #[cfg(test)]
     pub events: Vec<(&'static str, i32, i32)>,
     target: Option<(Hwnd, Hwnd)>,
 }
 
 impl Mouse {
+    /// Taken by the host, if there is one
+    fn hosted(&self, hwnd: Hwnd, event: MouseEvent) -> bool {
+        let Some(host) = &self.host else { return false };
+        host.mouse(hwnd as u64, event);
+        true
+    }
+
     fn target(&mut self, hwnd: Hwnd) -> HWND {
         if let Some((window, target)) = self.target
             && window == hwnd && unsafe { IsWindow(h(target)) != 0 }
@@ -215,6 +225,7 @@ impl Mouse {
     pub fn moved(&mut self, hwnd: Hwnd, x: i32, y: i32, pressed: bool) {
         #[cfg(test)]
         if hwnd == 0 { self.events.push(("move", x, y)); return; }
+        if self.hosted(hwnd, MouseEvent::Move { x, y, pressed }) { return; }
         let target = self.target(hwnd);
         unsafe { PostMessageW(target, WM_MOUSEMOVE, if pressed { MK_LBUTTON } else { 0 }, lparam(x, y)) };
     }
@@ -222,6 +233,7 @@ impl Mouse {
     pub fn down(&mut self, hwnd: Hwnd, x: i32, y: i32) {
         #[cfg(test)]
         if hwnd == 0 { self.events.push(("down", x, y)); return; }
+        if self.hosted(hwnd, MouseEvent::Down { x, y }) { return; }
         let target = self.target(hwnd);
         unsafe { PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, lparam(x, y)) };
     }
@@ -229,6 +241,7 @@ impl Mouse {
     pub fn up(&mut self, hwnd: Hwnd, x: i32, y: i32) {
         #[cfg(test)]
         if hwnd == 0 { self.events.push(("up", x, y)); return; }
+        if self.hosted(hwnd, MouseEvent::Up { x, y }) { return; }
         let target = self.target(hwnd);
         unsafe { PostMessageW(target, WM_LBUTTONUP, 0, lparam(x, y)) };
     }
@@ -241,6 +254,7 @@ impl Mouse {
 
     /// WM_MOUSEWHEEL takes screen coordinates
     pub fn wheel(&mut self, hwnd: Hwnd, x: i32, y: i32, delta: i32) {
+        if self.hosted(hwnd, MouseEvent::Wheel { x, y, delta }) { return; }
         let target = self.target(hwnd);
         let mut point = POINT { x, y };
         unsafe {

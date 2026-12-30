@@ -1,7 +1,7 @@
 //! VR UI image path on the GPU, on a chosen DXGI adapter (SteamVR's).
 //!
 //! `captured` receives the client box of each Windows.Graphics.Capture frame
-//! (or PrintWindow bytes via `upload`); `render` composes it with a CPU-built
+//! of a window or of a visual (or PrintWindow bytes via `upload`); `render` composes it with a CPU-built
 //! mask (and the launcher intro keying) into `out`, the texture SteamVR reads.
 //! No CPU copy of whole frames on the normal path: `read_row` reads one row
 //! for the tooltip marker, `read_back` exists for tests only. Everything runs
@@ -154,6 +154,20 @@ impl Drop for Wgc {
             let _ = frame.Close();
         }
         let _ = self.pool.Close();
+    }
+}
+
+/// What to capture when it is not a window: a visual of the app's own
+#[derive(Clone)]
+pub struct Item(GraphicsCaptureItem);
+
+impl Item {
+    /// From another version of the `windows` crate (`Interface::into_raw`).
+    ///
+    /// # Safety
+    /// `raw` is a reference to a Windows.Graphics.Capture.GraphicsCaptureItem, given to this.
+    pub unsafe fn from_raw(raw: *mut std::ffi::c_void) -> Self {
+        Self(unsafe { GraphicsCaptureItem::from_raw(raw) })
     }
 }
 
@@ -311,7 +325,13 @@ impl Gpu {
     pub fn start(&mut self, hwnd: isize) -> Result<()> {
         self.wgc = None;
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(HWND(hwnd as _))? };
+        self.start_item(&Item(unsafe { interop.CreateForWindow(HWND(hwnd as _))? }))
+    }
+
+    /// `start` of what is not a window
+    pub fn start_item(&mut self, item: &Item) -> Result<()> {
+        self.wgc = None;
+        let item = item.0.clone();
         let pool_size = item.Size()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &self.winrt_device,

@@ -52,11 +52,14 @@ function Assert-LocalEntry([string] $Path, [switch] $Tree) {
 
 $dev = $PSCmdlet.ParameterSetName -eq 'Dev'
 if ($dev) {
-    $name = 'VRCT-sidecar'
-    # tauri dev's cached externalBin and the real child used by dev-fast.
-    $targets = foreach ($dir in 'src-tauri/target/debug', 'src-tauri/target/release', 'native/target/sidecar-stage') {
+    $names = 'VRCT', 'VRCT-sidecar'
+    # Stop this worktree's Tauri processes and any sidecar processes left
+    # running from its earlier development builds.
+    $targets = foreach ($file in 'src-tauri/target/debug/VRCT.exe', 'src-tauri/target/release/VRCT.exe',
+        'src-tauri/target/debug/VRCT-sidecar.exe', 'src-tauri/target/release/VRCT-sidecar.exe',
+        'native/target/sidecar-stage/VRCT-sidecar.exe') {
         $path = $Worktree
-        foreach ($part in "$dir/$name.exe".Split('/')) {
+        foreach ($part in $file.Split('/')) {
             $path = Join-Path $path $part
             Assert-LocalEntry $path
         }
@@ -64,7 +67,7 @@ if ($dev) {
     }
 } else {
     $targets = @([IO.Path]::GetFullPath($ExecutablePath))
-    $name = [IO.Path]::GetFileNameWithoutExtension($ExecutablePath)
+    $names = $name = [IO.Path]::GetFileNameWithoutExtension($ExecutablePath)
     Assert-LocalEntry $targets[0]
     if ($SidecarPath) { Assert-LocalEntry $SidecarPath }
     $root = [IO.Path]::GetDirectoryName($targets[0])
@@ -94,7 +97,7 @@ if ($dev) {
     }
 }
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-$candidates = [Diagnostics.Process]::GetProcessesByName($name)
+$candidates = @(foreach ($name in $names) { [Diagnostics.Process]::GetProcessesByName($name) })
 if ($candidates.Length -gt 0) {
     if (!('Vrct.InstallerTarget' -as [type])) {
         Add-Type -Namespace Vrct -Name InstallerTarget -MemberDefinition @'
@@ -208,7 +211,7 @@ foreach ($target in $targets) {
         $file.Dispose()
     }
 }
-if ($dev -and $stopped -eq 0) { Write-Output "No VRCT-sidecar.exe to stop under $Worktree" }
+if ($dev -and $stopped -eq 0) { Write-Output "No VRCT to stop under $Worktree" }
 if (!$dev) {
     # Legacy servers may outlive the sidecar. Test the files the installer
     # will replace or remove, even when neither root executable exists.
@@ -219,7 +222,7 @@ if (!$dev) {
         [IO.Directory]::EnumerateFiles($root, '*.dll')
         if ($SidecarPath -and (Test-Path -LiteralPath $SidecarPath -PathType Leaf)) { $SidecarPath }
         foreach ($tree in '_internal', '_internal.old') {
-            foreach ($engine in 'speech', 'llama') {
+            foreach ($engine in 'speech', 'llama', 'whisper', 'nllb') {
                 $dir = Join-Path $root "$tree\$engine"
                 if (Test-Path -LiteralPath $dir -PathType Container) {
                     Get-ChildItem -LiteralPath $dir -File -Force -Recurse |

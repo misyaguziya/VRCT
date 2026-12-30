@@ -5,9 +5,10 @@
 
 common:
     loading: "Loading…"
-    starting: "Starting up…"
-    downloading_models: "Downloading AI models…"
     download_size: "about {{size}}"
+    startup_download:
+        retry: "Retry"
+        open_without_models: "Open without models"
     check_status: "Check VRCT status"
     seconds: "{{value}} s"
     close_button_label: "Close"
@@ -15,6 +16,15 @@ common:
     default_label: "Default"
 
 common_error:
+    google_transcription_stopped:
+        http: "Google speech recognition stopped. Google returned HTTP {{status}}."
+        timeout: "Google speech recognition stopped. The request to Google timed out."
+        connection: "Google speech recognition stopped. Communication with Google failed."
+        redirect: "Google speech recognition stopped. Could not follow a redirect while contacting Google."
+        response: "Google speech recognition stopped. Google returned an unexpected response."
+        request: "Google speech recognition stopped. Could not send the speech recognition request to Google."
+        cleanup_timeout: "Audio transcription cleanup also timed out."
+    remote_models_missing: "No models are available for this feature on the server. If you use VRCT-Server, download a model in VRCT-Server."
     network_unavailable: "No network connection. Some features are unavailable."
     models_missing: "AI models could not be found. Check your network connection and restart VRCT to download them."
     manual_install: "If the problem persists, see the manual installation guide."
@@ -24,16 +34,17 @@ common_error:
     no_device_speaker: "No speaker device detected."
     copy_to_clipboard_failed: "Failed to copy to the clipboard."
     threshold_invalid_value: "You can set it with a value between {{min}} to {{max}}."
-    failed_download_weight_ctranslate2: "CTranslate2 weight download error."
     failed_download_weight_whisper: "Whisper weight download error."
-    failed_download_weight_speech: "speech.cpp model download error."
-    failed_download_weight_llama: "llama.cpp model download error."
+    failed_download_weight_speech: "Local AI transcription model download error."
+    failed_download_weight_llama: "Local AI translation model download error."
     llama_unavailable_model_missing: "The offline translation model has not been downloaded. Download it in Settings > Models."
-    llama_unavailable_start_failed: "Offline translation (llama.cpp) could not be started. Try setting the AI translation device to CPU."
-    llama_unavailable_crashed: "Offline translation (llama.cpp) stopped and could not be restarted."
-    speech_unavailable_model_missing: "The speech.cpp model has not been downloaded, so transcription on that side was stopped."
-    speech_unavailable_start_failed: "speech.cpp could not be started, so transcription on that side was stopped."
-    speech_unavailable_crashed: "speech.cpp stopped, so transcription on that side was stopped."
+    llama_unavailable_license_required: "Local AI translation with PLaMo requires agreeing to the PLaMo Community License. Agree in Settings > Models."
+    llama_unavailable_start_failed: "Local AI translation could not be started. Try setting the AI translation device to CPU."
+    llama_unavailable_crashed: "Local AI translation stopped and could not be restarted."
+    whisper_ggml_missing: "Download Whisper {{model}} in the Models tab. Files downloaded by earlier versions of VRCT are no longer used, but they stay on disk."
+    speech_unavailable_model_missing: "The local AI transcription model has not been downloaded, so transcription on that side was stopped."
+    speech_unavailable_start_failed: "Local AI transcription could not be started, so transcription on that side was stopped."
+    speech_unavailable_crashed: "Local AI transcription stopped, so transcription on that side was stopped."
     speech_fallback: "The {{side}}'s model ({{model}}) does not support {{language}}, so the fallback engine '{{engine}}' is used. You can change the model in the Transcription tab of the settings."
     speech_off: "The {{side}}'s model ({{model}}) does not support {{language}} and there is no fallback engine, so the {{side}} is not recognized. Change the model or the fallback engine in the Transcription tab of the settings."
     failed_update_software: "Failed to download the installer. Please try again later."
@@ -54,6 +65,7 @@ common_error:
 
 common_warning:
     unable_to_use_osc_query: "The following functions have been automatically disabled due to the OSC IP Address settings preventing OSC data from being received."
+    unclean_exit: "VRCT did not close properly last time. If the cause was recorded, it is in error.log in the VRCT folder."
 
 main_page:
     translation: "Translation"
@@ -98,18 +110,12 @@ update_modal:
     summary_up_to_date_desc: "You are on the latest version — no update needed."
     channel_stable: "Stable"
     channel_beta: "Beta"
-    compute_mode_cpu: "CPU"
-    compute_mode_cuda: "GPU (CUDA)"
-    compute_mode_amd: "GPU (AMD)"
     latest_label: "Latest"
     install_latest_button: "Update to Latest Version"
     install_button: "Reinstall with These Settings"
-    section_pick_variant: "Pick a different version or build"
     refresh_button: "Check for Updates"
     channel_label: "Release channel"
     channel_desc: "Beta gives you early access but may be less stable."
-    compute_mode_label: "Device build"
-    compute_mode_desc: "GPU builds run faster: CUDA on NVIDIA GPUs (~5 GB of additional disk space), AMD on Radeon RX 7000/9000 or Ryzen AI 300 series (~1 GB of additional disk space)."
     version_label: "Version to install"
     version_desc: "Pick from releases published on the selected channel."
     no_versions_available: "No releases are available on the selected channel yet."
@@ -117,8 +123,6 @@ update_modal:
     change_col_current: "Current"
     change_col_after: "After install"
     warn_downgrade: "This is a downgrade from {{from}} to {{to}}. Config file compatibility is not guaranteed."
-    warn_cuda_extra_size: "The GPU build requires roughly 5 GB of additional download."
-    warn_amd_extra_size: "The AMD GPU build requires roughly 400 MB of additional download."
     warn_switch_channel: "You are switching to the {{channel}} channel. Future update notifications will follow {{channel}} releases."
 
 config_page:
@@ -222,6 +226,9 @@ config_page:
             label: "UI Language"
 
     translation:
+        protect_chat_brackets:
+            label: "Keep text in brackets unchanged"
+            desc: "In typed messages, use [Moon Garden] to keep the enclosed text unchanged when translating. To display brackets and translate the enclosed text, type \\[sign\\]."
         section_label_ai_translation: "Local AI translation"
         translation_services:
             label: "Translation APIs & Local LLMs"
@@ -266,12 +273,14 @@ config_page:
                 light: "Light (fast on CPU)"
             option_not_installed: "{{label}} (not downloaded {{size}}, choose to download)"
             option_downloading: "{{label}} (downloading)"
+            option_license_required: "{{label}} (license agreement required)"
             state:
                 stopped: "Starts when translation is needed"
                 starting: "Starting…"
                 ready: "Ready"
             reason:
                 model_missing: "Not downloaded"
+                license_required: "You need to agree to the PLaMo Community License (Models tab)"
                 start_failed: "Could not start (try CPU as the device)"
                 crashed: "Stopped unexpectedly"
                 unknown: "Not available"
@@ -279,11 +288,6 @@ config_page:
             manage_models:
                 label: "Manage local AI translation models"
                 desc: "Download, cancel and delete models and check their sizes in the Models tab."
-        ctranslate2_weight_type:
-            label: "CTranslate2 Model"
-            desc: "You can choose the translation model when using the CTranslate2 translation engine."
-            small: "Basic Model ({{capacity}})"
-            large: "High Accuracy Model ({{capacity}})"
         translation_compute_device:
             label: "Processing device for AI translation"
 
@@ -406,7 +410,7 @@ config_page:
                 speaker: "Speaker"
         transcription_compute_device:
             label: "Processing Device Used For AI transcription"
-            note: "Whisper and speech.cpp both use this device for local transcription."
+            note: "Select GPU to use a compatible graphics processor for recognition, with CPU as a fallback if none is available. Select CPU to always use it. Large Whisper models can take longer than the recording on CPU."
         transcription_routes:
             label: "Current recognition"
             line: "{{side}}: {{target}}"
@@ -418,7 +422,7 @@ config_page:
             desc: "When off, the mic and the speaker use the same engine. Turn on to choose a separate engine for the speaker."
         local_transcription_model:
             label: "Local AI transcription model"
-            desc: "The model that recognizes speech on this PC. Whisper models support all languages and are shared by the mic and the speaker. speech.cpp models are faster but support fewer languages; other languages use the fallback engine below."
+            desc: "The model that recognizes speech on this PC. Whisper models support all languages and are shared by the mic and the speaker. Other models are faster but support fewer languages; languages they do not support use the fallback engine below."
             all_languages: "all languages"
             not_installed: "{{label}} (not downloaded)"
             traits:
@@ -485,7 +489,6 @@ config_page:
             directions: "Input: {{input}} / Output: {{output}}"
         whisper_models: "Local AI transcription models (Whisper)"
         speech_models: "Local AI transcription models (language-specific and multilingual)"
-        ctranslate2_models: "Translation (CTranslate2) models"
         offline_translation_models: "Local AI translation models"
         in_use: "In use"
         downloaded: "Downloaded"
@@ -501,6 +504,12 @@ config_page:
         total_size: "Total size of models on this PC: {{size}}"
         select_model: "Select a model"
         non_commercial: "Non-commercial"
+        plamo_consent:
+            download_desc: "PLaMo is provided under the PLaMo Community License. Read the full text and agree to it before downloading."
+            download: "Agree and download"
+            use_desc: "PLaMo is provided under the PLaMo Community License. Read the full text and agree to it before using it."
+            use: "Agree and use"
+            agree: "Agree"
         license:
             for_model: "Supported languages and license for {{model}}"
             commercial_use: "Commercial use"
@@ -540,6 +549,8 @@ config_page:
         error_network: "The download was interrupted. Check your connection and try again."
         error_sha256: "The file failed SHA-256 verification. Check the download source and try again."
         error_disk_space: "There is not enough disk space. Free up {{size}} and try again."
+        error_write: "The file could not be saved. Check that the destination is writable and try again."
+        error_not_found: "The file was not found at the download source. Try again later."
         error_download: "The model could not be loaded. Download it again."
         error_in_use: "Select another model or cancel the download before deleting this model."
         error_delete: "Some files could not be deleted. Close apps using the model and reinstall it if needed."
@@ -639,6 +650,16 @@ config_page:
         notification_vrc_sfx:
             label: "Enable Notification Sound When Sending Chat"
             desc: "When this feature is disabled, messages will be sent silently without playing the chatbox notification sound that others can hear."
+        local_chat_send_sound:
+            label: "Play a sound when I send a chat message"
+            desc: "Plays through the default Windows output when VRCT sends a message you typed or transcribed from your microphone."
+        local_chat_send_sound_volume: "Send sound volume"
+        local_chat_send_sound_variant:
+            label: "Send sound"
+            message_pop: "Pop"
+            message_swoosh: "Swoosh"
+            ui_bubble: "Bubble"
+        local_chat_send_sound_preview: "Preview sound"
         send_received_message_to_vrc:
             label: "Send Received Message To VRChat"
             desc: "Send the message you received from the speaker's voice to VRChat's chatbox."
@@ -721,9 +742,6 @@ config_page:
             channel_label: "Release Channel"
             channel_stable: "Stable"
             channel_beta: "Beta"
-            compute_mode_label: "Device"
-            compute_mode_cpu: "CPU"
-            compute_mode_gpu: "GPU (CUDA)"
             version_label: "Version to Install"
             version_desc: "Pick a past release to downgrade. The list is filtered by the channel you selected above."
             no_versions_available: "No releases are available on the selected channel yet."

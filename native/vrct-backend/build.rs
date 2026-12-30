@@ -1,3 +1,6 @@
+#[path = "src/app/local_chat_send_sound/wav.rs"]
+mod send_sound_wav;
+
 /// package.json's "version" (tauri.conf.json points at package.json too)
 fn app_version() -> String {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../package.json");
@@ -9,8 +12,10 @@ fn app_version() -> String {
 
 fn main() {
     println!("cargo:rustc-env=VRCT_VERSION={}", app_version());
-    // VRCT-sidecar loads ctranslate2.dll at its first use, after main() put `_internal` (where the
-    // installed DLLs are) on the DLL search path
-    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:ctranslate2.dll");
-    println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    for (_, file, wav) in send_sound_wav::ASSETS {
+        println!("cargo:rerun-if-changed=src/app/{file}");
+        if let Err(reason) = send_sound_wav::pcm16_data_range(wav) {
+            panic!("{file}: {reason}. Use a 16-bit WAVE_FORMAT_PCM (tag 1) RIFF/WAV file.");
+        }
+    }
 }

@@ -1,9 +1,11 @@
 //! Translation (models/translation/translation_translator.py's `Translator`): the engines, the
 //! language codes of languages.yml, and translate()'s three outcomes.
+#[cfg(feature = "server-ct2")]
 pub mod ctranslate2;
 pub mod deepl;
 pub mod llm;
 pub mod llamacpp;
+pub(crate) mod nllbcpp;
 
 use crate::net::Http;
 use anyhow::{Context, Result};
@@ -12,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// translator_engines' timeout as Translator passes it (_WEB_TRANSLATOR_TIMEOUT_SECONDS)
-const WEB_TRANSLATOR_TIMEOUT_SECONDS: f64 = 10.0;
+pub(crate) const WEB_TRANSLATOR_TIMEOUT_SECONDS: f64 = 10.0;
 
 /// translate()'s result: the text, None (the language pair is not in this engine's table) or
 /// False (the engine failed; the reason is kept for the error log).
@@ -32,10 +34,11 @@ pub struct Translator {
     llm: HashMap<&'static str, LlmClient>,
     pub lmstudio_connected: bool,
     pub ollama_connected: bool,
-    pub ctranslate2: Option<ctranslate2::Ct2Translator>,
     /// In the tests: answers every pair the engine knows (engine, target language, message)
     #[cfg(test)]
     pub fake: Option<fn(&str, &str, &str) -> Translation>,
+    #[cfg(test)]
+    pub offline_fake: Option<fn(&str, &str, &str) -> Translation>,
 }
 
 impl Translator {
@@ -50,9 +53,10 @@ impl Translator {
             llm: HashMap::new(),
             lmstudio_connected: false,
             ollama_connected: false,
-            ctranslate2: None,
             #[cfg(test)]
             fake: None,
+            #[cfg(test)]
+            offline_fake: None,
         })
     }
 
@@ -201,10 +205,6 @@ impl Translator {
             },
             "Google" | "Bing" | "Papago" => vrct_translator_engines::translate_text(Some(message), &translator.to_lowercase(),
                 Some(&source), Some(&target), Some(WEB_TRANSLATOR_TIMEOUT_SECONDS)).map_err(anyhow::Error::msg),
-            "CTranslate2" => match &self.ctranslate2 {
-                None => return Translation::Failed("no CTranslate2 model".into()),
-                Some(t) => t.translate(message, &source, &target),
-            },
             name => match self.llm.get(name) {
                 None => return Translation::Failed(format!("{name} has no client")),
                 Some(client) => {

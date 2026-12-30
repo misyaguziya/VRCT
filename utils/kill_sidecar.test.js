@@ -6,6 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../src-tauri/nsis/target-process.ps1", import.meta.url));
@@ -69,6 +70,53 @@ test("a locked backend DLL blocks only its own Unicode installation", {
     }
 });
 
+test("a leftover inference server delays or blocks only its own installation and is never stopped", {
+    skip: process.platform !== "win32",
+}, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), "VRCT leftover server "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const host = path.join(root, "selected", "leftover-server-fixture.exe");
+    for (const relative of ["whisper/whisper-server.exe", "nllb/nllb-server.exe", "nllb/cpu/nllb-server.exe"]) {
+        await t.test(relative, async () => {
+            const servers = [];
+            try {
+                for (const folder of ["other", "selected"]) {
+                    const exe = path.join(root, folder, "_internal", relative);
+                    await mkdir(path.dirname(exe), { recursive: true });
+                    await copyFile(path.join(process.env.SystemRoot, "System32", "ping.exe"), exe);
+                    const child = spawn(exe, ["-t", "127.0.0.1"], { windowsHide: true, stdio: "ignore" });
+                    servers.push({ exe, child, exited: once(child, "exit") });
+                    await once(child, "spawn");
+                }
+                const [other, selected] = servers;
+                const blocked = run("-Mode", "Close", "-ExecutablePath", host);
+                assert.equal(blocked.status, 1, blocked.stderr);
+                // PowerShell wraps long error lines, also inside a path.
+                assert.ok(blocked.stderr.replace(/\r?\n/g, "").includes(path.basename(relative)), blocked.stderr);
+                assert.equal(selected.child.exitCode, null);
+                selected.child.kill();
+                await selected.exited;
+                // This one exits by itself after about two seconds, within the grace period.
+                const waited = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", "$server = Start-Process $env:SERVER_EXE '-n 3 127.0.0.1' -WindowStyle Hidden -PassThru\n" +
+                        "& $env:TARGET_SCRIPT -Mode Close -ExecutablePath $env:FIXTURE_HOST\n" +
+                        "if ($LASTEXITCODE -eq 0 -and !$server.HasExited) { $server.WaitForExit(); exit 3 }\n" +
+                        "exit $LASTEXITCODE"], {
+                    windowsHide: true, encoding: "utf8", timeout: 30000,
+                    env: { ...process.env, SERVER_EXE: selected.exe, TARGET_SCRIPT: script, FIXTURE_HOST: host },
+                });
+                assert.ifError(waited.error);
+                assert.equal(waited.status, 0, waited.stderr);
+                assert.equal(other.child.exitCode, null);
+                assert.equal(other.child.signalCode, null);
+            } finally {
+                for (const { child } of servers) child.kill();
+                await Promise.all(servers.map(({ exited }) => exited));
+            }
+        });
+    }
+});
+
 test("dev and installer distinguish colocated copies by executable path", {
     skip: process.platform !== "win32",
 }, async t => {
@@ -85,12 +133,14 @@ test("dev and installer distinguish colocated copies by executable path", {
         return { child, exited, exe };
     }
     try {
-        const ours = await start("worktree/src-tauri/target/debug/VRCT-sidecar.exe");
-        const release = await start("worktree/src-tauri/target/release/VRCT-sidecar.exe");
-        const staged = await start("worktree/native/target/sidecar-stage/VRCT-sidecar.exe");
-        const nested = await start("worktree/other/src-tauri/target/debug/VRCT-sidecar.exe");
-        const sibling = await start("worktree-2/src-tauri/target/debug/VRCT-sidecar.exe");
-        const installedSidecar = await start("installed/VRCT-sidecar.exe");
+        const ours = [], others = [];
+        for (const name of ["VRCT.exe", "VRCT-sidecar.exe"]) {
+            for (const folder of ["debug", "release"]) ours.push(await start(`worktree/src-tauri/target/${folder}/${name}`));
+            for (const root of ["worktree/other", "worktree-2"]) others.push(await start(`${root}/src-tauri/target/debug/${name}`));
+            others.push(await start("installed/" + name));
+        }
+        ours.push(await start("worktree/native/target/sidecar-stage/VRCT-sidecar.exe"));
+        const installedSidecar = others.at(-1);
         const worktree = path.join(root, "worktree");
         const wrapper = path.join(worktree, "utils", "kill_sidecar.js");
         await mkdir(path.dirname(wrapper), { recursive: true });
@@ -103,11 +153,11 @@ test("dev and installer distinguish colocated copies by executable path", {
         });
         assert.ifError(dev.error);
         assert.equal(dev.status, 0, dev.stderr);
-        for (const target of [ours, release, staged]) {
-            assert.equal(run("-Mode", "Check", "-ExecutablePath", target.exe).status, 0);
-            await target.exited;
-        }
-        for (const other of [nested, sibling, installedSidecar]) {
+        assert.ok(await Promise.race([Promise.all(ours.map(({ exited }) => exited)), delay(10_000, false)]), "one of ours still runs");
+        // A stopped copy can be replaced, the others go on running.
+        assert.equal(run("-Mode", "Check", "-ExecutablePath", ours[0].exe).status, 0);
+        for (const { child } of others) assert.equal(child.exitCode ?? child.signalCode, null);
+        for (const other of others.filter(({ exe }) => exe.endsWith("VRCT.exe"))) {
             assert.equal(run("-Mode", "Check", "-ExecutablePath", other.exe).status, 2);
         }
 

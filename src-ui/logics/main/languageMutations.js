@@ -77,13 +77,6 @@ export function beginLanguageMutation(request) {
     return true;
 }
 
-export function failLanguageMutationBeforeSend(requestId) {
-    const request = coordinator.failBeforeSend(requestId, "backend-unavailable");
-    if (!request) return;
-    clearTimer();
-    setState(affectedAtoms(request.endpoint), "error");
-}
-
 export function languageMutationWriteUnconfirmed(requestId) {
     if (!coordinator.markUnconfirmed(requestId, "write-unconfirmed")) return;
     clearTimer();

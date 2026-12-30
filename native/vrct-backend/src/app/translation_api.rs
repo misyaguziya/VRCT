@@ -164,7 +164,14 @@ fn use_selected_model(app: &App, engine: Engine, x: &str) -> Result<bool> {
 /// create_exception_error_response: "Error: {e}", the exception's type
 pub fn exception(error: &anyhow::Error, data: Value) -> Reply {
     let kind = if error.downcast_ref::<Rejected>().is_some() { "ConfigValidationError" } else { "Exception" };
-    errors::exception_response(error, kind, data, "GENERAL_EXCEPTION")
+    // anyhow's Display uses the outermost error; keep that message in the IPC response.
+    let original = error.chain().next().and_then(|cause| cause.downcast_ref::<Rejected>())
+        .map(Rejected::response_message);
+    let message: &dyn std::fmt::Display = match &original {
+        Some(text) => text,
+        None => error,
+    };
+    errors::exception_response(message, kind, data, "GENERAL_EXCEPTION")
 }
 
 // ------------------------------------------------------------------------------------- the key + model list engines
@@ -420,12 +427,15 @@ pub fn set_open_ai_compatible_auth_key(app: &App, data: Data) -> Result<Reply> {
             return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_INVALID", Value::Null));
         }
         let url = app.config.get("OPENAI_COMPATIBLE_URL");
-        if !app.model.translator.write().unwrap().authenticate_llm(Engine::OpenAiCompatible, &data, url.as_str())? {
-            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", Value::Null));
-        }
-        let models = app.model.translator.write().unwrap().get_model_list(Engine::OpenAiCompatible)?;
+        let models = {
+            let mut translator = app.model.translator.write().unwrap();
+            if !translator.authenticate_llm(Engine::OpenAiCompatible, &data, url.as_str())? {
+                return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", Value::Null));
+            }
+            translator.get_model_list(Engine::OpenAiCompatible)?
+        };
         if models.is_empty() {
-            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", Value::Null));
+            return Ok(errors::error("REMOTE_MODELS_MISSING", Value::Null));
         }
         set_auth_key(app, COMPATIBLE, json!(data))?;
         status(app, COMPATIBLE, true);
@@ -479,15 +489,21 @@ pub fn set_open_ai_compatible_url(app: &App, data: Data) -> Result<Reply> {
             app.config.set("OPENAI_COMPATIBLE_URL", json!(data))?;
             return current(app, "OPENAI_COMPATIBLE_URL");
         };
-        if !app.model.translator.write().unwrap().authenticate_llm(Engine::OpenAiCompatible, key, Some(&data))? {
+        let models = {
+            let mut translator = app.model.translator.write().unwrap();
+            if translator.authenticate_llm(Engine::OpenAiCompatible, key, Some(&data))? {
+                Some(translator.get_model_list(Engine::OpenAiCompatible)?)
+            } else {
+                None
+            }
+        };
+        let Some(models) = models else {
             unavailable()?;
             return Ok(errors::error("CONNECTION_OPENAI_COMPATIBLE_URL_INVALID", app.config.get("OPENAI_COMPATIBLE_URL")));
-        }
-        let models = app.model.translator.write().unwrap().get_model_list(Engine::OpenAiCompatible)?;
+        };
         if models.is_empty() {
-            // the URL answers but has no model to translate with
             unavailable()?;
-            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", app.config.get("OPENAI_COMPATIBLE_URL")));
+            return Ok(errors::error("REMOTE_MODELS_MISSING", app.config.get("OPENAI_COMPATIBLE_URL")));
         }
         app.config.set("OPENAI_COMPATIBLE_URL", json!(data))?;
         status(app, COMPATIBLE, true);
@@ -525,6 +541,59 @@ pub fn set_open_ai_compatible_model(app: &App, data: Data) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_config_validation_reply_keeps_its_existing_message() {
+        let error = anyhow::Error::from(Rejected { name: "AUTH_KEYS".into(), value: json!("dummy-rejected-key") });
+        let reply = exception(&error, Value::Null);
+        assert_eq!(reply.status, 400);
+        assert_eq!(reply.result["message"], "Error: Invalid value for AUTH_KEYS: 'dummy-rejected-key'");
+        assert_eq!(reply.result["details"]["exception_type"], "ConfigValidationError");
+
+        let reply = exception(&error.context("could not set the key"), Value::Null);
+        assert_eq!(reply.result["message"], "Error: could not set the key");
+        assert_eq!(reply.result["details"]["exception_type"], "ConfigValidationError");
+    }
+
+    #[test]
+    fn remote_model_settings_distinguish_empty_lists_from_invalid_responses() {
+        use super::super::transcription_api::{set_custom_whisper_auth_key, set_custom_whisper_url};
+
+        let base = super::super::test_server(|path| match path {
+            "/empty/models" => (200, br#"{"object":"list","data":[]}"#.to_vec()),
+            "/ready/models" => (200, br#"{"object":"list","data":[{"id":"example-model"}]}"#.to_vec()),
+            "/filtered/models" => (200, br#"{"object":"list","data":[{"id":"text-embedding-3-small"}]}"#.to_vec()),
+            "/missing-data/models" => (200, br#"{"object":"list"}"#.to_vec()),
+            "/non-array/models" => (202, br#"{"data":{}}"#.to_vec()),
+            "/invalid/models" => (401, br#"{"error":{"code":"invalid_api_key"}}"#.to_vec()),
+            _ => (404, vec![]),
+        });
+        let app = super::super::test_app_with(9, crate::net::Http::local().unwrap());
+        for (set_url, set_key, auth_failed, connection_failed) in [
+            (set_custom_whisper_url as fn(&App, Data) -> Result<Reply>,
+             set_custom_whisper_auth_key as fn(&App, Data) -> Result<Reply>,
+             "TRANSCRIPTION_API_AUTH_FAILED", "CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID"),
+            (set_open_ai_compatible_url, set_open_ai_compatible_auth_key,
+             "AUTH_OPENAI_COMPATIBLE_FAILED", "CONNECTION_OPENAI_COMPATIBLE_URL_INVALID"),
+        ] {
+            let set_url = |path: &str| set_url(&app, Some(json!(format!("{base}/{path}")))).unwrap();
+            let set_key = || set_key(&app, Some(json!("test-key"))).unwrap();
+            assert_eq!(set_url("empty").status, 200);
+            assert_eq!(set_key().result["error_code"], "REMOTE_MODELS_MISSING");
+            for path in ["missing-data", "non-array", "invalid"] {
+                assert_eq!(set_url(path).status, 200);
+                assert_eq!(set_key().result["error_code"], auth_failed);
+            }
+            assert_eq!(set_url("ready").status, 200);
+            assert_eq!(set_key().status, 200);
+            assert_eq!(set_url("empty").result["error_code"], "REMOTE_MODELS_MISSING");
+            for path in ["missing-data", "non-array", "invalid"] {
+                assert_eq!(set_url(path).result["error_code"], connection_failed);
+            }
+        }
+        let filtered = Some(json!(format!("{base}/filtered")));
+        assert_eq!(set_open_ai_compatible_url(&app, filtered).unwrap().result["error_code"], "REMOTE_MODELS_MISSING");
+    }
 
     #[test]
     fn prompt_instructions_are_saved_per_service_and_can_be_cleared() {

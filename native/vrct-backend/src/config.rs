@@ -1,4 +1,4 @@
-//! The settings (config.py: Config; docs/rust_backend_design_2026-10-11.md §4.2).
+//! The settings (config.py: Config).
 //!
 //! The 156 properties, their order, kinds, types, how they are saved and their defaults come from
 //! native/data/config_schema.json (written from config.py by native/reference/export_config_schema.py);
@@ -13,11 +13,19 @@ use crate::{logs, pyjson};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const SCHEMA: &str = include_str!("../../data/config_schema.json");
 const DEBOUNCE: Duration = Duration::from_secs(2);
+/// How long a config.json that another program holds (a virus scanner) is tried again at the start
+const READ_AGAIN_FOR: Duration = Duration::from_secs(2);
+const RENAME_AGAIN_FOR: Duration = Duration::from_millis(500);
+/// No delete sharing can look like a real permissions problem. Keep this wait shorter.
+const RENAME_ACCESS_DENIED_FOR: Duration = Duration::from_millis(150);
+/// How many config.old-<n>.json there can be
+const KEPT_CONFIGS: usize = 10;
 /// The suffixes a beta / release-candidate version has (the installer's .onInit decides the same way)
 const BETA_MARKERS: [&str; 2] = ["-beta", "-rc"];
 /// The audio hosts of the Python backend's PortAudio: the Rust backend has WASAPI only, they move there
@@ -115,15 +123,41 @@ pub struct Env {
 }
 
 /// A value the check rejected (ConfigValidationError): which property and the value
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Rejected {
     pub name: String,
     pub value: Value,
 }
 
+impl Rejected {
+    fn is_secret(&self) -> bool {
+        matches!(self.name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS" | "WEBSOCKET_AUTH_TOKEN")
+    }
+
+    /// The existing message for an IPC response whose secret data is masked separately in logs.
+    pub(crate) fn response_message(&self) -> String {
+        format!("Invalid value for {}: {}", self.name, pyjson::repr(&self.value))
+    }
+}
+
 impl std::fmt::Display for Rejected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Invalid value for {}: {}", self.name, pyjson::repr(&self.value))
+        if self.is_secret() {
+            write!(f, "Invalid value for {}", self.name)
+        } else {
+            f.write_str(&self.response_message())
+        }
+    }
+}
+
+impl std::fmt::Debug for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut debug = f.debug_struct("Rejected");
+        debug.field("name", &self.name);
+        if !self.is_secret() {
+            debug.field("value", &self.value);
+        }
+        debug.finish()
     }
 }
 
@@ -132,10 +166,17 @@ impl std::error::Error for Rejected {}
 struct Inner {
     env: Env,
     values: Mutex<Vec<Value>>,
+    /// config.json was there but not read at the start: the next save writes it even with nothing changed
+    unread: AtomicBool,
     /// when the debounced save is due
     save_at: Mutex<Option<Instant>>,
     save_due: Condvar,
-    file_lock: Mutex<()>,
+    /// this run's settings as saved last (before the first save: config.json as it was read, or the defaults
+    /// when it was there and could not be). What differs from them is this run's change; held while config.json is written
+    saved: Mutex<Map<String, Value>>,
+    /// the debounced saves wait until this is false
+    #[cfg(test)]
+    held: AtomicBool,
 }
 
 /// The settings (cheap to clone, shared)
@@ -229,9 +270,8 @@ fn allowed(name: &str, v: &Value, c: &View) -> Option<bool> {
         "SELECTED_TAB_NO" => in_list("SELECTABLE_TAB_NO_LIST"),
         "MIC_TRANSCRIPTION_ENGINE" | "SPEAKER_TRANSCRIPTION_ENGINE" => in_list("SELECTABLE_TRANSCRIPTION_ENGINE_LIST"),
         "SELECTED_RELEASE_CHANNEL" => in_list("SELECTABLE_RELEASE_CHANNEL_LIST"),
-        "CTRANSLATE2_WEIGHT_TYPE" => in_list("SELECTABLE_CTRANSLATE2_WEIGHT_TYPE_LIST"),
         "WHISPER_WEIGHT_TYPE" => in_list("SELECTABLE_WHISPER_WEIGHT_TYPE_LIST"),
-        "SELECTED_LLAMA_MODEL" => v == "" || in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
+        "SELECTED_LLAMA_MODEL" => in_list("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST"),
         // a side's local transcription model: "" for the Whisper weight, else a speech.cpp model of the catalog (installed or not)
         "MIC_SPEECH_MODEL" | "SPEAKER_SPEECH_MODEL" => v == "" || v.as_str().and_then(crate::weights::speech_model).is_some(),
         "TRANSCRIPTION_FALLBACK_ENGINE" => v.as_str().is_some_and(|e| crate::app::speech::FALLBACK_ENGINES.contains(&e)),
@@ -405,6 +445,7 @@ fn selected_languages(v: &Value, old: &Value, lang: &Value, loading: bool) -> Op
 fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
     let current = c.get(name);
     match name {
+        "LOCAL_CHAT_SEND_SOUND_VOLUME" => v.as_u64().filter(|&volume| volume <= 100).map(|_| v.clone()),
         "MAIN_WINDOW_GEOMETRY" => {
             let (map, cur) = (v.as_object()?, current.as_object()?);
             if map.len() != cur.len() || !map.keys().all(|k| cur.contains_key(k)) {
@@ -431,8 +472,8 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
                 (k.clone(), x.unwrap_or(old).clone())
             }).collect()))
         }
-        "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" | "SELECTED_TRANSLATION_COMPUTE_TYPE" => {
-            let device = if name == "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" { "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" } else { "SELECTED_TRANSLATION_COMPUTE_DEVICE" };
+        "SELECTED_TRANSCRIPTION_COMPUTE_TYPE" => {
+            let device = "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE";
             v.is_string().then_some(())?;
             contains(c.get(device).get("compute_types").unwrap_or(&json!([])), v).then(|| v.clone())
         }
@@ -503,13 +544,32 @@ fn validate(name: &str, v: &Value, c: &View, loading: bool) -> Option<Value> {
             let device = v.as_str()?;
             (device == "NoDevice" || crate::devices::valid_speaker(device, &(c.env.devices)().speaker)).then(|| v.clone())
         }
-        "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
-            let mut device = v.clone();
-            // Saved GPU selections before the vendor field were all NVIDIA.
-            if device["device"] == "cuda" && device.get("vendor").is_none() {
-                device["vendor"] = json!("nvidia");
+        "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => {
+            let device = match v["device"].as_str()? {
+                "cpu" => crate::compute::transcription_device(true),
+                "cuda" | "vulkan" => crate::compute::transcription_device(false),
+                _ => return None,
+            };
+            // A persisted CT2 adapter can belong to a different machine or edition.
+            let saved_ct2 = loading && matches!(v["device"].as_str(), Some("cpu" | "cuda"))
+                && v["device_index"].as_u64().is_some() && v["device_name"].is_string()
+                && v["compute_types"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string));
+            (v == &device || saved_ct2 || c.env.compute_devices.iter().any(|d| py_eq(d, v))).then_some(device)
+        }
+        "SELECTED_TRANSLATION_COMPUTE_DEVICE" => {
+            let auto = crate::compute::transcription_device(false);
+            let cpu = crate::compute::transcription_device(true);
+            if v == &auto || v == &cpu {
+                Some(v.clone())
+            } else if loading {
+                match v["device"].as_str()? {
+                    "cpu" => Some(cpu),
+                    "cuda" => Some(auto),
+                    _ => None,
+                }
+            } else {
+                None
             }
-            c.env.compute_devices.iter().find(|d| py_eq(d, v) || py_eq(d, &device)).cloned()
         }
         _ => panic!("no check for {name}"),
     }
@@ -564,17 +624,8 @@ fn migrate_language_names(data: &mut Map<String, Value>) {
 /// Only presets using the affected offline model lose these choices. The model-token changes
 /// (Javanese, Santali and Cantonese) do not change any saved names.
 fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
-    use crate::weights::{model, Family};
-    if data.get("SELECTED_LLAMA_MODEL").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-        return;
-    }
-    let weight = data.get("CTRANSLATE2_WEIGHT_TYPE").or_else(|| default_of("CTRANSLATE2_WEIGHT_TYPE")).and_then(Value::as_str);
-    let removed: &[&str] = match weight.and_then(model).map(|m| m.family) {
-        Some(Family::M2m100) => &["Latin", "Maori", "Telugu", "Basque", "Shona", "Tajik", "Faroese", "Turkmen", "Norwegian Nynorsk",
-                                  "Maltese", "Sanskrit", "Tibetan", "Assamese", "Tatar", "Hawaiian"],
-        Some(Family::Nllb) => &["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)"],
-        _ => return,
-    };
+    // These legacy language names cannot be restored by the common language validator.
+    let removed = ["Modern Standard Arabic (Romanized)", "Minangkabau (Arabic script)", "Breton"];
     const YOUR: &str = "SELECTED_YOUR_LANGUAGES";
     const TARGET: &str = "SELECTED_TARGET_LANGUAGES";
     for tab in ["1", "2", "3"] {
@@ -612,9 +663,17 @@ fn migrate_removed_offline_languages(data: &mut Map<String, Value>) {
     }
 }
 
+const NLLB_CPP_MODEL: &str = "nllb-200-distilled-600m-q4_k_m";
+
 /// Settings saved by earlier versions, in the form of this one. The old keys are not in the schema,
 /// so they are dropped at the next save.
 fn migrate(data: &mut Map<String, Value>) {
+    if let Some(weight) = data.get_mut("WHISPER_WEIGHT_TYPE").filter(|v| matches!(v.as_str(), Some("large-v1" | "large-v2"))) {
+        *weight = json!("large-v3");
+    }
+    if let Some(precision) = data.get_mut("SELECTED_TRANSCRIPTION_COMPUTE_TYPE") {
+        *precision = json!("auto"); // GGML weights determine the precision.
+    }
     migrate_language_names(data);
     // Legacy files used one raw WASAPI name for both kinds. Auto always followed playback.
     if !data.contains_key("SPEAKER_SOURCE_MEMORY") {
@@ -654,7 +713,14 @@ fn migrate(data: &mut Map<String, Value>) {
     // speech.cpp's own device of 4.0.0-beta.1 (auto / cpu) is dropped: speech.cpp follows the transcription
     // device now. Its "cpu" is not moved to the transcription device, which would slow Whisper down on a GPU.
     data.remove("SELECTED_SPEECH_DEVICE");
-    migrate_removed_offline_languages(data);
+    let gguf = data.get("SELECTED_LLAMA_MODEL").and_then(Value::as_str)
+        .and_then(crate::weights::model)
+        .is_some_and(|m| matches!(m.family, crate::weights::Family::Llama | crate::weights::Family::NllbCpp));
+    if !gguf {
+        // All five legacy CT2 choices, including the implicit NLLB 600M default, use this replacement.
+        migrate_removed_offline_languages(data);
+        data.insert("SELECTED_LLAMA_MODEL".into(), json!(NLLB_CPP_MODEL));
+    }
 }
 
 // ------------------------------------------------------------------------------------- the store
@@ -677,12 +743,8 @@ impl Config {
                 "PATH_CONFIG" => json!(env.path_local.join("config.json").to_string_lossy()),
                 "PATH_LOGS" => json!(env.path_local.join("logs").to_string_lossy()),
                 "SELECTABLE_COMPUTE_DEVICE_LIST" => json!(env.compute_devices),
-                "COMPUTE_MODE" => json!(match env.compute_devices.iter().find(|d| d["device"] == "cuda") {
-                    Some(d) if d["vendor"] == "amd" => "amd",
-                    Some(_) => "cuda",
-                    None => "cpu",
-                }),
-                "SELECTED_TRANSLATION_COMPUTE_DEVICE" | "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => env.compute_devices[0].clone(),
+                "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE" => crate::compute::transcription_device(false),
+                "SELECTED_TRANSLATION_COMPUTE_DEVICE" => crate::compute::transcription_device(false),
                 "SELECTED_MIC_HOST" => json!(env.default_mic.0),
                 "SELECTED_MIC_DEVICE" => json!(env.default_mic.1),
                 "SELECTED_SPEAKER_DEVICE" => json!(env.default_speaker),
@@ -694,9 +756,12 @@ impl Config {
         let config = Config(Arc::new(Inner {
             env,
             values: Mutex::new(values),
+            unread: AtomicBool::new(false),
             save_at: Mutex::new(None),
             save_due: Condvar::new(),
-            file_lock: Mutex::new(()),
+            saved: Mutex::default(),
+            #[cfg(test)]
+            held: AtomicBool::new(false),
         }));
         let weak = Arc::downgrade(&config.0);
         std::thread::Builder::new().name("config_save".into()).spawn(move || Config::saver(weak)).expect("config saver");
@@ -708,11 +773,15 @@ impl Config {
         loop {
             let Some(inner) = inner.upgrade() else { return };
             let mut at = inner.save_at.lock().unwrap();
+            #[cfg(test)]
+            while inner.held.load(Ordering::SeqCst) {
+                at = inner.save_due.wait_timeout(at, Duration::from_millis(10)).unwrap().0;
+            }
             match *at {
                 Some(due) if Instant::now() >= due => {
                     *at = None;
                     drop(at);
-                    if let Err(e) = Config(inner).save_to_file() {
+                    if let Err(e) = Config(inner).save_changes() {
                         logs::error("saveConfigToFile", &e);
                     }
                 }
@@ -730,6 +799,12 @@ impl Config {
     /// The value (a copy)
     pub fn get(&self, name: &str) -> Value {
         self.0.values.lock().unwrap()[schema().1[name]].clone()
+    }
+
+    /// Read settings together before another request can change them.
+    pub(crate) fn get_many<const N: usize>(&self, names: [&str; N]) -> [Value; N] {
+        let values = self.0.values.lock().unwrap();
+        names.map(|name| values[schema().1[name]].clone())
     }
 
     pub fn get_bool(&self, name: &str) -> bool {
@@ -770,7 +845,8 @@ impl Config {
         };
         values[index] = stored;
         drop(values);
-        if prop.serialize {
+        // `load` saves once at its end: before it, the settings not read yet are still the defaults
+        if prop.serialize && !loading {
             self.request_save(prop.immediate_save);
         }
         Ok(())
@@ -808,49 +884,132 @@ impl Config {
         props().iter().zip(values.iter()).filter(|(p, _)| p.serialize && !p.readonly).map(|(p, v)| (p.name.clone(), v.clone())).collect()
     }
 
+    /// While held, a debounced save that is due waits; it is made once they are let go
+    #[cfg(test)]
+    pub(crate) fn hold_debounced_saves(&self, held: bool) {
+        self.0.held.store(held, Ordering::SeqCst);
+    }
+
     pub fn path_config(&self) -> PathBuf {
         PathBuf::from(self.get_str("PATH_CONFIG"))
     }
 
-    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json
+    /// saveConfigToFile: written to config.json.tmp, synced, then renamed over config.json. One with no
+    /// usable settings is kept first; until that works nothing is saved. A setting this run did not
+    /// change since its last save stays as the file has it: another VRCT of this folder may have changed it.
     pub fn save_to_file(&self) -> std::io::Result<()> {
-        let _guard = self.0.file_lock.lock().unwrap();
-        let text = pyjson::dump_config(&Value::Object(self.serialized()));
-        let path = self.path_config();
-        let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-        {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
+        self.save(true)
+    }
+
+    /// save_to_file, unless the last save has it all already: a VRCT that closes while the next one runs
+    /// does not write over what that one saved
+    pub fn save_changes(&self) -> std::io::Result<()> {
+        self.save(false)
+    }
+
+    fn save(&self, unchanged_too: bool) -> std::io::Result<()> {
+        let mut saved = self.0.saved.lock().unwrap();
+        if !unchanged_too && !self.0.unread.load(Ordering::SeqCst) && *saved == self.serialized() {
+            return Ok(());
         }
-        std::fs::rename(&tmp, &path)
+        let alone = create_alone(&self.path_tmp())?;
+        self.write(&mut saved, alone)
+    }
+
+    fn path_tmp(&self) -> PathBuf {
+        PathBuf::from(format!("{}.tmp", self.path_config().display()))
+    }
+
+    /// `f`: config.json.tmp, held until it is config.json. Another VRCT saves before this reads the file or
+    /// after it is replaced. When this fails (the file cannot be read for now, too) nothing has changed.
+    fn write(&self, saved: &mut Map<String, Value>, mut f: std::fs::File) -> std::io::Result<()> {
+        use std::io::Write;
+        let (path, tmp) = (self.path_config(), self.path_tmp());
+        let settings = self.serialized();
+        let mut on_disk = Map::new();
+        // as it is now: another VRCT may have repaired it since the start
+        let mut unusable = false;
+        match read_config(&path) {
+            Ok(text) if text.is_empty() => {}
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(settings) => on_disk = settings,
+                Err(e) => {
+                    logs::error("saveConfigToFile", &json_error(&e));
+                    unusable = true;
+                }
+            },
+            // not UTF-8
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => unusable = true,
+            // a folder, or no right to read it, since the start: that does not pass
+            Err(e) if self.0.unread.load(Ordering::SeqCst) && !in_use(&e) => unusable = true,
+            Err(e) => return Err(e),
+        }
+        let mut merged = settings.clone();
+        for (name, value) in &mut merged {
+            let Some(other) = on_disk.remove(name) else { continue };
+            let before = saved.get(name);
+            if before == Some(value) {
+                *value = other;
+            } else if matches!(name.as_str(), "AUTH_KEYS" | "TRANSCRIPTION_AUTH_KEYS") {
+                // one setting for the keys of all the services: each is a change of its own
+                let (Value::Object(keys), Some(Value::Object(before)), Value::Object(other)) = (value, before, other) else { continue };
+                for (service, key) in other {
+                    if before.get(&service) == keys.get(&service) {
+                        keys.insert(service, key);
+                    }
+                }
+            }
+        }
+        f.write_all(pyjson::dump_config(&Value::Object(merged)).as_bytes())?;
+        f.sync_all()?;
+        if unusable {
+            keep_config(&path)?;
+        }
+        rename_config(&tmp, &path)?;
+        self.0.unread.store(false, Ordering::SeqCst);
+        *saved = settings;
+        Ok(())
     }
 
     /// load_config(): config.json's known, saved properties through their checks (a rejected one
     /// keeps its default, logged), the release channel from the running version, the installer's
-    /// UI language, then saved. A config.json that does not parse stops here, as in Python.
+    /// UI language, then saved. A config.json that does not parse keeps the in-memory defaults
+    /// and is left on disk without saving here: the next save keeps it under another name, unless it
+    /// can be read by then. What another VRCT saves meanwhile is read too.
     pub fn load(&self) {
-        let path = self.path_config();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        if !text.is_empty() {
-            let mut data: Map<String, Value> = match serde_json::from_str(&text) {
-                Ok(d) => d,
+        let mut saved = self.0.saved.lock().unwrap();
+        let read = || read_config(&self.path_config());
+        let mut text = read();
+        if self.get_str("SELECTED_LLAMA_MODEL").is_empty() {
+            // New profiles, and existing files without a readable model selection.
+            self.put("SELECTED_LLAMA_MODEL", json!(NLLB_CPP_MODEL));
+        }
+        // Read again when another VRCT saved while the settings were checked (that can take seconds: the
+        // audio devices, so nobody is kept from saving). One that saves each time ends it at the last try;
+        // the save below keeps its changes all the same.
+        let mut alone = None;
+        for _ in 0..5 {
+            let read_all = match &text {
+                Ok(text) if text.is_empty() => true,
+                Ok(text) => self.take(text).map(|settings| *saved = settings).is_some(),
                 Err(e) => {
-                    logs::error("load_config", &e);
-                    return;
+                    logs::error("read config.json", e);
+                    false
                 }
             };
-            migrate(&mut data);
-            for (key, value) in data {
-                let Some(&index) = schema().1.get(&key) else { continue };
-                let p = &props()[index];
-                if p.readonly || !p.serialize {
-                    continue;
+            self.0.unread.store(!read_all, Ordering::SeqCst);
+            if !read_all {
+                // only what this run changes from here on goes over the file's settings
+                *saved = self.serialized();
+                if text.is_ok() {
+                    return;
                 }
-                if let Err(e) = self.set_checked(&key, value, true) {
-                    logs::error("load_config", &e);
-                }
+            }
+            drop(alone.take());
+            alone = Some(create_alone(&self.path_tmp()));
+            match (&alone, read()) {
+                (Some(Ok(_)), Ok(now)) if !text.as_ref().is_ok_and(|text| *text == now) => text = Ok(now),
+                _ => break,
             }
         }
         let version = self.get_str("VERSION");
@@ -867,13 +1026,31 @@ impl Config {
             // An empty or unknown marker from an older installer keeps the saved language.
             let _ = self.set("UI_LANGUAGE", json!(language.trim()));
         }
-        if let Err(e) = self.save_to_file() {
+        if let Err(e) = alone.expect("tried").and_then(|alone| self.write(&mut saved, alone)) {
             logs::error("saveConfigToFile", &e);
         } else if selection.is_some() {
             if let Err(e) = std::fs::remove_file(&marker) {
                 logs::error("remove installer language", &e);
             }
         }
+    }
+
+    /// config.json's settings through their checks. Returns them as they were read, None when it does not parse
+    fn take(&self, text: &str) -> Option<Map<String, Value>> {
+        let read: Map<String, Value> = serde_json::from_str(text).map_err(|e| logs::error("load_config", &json_error(&e))).ok()?;
+        let mut data = read.clone();
+        migrate(&mut data);
+        for (key, value) in data {
+            let Some(&index) = schema().1.get(&key) else { continue };
+            let p = &props()[index];
+            if p.readonly || !p.serialize {
+                continue;
+            }
+            if let Err(e) = self.set_checked(&key, value, true) {
+                logs::error("load_config", &e);
+            }
+        }
+        Some(read)
     }
 
     /// revalidate_selected_models: a selected model no longer in its (non-empty) list becomes the first
@@ -899,6 +1076,94 @@ impl Config {
                     logs::error("revalidate_selected_models", &e);
                 }
             }
+        }
+    }
+}
+
+/// config.json's text, "" when there is none
+fn read_config(path: &Path) -> std::io::Result<String> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let until = Instant::now() + READ_AGAIN_FOR;
+    loop {
+        match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == NotFound => return Ok(String::new()),
+            // InvalidData: not UTF-8
+            Err(e) if e.kind() != InvalidData && Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            result => return result,
+        }
+    }
+}
+
+/// Another program has the file open: that passes
+fn in_use(e: &std::io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+    [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].iter().any(|&code| e.raw_os_error() == Some(code as i32))
+}
+
+/// A new, empty file that nobody else can write until it is dropped (it can be read and renamed). One that
+/// another VRCT writes right now is waited for.
+fn create_alone(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ_DELETE: u32 = 1 | 4;
+    let until = Instant::now() + READ_AGAIN_FOR;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ_DELETE).open(path) {
+            Err(e) if in_use(&e) && Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            result => return result,
+        }
+    }
+}
+
+fn rename_config(from: &Path, to: &Path) -> std::io::Result<()> {
+    let started = Instant::now();
+    retry_rename(|| std::fs::rename(from, to), || started.elapsed(), std::thread::sleep)
+}
+
+fn retry_rename(
+    mut rename: impl FnMut() -> std::io::Result<()>,
+    elapsed: impl Fn() -> Duration,
+    mut sleep: impl FnMut(Duration),
+) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+    loop {
+        let error = match rename() {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let retry_for = if in_use(&error) {
+            RENAME_AGAIN_FOR
+        } else if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+            RENAME_ACCESS_DENIED_FOR
+        } else {
+            return Err(error);
+        };
+        let remaining = retry_for.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            return Err(error);
+        }
+        sleep(Duration::from_millis(10).min(remaining));
+        if elapsed() >= retry_for {
+            return Err(error);
+        }
+    }
+}
+
+/// Where a config.json does not parse. Not serde_json's own message: it can quote a value (an API key).
+fn json_error(e: &serde_json::Error) -> String {
+    format!("config.json: {:?} error at line {} column {}", e.classify(), e.line(), e.column())
+}
+
+/// Renames config.json to the first free config.old-<n>.json (it needs no reading and no space). With
+/// all of them taken the last is replaced: the first ones, more likely the user's own settings, stay.
+fn keep_config(path: &Path) -> std::io::Result<()> {
+    let name = |n: usize| path.with_file_name(format!("config.old-{n}.json"));
+    let kept = (1..KEPT_CONFIGS).map(name).find(|p| matches!(p.try_exists(), Ok(false))).unwrap_or_else(|| name(KEPT_CONFIGS));
+    match rename_config(path, &kept) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), // removed meanwhile
+        Err(e) => Err(e),
+        Ok(()) => {
+            logs::PROCESS.write(&format!("config.json could not be read: kept as {}", kept.file_name().unwrap_or_default().display()));
+            Ok(())
         }
     }
 }
@@ -1050,48 +1315,6 @@ mod tests {
     }
 
     #[test]
-    fn removed_offline_languages_migrate_per_preset_and_slot() {
-        let slot = |language, country, enable| json!({"language":language, "country":country, "enable":enable});
-        let basque = slot("Basque", "Spain", true);
-        let telugu = slot("Telugu", "India", true);
-        let english = slot("English", "United States", true);
-        let japanese = slot("Japanese", "Japan", true);
-        let mut saved = json!({
-            "CTRANSLATE2_WEIGHT_TYPE":"m2m100_418M-ct2-int8",
-            "SELECTED_TAB_NO":"1",
-            "SELECTED_TRANSLATION_ENGINES":{"1":"Google","2":"CTranslate2","3":"CTranslate2"},
-            "SELECTED_YOUR_LANGUAGES":{"1":{"1":basque},"2":{"1":telugu},"3":{"1":japanese}},
-            "SELECTED_TARGET_LANGUAGES":{
-                "1":{"1":telugu},
-                "2":{"1":basque,"2":english,"3":slot("Telugu","India", false)},
-                "3":{"1":slot("Chinese Traditional","Hong Kong",true),"2":slot("Basque","Spain",false)}
-            }
-        });
-        let original = saved.clone();
-        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
-        let your = &saved["SELECTED_YOUR_LANGUAGES"];
-        let target = &saved["SELECTED_TARGET_LANGUAGES"];
-        assert_eq!((your["1"]["1"].clone(), target["1"]["1"].clone()), (basque, telugu));
-        assert_eq!(your["2"]["1"], japanese);
-        assert_eq!(target["2"]["1"], slot("French","France",true));
-        assert_eq!(target["2"]["2"], english);
-        assert_eq!(target["2"]["3"], slot("German","Germany",false));
-        assert_eq!(target["3"]["1"], original["SELECTED_TARGET_LANGUAGES"]["3"]["1"]);
-        assert_eq!(target["3"]["2"], slot("English","United States",false));
-        let migrated = saved.clone();
-        migrate_removed_offline_languages(saved.as_object_mut().unwrap());
-        assert_eq!(saved, migrated);
-
-        for (key, value) in [("SELECTED_LLAMA_MODEL", "example.gguf"), ("CTRANSLATE2_WEIGHT_TYPE", "nllb-200-distilled-600M-ct2-int8")] {
-            let mut other_model = original.clone();
-            other_model[key] = json!(value);
-            let expected = other_model.clone();
-            migrate_removed_offline_languages(other_model.as_object_mut().unwrap());
-            assert_eq!(other_model, expected);
-        }
-    }
-
-    #[test]
     fn language_names_survive_load_and_resave_in_both_config_formats() {
         for legacy in [true, false] {
             let dir = std::env::temp_dir().join(format!("vrct-language-aliases-{}-{legacy}", std::process::id()));
@@ -1210,6 +1433,652 @@ mod tests {
     }
 
     #[test]
+    fn fresh_config_selects_and_saves_nllb() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = "SELECTED_LLAMA_MODEL";
+        let id = NLLB_CPP_MODEL;
+
+        let config = Config::new(env(&dir));
+        assert!(!config.path_config().exists());
+        config.load();
+        assert_eq!(config.get(key), id);
+        assert!(config.get("SELECTABLE_LLAMA_WEIGHT_TYPE_LIST").as_array().unwrap().contains(&json!(id)));
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        assert_eq!(saved[key], id);
+
+        let restored = Config::new(env(&dir));
+        restored.load();
+        assert_eq!(restored.get(key), id);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Models from before the consent existed are no exception: a missing key is not accepted
+    #[test]
+    fn the_plamo_license_is_unaccepted_by_default_and_survives_a_reload() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-plamo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"SELECTED_LLAMA_MODEL":"plamo-3-translate-0.8b"}"#).unwrap();
+        for accepted in [false, true] {
+            let config = Config::new(env(&dir));
+            config.load();
+            assert_eq!(config.get("PLAMO_LICENSE_ACCEPTED"), accepted);
+            assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), "plamo-3-translate-0.8b");
+            config.set("PLAMO_LICENSE_ACCEPTED", json!(true)).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn existing_ct2_and_implicit_defaults_migrate_once() {
+        let root = std::env::temp_dir().join(format!("vrct-config-existing-{}", std::process::id()));
+        let key = "SELECTED_LLAMA_MODEL";
+        let old_key = "CTRANSLATE2_WEIGHT_TYPE";
+        let engines = json!({"1":"Google","2":"CTranslate2","3":"Bing"});
+        let mut cases = vec![
+            ("".into(), NLLB_CPP_MODEL),
+            (json!({"SELECTED_TRANSCRIPTION_ENGINE":"Whisper"}).to_string(), NLLB_CPP_MODEL),
+            (json!({(key):"", "SELECTED_TRANSLATION_ENGINES":engines}).to_string(), NLLB_CPP_MODEL),
+        ];
+        for old in ["nllb-200-distilled-600M-ct2-int8", "nllb-200-distilled-1.3B-ct2-int8",
+                    "nllb-200-3.3B-ct2-int8", "m2m100_418M-ct2-int8", "m2m100_1.2B-ct2-int8"] {
+            cases.push((json!({(key):"", (old_key):old}).to_string(), NLLB_CPP_MODEL));
+        }
+        for id in ["hy-mt3-1.8b", "plamo-3-translate-0.8b", "plamo-3-translate-2b", NLLB_CPP_MODEL] {
+            cases.push((json!({(key):id, (old_key):"m2m100_418M-ct2-int8"}).to_string(), id));
+        }
+        for (i, (raw, expected)) in cases.into_iter().enumerate() {
+            let dir = root.join(i.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("config.json");
+            std::fs::write(&path, raw).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            assert_eq!(config.get_str(key), expected, "case {i}");
+            let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved[key], expected);
+            assert!(saved.get(old_key).is_none());
+            if i == 2 {
+                assert_eq!(saved["SELECTED_TRANSLATION_ENGINES"], engines);
+            }
+            let restored = Config::new(env(&dir));
+            restored.load();
+            assert_eq!(restored.get_str(key), expected);
+            let resaved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(resaved, saved);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn malformed_config_uses_the_offline_default_in_memory_without_saving_on_load() {
+        let dir = std::env::temp_dir().join(format!("vrct-config-malformed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let malformed = b"{\"SELECTED_LLAMA_MODEL\":";
+        std::fs::write(&path, malformed).unwrap();
+
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), NLLB_CPP_MODEL);
+        assert_eq!(std::fs::read(&path).unwrap(), malformed);
+        assert!(!dir.join("config.json.tmp").exists());
+
+        config.save_to_file().unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["SELECTED_LLAMA_MODEL"], NLLB_CPP_MODEL);
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), malformed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An empty folder for one test, with this config.json
+    fn folder(name: &str, config: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vrct-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), config).unwrap();
+        dir
+    }
+
+    /// Another program has the file open: nobody else can read it, `share` says what they can do
+    fn hold(path: &Path, share: u32) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap()
+    }
+
+    fn kept(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("config.old-")).collect();
+        names.sort();
+        names
+    }
+
+    const MINE: &[u8] = br#"{"UI_LANGUAGE": "ko", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+
+    fn rename_after_release(from: &Path, to: &Path, held: std::fs::File, code: i32) {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut held = Some(held);
+        let mut attempts = 0;
+        retry_rename(
+            || {
+                attempts += 1;
+                let result = std::fs::rename(from, to);
+                if attempts == 1 {
+                    assert_eq!(result.as_ref().unwrap_err().raw_os_error(), Some(code));
+                }
+                result
+            },
+            || elapsed.get(),
+            |delay| {
+                drop(held.take().unwrap());
+                elapsed.set(elapsed.get() + delay);
+            },
+        ).unwrap();
+        assert_eq!(attempts, 2);
+    }
+
+    fn rename_config_after_release(name: &str, held_name: &str, code: i32) {
+        let dir = folder(name, MINE);
+        let path = dir.join("config.json");
+        let tmp = dir.join("config.json.tmp");
+        std::fs::write(&tmp, b"{}").unwrap();
+        let held = hold(&dir.join(held_name), 3); // share reads and writes, but not deletion
+        rename_after_release(&tmp, &path, held, code);
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(bytes, b"{}");
+    }
+
+    #[test]
+    fn rename_config_retries_a_sharing_violation_on_the_temporary_file() {
+        rename_config_after_release("rename-sharing", "config.json.tmp", 32);
+    }
+
+    #[test]
+    fn rename_config_retries_access_denied_on_the_destination() {
+        rename_config_after_release("rename-denied", "config.json", 5);
+    }
+
+    #[test]
+    fn rename_config_stops_retrying_and_leaves_the_previous_settings() {
+        for (name, held_name, code) in [
+            ("save-sharing", "config.json.tmp", 32),
+            ("save-denied", "config.json", 5),
+        ] {
+            let dir = folder(name, MINE);
+            let path = dir.join("config.json");
+            std::fs::write(dir.join("config.json.tmp"), b"stale").unwrap();
+            let held = hold(&dir.join(held_name), 3);
+            let config = Config::new(env(&dir));
+            let result = config.save_to_file();
+            drop(held);
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
+            assert_eq!(bytes, MINE);
+        }
+    }
+
+    #[test]
+    fn rename_config_uses_the_deadline_for_each_error() {
+        for (code, limit_ms) in [(32, 500), (5, 150)] {
+            let elapsed = std::cell::Cell::new(Duration::ZERO);
+            let deadline = Duration::from_millis(limit_ms);
+            let result = retry_rename(
+                || {
+                    assert!(elapsed.get() < deadline, "rename reached the deadline for error {code}");
+                    Err(std::io::Error::from_raw_os_error(code))
+                },
+                || elapsed.get(),
+                |delay| elapsed.set(elapsed.get() + delay),
+            );
+            assert_eq!(elapsed.get(), deadline);
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
+        }
+    }
+
+    #[test]
+    fn rename_config_returns_the_last_error_if_sleep_passes_the_deadline() {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut attempts = 0;
+        let result = retry_rename(
+            || {
+                attempts += 1;
+                match attempts {
+                    1 => Err(std::io::Error::from_raw_os_error(32)),
+                    2 => Err(std::io::Error::from_raw_os_error(5)),
+                    _ => Ok(()),
+                }
+            },
+            || elapsed.get(),
+            |delay| {
+                let now = elapsed.get();
+                elapsed.set(if now.is_zero() { delay } else { Duration::from_millis(151) });
+            },
+        );
+        assert_eq!(attempts, 2);
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
+    }
+
+    #[test]
+    fn rename_config_retries_when_keeping_a_damaged_file() {
+        let dir = folder("rename-backup", b"broken");
+        let path = dir.join("config.json");
+        let backup = dir.join("config.old-1.json");
+        let held = hold(&path, 3);
+        rename_after_release(&path, &backup, held, 32);
+        let bytes = std::fs::read(&backup).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(bytes, b"broken");
+    }
+
+    #[test]
+    fn rename_config_preserves_the_backup_if_the_final_rename_fails() {
+        let dir = folder("keep-before-blocked-rename", b"broken");
+        let tmp = dir.join("config.json.tmp");
+        std::fs::write(&tmp, b"stale").unwrap();
+        let held = hold(&tmp, 3);
+        let config = Config::new(env(&dir));
+        let result = config.save_to_file();
+        drop(held);
+        let preserved = std::fs::read(dir.join("config.old-1.json")).unwrap();
+        assert!(!dir.join("config.json").exists());
+        assert!(serde_json::from_slice::<Value>(&std::fs::read(tmp).unwrap()).unwrap().is_object());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(preserved, b"broken");
+    }
+
+    /// A start that ends while the settings are read leaves them all in config.json, not the first ones
+    /// with the defaults of the others
+    #[test]
+    fn the_settings_read_so_far_are_not_saved() {
+        // the properties saved at once come first; the microphone and the speaker ask for the devices
+        let text = r#"{"MESSAGE_BOX_RATIO": 20, "MAIN_WINDOW_GEOMETRY": {"x_pos": 1, "y_pos": 2, "width": 900, "height": 700},
+            "HOTKEYS": {"toggle_vrct_visibility": null, "toggle_translation": null, "toggle_transcription_send": null, "toggle_transcription_receive": null},
+            "PLAMO_LICENSE_ACCEPTED": true, "SELECTED_MIC_HOST": "Windows WASAPI", "SELECTED_SPEAKER_DEVICE": "Speaker A",
+            "AUTH_KEYS": {"DeepL_API": "my-key"}}"#;
+        let at_once: Vec<&str> = props().iter().filter(|p| p.serialize && p.immediate_save).map(|p| p.name.as_str()).collect();
+        let first: Map<String, Value> = serde_json::from_str(text).unwrap();
+        assert!(at_once.iter().all(|name| first.keys().take(4).any(|k| k == name)), "{at_once:?}");
+        let dir = folder("part", text.as_bytes());
+        let path = dir.join("config.json");
+        let seen = Arc::new(Mutex::new(vec![]));
+        let mut env = env(&dir);
+        env.devices = Arc::new({
+            let (devices, path, seen) = (env.devices, path.clone(), seen.clone());
+            move || {
+                seen.lock().unwrap().push(std::fs::read_to_string(&path).unwrap());
+                devices()
+            }
+        });
+        let config = Config::new(env);
+        config.load();
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty() && seen.iter().all(|s| s == text), "config.json was written while it was read");
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((&saved["MESSAGE_BOX_RATIO"], &saved["AUTH_KEYS"]["DeepL_API"]), (&json!(20), &json!("my-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_save_of_a_start_is_tried_again() {
+        let dir = folder("again", MINE);
+        std::fs::create_dir(dir.join("config.json.tmp")).unwrap(); // nothing can be saved
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), MINE);
+        std::fs::remove_dir(dir.join("config.json.tmp")).unwrap();
+        let saved = || std::fs::read(dir.join("config.json")).ok().and_then(|f| serde_json::from_slice::<Value>(&f).ok()).unwrap_or_default();
+        let until = Instant::now() + Duration::from_secs(20);
+        while saved().get("SELECTED_RELEASE_CHANNEL").is_none() {
+            assert!(Instant::now() < until, "not saved again");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(saved()["AUTH_KEYS"]["DeepL_API"], "my-key");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two VRCTs of one folder: each saves what it changed itself, whatever its own copy of the rest is
+    #[test]
+    fn a_save_keeps_what_another_vrct_changed() {
+        let dir = folder("two", MINE);
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        let mut keys = one.get("AUTH_KEYS");
+        keys["DeepL_API"] = json!("new-key");
+        one.set("AUTH_KEYS", keys).unwrap();
+        one.save_changes().unwrap();
+        two.set("TRANSPARENCY", json!(70)).unwrap(); // (its window moved, for example)
+        two.save_changes().unwrap();
+        assert_eq!((&saved()["AUTH_KEYS"]["DeepL_API"], &saved()["TRANSPARENCY"]), (&json!("new-key"), &json!(70)));
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        one.save_to_file().unwrap();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A save that fails, or that cannot read the file for a moment, takes back nothing another VRCT saved
+    #[test]
+    fn a_failed_save_does_not_bring_back_old_settings() {
+        let dir = folder("failed", MINE);
+        let path = dir.join("config.json");
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        two.set("TRANSPARENCY", json!(70)).unwrap();
+        two.save_changes().unwrap();
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let failed = [("replaced", 1 | 2), ("read", 4)].map(|(what, share)| {
+            let held = hold(&path, share);
+            let failed = one.save_changes().is_err();
+            drop(held);
+            (what, failed, saved()["TRANSPARENCY"].clone())
+        });
+        let _ = one.save_changes();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)), "{failed:?}");
+        assert_eq!(failed, [("replaced", true, json!(70)), ("read", true, json!(70))]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another VRCT saves after this one read config.json and before its first save
+    #[test]
+    fn what_another_vrct_saves_while_this_one_starts_is_kept() {
+        let dir = folder("starts", br#"{"UI_LANGUAGE": "ko", "SELECTED_MIC_HOST": "Windows WASAPI", "AUTH_KEYS": {"DeepL_API": "my-key"}}"#);
+        let path = dir.join("config.json");
+        let mut env = env(&dir);
+        env.devices = Arc::new({
+            let (devices, path, other) = (env.devices, path.clone(), std::sync::Once::new());
+            move || {
+                // (the microphone's check asks for the devices)
+                other.call_once(|| std::fs::write(&path, r#"{"UI_LANGUAGE": "ja", "SELECTED_MIC_HOST": "Windows WASAPI", "TRANSPARENCY": 70, "AUTH_KEYS": {"DeepL_API": "new-key"}}"#).unwrap());
+                devices()
+            }
+        });
+        let config = Config::new(env);
+        config.load();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for (name, value) in [("UI_LANGUAGE", json!("ja")), ("TRANSPARENCY", json!(70))] {
+            assert_eq!((&saved[name], config.get(name)), (&value, value.clone()), "{name}");
+        }
+        assert_eq!((&saved["AUTH_KEYS"]["DeepL_API"], &config.get("AUTH_KEYS")["DeepL_API"]), (&json!("new-key"), &json!("new-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two VRCTs of one folder, each with a new API key of another service
+    #[test]
+    fn api_keys_of_two_services_changed_in_two_vrcts_are_both_kept() {
+        for (name, [a, b, c]) in [("AUTH_KEYS", ["OpenAI_API", "Groq_API", "DeepL_API"]), ("TRANSCRIPTION_AUTH_KEYS", ["Groq_Whisper", "Deepgram", "OpenAI_Whisper"])] {
+            let dir = folder("keys", json!({name: {c: "my-key"}}).to_string().as_bytes());
+            let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+            one.load();
+            two.load();
+            let change = |config: &Config, service: &str, key: &str| {
+                let mut keys = config.get(name);
+                assert!(keys.get(service).is_some(), "{service}");
+                keys[service] = json!(key);
+                config.set(name, keys).unwrap();
+                config.save_changes().unwrap();
+            };
+            let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap()[name].clone();
+            change(&one, a, "one");
+            change(&two, b, "two");
+            assert_eq!((&saved()[a], &saved()[b], &saved()[c]), (&json!("one"), &json!("two"), &json!("my-key")), "{name}");
+            // the same service: the last change stays
+            change(&one, b, "last");
+            assert_eq!((&saved()[a], &saved()[b]), (&json!("one"), &json!("last")), "{name}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    /// Both write config.json.tmp: neither fails, nor loses what the other saved
+    #[test]
+    fn two_vrcts_that_save_at_the_same_time_lose_nothing() {
+        let dir = folder("together", MINE);
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let start = std::sync::Barrier::new(2);
+        let saves = |config: &Config, name: &str| {
+            start.wait();
+            (50..90).filter_map(|n| {
+                // the other's turn: one that saves without a break can keep it waiting too long
+                std::thread::sleep(Duration::from_millis(20));
+                config.set(name, json!(n)).unwrap();
+                config.save_changes().err()
+            }).map(|e| e.to_string()).collect::<Vec<_>>()
+        };
+        let failed = std::thread::scope(|s| {
+            let other = s.spawn(|| saves(&two, "UI_SCALING"));
+            (saves(&one, "TRANSPARENCY"), other.join().unwrap())
+        });
+        assert_eq!(failed, (vec![], vec![]));
+        let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["TRANSPARENCY"], &saved["UI_SCALING"]), (&json!(89), &json!(89)));
+        assert!(!dir.join("config.json.tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_watchdog_settings_do_not_prevent_config_reload() {
+        let dir = folder("legacy-watchdog", br#"{
+            "UI_LANGUAGE": "ja",
+            "WATCHDOG_TIMEOUT": 90,
+            "WATCHDOG_INTERVAL": 30
+        }"#);
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get_str("UI_LANGUAGE"), "ja");
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.path_config()).unwrap()).unwrap();
+        for key in ["WATCHDOG_TIMEOUT", "WATCHDOG_INTERVAL"] {
+            assert!(!schema().1.contains_key(key));
+            assert!(saved.get(key).is_none());
+        }
+
+        let restored = Config::new(env(&dir));
+        restored.load();
+        assert_eq!(restored.get_str("UI_LANGUAGE"), "ja");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Both VRCTs start with a config.json that does not parse. One saves a new one: what the other saves later
+    /// goes into that
+    #[test]
+    fn settings_another_vrct_has_repaired_are_not_replaced() {
+        let dir = folder("repaired", b"broken");
+        let [one, two] = [(); 2].map(|_| Config::new(env(&dir)));
+        one.load();
+        two.load();
+        let saved = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        one.set("UI_LANGUAGE", json!("ja")).unwrap();
+        one.save_changes().unwrap();
+        two.set("TRANSPARENCY", json!(70)).unwrap();
+        two.save_changes().unwrap();
+        assert_eq!((&saved()["UI_LANGUAGE"], &saved()["TRANSPARENCY"]), (&json!("ja"), &json!(70)));
+        assert_eq!(kept(&dir), ["config.old-1.json"]);
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), b"broken");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another program has config.json open during the start: this run has the defaults, the file keeps its settings
+    #[test]
+    fn a_config_that_cannot_be_read_for_now_keeps_its_settings() {
+        const FILE_SHARE_DELETE: u32 = 4; // it can be renamed, not read
+        let dir = folder("unreadable", MINE);
+        let held = hold(&dir.join("config.json"), FILE_SHARE_DELETE);
+        let config = Config::new(env(&dir));
+        config.load();
+        config.set("TRANSPARENCY", json!(70)).unwrap();
+        let failed = config.save_changes().is_err();
+        drop(held);
+        config.save_changes().unwrap();
+        assert_eq!((failed, kept(&dir)), (true, vec![]));
+        let saved: Value = serde_json::from_slice(&std::fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["UI_LANGUAGE"], &saved["AUTH_KEYS"]["DeepL_API"], &saved["TRANSPARENCY"]), (&json!("ko"), &json!("my-key"), &json!(70)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unusable_config_is_kept_before_the_defaults_are_saved() {
+        // text in another encoding, a folder
+        let dir = folder("encoding", b"{\"UI_LANGUAGE\": \"\xff\"}");
+        Config::new(env(&dir)).load();
+        assert_eq!(std::fs::read(dir.join("config.old-1.json")).unwrap(), b"{\"UI_LANGUAGE\": \"\xff\"}");
+        std::fs::remove_file(dir.join("config.json")).unwrap();
+        std::fs::create_dir(dir.join("config.json")).unwrap();
+        std::fs::write(dir.join("config.json").join("mine.txt"), "mine").unwrap();
+        Config::new(env(&dir)).load();
+        assert_eq!(std::fs::read(dir.join("config.old-2.json").join("mine.txt")).unwrap(), b"mine");
+        assert!(dir.join("config.json").is_file());
+        // the new one is read, and moved by no later save
+        let next = Config::new(env(&dir));
+        next.load();
+        next.save_to_file().unwrap();
+        assert_eq!(kept(&dir), ["config.old-1.json", "config.old-2.json"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_kept_is_not_overwritten() {
+        let dir = folder("held", MINE);
+        let path = dir.join("config.json");
+        let held = hold(&path, 0);
+        let config = Config::new(env(&dir));
+        config.load();
+        assert!(config.save_to_file().is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), MINE);
+        assert!(kept(&dir).is_empty());
+        // once it can be read, what this run changed is saved into it
+        config.set("UI_LANGUAGE", json!("ja")).unwrap();
+        config.save_to_file().unwrap();
+        assert!(kept(&dir).is_empty());
+        let next = Config::new(env(&dir));
+        next.load();
+        assert_eq!((next.get_str("UI_LANGUAGE"), &next.get("AUTH_KEYS")["DeepL_API"]), ("ja".into(), &json!("my-key")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Nothing holds config.json here: Windows would let it be replaced, and only the failed rename says no
+    #[test]
+    fn a_config_with_no_name_left_to_keep_it_is_not_overwritten() {
+        let dir = folder("names", b"broken");
+        let path = dir.join("config.json");
+        let taken = |n: usize| dir.join(format!("config.old-{n}.json"));
+        for n in 1..=KEPT_CONFIGS {
+            std::fs::create_dir_all(taken(n).join("full")).unwrap(); // a file cannot replace it
+        }
+        let config = Config::new(env(&dir));
+        config.load();
+        assert!(config.save_to_file().is_err());
+        assert!(config.save_changes().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+        std::fs::remove_dir_all(taken(3)).unwrap();
+        config.save_changes().unwrap();
+        assert_eq!(std::fs::read(taken(3)).unwrap(), b"broken");
+        assert!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_held_for_a_moment_is_read() {
+        let dir = folder("moment", MINE);
+        let held = hold(&dir.join("config.json"), 0);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let config = Config::new(env(&dir));
+        config.load();
+        release.join().unwrap();
+        assert_eq!(config.get_str("UI_LANGUAGE"), "ko");
+        assert!(kept(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn kept_configs_are_limited_and_the_first_ones_stay() {
+        let dir = folder("limit", b"");
+        for n in 1..=KEPT_CONFIGS + 2 {
+            std::fs::write(dir.join("config.json"), format!("broken {n}")).unwrap();
+            let config = Config::new(env(&dir));
+            config.load();
+            config.save_to_file().unwrap();
+        }
+        assert_eq!(kept(&dir).len(), KEPT_CONFIGS);
+        for n in 1..KEPT_CONFIGS {
+            assert_eq!(std::fs::read_to_string(dir.join(format!("config.old-{n}.json"))).unwrap(), format!("broken {n}"));
+        }
+        let last = std::fs::read_to_string(dir.join(format!("config.old-{KEPT_CONFIGS}.json"))).unwrap();
+        assert_eq!(last, format!("broken {}", KEPT_CONFIGS + 2));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_of_a_broken_config_has_none_of_it() {
+        // serde_json quotes a value of the wrong type: the first is such a file
+        for text in [r#""my-key""#, r#"{"AUTH_KEYS": {"DeepL_API": "my-key"#, r#"{"AUTH_KEYS": my-key}"#] {
+            let error = serde_json::from_str::<Map<String, Value>>(text).unwrap_err();
+            let logged = json_error(&error);
+            assert!(!logged.contains("my-key") && logged.contains("line 1"), "{logged}");
+        }
+    }
+
+    fn reject_setting(name: &str, value: Value) -> Rejected {
+        let dir = folder(name, b"");
+        let config = Config::new(env(&dir));
+        let rejected = config.set(name, value).unwrap_err();
+        drop(config);
+        std::fs::remove_dir_all(dir).unwrap();
+        rejected
+    }
+
+    fn check_secret_rejection(name: &str, value: Value) {
+        let rejected = reject_setting(name, value);
+        let wrapped = anyhow::Error::from(rejected.clone()).context("loading config");
+        for text in [rejected.to_string(), format!("{rejected:?}"), format!("{rejected:#?}"),
+            format!("{wrapped:#}"), format!("{wrapped:?}"), format!("{wrapped:#?}")]
+        {
+            assert!(text.contains(name), "{text}");
+            assert!(!text.contains("dummy-config-secret"), "{text}");
+        }
+    }
+
+    #[test]
+    fn translation_key_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("AUTH_KEYS", json!("dummy-config-secret"));
+    }
+
+    #[test]
+    fn transcription_key_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("TRANSCRIPTION_AUTH_KEYS", json!("dummy-config-secret"));
+    }
+
+    #[test]
+    fn websocket_token_rejections_omit_values_from_error_formats() {
+        check_secret_rejection("WEBSOCKET_AUTH_TOKEN", json!(["dummy-config-secret"]));
+    }
+
+    #[test]
+    fn ordinary_rejection_formats_keep_the_property_and_value() {
+        let rejected = reject_setting("UI_LANGUAGE", json!("not a language"));
+        assert_eq!(rejected.to_string(), "Invalid value for UI_LANGUAGE: 'not a language'");
+        assert_eq!(format!("{rejected:?}"), "Rejected { name: \"UI_LANGUAGE\", value: String(\"not a language\") }");
+    }
+
+    #[test]
+    fn a_first_start_keeps_nothing() {
+        let dir = folder("first", b"");
+        std::fs::remove_file(dir.join("config.json")).unwrap();
+        Config::new(env(&dir)).load();
+        assert!(dir.join("config.json").is_file() && kept(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn offline_engine_and_model_survive_config_reload() {
         let dir = std::env::temp_dir().join(format!("vrct-config-offline-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1219,7 +2088,7 @@ mod tests {
         obsolete["1"] = json!("LlamaCpp");
         config.set("SELECTED_TRANSLATION_ENGINES", obsolete).unwrap();
         assert_eq!(config.get("SELECTED_TRANSLATION_ENGINES"), engines);
-        for id in ["hy-mt3-1.8b", ""] {
+        for id in ["hy-mt3-1.8b", NLLB_CPP_MODEL] {
             config.set("SELECTED_LLAMA_MODEL", json!(id)).unwrap();
             config.save_to_file().unwrap();
             let restored = Config::new(env(&dir));
@@ -1231,23 +2100,91 @@ mod tests {
     }
 
     #[test]
-    fn gpu_mode_and_saved_selection() {
-        let dir = std::env::temp_dir().join(format!("vrct-config-gpu-{}", std::process::id()));
-        let old = json!({"device": "cuda", "device_index": 0, "device_name": "GPU", "compute_types": ["auto", "float32"]});
-        for (vendor, mode) in [("amd", "amd"), ("nvidia", "cuda")] {
-            let mut env = env(&dir);
-            let mut gpu = old.clone();
-            gpu["vendor"] = json!(vendor);
-            env.compute_devices.push(gpu.clone());
-            let config = Config::new(env);
-            assert_eq!(config.get("COMPUTE_MODE"), mode);
-            let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
-            assert_eq!(config.set(key, old.clone()).is_ok(), vendor == "nvidia");
-            if vendor == "nvidia" {
-                assert_eq!(config.get(key), gpu);
+    fn whisper_migration_keeps_the_model_language_and_explicit_cpu() {
+        let dir = std::env::temp_dir().join(format!("vrct-whisper-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = json!({"WHISPER_WEIGHT_TYPE":"large-v3-turbo-int8","MIC_TRANSCRIPTION_ENGINE":"Whisper",
+            "SELECTED_YOUR_LANGUAGES":{"1":{"1":{"language":"English","country":"United States","enable":true}}},
+            "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE":{"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["int8"]},
+            "SELECTED_TRANSCRIPTION_COMPUTE_TYPE":"int8"});
+        std::fs::write(dir.join("config.json"), settings.to_string()).unwrap();
+        let config = Config::new(env(&dir));
+        config.load();
+        assert_eq!(config.get("WHISPER_WEIGHT_TYPE"), "large-v3-turbo-int8");
+        assert_eq!(config.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+        assert_eq!(config.get("SELECTED_YOUR_LANGUAGES")["1"]["1"]["language"], "English");
+        assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"), crate::compute::transcription_device(true));
+        assert_eq!(config.get("SELECTED_TRANSCRIPTION_COMPUTE_TYPE"), "auto");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retired_whisper_weights_are_migrated_and_saved_on_load() {
+        let dir = std::env::temp_dir().join(format!("vrct-whisper-retired-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let key = "WHISPER_WEIGHT_TYPE";
+        for profile in [
+            json!({"SELECTED_TRANSCRIPTION_ENGINE": "Whisper"}), // v3.6 / CT2
+            json!({"MIC_TRANSCRIPTION_ENGINE": "Whisper", "SPEAKER_TRANSCRIPTION_ENGINE": "Whisper",
+                   "SPEAKER_SPEECH_MODEL": "haas-ja-v1.0", "TRANSCRIPTION_FALLBACK_ENGINE": "Whisper",
+                   "SELECTED_CUSTOM_WHISPER_MODEL": "large-v2"}),
+        ] {
+            for (saved, expected) in [
+                ("large-v1", "large-v3"), ("large-v2", "large-v3"), ("tiny", "tiny"), ("base", "base"),
+                ("small", "small"), ("medium", "medium"), ("large-v3", "large-v3"),
+                ("large-v3-turbo-int8", "large-v3-turbo-int8"), ("large-v3-turbo", "large-v3-turbo"),
+            ] {
+                let mut settings = profile.clone();
+                settings[key] = json!(saved);
+                std::fs::write(&path, settings.to_string()).unwrap();
+
+                let config = Config::new(env(&dir));
+                config.load();
+                assert_eq!(config.get(key), expected, "loaded {saved}");
+                let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(persisted[key], expected, "saved {saved}");
+
+                let restarted = Config::new(env(&dir));
+                restarted.load();
+                assert_eq!(restarted.get(key), expected, "reloaded {saved}");
+                assert_eq!(restarted.get("MIC_TRANSCRIPTION_ENGINE"), "Whisper");
+                assert_eq!(restarted.get("SPEAKER_TRANSCRIPTION_ENGINE"), "Whisper");
+                assert_eq!(restarted.get("TRANSCRIPTION_FALLBACK_ENGINE"), "Whisper");
+                for key in ["SPEAKER_SPEECH_MODEL", "SELECTED_CUSTOM_WHISPER_MODEL"] {
+                    if let Some(value) = profile.get(key) {
+                        assert_eq!(restarted.get(key), *value);
+                    }
+                }
             }
         }
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_translation_cpu_stays_cpu_and_cuda_becomes_auto() {
+        let dir = std::env::temp_dir().join(format!("vrct-translation-device-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = "SELECTED_TRANSLATION_COMPUTE_DEVICE";
+        let cpu = crate::compute::transcription_device(true);
+        let auto = crate::compute::transcription_device(false);
+        for (saved, expected) in [
+            (json!({"device":"cpu","device_name":"cpu","device_index":0,"compute_types":["auto","int8"]}), cpu.clone()),
+            (json!({"device":"cuda","device_name":"GPU","device_index":0,"compute_types":["auto"],"vendor":"amd"}), auto),
+            (cpu.clone(), cpu),
+        ] {
+            for (model, expected_model) in [("", NLLB_CPP_MODEL), ("hy-mt3-1.8b", "hy-mt3-1.8b")] {
+                let path = dir.join("config.json");
+                std::fs::write(&path, json!({(key): saved, "SELECTED_LLAMA_MODEL": model}).to_string()).unwrap();
+                let config = Config::new(env(&dir));
+                config.load();
+                assert_eq!(config.get(key), expected);
+                assert_eq!(config.get_str("SELECTED_LLAMA_MODEL"), expected_model);
+                let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(persisted[key], expected);
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

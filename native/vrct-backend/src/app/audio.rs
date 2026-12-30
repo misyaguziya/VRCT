@@ -2,7 +2,6 @@
 //! device_manager.py and controller.py's audio handlers): one recorder per device for the
 //! transcription and the volume meter, the device lists and their changes, the automatic
 //! selection, and VRChat's mute.
-use super::features::whisper_weight_ok;
 use super::pipeline;
 use super::{current, App};
 use crate::devices::{self, Snapshot, NO_DEVICE, NO_HOST};
@@ -19,14 +18,12 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vrct_audio::endpoints::{ActiveEndpointTracker, DeviceWatcher, Flow};
 
 type Data = Option<Value>;
 
 const MONITOR_WAIT: Duration = Duration::from_secs(2);
-/// _SHUTDOWN_LIFECYCLE_LOCK_TIMEOUT_SEC
-const SHUTDOWN_WAIT: Duration = Duration::from_secs(20);
 
 // ------------------------------------------------------------------------------------ worker
 
@@ -82,8 +79,8 @@ impl Worker {
         true
     }
 
-    /// No jobs from now on; the ones queued still run. Waits up to `timeout`.
-    fn stop(&self, timeout: Duration) {
+    /// No jobs from now on; the ones queued still run, and are waited for.
+    fn stop(&self) {
         {
             let mut st = self.state.0.lock().unwrap();
             if st.stopped {
@@ -93,12 +90,7 @@ impl Worker {
             self.state.1.notify_all();
         }
         if let Some(thread) = self.thread.lock().unwrap().take() {
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = thread.join();
-                let _ = tx.send(());
-            });
-            let _ = rx.recv_timeout(timeout);
+            let _ = thread.join();
         }
     }
 }
@@ -149,6 +141,8 @@ impl Kind {
 struct ErrorGate {
     started: AtomicBool,
     notified: AtomicBool,
+    #[cfg(test)]
+    cleanup_pushes: Mutex<Vec<Value>>,
 }
 
 struct Running {
@@ -265,7 +259,7 @@ impl Session {
         let tell = self.transcript;
         let fail = |session: &mut Session, failure: Failure, error: anyhow::Error| -> anyhow::Error {
             logs::error(&format!("{} start ({})", kind.label(), failure.code), &format!("{error:#}"));
-            let failure = if session.stop() { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup" } } else { failure };
+            let failure = if session.stop() { Failure::new("CLEANUP_TIMEOUT", "cleanup") } else { failure };
             if tell {
                 notify(app, kind, &gate, failure);
             }
@@ -282,7 +276,7 @@ impl Session {
         });
         let recorder = match opened {
             Ok(r) => Arc::new(r),
-            Err(e) => return Err(fail(self, Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" }, e)),
+            Err(e) => return Err(fail(self, Failure::new("AUDIO_OPEN_ERROR", "recording"), e)),
         };
         self.recorder = Some(recorder.clone());
         if !self.transcript {
@@ -291,7 +285,7 @@ impl Session {
         let plan = super::speech::plan(app, kind);
         let transcriber = match create_transcriber(app, kind, &recorder, &plan) {
             Ok(t) => t,
-            Err(e) => return Err(fail(self, Failure { code: "TRANSCRIBER_INIT_ERROR", stage: "asr" }, e)),
+            Err(e) => return Err(fail(self, Failure::new("TRANSCRIBER_INIT_ERROR", "asr"), e)),
         };
         self.plan = Some(plan);
         let stop = Arc::new(AtomicBool::new(false));
@@ -425,20 +419,20 @@ fn auth(app: &App, engine: &str) -> String {
     app.config.get("TRANSCRIPTION_AUTH_KEYS").get(engine).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The engine named `engine` (_create_transcriber): Whisper only when its weight loads (else Google)
-fn engine_named(app: &App, engine: &str) -> Result<Engine> {
+/// A local Whisper selection stays local even when its GGML weight has yet to be downloaded.
+pub(crate) fn engine_named(app: &App, engine: &str) -> Result<Engine> {
     let s = |name: &str| app.config.get(name).as_str().unwrap_or_default().to_string();
     let http = app.model.http.clone();
     Ok(match engine {
-        "Whisper" if whisper_weight_ok(app, &app.config.get_str("WHISPER_WEIGHT_TYPE")) => {
-            let device = app.config.get("SELECTED_TRANSCRIPTION_COMPUTE_DEVICE");
-            let (name, index) = (device["device"].as_str().unwrap_or("cpu").to_string(), device["device_index"].as_i64().unwrap_or(0));
-            let mut compute_type = app.config.get_str("SELECTED_TRANSCRIPTION_COMPUTE_TYPE");
-            if compute_type == "auto" {
-                compute_type = crate::compute::best_compute_type(&device).into();
+        "Whisper" => {
+            let model = crate::weights::model(&app.config.get_str("WHISPER_WEIGHT_TYPE"))
+                .filter(|m| m.is_whisper_ggml()).ok_or_else(|| anyhow!("unknown Whisper model"))?;
+            let session = super::speech::WhisperSession::new(app);
+            app.speech.follow_sides(app);
+            if let Err(Some(reason)) = app.speech.serve(app, model) {
+                return Err(anyhow!("whisper.cpp {}: {reason}", model.id));
             }
-            let path = app.config.env().path_local.join("weights").join("whisper").join(app.config.get_str("WHISPER_WEIGHT_TYPE"));
-            Engine::Whisper(crate::transcriber::load_whisper(&path, &name, index as i32, &compute_type)?)
+            Engine::WhisperCpp(session)
         }
         engine @ ("Groq_Whisper" | "OpenAI_Whisper" | "Custom_Whisper") => {
             let (base_url, model) = match engine {
@@ -520,7 +514,7 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
     while !stop.load(Ordering::SeqCst) {
         let Some(app) = me.upgrade() else { return };
         if let Some(failure) = recorder.take_error() {
-            pipeline_error(&app, kind, generation, gate, failure);
+            let _ = pipeline_error(&app, kind, generation, gate, failure);
             break;
         }
         // muted: what was gathered before goes and nothing is transcribed until resumed
@@ -538,7 +532,7 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
                                                   int(&app, &format!("{x}_NO_REPEAT_NGRAM_SIZE")).max(0) as usize,
                                                   &hint_words, &|l| ipc::log(l));
         if let Err(failure) = result {
-            pipeline_error(&app, kind, generation, gate, failure);
+            let _ = pipeline_error(&app, kind, generation, gate, failure);
             break;
         }
         // a transcription that finished after the mute is not told
@@ -554,21 +548,27 @@ fn send_transcripts(me: Weak<App>, kind: Kind, generation: u64, gate: Arc<ErrorG
 }
 
 /// _handle_pipeline_error: once per start; the session is stopped on another thread, then told
-fn pipeline_error(app: &App, kind: Kind, generation: u64, gate: Arc<ErrorGate>, failure: Failure) {
+fn pipeline_error(app: &App, kind: Kind, generation: u64, gate: Arc<ErrorGate>, failure: Failure)
+                  -> Option<std::thread::JoinHandle<()>> {
     if gate.started.swap(true, Ordering::SeqCst) {
-        return;
+        return None;
     }
     let me = app.me();
-    let _ = std::thread::Builder::new().name(format!("{}-transcription-error-cleanup", kind.label())).spawn(move || {
+    std::thread::Builder::new().name(format!("{}-transcription-error-cleanup", kind.label())).spawn(move || {
         let Some(app) = me.upgrade() else { return };
         let timed_out = {
             let mut session = kind.session(&app).lock().unwrap();
             // a session started again since is not this one
             session.generation == generation && session.stop()
         };
-        let failure = if timed_out { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup" } } else { failure };
+        let failure = if timed_out { Failure { code: "CLEANUP_TIMEOUT", stage: "cleanup", ..failure } } else { failure };
         notify(&app, kind, &gate, failure);
-    });
+        #[cfg(test)]
+        {
+            // The test IPC collector is local to the thread that emits the pushes.
+            *gate.cleanup_pushes.lock().unwrap() = ipc::take_printed();
+        }
+    }).ok()
 }
 
 fn notify(app: &App, kind: Kind, gate: &ErrorGate, failure: Failure) {
@@ -607,8 +607,17 @@ fn handle_transcript(app: &App, kind: Kind, event: Event) -> Result<()> {
         let payload = match &event {
             Event::Failure(f) => {
                 disable_after_pipeline_error(app, kind)?;
-                json!({"error_code": f.code, "stage": f.stage, "source": kind.label(),
-                       "message": errors::message(f.code), "recoverable": false})
+                let mut payload = json!({"error_code": f.code, "stage": f.stage, "source": kind.label(),
+                                         "message": errors::message(f.code), "recoverable": false});
+                if let Some(reason) = f.google {
+                    let mut message = format!("Google speech recognition stopped. {reason}");
+                    if f.code == "CLEANUP_TIMEOUT" {
+                        message.push_str(&format!(" {}.", errors::message(f.code)));
+                    }
+                    payload["message"] = json!(message);
+                    payload["google_failure"] = json!(reason);
+                }
+                payload
             }
             _ => json!({"message": format!("{} speech recognition request failed. Check your network connection.", capitalized(kind)),
                         "data": null}),
@@ -1276,38 +1285,18 @@ pub fn init_devices(app: &App) -> Result<()> {
     Ok(())
 }
 
-/// lock.acquire(timeout=...): None when it did not come in time
-fn lock_for<'a, T>(mutex: &'a Mutex<T>, timeout: Duration) -> Option<MutexGuard<'a, T>> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Ok(guard) = mutex.try_lock() {
-            return Some(guard);
-        }
-        if Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Controller.shutdown's audio part
-pub fn shutdown(app: &App) {
+/// Controller.shutdown's audio part for one side. It waits for as long as that takes: init::shutdown
+/// calls it on a thread of its own for each side, and goes on without it when it takes too long.
+pub(super) fn shutdown(app: &App, kind: Kind) {
     set_flag(app, |f| *f = Flags::default());
-    app.audio.monitor.tracker.lock().unwrap().take();
-    std::thread::scope(|s| {
-        s.spawn(|| app.audio.mic_worker.stop(SHUTDOWN_WAIT));
-        s.spawn(|| app.audio.speaker_worker.stop(SHUTDOWN_WAIT));
-    });
-    app.audio.avatar_worker.stop(Duration::from_secs(1));
-    for kind in [Kind::Mic, Kind::Speaker] {
-        match lock_for(kind.session(app), SHUTDOWN_WAIT) {
-            Some(mut session) => {
-                session.stop();
-            }
-            None => ipc::log(format!("shutdown: {} のロック取得が {}s でタイムアウトしたため、この停止処理をスキップします",
-                                     kind.label(), SHUTDOWN_WAIT.as_secs())),
+    match kind {
+        Kind::Mic => app.audio.mic_worker.stop(),
+        Kind::Speaker => {
+            app.audio.monitor.tracker.lock().unwrap().take();
+            app.audio.speaker_worker.stop();
         }
     }
+    kind.session(app).lock().unwrap().stop();
 }
 
 // ----------------------------------------------------------------------------------- handlers
@@ -1546,6 +1535,31 @@ pub fn set_disable_vrc_mic_mute_sync(app: &App, _: Data) -> Result<Reply> {
 mod tests {
     use super::*;
 
+    /// The recovery comes after the list of the translators was collected and before the settings are sent
+    #[test]
+    fn the_settings_sent_to_the_ui_include_a_translator_that_recovered_meanwhile() {
+        let app = crate::app::test_app(9);
+        // a getter after the translators' changes this list, and a later one waits for the downloads
+        *app.audio.monitor.last_speaker_list.lock().unwrap() = vec!["not listed yet".into()];
+        let collecting = app.model.downloads.lock().unwrap();
+        let sending = std::thread::spawn({
+            let app = app.clone();
+            move || {
+                super::super::init::update_config_settings(&app);
+                ipc::take_printed()
+            }
+        });
+        while *app.audio.monitor.last_speaker_list.lock().unwrap() == ["not listed yet"] {
+            assert!(!sending.is_finished());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", "Google", json!(true));
+        drop(collecting);
+        let told = sending.join().unwrap();
+        let settings = told.iter().find(|m| m["endpoint"] == "/run/initialization_complete").unwrap();
+        assert_eq!(settings["result"]["/get/data/selectable_translation_engines"], json!(["Google"]));
+    }
+
     #[test]
     fn worker_runs_in_order_and_coalesces_waiting_jobs() {
         let worker = Worker::new("test");
@@ -1564,7 +1578,7 @@ mod tests {
         let l = log.clone();
         worker.enqueue(None, move || l.lock().unwrap().push("last"));
         gate_tx.send(()).unwrap();
-        worker.stop(Duration::from_secs(5));
+        worker.stop();
         assert_eq!(*log.lock().unwrap(), ["first", "a", "last"]);
         assert!(!worker.enqueue(None, || {}));
     }
@@ -1579,13 +1593,36 @@ mod tests {
 
     /// (status, endpoint, result) of the pushes, without the logs
     fn pushes() -> Vec<(i64, String, Value)> {
-        ipc::take_printed().into_iter().filter(|v| v["status"] != 348)
+        pushes_from(ipc::take_printed())
+    }
+
+    fn pushes_from(printed: Vec<Value>) -> Vec<(i64, String, Value)> {
+        printed.into_iter().filter(|v| v["status"] != 348)
             .map(|v| (v["status"].as_i64().unwrap(), v["endpoint"].as_str().unwrap_or_default().to_string(), v["result"].clone()))
             .collect()
     }
 
     fn text(text: &str) -> Event {
         Event::Text(Transcript { text: text.into(), language: Some("Japanese".into()), confidence: 1.0, asr_ms: 10 }, false)
+    }
+
+    #[test]
+    fn local_chat_send_sound_is_silent_for_a_mic_transcript_dropped_by_mute_sync() {
+        let osc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        osc.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let app = super::super::test_app(osc.local_addr().unwrap().port());
+        for setting in ["LOCAL_CHAT_SEND_SOUND", "ENABLE_TRANSCRIPTION_SEND", "SEND_MESSAGE_TO_VRC", "VRC_MIC_MUTE_SYNC"] {
+            app.config.set(setting, json!(true)).unwrap();
+        }
+        *app.model.mic_mute_status.lock().unwrap() = Some(true);
+        handle_transcript(&app, Kind::Mic, text("muted")).unwrap();
+        assert!(osc.recv(&mut [0; 128]).is_err());
+        assert_eq!(app.local_chat_send_sound.count(), 0);
+
+        *app.model.mic_mute_status.lock().unwrap() = Some(false);
+        handle_transcript(&app, Kind::Mic, text("unmuted")).unwrap();
+        assert!(osc.recv(&mut [0; 128]).is_ok());
+        assert_eq!(app.local_chat_send_sound.count(), 1);
     }
 
     #[test]
@@ -1710,7 +1747,7 @@ mod tests {
     fn a_pipeline_failure_turns_the_transcription_off_and_tells_the_ui() {
         let app = app();
         app.config.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true)).unwrap();
-        transcript_event(&app, Kind::Speaker, Event::Failure(Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" }));
+        transcript_event(&app, Kind::Speaker, Event::Failure(Failure::new("AUDIO_OPEN_ERROR", "recording")));
         assert!(!app.config.get_bool("ENABLE_TRANSCRIPTION_RECEIVE"));
         let pushes = pushes();
         // the UI's switch is told as if it had been turned off there
@@ -1722,11 +1759,60 @@ mod tests {
     }
 
     #[test]
+    fn a_google_pipeline_failure_sends_its_safe_reason_to_the_existing_notice() {
+        let app = app();
+        let root = crate::app::test_server(|_| {
+            (400, b"https://example.invalid/?key=mock-api-key&lang=mock-query mock-transcript".to_vec())
+        });
+        let http = crate::net::Http::redirected(&root).unwrap();
+        let error = crate::asr::google_recognize(&http, &[], 16000, "mock-query").unwrap_err();
+        let crate::asr::AsrError::Google(reason) = error else { panic!("expected a Google failure") };
+        let failure = Failure { google: Some(reason), ..Failure::new("ASR_ERROR", "asr") };
+        app.config.set("ENABLE_TRANSCRIPTION_RECEIVE", json!(true)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (generation, gate) = {
+            let mut session = app.audio.speaker.lock().unwrap();
+            session.transcript = true;
+            session.transcribing = Some(Running { stop: stop.clone(), thread: std::thread::spawn(|| {}) });
+            (session.generation, session.gate.clone())
+        };
+        let cleanup = pipeline_error(&app, Kind::Speaker, generation, gate.clone(), failure.clone()).unwrap();
+        assert!(pipeline_error(&app, Kind::Speaker, generation, gate.clone(), failure).is_none());
+        cleanup.join().unwrap();
+        assert!(stop.load(Ordering::SeqCst));
+        assert!(!app.audio.speaker.lock().unwrap().transcript);
+        assert!(!app.config.get_bool("ENABLE_TRANSCRIPTION_RECEIVE"));
+        let printed = std::mem::take(&mut *gate.cleanup_pushes.lock().unwrap());
+        assert_eq!(pushes_from(printed), [
+            (200, "/set/disable/transcription_receive".into(), json!(false)),
+            (200, "/run/transcription_recognition_error".into(), json!({
+                "error_code": "ASR_ERROR", "stage": "asr", "source": "speaker", "recoverable": false,
+                "message": "Google speech recognition stopped. Google returned HTTP 400.",
+                "google_failure": {"reason": "http", "status": 400}
+            })),
+        ]);
+    }
+
+    #[test]
+    fn a_google_pipeline_failure_with_cleanup_timeout_reports_both_reasons() {
+        let app = app();
+        let failure = Failure { google: Some(crate::asr::GoogleFailure::Http(400)), ..Failure::new("CLEANUP_TIMEOUT", "cleanup") };
+        transcript_event(&app, Kind::Speaker, Event::Failure(failure));
+        let messages = pushes();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1].1, "/run/transcription_recognition_error");
+        assert_eq!(messages[1].2["error_code"], "CLEANUP_TIMEOUT");
+        assert_eq!(messages[1].2["stage"], "cleanup");
+        assert_eq!(messages[1].2["google_failure"], json!({"reason": "http", "status": 400}));
+        assert_eq!(messages[1].2["message"], "Google speech recognition stopped. Google returned HTTP 400. Audio transcription cleanup timed out.");
+    }
+
+    #[test]
     fn a_failure_is_told_once_per_start() {
         let app = app();
         let gate = ErrorGate::default();
         for _ in 0..3 {
-            notify(&app, Kind::Mic, &gate, Failure { code: "AUDIO_OPEN_ERROR", stage: "recording" });
+            notify(&app, Kind::Mic, &gate, Failure::new("AUDIO_OPEN_ERROR", "recording"));
         }
         let told = pushes().into_iter().filter(|p| p.1 == "/run/transcription_recognition_error").count();
         assert_eq!(told, 1);

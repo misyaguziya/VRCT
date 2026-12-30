@@ -1,35 +1,43 @@
-//! IPC contract tests (docs/rust_backend_design_2026-10-11.md §8).
+//! IPC contract tests.
 //!
-//! The backend is driven only through its stdin / stdout, the way the UI does. Its answers are
-//! compared with baseline.json, the checked answers of an earlier build (native/README.md):
+//! The backend is driven through the Tauri test bridge or called directly with --direct. Its answers are compared with
+//! baseline.json, the checked answers of an earlier build (native/README.md):
 //!
-//!   vrct-contract run --exe <VRCT-sidecar.exe> --out <report.json> [--against baseline.json]
-//!   vrct-contract compare <a.json> <b.json>
+//!   vrct-contract run --exe <bridge.cmd> --out <report.json> [--against baseline.json]
+//!   vrct-contract run --exe <VRCT.exe> --direct --out <report.json> [--against baseline.json]
+//!   vrct-contract compare <a.json> <b.json> [--pushes] [--screen]
 //!   vrct-contract accept <report.json>     (writes baseline.json from a checked report)
 //!
 //! `run` copies the backend into a fresh folder under native/target/contract-run/ (its config.json
 //! and logs are written next to it, never into the real install), cuts it off from the network
 //! with a dead proxy (the "offline" start, same every time), waits for
 //! /run/initialization_complete, then sends cases/*.toml in order and records every answer.
-//! `compare` checks two reports case by case with each case's rule (exact / shape / status).
+//! --direct: only the executable's folder is used. This program copies itself there and runs the backend (`drive`).
+//! --config: the settings to start with (e.g. an OSC address where no VRChat is); the defaults without it.
+//! `compare` checks two reports case by case with each case's rule (exact / shape / status); one with
+//! problems or stderr lines is a difference too. --pushes, for two runs on one PC: also everything pushed
+//! from the start to the shutdown (baseline.json has no such record), and the values of the shape cases.
+//! Pushes come from several threads: another order alone is told, not a difference, but those of one
+//! name must come in the same order.
+//! --screen: one of the two came through the app's screen (app-bridge/bridge.py), where 1.0 is 1.
 //! `accept` keeps only what the rules compare (a shape's values blanked, a status's result dropped),
 //! so baseline.json holds nothing of the PC it ran on (device names, the GPU, the weights there).
 use anyhow::{bail, Context, Result};
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use vrct_backend::ipc::{self, Message};
 
 const INIT_TIMEOUT: Duration = Duration::from_secs(300);
 const CASE_TIMEOUT: Duration = Duration::from_secs(90);
-const WATCHDOG_FEED: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -48,10 +56,7 @@ enum Rule {
 struct Case {
     name: String,
     endpoint: String,
-    /// JSON value sent as base64(JSON) in "data"; absent = null
     data: Option<Value>,
-    /// sent verbatim as "data" instead (to test broken payloads)
-    raw_data: Option<String>,
     #[serde(default)]
     rule: Rule,
     /// the status the backend must answer, checked on every run (not only in compare)
@@ -88,6 +93,9 @@ struct Report {
     cases: Vec<Case>,
     init: Value,
     init_ms: u128,
+    /// everything that came but the answers (and the logs), from the start to the shutdown, in order
+    #[serde(default)]
+    told: Vec<Value>,
     answers: Vec<Answer>,
     stderr: Vec<String>,
     problems: Vec<String>,
@@ -118,7 +126,7 @@ fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) -> Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if skip.contains(&name.as_str()) || name.ends_with(".log") || name == "config.json" {
+        if skip.contains(&name.as_str()) || name.ends_with(".log") || name == "config.json" || name.starts_with("config.old-") {
             continue;
         }
         let (from, to) = (entry.path(), dst.join(&name));
@@ -146,7 +154,9 @@ fn junction(link: &Path, target: &Path) -> Result<()> {
 }
 
 fn fresh_run_dir(name: &str) -> Result<PathBuf> {
-    let dir = crate_dir().parent().unwrap().join("target").join("contract-run").join(name);
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
+        .unwrap_or_else(|| crate_dir().parent().unwrap().join("target"));
+    let dir = target.join("contract-run").join(name);
     if dir.exists() {
         // a junction inside is removed as a link (remove_dir), never followed
         for entry in fs::read_dir(&dir)? {
@@ -169,22 +179,35 @@ fn is_junction(p: &Path) -> bool {
 
 // ------------------------------------------------------------------------------------- backend
 
+/// The way into the backend
+enum Way {
+    /// JSON requests to the Tauri test bridge
+    Bridge(Mutex<ChildStdin>),
+    /// calls in this process; the answers go where the pushes go
+    Direct(Arc<vrct_backend::app::Backend>, Sender<Value>),
+}
+
 struct Backend {
-    child: Child,
-    stdin: Arc<Mutex<ChildStdin>>,
+    way: Way,
     lines: Receiver<Value>,
+    told: RefCell<Vec<Value>>,
+    child: Option<Child>,
     stderr: Arc<Mutex<Vec<String>>>,
+}
+
+/// Offline, the same way on every run: a proxy nobody listens on
+fn offline(cmd: &mut Command) {
+    for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"] {
+        cmd.env(key, "http://127.0.0.1:9");
+    }
+    cmd.env("NO_PROXY", "").env("no_proxy", "");
 }
 
 impl Backend {
     fn spawn(mut cmd: Command) -> Result<Backend> {
-        // offline, the same way on every run: a proxy nobody listens on
-        for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"] {
-            cmd.env(key, "http://127.0.0.1:9");
-        }
-        cmd.env("NO_PROXY", "").env("no_proxy", "");
+        offline(&mut cmd);
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
+        let way = Way::Bridge(Mutex::new(child.stdin.take().unwrap()));
         let (tx, lines) = mpsc::channel();
         let stdout = child.stdout.take().unwrap();
         std::thread::spawn(move || {
@@ -205,18 +228,40 @@ impl Backend {
                 sink.lock().unwrap().push(line);
             }
         });
-        // the UI feeds the watchdog every 20 s from the start
-        let feeder = stdin.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(WATCHDOG_FEED);
-            if send(&feeder, "/run/feed_watchdog", None, None).is_err() {
-                break;
-            }
-        });
-        Ok(Backend { child, stdin, lines, stderr })
+        Ok(Backend { way, lines, told: RefCell::default(), child: Some(child), stderr })
     }
 
-    /// Next line that is not a log (348), the watchdog feeder's answer or the keyboard's state
+    /// The backend in this process, its files beside this executable
+    fn open() -> Result<Backend> {
+        let (tx, lines) = mpsc::channel();
+        let told = tx.clone();
+        ipc::set_output(move |message| {
+            let _ = told.send(match message {
+                Message::Push { endpoint, reply } => json!({"status": reply.status, "endpoint": endpoint, "result": reply.result}),
+                Message::Log { log, data } => json!({"status": 348, "log": log, "data": data}),
+            });
+        });
+        let dir = vrct_backend::config::executable_dir();
+        let backend = vrct_backend::app::Backend::open(dir.clone(), dir.join("_internal"))?;
+        let starting = backend.clone();
+        std::thread::spawn(move || if let Err(e) = starting.initialize() {
+            eprintln!("initialization failed: {e:#}");
+            std::process::exit(1);
+        });
+        Ok(Backend { way: Way::Direct(backend, tx), lines, told: RefCell::default(), child: None, stderr: Arc::default() })
+    }
+
+    /// An answer of this endpoint is taken out of the push record. The direct adapter marks
+    /// replies explicitly. The Tauri Channel puts replies and pushes on the same stream.
+    fn is_answer(&self, v: &Value, endpoint: &str) -> bool {
+        let answer = v["endpoint"] == endpoint && (self.child.is_some() || v["answer"] == true);
+        if answer {
+            self.told.borrow_mut().pop();
+        }
+        answer
+    }
+
+    /// Next event other than a log (348) or the keyboard's state
     /// (its dictionaries are prepared in the background once the VR UI is on, which no case turns
     /// on: were one to, the state would come any time)
     fn next(&self, deadline: Instant) -> Result<Option<Value>> {
@@ -224,7 +269,11 @@ impl Backend {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
                 Ok(v) => {
-                    if v["status"] == 348 || v["endpoint"] == "/run/feed_watchdog" || v["endpoint"] == "/run/keyboard_state" {
+                    if v["status"] == 348 {
+                        continue;
+                    }
+                    self.told.borrow_mut().push(json!({"endpoint": v["endpoint"], "status": v["status"], "result": v["result"]}));
+                    if v["endpoint"] == "/run/keyboard_state" {
                         continue;
                     }
                     return Ok(Some(v));
@@ -236,29 +285,43 @@ impl Backend {
     }
 }
 
-fn send(stdin: &Mutex<ChildStdin>, endpoint: &str, data: Option<&Value>, raw: Option<&str>) -> Result<()> {
-    let data = match (raw, data) {
-        (Some(raw), _) => Value::String(raw.to_string()),
-        (None, Some(v)) => Value::String(base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(v)?)),
-        (None, None) => Value::Null,
+fn send(way: &Way, endpoint: &str, data: Option<&Value>) -> Result<()> {
+    let stdin = match way {
+        Way::Bridge(stdin) => stdin,
+        Way::Direct(backend, answers) => {
+            let data = data.cloned();
+            let (answers, name) = (answers.clone(), endpoint.to_string());
+            backend.request(endpoint.into(), data, move |reply| {
+                let _ = answers.send(json!({"status": reply.status, "endpoint": name, "result": reply.result, "answer": true}));
+            });
+            return Ok(());
+        }
     };
-    let line = serde_json::to_string(&json!({"endpoint": endpoint, "data": data}))?;
+    let mut request = json!({"endpoint": endpoint});
+    if let Some(data) = data {
+        request["data"] = data.clone();
+    }
+    let line = serde_json::to_string(&request)?;
     let mut w = stdin.lock().unwrap();
     writeln!(w, "{line}")?;
     w.flush()?;
     Ok(())
 }
 
-fn run(backend_name: &str, cmd: Command, out: &Path) -> Result<()> {
+fn run(backend_name: &str, backend: Backend, out: &Path) -> Result<()> {
     let cases = load_cases()?;
     let mut problems = Vec::new();
-    let backend = Backend::spawn(cmd)?;
     let started = Instant::now();
     let deadline = started + INIT_TIMEOUT;
     let init = loop {
         match backend.next(deadline)? {
             Some(v) if v["endpoint"] == "/run/initialization_complete" => break v["result"].clone(),
-            Some(_) => continue,
+            // offline the selected models cannot be downloaded: the start goes on without them
+            Some(v) => {
+                if v["endpoint"] == "/run/startup_download_failed" {
+                    send(&backend.way, "/run/open_without_models", None)?;
+                }
+            }
             None => bail!("no /run/initialization_complete within {INIT_TIMEOUT:?}"),
         }
     };
@@ -267,11 +330,11 @@ fn run(backend_name: &str, cmd: Command, out: &Path) -> Result<()> {
     let mut answers = Vec::new();
     for case in &cases {
         let t = Instant::now();
-        send(&backend.stdin, &case.endpoint, case.data.as_ref(), case.raw_data.as_deref())?;
+        send(&backend.way, &case.endpoint, case.data.as_ref())?;
         let (mut pushes, mut push_results) = (Vec::new(), Vec::new());
         let answer = loop {
             match backend.next(t + CASE_TIMEOUT)? {
-                Some(v) if v["endpoint"] == case.endpoint.as_str() => break Some(v),
+                Some(v) if backend.is_answer(&v, &case.endpoint) => break Some(v),
                 Some(v) => {
                     pushes.push(v["endpoint"].as_str().unwrap_or("?").to_string());
                     push_results.push(json!({"endpoint": v["endpoint"], "status": v["status"], "result": v["result"]}));
@@ -299,17 +362,28 @@ fn run(backend_name: &str, cmd: Command, out: &Path) -> Result<()> {
         answers.push(Answer { name: case.name.clone(), endpoint: case.endpoint.clone(), status, result, pushes,
                               push_results, ms: t.elapsed().as_millis() });
     }
-    send(&backend.stdin, "/run/shutdown", None, None)?;
-    let mut child = backend.child;
+    // what the last cases still have to tell
+    let end = Instant::now() + Duration::from_secs(3);
+    while backend.next(end)?.is_some() {}
+    send(&backend.way, "/run/shutdown", None)?;
     let end = Instant::now() + Duration::from_secs(30);
-    while child.try_wait()?.is_none() && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(200));
+    let stopped = loop {
+        match backend.next(end) {
+            Ok(Some(v)) if backend.is_answer(&v, "/run/shutdown") => break format!("{} {}", v["status"], v["result"]),
+            Ok(Some(_)) => {}
+            Ok(None) => break "no answer".into(),
+            Err(e) => break format!("{e:#}"),
+        }
+    };
+    if stopped != "200 true" {
+        problems.push(format!("/run/shutdown: {stopped}, expected 200 true"));
     }
-    if child.try_wait()?.is_none() {
-        child.kill().ok(); // the UI closes the sidecar 2 s after /run/shutdown anyway
+    if let Some(mut child) = backend.child {
+        child.kill().ok();
+        child.wait()?;
     }
     let stderr = backend.stderr.lock().unwrap().clone();
-    let report = Report { backend: backend_name.to_string(), cases, init, init_ms, answers, stderr, problems };
+    let report = Report { backend: backend_name.to_string(), cases, init, init_ms, told: backend.told.take(), answers, stderr, problems };
     fs::write(out, serde_json::to_string_pretty(&report)?)?;
     println!("{backend_name}: {} answers, {} problems, {} stderr lines -> {}",
              report.answers.len(), report.problems.len(), report.stderr.len(), out.display());
@@ -393,24 +467,96 @@ fn accept(report: &Path, out: &Path) -> Result<()> {
     }
     r.backend = "baseline".into();
     r.init_ms = 0;
+    r.told.clear();
     r.stderr.clear();
     fs::write(out, serde_json::to_string_pretty(&r)? + "\n")?;
     println!("{} -> {}", report.display(), out.display());
     Ok(())
 }
 
-fn compare(a: &Path, b: &Path) -> Result<bool> {
-    let a: Report = serde_json::from_str(&fs::read_to_string(a)?)?;
-    let b: Report = serde_json::from_str(&fs::read_to_string(b)?)?;
+/// Made anew at every start: not compared between two runs on one PC
+const NEW_AT_EVERY_START: [&str; 2] = ["tooltip_epoch", "/get/data/websocket_auth_token"];
+
+fn without_new(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| !NEW_AT_EVERY_START.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), without_new(v))).collect()),
+        _ => v.clone(),
+    }
+}
+
+/// As JavaScript has it: a whole number is the same with and without ".0"
+fn as_in_js(v: &mut Value) {
+    match v {
+        Value::Object(m) => m.values_mut().for_each(as_in_js),
+        Value::Array(a) => a.iter_mut().for_each(as_in_js),
+        Value::Number(n) => if let Some(f) = n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0 && f.abs() < 9e15) {
+            *v = json!(f as i64);
+        },
+        _ => {}
+    }
+}
+
+fn read_report(path: &Path, screen: bool) -> Result<Report> {
+    let mut report: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    if screen {
+        as_in_js(&mut report);
+    }
+    Ok(serde_json::from_value(report)?)
+}
+
+/// Every push of the two runs, whatever case they came in: how often each came, and each name's order
+fn compare_told(a: &Report, b: &Report) -> Vec<String> {
+    let mut times: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let (ta, tb): (Vec<String>, Vec<String>) = (a.told.iter().map(|v| without_new(v).to_string()).collect(), b.told.iter().map(|v| without_new(v).to_string()).collect());
+    ta.iter().for_each(|v| times.entry(v.clone()).or_default().0 += 1);
+    tb.iter().for_each(|v| times.entry(v.clone()).or_default().1 += 1);
+    println!("{} / {} pushes; {}", ta.len(), tb.len(), if ta == tb { "in the same order" } else { "not in the same order" });
+    let mut diffs: Vec<String> = times.into_iter().filter(|(_, (x, y))| x != y)
+        .map(|(v, (x, y))| format!("push {v}:\n    {}: {x} times\n    {}: {y} times", a.backend, b.backend)).collect();
+    let (na, nb) = (by_name(&a.told), by_name(&b.told));
+    diffs.extend(na.iter().filter(|(name, x)| nb.get(*name).is_some_and(|y| *x != y && sorted(x) == sorted(y)))
+        .map(|(name, _)| format!("push {name}: not in the same order")));
+    diffs
+}
+
+fn by_name(told: &[Value]) -> BTreeMap<String, Vec<String>> {
+    let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for v in told {
+        names.entry(v["endpoint"].to_string()).or_default().push(without_new(v).to_string());
+    }
+    names
+}
+
+fn sorted(pushes: &[String]) -> Vec<&String> {
+    let mut pushes: Vec<&String> = pushes.iter().collect();
+    pushes.sort();
+    pushes
+}
+
+/// `all_pushes`: two runs on one PC, where a shape's values are the same too, but the ones made anew
+fn compare(a: &Path, b: &Path, all_pushes: bool, screen: bool) -> Result<bool> {
+    let (a, b) = (read_report(a, screen)?, read_report(b, screen)?);
     let rules: BTreeMap<&str, Rule> = a.cases.iter().map(|c| (c.endpoint.as_str(), c.rule)).collect();
     let mut diffs = Vec::new();
+    for r in [&a, &b] {
+        diffs.extend(r.problems.iter().map(|p| format!("{} has a problem: {p}", r.backend)));
+        diffs.extend(r.stderr.iter().map(|l| format!("{} wrote to stderr: {l}", r.backend)));
+    }
+    let same_here = |endpoint: &str, rule: Rule, a: (Option<i64>, &Value), b: (Option<i64>, &Value)| {
+        if all_pushes && rule == Rule::Shape && !NEW_AT_EVERY_START.contains(&endpoint) {
+            same(Rule::Exact, (a.0, &without_new(a.1)), (b.0, &without_new(b.1)))
+        } else {
+            same(rule, a, b)
+        }
+    };
     // the start-up bundle: every /get/data/* value, with the rule of that endpoint's case
     let (ia, ib) = (a.init.as_object(), b.init.as_object());
     if let (Some(ia), Some(ib)) = (ia, ib) {
         for key in ia.keys().chain(ib.keys().filter(|k| !ia.contains_key(*k))) {
             let rule = rules.get(key.as_str()).copied().unwrap_or_default();
             let (va, vb) = (ia.get(key).unwrap_or(&Value::Null), ib.get(key).unwrap_or(&Value::Null));
-            if !ia.contains_key(key) || !ib.contains_key(key) || !same(rule, (Some(200), va), (Some(200), vb)) {
+            if !ia.contains_key(key) || !ib.contains_key(key) || !same_here(key, rule, (Some(200), va), (Some(200), vb)) {
                 diffs.push(format!("init {key}:\n    {}: {va}\n    {}: {vb}", a.backend, b.backend));
             }
         }
@@ -425,13 +571,19 @@ fn compare(a: &Path, b: &Path) -> Result<bool> {
         if x.name != y.name {
             bail!("the reports ran different cases ({} / {})", x.name, y.name);
         }
-        if !same(rule, (x.status, &x.result), (y.status, &y.result)) {
+        if !same_here(&x.endpoint, rule, (x.status, &x.result), (y.status, &y.result)) {
             diffs.push(format!("{} [{rule:?}]:\n    {}: {:?} {}\n    {}: {:?} {}", x.name, a.backend, x.status, x.result,
                                b.backend, y.status, y.result));
         }
     }
     if a.answers.len() != b.answers.len() {
         diffs.push(format!("answer count {} / {}", a.answers.len(), b.answers.len()));
+    }
+    if all_pushes {
+        if let Some(r) = [&a, &b].into_iter().find(|r| r.told.is_empty()) {
+            bail!("{} has no record of the pushes", r.backend);
+        }
+        diffs.extend(compare_told(&a, &b));
     }
     for d in &diffs {
         println!("DIFF {d}");
@@ -449,34 +601,76 @@ fn arg(args: &[String], flag: &str) -> Option<String> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    run_cli(&args)
+}
+
+fn run_cli(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("run") => {
-            let out = PathBuf::from(arg(&args, "--out").context("--out")?);
-            let name = arg(&args, "--name").unwrap_or_else(|| "backend".into());
+            let out = PathBuf::from(arg(args, "--out").context("--out")?);
+            let name = arg(args, "--name").unwrap_or_else(|| "backend".into());
+            let exe = PathBuf::from(arg(args, "--exe").context("run needs --exe <bridge.cmd> or --exe <VRCT.exe> --direct")?);
+            let direct = args.iter().any(|a| a == "--direct");
+            if !direct && exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("VRCT.exe")) {
+                bail!("use --direct with --exe <VRCT.exe>, or pass --exe <bridge.cmd>");
+            }
             let dir = fresh_run_dir(&name)?;
-            let exe = PathBuf::from(arg(&args, "--exe").context("run needs --exe <sidecar.exe>")?);
             copy_tree(exe.parent().unwrap(), &dir, &["weights", "logs", "ime"])?;
-            if let Some(weights) = arg(&args, "--weights") {
+            if let Some(weights) = arg(args, "--weights") {
                 junction(&dir.join("weights"), Path::new(&weights))?;
             }
-            let mut cmd = Command::new(dir.join(exe.file_name().unwrap()));
-            cmd.current_dir(&dir);
-            run(&name, cmd, &out)?;
-            if let Some(baseline) = arg(&args, "--against") {
-                if !compare(Path::new(&baseline), &out)? {
+            if let Some(config) = arg(args, "--config") {
+                fs::copy(config, dir.join("config.json"))?;
+            }
+            if direct {
+                let me = dir.join("vrct-contract.exe");
+                fs::copy(std::env::current_exe()?, &me)?;
+                let mut cmd = Command::new(me);
+                offline(&mut cmd);
+                // Resolve the native DLLs from the copied installation.
+                let path = std::env::var_os("PATH").unwrap_or_default();
+                cmd.env("PATH", std::env::join_paths(std::iter::once(dir.join("_internal")).chain(std::env::split_paths(&path)))?);
+                cmd.current_dir(&dir).args(["drive", "--name", &name, "--out"]).arg(std::path::absolute(&out)?);
+                if !cmd.status()?.success() {
+                    bail!("the direct run failed");
+                }
+            } else {
+                let mut cmd = Command::new(dir.join(exe.file_name().unwrap()));
+                cmd.current_dir(&dir);
+                run(&name, Backend::spawn(cmd)?, &out)?;
+            }
+            if let Some(baseline) = arg(args, "--against") {
+                if !compare(Path::new(&baseline), &out, false, false)? {
                     std::process::exit(1);
                 }
             }
             Ok(())
         }
+        // run --direct, in the run folder
+        Some("drive") => run(&arg(args, "--name").context("--name")?, Backend::open()?, Path::new(&arg(args, "--out").context("--out")?)),
         Some("compare") => {
             let (a, b) = (args.get(1).context("a.json")?, args.get(2).context("b.json")?);
-            if !compare(Path::new(a), Path::new(b))? {
+            let given = |flag: &str| args.iter().any(|a| a == flag);
+            if !compare(Path::new(a), Path::new(b), given("--pushes"), given("--screen"))? {
                 std::process::exit(1);
             }
             Ok(())
         }
         Some("accept") => accept(Path::new(args.get(1).context("report.json")?), &crate_dir().join("baseline.json")),
-        _ => bail!("usage: vrct-contract run --exe <exe> [--weights <dir>] --name <n> --out <json> [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json>\n       vrct-contract accept <report.json>"),
+        _ => bail!("usage: vrct-contract run --exe <bridge.cmd> [options] --out <json>\n       vrct-contract run --exe <VRCT.exe> --direct [options] --out <json>\n         options: [--weights <dir>] [--config <config.json>] [--name <n>] [--against <baseline.json>]\n       vrct-contract compare <a.json> <b.json> [--pushes] [--screen]\n       vrct-contract accept <report.json>"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_cli;
+
+    #[test]
+    fn vrct_exe_requires_direct_mode() {
+        let name = format!("bare-vrct-exe-test-{}", std::process::id());
+        let exe = std::env::temp_dir().join(&name).join("vrct.EXE");
+        let args = ["run", "--exe", exe.to_str().unwrap(), "--name", &name, "--out", "test.json"].map(str::to_owned);
+        let error = run_cli(&args).unwrap_err();
+        assert_eq!(error.to_string(), "use --direct with --exe <VRCT.exe>, or pass --exe <bridge.cmd>");
     }
 }

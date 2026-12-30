@@ -65,7 +65,7 @@ export const ui_configs = {
 };
 
 export const translator_status = [
-    { id: "CTranslate2", label: `AI\nCTranslate2`, is_available: false, is_default: true },
+    { id: "CTranslate2", label: "AI", is_available: false, is_default: true },
     { id: "Google", label: "Google", is_available: false },
     { id: "Bing", label: "Bing", is_available: false },
     { id: "Papago", label: "Papago", is_available: false },
@@ -80,31 +80,22 @@ export const translator_status = [
     { id: "OpenAI_Compatible", label: `OpenAI Compatible`, is_available: false },
 ];
 
-export const ctranslate2_weight_type_status = [
-    { id: "m2m100_418M-ct2-int8", capacity: "418MB"},
-    { id: "m2m100_1.2B-ct2-int8", capacity: "1.2GB"},
-    { id: "nllb-200-distilled-600M-ct2-int8", capacity: "600MB", is_default: true},
-    { id: "nllb-200-distilled-1.3B-ct2-int8", capacity: "1.3GB"},
-    { id: "nllb-200-3.3B-ct2-int8", capacity: "3.3GB"},
-].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
-
 export const whisper_weight_type_status = [
     { id: "tiny", capacity: "74.5MB"},
     { id: "base", capacity: "141MB", is_default: true},
     { id: "small", capacity: "463MB"},
     { id: "medium", capacity: "1.42GB"},
-    { id: "large-v1", capacity: "2.87GB"},
-    { id: "large-v2", capacity: "2.87GB"},
     { id: "large-v3", capacity: "2.87GB"},
     { id: "large-v3-turbo-int8", capacity: "794MB"},
     { id: "large-v3-turbo", capacity: "1.58GB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
-// llama.cpp offline translation (sizes 1024-based like the other lists)
+// GGUF offline translation (sizes 1024-based like the other lists)
 export const llama_weight_type_status = [
     { id: "plamo-3-translate-0.8b", capacity: "547MB"},
     { id: "plamo-3-translate-2b", capacity: "1.68GB"},
     { id: "hy-mt3-1.8b", capacity: "1.26GB"},
+    { id: "nllb-200-distilled-600m-q4_k_m", capacity: "431MB"},
 ].map(item => ({ is_default: false, ...item, is_downloaded: false, progress: null }));
 
 export const speech_weight_type_status = [

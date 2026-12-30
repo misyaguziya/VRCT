@@ -4,24 +4,28 @@ use std::io::{Error, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod backend;
 #[cfg(windows)]
 mod offscreen;
+#[cfg(windows)]
+mod recovery;
+#[cfg(windows)]
+mod vr_panel;
 #[cfg(windows)]
 mod webview_runtime;
 
 // WebView2は同じプロセス内の全ウィンドウで起動引数が一致している必要があるため、
-// tauri.conf.json の main ウィンドウと同じ値にする。Tauri既定の --disable-features に加えて、
-// 隠れたウィンドウの描画停止を無効にする (VRパネルは画面外に置いて撮影するため)。
+// 開発用の VR パネルにも tauri.conf.json の main ウィンドウと同じ値を使う。
+// 現行の composition VR パネルも main の WebView2 環境を共有し、この指定で隠れた画面の描画停止を防ぐ。
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
 
-// VRオーバーレイに映す画面。バックエンドは本体の PID と VR パネル専用の Win32 クラスで探す。
-// VR UI が ON の間だけ作る (set_vr_panel_window)。OFF の間も動かしておくと、使わない人にも負荷がかかる
-fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Result<()> {
-    // 開発用: VRCT_DESKTOP_VR_PANEL を付けて起動すると、VR 画面をデスクトップに出してマウスで触れる
-    // (値はその縮小率。数でなければ 0.6: 全体が1枚の画面に入るように)
-    let desktop = cfg!(debug_assertions).then(|| std::env::var("VRCT_DESKTOP_VR_PANEL").ok()).flatten()
-        .map(|zoom| zoom.parse::<f64>().ok().filter(|z| *z > 0.0).unwrap_or(0.6));
-    let zoom = desktop.unwrap_or(1.0);
+// 開発時に VR 画面をデスクトップに出してマウスで触れる。既定の縮小率は 0.6。
+fn desktop_vr_panel_zoom() -> Option<f64> {
+    cfg!(debug_assertions).then(|| std::env::var("VRCT_DESKTOP_VR_PANEL").ok()).flatten()
+        .map(|zoom| zoom.parse::<f64>().ok().filter(|z| *z > 0.0).unwrap_or(0.6))
+}
+
+fn create_desktop_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M, zoom: f64) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(manager, "vr_panel", WebviewUrl::App("vr.html".into()));
     #[cfg(windows)]
     let builder = builder.window_classname("VRCT.VrPanel"); // vrct-overlay/src/window.rs と同じ値
@@ -29,49 +33,17 @@ fn create_vr_panel_window<R: Runtime, M: Manager<R>>(manager: &M) -> tauri::Resu
         .title("VRCT VR Panel")
         // 既定の並び (src-ui/views/vr/vr_layout.json の atlas)。ログの大きさを変えるとバックエンドが合わせて変える
         .inner_size(1690.0 * zoom, 1448.0 * zoom)
-        .decorations(desktop.is_some())
-        .resizable(desktop.is_some())
-        .skip_taskbar(desktop.is_none())
+        .decorations(true)
+        .resizable(true)
         .focused(false)
         .visible(false)
         .additional_browser_args(BROWSER_ARGS)
         .build()?;
-    // 画面外に置く。Windows ではビルダーの .position() が効かず既定の位置 (画面内) に出るため、
-    // 作ってから動かし、動かした後で表示する (撮影のため、表示状態で画面外に置いておく)
-    if desktop.is_some() {
-        window.set_position(PhysicalPosition::new(0, 0))?;
-    } else {
-        keep_offscreen(&window)?;
-    }
+    window.set_position(PhysicalPosition::new(0, 0))?;
     ignore_text_scale(&window, window.scale_factor()?);
-    if desktop.is_some() {
-        window.set_zoom(zoom)?;
-    }
+    window.set_zoom(zoom)?;
     window.show()?;
     Ok(())
-}
-
-// デスクトップ全体の外に置き、モニターの構成が変わったら置き直す (offscreen.rs)。
-// 窓の見張りは窓を持つスレッド (メインのイベントループ) でしか付けられない
-#[cfg(windows)]
-fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
-    // 読めなければ以前の固定の位置 (窓は出して VR 画面を映す)
-    let x = offscreen::offscreen_x().unwrap_or_else(|error| {
-        startup_log(&format!("Virtual desktop width could not be read: {error}"));
-        -10000
-    });
-    window.set_position(PhysicalPosition::new(x, 0))?;
-    let hwnd = window.hwnd()?.0 as isize;
-    window.run_on_main_thread(move || {
-        if let Err(error) = offscreen::keep(windows::Win32::Foundation::HWND(hwnd as *mut _)) {
-            startup_log(&format!("VR panel could not be kept outside the desktop: {error}"));
-        }
-    })
-}
-
-#[cfg(not(windows))]
-fn keep_offscreen<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
-    window.set_position(PhysicalPosition::new(-10000, -10000))
 }
 
 // VR画面に Windows の「テキストのサイズ」(アクセシビリティ) を反映させない。
@@ -100,6 +72,24 @@ fn ignore_text_scale<R: Runtime>(window: &tauri::WebviewWindow<R>, scale: f64) {
     }
     #[cfg(not(windows))]
     let _ = (window, scale);
+}
+
+/// 落ちたメイン画面の窓を入れ替えている間 (recovery.rs)
+fn is_replacing_main() -> bool {
+    #[cfg(windows)]
+    return recovery::is_replacing();
+    #[cfg(not(windows))]
+    false
+}
+
+/// destroy を頼んだ窓が消えるのを待つ (最大2秒)
+fn wait_until_gone(app: &tauri::AppHandle, label: &str) {
+    for _ in 0..40 {
+        if app.get_webview_window(label).is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 fn startup_log_path(executable_path: &Path) -> PathBuf {
@@ -135,8 +125,12 @@ pub fn run() {
     startup_log("VRCT startup began");
     #[cfg(windows)]
     webview_runtime::use_installed_runtime();
+    backend::start();
     let result = tauri::Builder::default()
         .setup(|app| {
+            backend::set_app(app.handle());
+            #[cfg(windows)]
+            vr_panel::set_app(app.handle());
             let main_window = app.get_webview_window("main").ok_or_else(|| {
                 Error::other("main webview window was not created")
             })?;
@@ -145,16 +139,25 @@ pub fn run() {
                 startup_log(&format!("Main window focus failed: {error}"));
             }
             startup_log("Main window is ready");
+            #[cfg(windows)]
+            {
+                recovery::watch(&main_window);
+                recovery::watch_answers(app.handle());
+            }
 
             #[cfg(debug_assertions)]
             { main_window.open_devtools(); }
 
             Ok(())
         })
-        // 画面外の vr_panel ウィンドウが残ることがあるため「最後のウィンドウが閉じたら終了」に頼れない。
-        // main が閉じたらアプリを終了する。
+        // main が閉じたらアプリを終了する。終了処理が済むまで窓を残す
+        // (× のボタン、Alt+F4、タスクバー、インストーラーのどれもここに来る)。
         .on_window_event(|window, event| match event {
-            WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                api.prevent_close();
+                backend::quit(window.app_handle());
+            }
+            WindowEvent::Destroyed if window.label() == "main" && !is_replacing_main() => backend::quit(window.app_handle()),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } if window.label() == "vr_panel" => {
                 if let Some(webview_window) = window.app_handle().get_webview_window(window.label()) {
                     ignore_text_scale(&webview_window, *scale_factor);
@@ -164,8 +167,15 @@ pub fn run() {
         })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window])
-        .run(tauri::generate_context!());
+        .invoke_handler(tauri::generate_handler![get_font_list, set_vr_panel_window, backend::connect_backend,
+                                                  backend::wait_for_backend, backend::backend_request])
+        .build(tauri::generate_context!())
+        // Windows の終了では、窓を閉じる要求が来ずにここへ来る
+        .map(|app| app.run(|_, event| match event {
+            tauri::RunEvent::Exit => backend::before_exit(),
+            tauri::RunEvent::ExitRequested { api, code: None, .. } if is_replacing_main() => api.prevent_exit(),
+            _ => {}
+        }));
     match result {
         Ok(()) => startup_log("VRCT event loop ended"),
         Err(error) => {
@@ -182,28 +192,28 @@ pub fn run() {
 // OFF→ON を素早く繰り返すと、destroy を頼んだ直後はラベルが残っていて、ON が「もうある」と見なされて
 // 何もせず、そのあとウィンドウが消えて無い状態になる。呼び出しを1つずつにし (VR_PANEL_LOCK)、
 // destroy はウィンドウが消えるのを待ってから戻る。
-static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+pub(crate) static VR_PANEL_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 
 #[tauri::command]
 async fn set_vr_panel_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
     let _guard = VR_PANEL_LOCK.lock().await;
+    let Some(zoom) = desktop_vr_panel_zoom() else {
+        #[cfg(windows)]
+        return tauri::async_runtime::spawn_blocking(move || if open { vr_panel::open(&app) } else { vr_panel::close(&app) })
+            .await.map_err(|error| error.to_string())?
+            .inspect_err(|error| startup_log(&format!("VR panel creation failed: {error}")));
+        #[cfg(not(windows))]
+        return Ok(());
+    };
     match (open, app.get_webview_window("vr_panel")) {
-        (true, None) => create_vr_panel_window(&app).map_err(|error| {
+        (true, None) => create_desktop_vr_panel_window(&app, zoom).map_err(|error| {
             startup_log(&format!("VR panel window creation failed: {error}"));
             error.to_string()
         }),
         (false, Some(window)) => {
             window.destroy().map_err(|error| error.to_string())?;
-            // 消えるのを待つ (最大2秒)。待たずに戻ると、次の ON がまだ残っているウィンドウを見てしまう
-            for _ in 0..40 {
-                if app.get_webview_window("vr_panel").is_none() {
-                    break;
-                }
-                tauri::async_runtime::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_millis(50)))
-                    .await
-                    .map_err(|error| error.to_string())?;
-            }
-            Ok(())
+            // 待たずに戻ると、次の ON がまだ残っているウィンドウを見てしまう
+            tauri::async_runtime::spawn_blocking(move || wait_until_gone(&app, "vr_panel")).await.map_err(|error| error.to_string())
         }
         _ => Ok(()),
     }

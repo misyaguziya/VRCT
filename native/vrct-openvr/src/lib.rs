@@ -6,11 +6,19 @@
 //!
 //! `acquire` is the process-wide, reference-counted session (models/openvr_session.py):
 //! VR_Shutdown tears down the whole process's connection, so the overlay, OCR and the clipboard
-//! share one and the last `Session` dropped shuts it down.
+//! share one and the last `Session` dropped shuts it down. Made, it is given VRCT's controller actions
+//! (`actions`); while it is open, a thread of its own reads SteamVR's events: once SteamVR quits (or its server has ended), `Session::quitting` tells every
+//! holder to let go. SteamVR ends the processes still connected 5 s after its quit.
 use std::ffi::{c_char, c_void, CStr, CString};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
+pub mod actions;
 pub mod tables;
 
 pub const MAX_TRACKED_DEVICE_COUNT: usize = 64;
@@ -170,6 +178,10 @@ pub fn use_dll(path: std::path::PathBuf) -> bool {
 
 /// openvr_api.dll from the executable's folder or its `_internal` (or use_dll's), once
 fn api() -> Result<&'static Api, Error> {
+    #[cfg(any(test, feature = "fake"))]
+    if let Some(api) = fake::api() {
+        return Ok(api);
+    }
     static API: OnceLock<Result<Api, Error>> = OnceLock::new();
     API.get_or_init(|| unsafe {
         let path = match DLL_PATH.get() {
@@ -225,6 +237,14 @@ pub fn is_process_running(name: &str) -> bool {
 /// The id of a process named `name` (case-insensitive): None when none runs, Err when the processes
 /// cannot be listed
 fn process_id(name: &str) -> Result<Option<u32>, ()> {
+    process_ids(name).map(|ids| ids.first().copied())
+}
+
+fn process_ids(name: &str) -> Result<Vec<u32>, ()> {
+    #[cfg(any(test, feature = "fake"))]
+    if let Some(ids) = fake::process_ids(name) {
+        return Ok(ids);
+    }
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -238,17 +258,16 @@ fn process_id(name: &str) -> Result<Option<u32>, ()> {
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         let mut found = Process32FirstW(snapshot, &mut entry) != 0;
-        let mut id = None;
+        let mut ids = vec![];
         while found {
             let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
             if String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase() == wanted {
-                id = Some(entry.th32ProcessID);
-                break;
+                ids.push(entry.th32ProcessID);
             }
             found = Process32NextW(snapshot, &mut entry) != 0;
         }
         CloseHandle(snapshot);
-        Ok(id)
+        Ok(ids)
     }
 }
 
@@ -285,11 +304,68 @@ impl Drop for ProcessWatch {
     }
 }
 
-/// The process's session: its reference count, and the vrserver it was made with (its id and a
+/// How often SteamVR's events are read (the overlay's idle frames did every 62 ms)
+const QUIT_POLL: Duration = Duration::from_millis(50);
+/// SteamVR's server is to have ended this long after its quit; one still there is logged
+const SERVER_ENDS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 30 });
+/// The connection is to be shut down this long after SteamVR's quit; what it still waits for is logged
+const LET_GO_WITHIN: Duration = Duration::from_secs(2);
+
+/// One connection, from VR_Init to VR_Shutdown: what its holders and its reader share
+struct Connection {
+    /// IVRSystem's function table, for the events
+    system: usize,
+    /// whether SteamVR took VRCT's actions, given to it as this was made
+    actions: Result<(), Error>,
+    /// when the reader saw SteamVR quit, or its server gone: let go
+    quit_at: OnceLock<Instant>,
+    /// locked while the reader is in OpenVR; true once the connection is shut down: it calls no more
+    closed: Mutex<bool>,
+    /// VR_Shutdown has returned
+    shut: AtomicBool,
+}
+
+impl Connection {
+    /// Takes the events waiting (with `closed` locked, and not true): whether SteamVR quits
+    fn read(&self) -> bool {
+        let system = System(Table { functions: self.system as *const usize, _session: std::marker::PhantomData });
+        let quit = std::iter::from_fn(|| system.poll_next_event()).any(|event| event.event_type == EVENT_QUIT);
+        if quit {
+            self.quit_at.get_or_init(Instant::now);
+        }
+        quit
+    }
+}
+
+/// A vrserver: its id and a watch on it
+type Server = (u32, ProcessWatch);
+
+/// A SteamVR that quit, by its vrserver (None: that was not found, looked for by name), and when
+struct Quit {
+    server: Option<Server>,
+    at: Instant,
+}
+
+impl Quit {
+    /// Its server has ended, or hangs there while the next SteamVR's runs
+    fn over(&self) -> bool {
+        match &self.server {
+            Some((id, watch)) => watch.exited() || process_ids("vrserver.exe").is_ok_and(|ids| ids.iter().any(|i| i != id)),
+            None => !is_process_running("vrserver.exe"),
+        }
+    }
+}
+
+/// The process's session: its holders' names, and the vrserver it was made with (its id and a
 /// watch on it; None when it was not found)
 struct Shared {
-    count: usize,
-    server: Option<(u32, ProcessWatch)>,
+    holders: Vec<&'static str>,
+    connection: Option<Arc<Connection>>,
+    server: Option<Server>,
+    /// the last connection was let go as SteamVR quit
+    quit: Option<Quit>,
+    /// the vrserver of the last SteamVR that quit, if it hangs: not the one connected to next
+    old_server: Option<u32>,
 }
 
 impl Shared {
@@ -299,60 +375,219 @@ impl Shared {
     fn stale(&self) -> bool {
         self.server.as_ref().is_some_and(|(_, watch)| watch.exited())
     }
+
+    /// SteamVR is quitting: the connection is being let go, or was and its server has not ended yet
+    fn quitting(&mut self) -> bool {
+        if let Some(connection) = &self.connection {
+            return connection.quit_at.get().is_some();
+        }
+        if self.quit.as_ref().is_some_and(Quit::over) {
+            self.old_server = self.quit.take().and_then(|quit| quit.server).filter(|(_, watch)| !watch.exited()).map(|(id, _)| id);
+        }
+        self.quit.is_some()
+    }
+
+    /// The SteamVR that quit at `at` is still there, its connection let go
+    fn waits_for(&mut self, at: Instant) -> bool {
+        self.connection.is_none() && self.quitting() && self.quit.as_ref().is_some_and(|quit| quit.at == at)
+    }
+
+    fn refused(&mut self) -> Result<(), Error> {
+        if self.stale() {
+            return Err(err(-1, STALE));
+        }
+        if self.quitting() {
+            return Err(err(-1, QUITTING));
+        }
+        Ok(())
+    }
 }
 
-static SESSION: Mutex<Shared> = Mutex::new(Shared { count: 0, server: None });
+/// Held through VR_Init (and the registration of the actions) and VR_Shutdown, one at a time: these wait
+/// on SteamVR, so SESSION is not held meanwhile (a paste, or whoever asks if SteamVR quits, goes on).
+/// Locked before SESSION
+static CONNECTING: Mutex<()> = Mutex::new(());
+static SESSION: Mutex<Shared> = Mutex::new(Shared { holders: Vec::new(), connection: None, server: None, quit: None, old_server: None });
+
+type Log = Box<dyn Fn(String) + Send + Sync>;
+static LOG: OnceLock<Log> = OnceLock::new();
+
+/// Where the letting go is logged (once per process; not logged without)
+pub fn set_log(log: impl Fn(String) + Send + Sync + 'static) {
+    let _ = LOG.set(Box::new(log));
+}
+
+fn log(text: String) {
+    if let Some(log) = LOG.get() {
+        log(text);
+    }
+}
 
 /// A reference to the shared OpenVR session (openvr_session.acquire); dropping it releases it
-pub struct Session(());
+pub struct Session {
+    holder: &'static str,
+    connection: Arc<Connection>,
+}
 
 const STALE: &str = "the SteamVR connection is to a server that has ended, still held elsewhere";
+const QUITTING: &str = "SteamVR is quitting";
 
-/// openvr.init(application_type) for the first caller, a new reference for the others. Err while
-/// the connection held is to a vrserver that has ended: it is made again once all have let it go
-pub fn acquire(application_type: ApplicationType) -> Result<Session, Error> {
+/// openvr.init(application_type) for the first caller, a new reference for the others (`holder`: who,
+/// for the log). Err while SteamVR quits, until its server has ended, and while the connection held is
+/// to a vrserver that has ended: it is made again once all have let it go
+pub fn acquire(application_type: ApplicationType, holder: &'static str) -> Result<Session, Error> {
+    // (refused before the wait for another one connecting or shutting down, and after it)
+    SESSION.lock().unwrap().refused()?;
+    let connecting = CONNECTING.lock().unwrap();
     let mut shared = SESSION.lock().unwrap();
-    if shared.count == 0 {
-        let api = api()?;
-        let mut error = 0;
-        unsafe { (api.init)(&mut error, application_type as i32, std::ptr::null()) };
-        if error != 0 {
-            let message = unsafe { CStr::from_ptr((api.init_error_description)(error)) }.to_string_lossy().into_owned();
-            return Err(Error { code: error, message });
+    shared.refused()?;
+    let connection = match shared.connection.clone() {
+        Some(connection) => connection,
+        None => {
+            let old_server = shared.old_server;
+            drop(shared);
+            let (connection, server) = connect(application_type, old_server)?;
+            shared = SESSION.lock().unwrap();
+            shared.server = server;
+            shared.connection = Some(connection.clone());
+            connection
         }
-        shared.server = process_id("vrserver.exe").ok().flatten().and_then(|id| Some((id, ProcessWatch::open(id)?)));
-    } else if shared.stale() {
-        return Err(err(-1, STALE));
+    };
+    shared.holders.push(holder);
+    drop((shared, connecting));
+    let session = Session { holder, connection };
+    // SteamVR quit while the actions were registered: let go at once
+    if session.quitting() {
+        return Err(err(-1, QUITTING));
     }
-    shared.count += 1;
-    Ok(Session(()))
+    Ok(session)
+}
+
+/// VR_Init, VRCT's actions, then the thread that reads the events: the actions come before the first
+/// one. SteamVR not taking them is no reason not to connect (Session::actions_registered)
+fn connect(application_type: ApplicationType, old_server: Option<u32>) -> Result<(Arc<Connection>, Option<Server>), Error> {
+    let api = api()?;
+    let mut error = 0;
+    unsafe { (api.init)(&mut error, application_type as i32, std::ptr::null()) };
+    if error != 0 {
+        let message = unsafe { CStr::from_ptr((api.init_error_description)(error)) }.to_string_lossy().into_owned();
+        return Err(Error { code: error, message });
+    }
+    let system = match interface(tables::system::VERSION) {
+        Ok(table) => table.functions as usize,
+        Err(e) => {
+            unsafe { (api.shutdown)() };
+            return Err(e);
+        }
+    };
+    let server = process_ids("vrserver.exe").unwrap_or_default().into_iter().find(|id| Some(*id) != old_server)
+        .and_then(|id| Some((id, ProcessWatch::open(id)?)));
+    let gone = || server.as_ref().is_some_and(|(_, watch)| watch.exited());
+    let actions = interface(input::VERSION).and_then(|table| actions::register(&Input(table), gone));
+    let connection = Arc::new(Connection { system, actions, quit_at: OnceLock::new(), closed: Mutex::new(false), shut: AtomicBool::new(false) });
+    // (what came during the registration)
+    connection.read();
+    if let Err(e) = read_quit(connection.clone(), server.as_ref().and_then(|(id, _)| ProcessWatch::open(*id))) {
+        // no one would know of SteamVR's quit: not connected
+        unsafe { (api.shutdown)() };
+        return Err(e);
+    }
+    Ok((connection, server))
+}
+
+/// The connection's reader, a thread for as long as it is open: it takes SteamVR's events (the holders
+/// ask for states, none waits for an event), and sees its server end
+fn read_quit(connection: Arc<Connection>, server: Option<ProcessWatch>) -> Result<(), Error> {
+    std::thread::Builder::new().name("openvr_events".into()).spawn(move || {
+        // as the overlay's, which read them before: the quit is seen on a busy PC too
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+        let (at, reason) = loop {
+            {
+                // told under the lock: a holder letting go meanwhile knows whether it is for a quit
+                let closed = connection.closed.lock().unwrap();
+                // (seen already as the connection was made, or by the last holder as it closed it)
+                let quit = connection.quit_at.get().is_some() || (!*closed && connection.read());
+                if !quit && *closed {
+                    return;
+                }
+                if quit || server.as_ref().is_some_and(ProcessWatch::exited) {
+                    let reason = if quit { "SteamVR の終了の合図を受けました" } else { "SteamVR (vrserver) が終了の知らせなしに終わりました" };
+                    break (*connection.quit_at.get_or_init(Instant::now), reason);
+                }
+            }
+            std::thread::sleep(QUIT_POLL);
+        };
+        log(format!("OpenVR: {reason}。接続を離します"));
+        let mut late = false;
+        while !connection.shut.load(SeqCst) {
+            if !late && at.elapsed() >= LET_GO_WITHIN {
+                late = true;
+                // not cut off: what a holder is still using would be pulled from under it
+                let holders = SESSION.lock().unwrap().holders.join(", ");
+                let left = if holders.is_empty() { "接続を閉じる処理 (VR_Shutdown) が終わっていません".into() } else { format!("まだ離していません: {holders}") };
+                log(format!("OpenVR: {:.1} 秒たっても{left}", at.elapsed().as_secs_f64()));
+            }
+            std::thread::sleep(QUIT_POLL);
+        }
+        // then for its server to end: no one connects before
+        while SESSION.lock().unwrap().waits_for(at) {
+            if at.elapsed() >= SERVER_ENDS_WITHIN {
+                return log(format!("OpenVR: {:.0} 秒たっても SteamVR (vrserver) が終わっていません。終わるか、次の SteamVR が起動するまでつなぎません", at.elapsed().as_secs_f64()));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }).map(|_| ()).map_err(|e| err(-1, &format!("cannot start the SteamVR event thread: {e}")))
 }
 
 pub fn is_active() -> bool {
-    SESSION.lock().unwrap().count > 0
+    SESSION.lock().unwrap().connection.is_some()
+}
+
+/// SteamVR is quitting: no connection can be made before its server has ended
+pub fn is_quitting() -> bool {
+    SESSION.lock().unwrap().quitting()
 }
 
 /// A reference to the session already running (the overlay's), without starting SteamVR or changing
-/// the application type. None when none runs or it is to an ended vrserver, and while another thread
-/// is in VR_Init / VR_Shutdown: a borrower never waits on SteamVR
-pub fn acquire_existing() -> Option<Session> {
-    let mut shared = SESSION.try_lock().ok()?;
-    if shared.count == 0 || shared.stale() {
-        return None;
-    }
-    shared.count += 1;
-    Some(Session(()))
+/// the application type. None when none runs (or it is still being made), SteamVR quits or it is to an
+/// ended vrserver: a borrower never waits on SteamVR
+pub fn acquire_existing(holder: &'static str) -> Option<Session> {
+    let mut shared = SESSION.lock().unwrap();
+    shared.refused().ok()?;
+    let connection = shared.connection.clone()?;
+    shared.holders.push(holder);
+    Some(Session { holder, connection })
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let connecting = CONNECTING.lock().unwrap();
         let mut shared = SESSION.lock().unwrap();
-        shared.count -= 1;
-        if shared.count == 0 {
-            shared.server = None;
-            if let Ok(api) = api() {
-                unsafe { (api.shutdown)() };
+        if let Some(i) = shared.holders.iter().position(|h| *h == self.holder) {
+            shared.holders.swap_remove(i);
+        }
+        let last = shared.holders.is_empty();
+        if last {
+            let mut closed = self.connection.closed.lock().unwrap();
+            // a quit the reader has not come to yet: remembered, else SteamVR could be joined as it shuts down
+            if !self.quitting() && !shared.stale() {
+                self.connection.read();
             }
+            // the reader is out of OpenVR from here on
+            *closed = true;
+            shared.connection = None;
+            let server = shared.server.take();
+            shared.quit = self.connection.quit_at.get().map(|&at| Quit { server, at });
+        }
+        drop(shared);
+        if last && let Ok(api) = api() {
+            unsafe { (api.shutdown)() };
+            self.connection.shut.store(true, SeqCst);
+        }
+        drop(connecting);
+        if let Some(at) = self.connection.quit_at.get() {
+            let closed = if last { "。接続を閉じました" } else { "" };
+            log(format!("OpenVR: {} が離しました ({:.2} 秒){closed}", self.holder, at.elapsed().as_secs_f64()));
         }
     }
 }
@@ -364,51 +599,61 @@ struct Table<'s> {
 }
 
 impl Session {
-    /// A watch on the vrserver this connection was made with (None when it was not found)
-    pub fn server(&self) -> Option<ProcessWatch> {
-        let id = SESSION.lock().unwrap().server.as_ref()?.0;
-        ProcessWatch::open(id)
+    /// SteamVR quits or its server has ended: drop this session at once (what was made with it first).
+    /// Its calls stay valid until then
+    pub fn quitting(&self) -> bool {
+        self.connection.quit_at.get().is_some()
+    }
+
+    /// Whether SteamVR took VRCT's actions as this connection was made (`actions`): else the hands are
+    /// read the older way. It is not tried again on the same connection, whose events are being read
+    pub fn actions_registered(&self) -> Result<(), Error> {
+        self.connection.actions.clone()
     }
 
     /// Err once the connection's vrserver has ended: a holder (the OCR capture, the paste) then lets
     /// it go, so the next acquire makes a new one
-    fn table(&self, version: &str, len: usize) -> Result<Table<'_>, Error> {
+    fn table(&self, version: &str) -> Result<Table<'_>, Error> {
         if SESSION.lock().unwrap().stale() {
             return Err(err(-1, STALE));
         }
-        let name = CString::new(format!("FnTable:{version}")).unwrap();
-        let mut error = 0;
-        let functions = unsafe { (api()?.interface)(name.as_ptr(), &mut error) } as *const usize;
-        if error != 0 || functions.is_null() {
-            return Err(err(error, &format!("{version} is not available")));
-        }
-        let _ = len;
-        Ok(Table { functions, _session: std::marker::PhantomData })
+        interface(version)
     }
 
     pub fn system(&self) -> Result<System<'_>, Error> {
-        Ok(System(self.table(tables::system::VERSION, tables::system::LEN)?))
+        Ok(System(self.table(tables::system::VERSION)?))
     }
 
     pub fn overlay(&self) -> Result<Overlay<'_>, Error> {
-        Ok(Overlay(self.table(tables::overlay::VERSION, tables::overlay::LEN)?))
+        Ok(Overlay(self.table(tables::overlay::VERSION)?))
     }
 
     pub fn compositor(&self) -> Result<Compositor<'_>, Error> {
-        Ok(Compositor(self.table(tables::compositor::VERSION, tables::compositor::LEN)?))
+        Ok(Compositor(self.table(tables::compositor::VERSION)?))
     }
 
     pub fn applications(&self) -> Result<Applications<'_>, Error> {
-        Ok(Applications(self.table(tables::applications::VERSION, tables::applications::LEN)?))
+        Ok(Applications(self.table(tables::applications::VERSION)?))
     }
 
     pub fn render_models(&self) -> Result<RenderModels<'_>, Error> {
-        Ok(RenderModels(self.table(tables::render_models::VERSION, tables::render_models::LEN)?))
+        Ok(RenderModels(self.table(tables::render_models::VERSION)?))
     }
 
     pub fn input(&self) -> Result<Input<'_>, Error> {
-        Ok(Input(self.table(input::VERSION, input::LEN)?))
+        Ok(Input(self.table(input::VERSION)?))
     }
+}
+
+/// The function table of `version` (the connection is open)
+fn interface<'s>(version: &str) -> Result<Table<'s>, Error> {
+    let name = CString::new(format!("FnTable:{version}")).unwrap();
+    let mut error = 0;
+    let functions = unsafe { (api()?.interface)(name.as_ptr(), &mut error) } as *const usize;
+    if error != 0 || functions.is_null() {
+        return Err(err(error, &format!("{version} is not available")));
+    }
+    Ok(Table { functions, _session: std::marker::PhantomData })
 }
 
 impl Table<'_> {
@@ -468,7 +713,8 @@ impl System<'_> {
         }
     }
 
-    pub fn poll_next_event(&self) -> Option<Event> {
+    /// (read_quit's: an event taken here is gone for everyone else in the process)
+    fn poll_next_event(&self) -> Option<Event> {
         let mut event = Event::default();
         let ok = unsafe {
             let f: unsafe extern "C" fn(*mut Event, u32) -> bool = self.0.f(tables::system::POLL_NEXT_EVENT);
@@ -987,34 +1233,210 @@ mod process_tests {
         child.wait().unwrap();
         assert!(watch.exited());
     }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::fake::{Setup, SteamVr};
+    use super::*;
+
+    const BACKGROUND: ApplicationType = ApplicationType::Background;
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(10), "{what} did not come");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Whoever holds it, all are told; nothing is cut off, and no one connects before the server ended
+    #[test]
+    fn a_quit_is_told_to_every_holder_and_the_next_steamvr_is_joined() {
+        let steam = SteamVr::start(Setup::default());
+        let ocr = acquire(BACKGROUND, "OCR").unwrap();
+        let overlay = acquire(BACKGROUND, "overlay").unwrap();
+        assert_eq!(steam.inits(), 1);
+        assert!(!ocr.quitting() && !is_quitting());
+
+        steam.quit();
+        until("the quit", || ocr.quitting());
+        assert!(overlay.quitting() && is_quitting());
+        assert!(acquire(BACKGROUND, "OCR").is_err());
+        assert!(acquire_existing("paste").is_none());
+        // one still in use: the connection stays, its calls too
+        drop(ocr);
+        assert!(steam.connected());
+        assert_eq!(overlay.system().unwrap().dxgi_output_info(), 0);
+        drop(overlay);
+        assert!(!steam.connected());
+
+        // its server shuts down: not back into it
+        assert!(acquire(BACKGROUND, "OCR").is_err());
+        assert!(is_quitting());
+        assert_eq!(steam.inits(), 1);
+        steam.end();
+        assert!(!is_quitting());
+        assert_eq!(acquire(BACKGROUND, "OCR").err().unwrap().code, 121);
+        steam.restart();
+        let next = acquire(BACKGROUND, "OCR").unwrap();
+        std::thread::sleep(QUIT_POLL * 3);
+        assert!(!next.quitting());
+        drop(next);
+        assert!(acquire(BACKGROUND, "OCR").is_ok());
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
+    /// The quit comes as the last holder lets go for its own reason (the overlay turned off)
+    #[test]
+    fn a_quit_beside_the_last_release_is_not_missed() {
+        let steam = SteamVr::start(Setup::default());
+        for wait in 0..20 {
+            let session = acquire(BACKGROUND, "overlay").unwrap();
+            steam.quit();
+            std::thread::sleep(Duration::from_millis(wait * 3));
+            drop(session);
+            assert!(!steam.connected());
+            assert!(is_quitting(), "after {} ms", wait * 3);
+            assert!(acquire(BACKGROUND, "OCR").is_err());
+            steam.restart();
+        }
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
+    /// The actions are given before any event is read, whoever connects first, tried again after a
+    /// timeout; that long, no one but those who want to connect waits
+    #[test]
+    fn the_actions_are_registered_before_events_are_read() {
+        let register = Duration::from_millis(700);
+        let steam = SteamVr::start(Setup { register, register_errors: [7].into(), ..Setup::default() });
+        let started = Instant::now();
+        let connecting = std::thread::spawn(|| acquire(BACKGROUND, "OCR").unwrap());
+        until("the registration", || steam.registrations() == 1);
+        let asked = Instant::now();
+        assert!(acquire_existing("paste").is_none());
+        assert!(!is_quitting() && !is_active());
+        assert!(asked.elapsed() < register, "{:?}", asked.elapsed());
+        let session = connecting.join().unwrap();
+        assert!(started.elapsed() > register * 2);
+        assert_eq!((steam.registrations(), session.actions_registered()), (2, Ok(())));
+        // the overlay beside it: the same connection, its actions there already
+        assert_eq!(acquire(BACKGROUND, "overlay").unwrap().actions_registered(), Ok(()));
+        assert_eq!(steam.registrations(), 2);
+        std::thread::sleep(QUIT_POLL * 3);
+        drop(session);
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
+    #[test]
+    fn a_connection_stands_without_its_actions_and_a_dead_server_ends_their_registration() {
+        let steam = SteamVr::start(Setup { register_errors: [4].into(), ..Setup::default() });
+        let session = acquire(BACKGROUND, "OCR").unwrap();
+        assert_eq!(session.actions_registered().unwrap_err().code, 4);
+        assert!(session.system().is_ok() && !session.quitting());
+        drop(session);
+        assert_eq!(steam.wrong(), [""; 0]);
+        drop(steam);
+
+        let steam = SteamVr::start(Setup { register_errors: [7, 7].into(), ..Setup::default() });
+        let connecting = std::thread::spawn(|| acquire(BACKGROUND, "OCR").unwrap());
+        until("the registration", || steam.registrations() == 1);
+        steam.end();
+        let session = connecting.join().unwrap();
+        assert_eq!((steam.registrations(), session.actions_registered().unwrap_err().code), (1, 7));
+        until("the server's end", || session.quitting());
+        drop(session);
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
 
     /// Another holder (the OCR capture) keeps the session while its vrserver is killed: the overlay's
     /// next acquire, a borrower and the holder's own calls get nothing of the dead connection
     #[test]
     fn a_session_to_an_ended_server_is_not_handed_out() {
-        use super::{acquire, acquire_existing, ApplicationType, Session, SESSION};
-        let mut server = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
-        // the holder's reference, made without VR_Init (it is not dropped: that would VR_Shutdown)
-        {
-            let mut shared = SESSION.lock().unwrap();
-            shared.count = 1;
-            shared.server = Some((server.id(), ProcessWatch::open(server.id()).unwrap()));
-        }
-        let holder = Session(());
-        drop(acquire(ApplicationType::Background).unwrap());
-        drop(acquire_existing().unwrap());
-        assert!(holder.server().is_some_and(|watch| !watch.exited()));
+        let steam = SteamVr::start(Setup::default());
+        let holder = acquire(BACKGROUND, "OCR").unwrap();
+        drop(acquire(BACKGROUND, "overlay").unwrap());
+        drop(acquire_existing("paste").unwrap());
+        assert!(holder.system().is_ok());
 
-        server.kill().unwrap();
-        server.wait().unwrap();
-        assert!(acquire(ApplicationType::Background).is_err());
-        assert!(acquire_existing().is_none());
+        steam.end();
+        assert!(acquire(BACKGROUND, "overlay").is_err());
+        assert!(acquire_existing("paste").is_none());
         assert!(holder.system().is_err());
-        assert_eq!(SESSION.lock().unwrap().count, 1);
+        until("the server's end", || holder.quitting());
+        steam.restart();
+        assert!(acquire(BACKGROUND, "overlay").is_err(), "the dead connection is still held");
+        drop(holder);
+        // SteamVR runs again: joined at once
+        assert!(!acquire(BACKGROUND, "overlay").unwrap().quitting());
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
 
-        std::mem::forget(holder);
-        let mut shared = SESSION.lock().unwrap();
-        shared.count = 0;
-        shared.server = None;
+    static LINES: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+    fn logged(text: &str) -> bool {
+        LINES.lock().unwrap().iter().any(|line| line.contains(text))
+    }
+
+    /// The vrserver of a SteamVR that quit hangs: logged once, and the next SteamVR is joined beside it
+    #[test]
+    fn a_server_that_does_not_end_is_logged_and_the_next_steamvr_is_joined() {
+        set_log(|line| LINES.lock().unwrap().push(line));
+        let steam = SteamVr::start(Setup::default());
+        let session = acquire(BACKGROUND, "OCR").unwrap();
+        steam.quit();
+        until("the quit", || session.quitting());
+        drop(session);
+        until("the line", || logged("SteamVR (vrserver) が終わっていません"));
+        assert!(is_quitting() && acquire(BACKGROUND, "OCR").is_err());
+
+        steam.restart_beside();
+        assert!(!is_quitting());
+        let session = acquire(BACKGROUND, "OCR").unwrap();
+        std::thread::sleep(QUIT_POLL * 3);
+        assert!(!session.quitting());
+        // the one watched is the new one
+        steam.end();
+        until("the new server's end", || session.quitting());
+        drop(session);
+        assert_eq!(LINES.lock().unwrap().iter().filter(|line| line.contains("SteamVR (vrserver) が終わっていません")).count(), 1);
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
+    /// A VR_Shutdown that does not return in time is logged; whoever asks if SteamVR quits does not wait for it
+    #[test]
+    fn a_slow_shutdown_is_logged() {
+        set_log(|line| LINES.lock().unwrap().push(line));
+        let steam = SteamVr::start(Setup { shutdown: Duration::from_secs(4), ..Setup::default() });
+        let session = acquire(BACKGROUND, "OCR").unwrap();
+        steam.quit();
+        until("the quit", || session.quitting());
+        let letting_go = std::thread::spawn(|| drop(session));
+        std::thread::sleep(Duration::from_millis(100));
+        let asked = Instant::now();
+        assert!(is_quitting() && acquire(BACKGROUND, "OCR").is_err() && acquire_existing("paste").is_none());
+        assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
+        until("the line", || logged("(VR_Shutdown) が終わっていません"));
+        assert!(steam.connected());
+        letting_go.join().unwrap();
+        assert!(!steam.connected());
+        assert_eq!(steam.wrong(), [""; 0]);
+    }
+
+    /// A holder that does not let go in time is named, and the connection is not shut under it
+    #[test]
+    fn a_late_holder_is_logged_and_not_cut_off() {
+        set_log(|line| LINES.lock().unwrap().push(line));
+        let steam = SteamVr::start(Setup::default());
+        let late = acquire(BACKGROUND, "a late part").unwrap();
+        drop(acquire(BACKGROUND, "a quick part").unwrap());
+        steam.quit();
+        until("the late holder's name", || logged("まだ離していません: a late part"));
+        assert!(steam.connected());
+        assert!(late.system().is_ok());
+        drop(late);
+        assert!(!steam.connected());
+        assert!(logged("a late part が離しました"));
+        assert_eq!(steam.wrong(), [""; 0]);
     }
 }

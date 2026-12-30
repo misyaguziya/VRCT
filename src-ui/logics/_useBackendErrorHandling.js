@@ -1,6 +1,6 @@
 import { useI18n } from "@useI18n";
 import { getDefaultStore } from "jotai";
-import { dynamicStoreRegistry } from "./store";
+import { Atom_IsBackendReady, dynamicStoreRegistry } from "./store";
 import { localModelName } from "./configs/config_page_setter/localTranscription";
 
 import {
@@ -70,6 +70,8 @@ export const _useBackendErrorHandling = () => {
 
         updateSelectedOllamaModel,
         updateTranslationPromptSettings,
+        updateSelectedLlamaModel,
+        updatePlamoLicenseAccepted,
     } = useTranslation();
 
     const { updateEnableVrcMicMuteSync } = useOthers();
@@ -102,6 +104,19 @@ export const _useBackendErrorHandling = () => {
             showNotification_Error(t("config_page.translation.prompt.save_error"));
             return;
         }
+        // At start-up the splash screen shows what failed, with its buttons.
+        if (error_code?.startsWith("WEIGHT_") && !getDefaultStore().get(Atom_IsBackendReady).data) return;
+        if (error_code === "REMOTE_MODELS_MISSING") {
+            const update = {
+                "/set/data/custom_whisper_url": transcription.updateCustomWhisperURL,
+                "/set/data/custom_whisper_auth_key": transcription.updateCustomWhisperAuthKey,
+                "/set/data/openai_compatible_url": updateOpenAICompatibleURL,
+                "/set/data/openai_compatible_auth_key": updateOpenAICompatibleAuthKey,
+            }[endpoint];
+            update?.(data);
+            showNotification_Error(t("common_error.remote_models_missing"), { category_id: error_code });
+            return;
+        }
         const connection = speechConnectionEndpoints.get(endpoint);
         const provider = transcriptionApis.find(({ id }) => endpoint === `/set/data/selected_${id.toLowerCase()}_model`);
         if (connection || provider) {
@@ -130,7 +145,6 @@ export const _useBackendErrorHandling = () => {
             case "TRANSLATION_VRAM_CHAT":
             case "TRANSLATION_VRAM_MIC":
             case "TRANSLATION_VRAM_SPEAKER":
-            case "TRANSLATION_VRAM_ENABLE":
                 showNotification_Error(message, { category_id: error_code });
                 return;
             case "TRANSLATION_DISABLED_VRAM":
@@ -146,10 +160,13 @@ export const _useBackendErrorHandling = () => {
                 showNotification_Error(message, { category_id: error_code });
                 return;
             case "TRANSCRIPTION_SPEECH_UNAVAILABLE": {
-                // speech.cpp が使えない。その側の文字起こしは止まる
+                // The model tab handles a missing local weight.
                 const reason = result?.details?.reason;
                 const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
-                showNotification_Error(is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message, { category_id: error_code });
+                const missingWhisper = reason === "model_missing" && result?.details?.engine === "whisper.cpp";
+                const detail = missingWhisper ? t("common_error.whisper_ggml_missing", { model: result.details.model })
+                    : is_known_reason ? t(`common_error.speech_unavailable_${reason}`) : message;
+                showNotification_Error(detail, { category_id: error_code });
                 return;
             }
             case "TRANSCRIPTION_SPEECH_NOT_ASSIGNED": {
@@ -164,9 +181,15 @@ export const _useBackendErrorHandling = () => {
                 return;
             }
             case "TRANSLATION_LLAMA_UNAVAILABLE": {
+                if (endpoint === "/set/enable/plamo_license_accepted") {
+                    updatePlamoLicenseAccepted(previous => previous.data);
+                    showNotification_Error(t("config_page.models.error_write"), { category_id: error_code });
+                    return;
+                }
                 // llama.cpp のオフライン翻訳が使えない (理由は設定の翻訳タブにも出る)
                 const reason = result?.details?.reason;
-                const is_known_reason = ["model_missing", "start_failed", "crashed"].includes(reason);
+                const is_known_reason = ["model_missing", "start_failed", "crashed", "license_required"].includes(reason);
+                if (endpoint === "/set/data/selected_llama_model") updateSelectedLlamaModel(previous => previous.data);
                 showNotification_Error(is_known_reason ? t(`common_error.llama_unavailable_${reason}`) : message, { category_id: error_code });
                 return;
             }
@@ -205,9 +228,6 @@ export const _useBackendErrorHandling = () => {
             // ============================================================================
             // ウェイトダウンロード関連エラー (WEIGHT_*)
             // ============================================================================
-            case "WEIGHT_CTRANSLATE2_DOWNLOAD":
-                showNotification_Error(t("common_error.failed_download_weight_ctranslate2"), { category_id: error_code });
-                return;
             case "WEIGHT_WHISPER_DOWNLOAD":
                 showNotification_Error(t("common_error.failed_download_weight_whisper"), { category_id: error_code });
                 return;

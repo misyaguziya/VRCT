@@ -24,7 +24,7 @@ export const DownloadProgress = ({ id, progress, onCancel }) => {
     );
 };
 
-export const _DownloadButton = ({ option, status, selected, downloadStartFunction, cancel, remove }) => {
+export const _DownloadButton = ({ option, status, selected, downloadStartFunction, cancel, remove, needsConsent }) => {
     const { t } = useI18n();
     const { id, progress } = option;
     const busy = option.awaiting_idle || option.is_deleting;
@@ -41,7 +41,7 @@ export const _DownloadButton = ({ option, status, selected, downloadStartFunctio
 
         return (
             <>
-                {!option.is_downloaded && (
+                {!option.is_downloaded && !needsConsent && (
                     <button type="button" className={`${styles.download_button} ${styles.primary}`} onClick={() => downloadStartFunction(id)}>
                         {t(status?.partial ? "config_page.models.resume" : "config_page.common.model_download_button_label")}
                     </button>

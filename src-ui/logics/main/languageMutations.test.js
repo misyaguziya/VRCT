@@ -118,17 +118,6 @@ test("uncertain write failures retain ownership without concurrent GETs", async 
     } finally {adapter.resetLanguageMutations();}
 });
 
-test("missing backend is a failure and requires current state before retry", async () => {
-    const {adapter,values,request} = await setup();
-    try {
-        const write=request();adapter.beginLanguageMutation(write);
-        adapter.failLanguageMutationBeforeSend(write.requestId);
-        assert.equal(values.LanguageMutation.data.inFlight,null);
-        assert.equal(values.LanguageMutation.data.lastVrResult.kind,"failure");
-        assert.equal(adapter.canChangeLanguageSettings(),false);
-    } finally {adapter.resetLanguageMutations();}
-});
-
 test("a PC rejection is visible without overwriting the VR request result", async () => {
     const {adapter,values,request} = await setup();
     try {

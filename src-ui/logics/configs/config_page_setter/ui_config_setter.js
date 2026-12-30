@@ -3,7 +3,6 @@ import { createAtomWithHook } from "@store";
 import vr_layout from "../../../views/vr/vr_layout.json";
 
 import {
-    ctranslate2_weight_type_status,
     whisper_weight_type_status,
     speech_weight_type_status,
     llama_weight_type_status,
@@ -192,24 +191,6 @@ export const SETTINGS_ARRAY = [
     },
 
     // Translation
-    // CTranslate2/Whisper weights
-    {
-        Category: "Translation",
-        Base_Name: "CTranslate2WeightTypeStatus",
-        default_value: ctranslate2_weight_type_status,
-        ui_template_id: "list",
-        logics_template_id: "weight_download_status",
-        base_endpoint_name: "ctranslate2_weight",
-    },
-    {
-        Category: "Translation",
-        Base_Name: "SelectedCTranslate2WeightType",
-        default_value: "",
-        ui_template_id: "select",
-        logics_template_id: "get_set",
-        base_endpoint_name: "selected_ctranslate2_weight_type",
-    },
-    // llama.cpp offline translation. An empty selection means CTranslate2.
     {
         Category: "Translation",
         Base_Name: "LlamaWeightTypeStatus",
@@ -228,6 +209,14 @@ export const SETTINGS_ARRAY = [
     },
     {
         Category: "Translation",
+        Base_Name: "PlamoLicenseAccepted",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "plamo_license_accepted",
+    },
+    {
+        Category: "Translation",
         Base_Name: "SelectableLlamaModels",
         default_value: [],
         ui_template_id: "list",
@@ -242,15 +231,6 @@ export const SETTINGS_ARRAY = [
         logics_template_id: "get_only",
         add_endpoint_run_array: ["from_backend"],
         base_endpoint_name: "llama_server_state",
-    },
-    {
-        Category: "Translation",
-        Base_Name: "SelectedTranslationComputeType",
-        default_value: "",
-        ui_template_id: "select",
-        logics_template_id: "get_set",
-        add_endpoint_run_array: ["from_backend"],
-        base_endpoint_name: "selected_translation_compute_type",
     },
     {
         Category: "Translation",
@@ -275,6 +255,14 @@ export const SETTINGS_ARRAY = [
         default_value: {},
         logics_template_id: "get_set",
         base_endpoint_name: "translation_prompt_settings",
+    },
+    {
+        Category: "Translation",
+        Base_Name: "ProtectChatBrackets",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "protect_chat_brackets",
     },
     // DeepL
     {
@@ -1146,6 +1134,30 @@ export const SETTINGS_ARRAY = [
         ui_template_id: "toggle",
         logics_template_id: "toggle_enable_disable",
         base_endpoint_name: "notification_vrc_sfx",
+    },
+    {
+        Category: "Others",
+        Base_Name: "LocalChatSendSound",
+        default_value: false,
+        ui_template_id: "toggle",
+        logics_template_id: "toggle_enable_disable",
+        base_endpoint_name: "local_chat_send_sound",
+    },
+    {
+        Category: "Others",
+        Base_Name: "LocalChatSendSoundVolume",
+        default_value: 100,
+        ui_template_id: "slider",
+        logics_template_id: "get_set",
+        base_endpoint_name: "local_chat_send_sound_volume",
+    },
+    {
+        Category: "Others",
+        Base_Name: "LocalChatSendSoundVariant",
+        default_value: "message_pop",
+        ui_template_id: "select",
+        logics_template_id: "get_set",
+        base_endpoint_name: "local_chat_send_sound_variant",
     },
     {
         Category: "Others",
