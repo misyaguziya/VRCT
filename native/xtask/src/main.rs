@@ -551,8 +551,24 @@ fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
     };
     let parent = out.parent().context("--out must name a ZIP file")?;
     let stage = parent.join(format!(".{stem}-release-zip"));
-    fs::create_dir(&stage).with_context(|| format!("create {}", stage.display()))?;
+    let artifacts: Vec<_> = names.iter().cloned().chain(names.iter().map(|name| checksum(name))).collect();
+    let removed = |result: std::io::Result<()>, path: &Path| {
+        match result {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result.with_context(|| format!("remove {}", path.display())),
+        }
+    };
+    let clear_outputs = || -> Result<()> {
+        let mut result = Ok(());
+        for name in &artifacts {
+            let path = parent.join(name);
+            result = result.and(removed(fs::remove_file(&path), &path));
+        }
+        result.and(removed(fs::remove_dir_all(&stage), &stage))
+    };
+    clear_outputs()?;
     let result = (|| -> Result<()> {
+        fs::create_dir(&stage).with_context(|| format!("create {}", stage.display()))?;
         let primary = stage.join(&names[0]);
         write_release_zip(tauri, &primary)?;
         check_vc_runtime(&primary)?;
@@ -563,15 +579,16 @@ fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
         for name in &names {
             fs::write(stage.join(checksum(name)), &hash)?;
         }
-        for name in names.iter().cloned().chain(names.iter().map(|name| checksum(name))) {
-            fs::rename(stage.join(&name), parent.join(name))?;
+        for name in &artifacts {
+            fs::rename(stage.join(name), parent.join(name))?;
         }
+        fs::remove_dir(&stage).with_context(|| format!("remove {}", stage.display()))?;
         Ok(())
     })();
-    let cleanup = fs::remove_dir_all(&stage);
-    result?;
-    cleanup?;
-    Ok(())
+    if let Err(error) = &result {
+        clear_outputs().with_context(|| format!("release ZIP failed: {error:#}"))?;
+    }
+    result
 }
 
 #[derive(Deserialize)]
@@ -684,25 +701,46 @@ mod tests {
         fs::create_dir_all(release.join("nsis/x64"))?;
         fs::create_dir_all(root.join("VC Redist"))?;
         let mut script = String::from("Section Install\r\n");
-        let pe = std::env::current_exe()?;
-        for name in ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+        let pe = fs::read(std::env::current_exe()?)?;
+        let dlls = ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll"];
+        for name in dlls {
             let dll = root.join("VC Redist").join(name);
-            fs::copy(&pe, &dll)?;
+            let mut file = fs::File::create(&dll)?;
+            file.write_all(&pe)?;
+            file.write_all(name.as_bytes())?;
             script += &format!("      File \"/oname={name}\" \"{}\"\r\n", dll.display());
         }
         for name in ["VRCT-sidecar.exe", "_internal/ctranslate2.dll",
                      "_internal/cublas64_12.dll", "_internal/ct2-rocm/ctranslate2.dll"] {
             fs::write(release.join(name), name)?;
         }
-        fs::copy(&pe, release.join("VRCT.exe"))?;
+        fs::write(release.join("VRCT.exe"), &pe)?;
         fs::write(staged.join("whisper/stage.txt"), "current stage")?;
         fs::write(root.join("THIRD_PARTY_LICENSES.txt"), "app license")?;
 
         let out = root.join("VRCT.zip");
+        let staging = root.join(".VRCT-release-zip");
+        let archives = ["VRCT.zip", "VRCT_cuda.zip", "VRCT_amd.zip"];
+        let leave_interrupted_release = || -> Result<()> {
+            fs::create_dir(&staging)?;
+            fs::write(staging.join("VRCT.zip"), "unfinished")?;
+            for name in archives {
+                fs::write(root.join(name), "old archive")?;
+                fs::write(root.join(format!("{name}.sha256")), "old checksum")?;
+            }
+            Ok(())
+        };
+        leave_interrupted_release()?;
         assert!(release_zip(&root, &out).is_err(), "no Visual C++ runtime");
-        assert!(!out.exists());
+        assert!(!staging.exists());
+        for name in archives {
+            assert!(!root.join(name).exists());
+            assert!(!root.join(format!("{name}.sha256")).exists());
+        }
+        leave_interrupted_release()?;
         fs::write(release.join("nsis/x64/installer.nsi"), script)?;
         release_zip(&root, &out)?;
+        assert!(!staging.exists());
         let mut zip = zip::ZipArchive::new(fs::File::open(&out)?)?;
         let mut names: Vec<_> = zip.file_names().collect();
         names.sort_unstable();
@@ -712,10 +750,22 @@ mod tests {
         let mut content = String::new();
         zip.by_name("_internal/whisper/stage.txt")?.read_to_string(&mut content)?;
         assert_eq!(content, "current stage");
+        for name in &dlls[..4] {
+            let expected = fs::read(root.join("VC Redist").join(name))?;
+            let mut actual = Vec::new();
+            zip.by_name(name)?.read_to_end(&mut actual)?;
+            assert!(actual == expected, "{name} differs from its installer DLL");
+        }
+        for name in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+            let mut actual = Vec::new();
+            zip.by_name(&format!("_internal/llama/{name}"))?.read_to_end(&mut actual)?;
+            assert!(actual == fs::read(root.join("VC Redist").join(name))?, "llama's {name} differs from its installer DLL");
+        }
+        assert!(zip.by_name("concrt140.dll").is_err());
         assert_eq!(zip.by_name(LEGACY_SIDECAR)?.size(), 0);
         drop(zip);
         let hash = sha256_file(&out)?;
-        for name in ["VRCT.zip", "VRCT_cuda.zip", "VRCT_amd.zip"] {
+        for name in archives {
             assert_eq!(sha256_file(&root.join(name))?, hash);
             assert_eq!(fs::read(root.join(format!("{name}.sha256")))?, hash.as_bytes());
         }
