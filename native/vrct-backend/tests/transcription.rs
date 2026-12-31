@@ -18,6 +18,25 @@ fn native() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+#[test]
+fn google_reports_malformed_json_and_accepts_the_next_response() {
+    let mock = Mock::start(Box::new(|request| {
+        let url = request["url"].as_str().unwrap();
+        let body: &[u8] = if url.contains("lang=zz-ZZ") {
+            br#"{"result":["#
+        } else {
+            br#"{"result":[{"alternative":[{"transcript":"hello","confidence":0.75}]}]}"#
+        };
+        (200, vec![], body.to_vec())
+    }));
+    let http = Http::redirected(&mock.root).unwrap();
+    assert!(matches!(
+        asr::google_recognize(&http, &[], 16000, "zz-ZZ"),
+        Err(asr::AsrError::Google(asr::GoogleFailure::Response))
+    ));
+    assert_eq!(asr::google_recognize(&http, &[], 16000, "en-US").unwrap(), ("hello".into(), 0.75));
+}
+
 /// export_transcription.responder
 fn responder() -> Box<support::Responder> {
     let google_reply = "{\"result\":[]}\n{\"result\":[{\"alternative\":[{\"transcript\":\"こんにちは\",\"confidence\":0.75},{\"transcript\":\"今日は\"}],\"final\":true}],\"result_index\":0}\n{\"result\":[{\"alternative\":[{\"transcript\":\"いい天気\"}],\"final\":true}]}\n";
