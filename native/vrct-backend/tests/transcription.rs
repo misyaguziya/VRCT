@@ -20,10 +20,16 @@ fn native() -> PathBuf {
 
 #[test]
 fn google_reports_malformed_json_and_accepts_the_next_response() {
-    let mock = Mock::start(Box::new(|request| {
+    // nested like the RUSTSEC-2026-0650 example: serde_json 1.0.152 overflows the stack here
+    let mut nested = "1".to_string();
+    for _ in 0..150 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120)).replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    let mock = Mock::start(Box::new(move |request| {
         let url = request["url"].as_str().unwrap();
         let body: &[u8] = if url.contains("lang=zz-ZZ") {
-            br#"{"result":["#
+            nested.as_bytes()
         } else {
             br#"{"result":[{"alternative":[{"transcript":"hello","confidence":0.75}]}]}"#
         };
