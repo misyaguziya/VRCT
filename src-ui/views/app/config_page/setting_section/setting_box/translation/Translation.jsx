@@ -18,13 +18,13 @@ import {
     PLAMO_LICENSE_URL, isPlamoModel, needsPlamoConsent, offlineModelChoices, offlineModelDetail, offlineModelName,
     offlineSelectedId,
 } from "@logics_configs/config_page_setter/offlineTranslation";
+import { OpenModelsTabButton } from "../_components/model_selector/ModelSelector";
 import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
 import { TranslationPromptPanel } from "./TranslationPromptPanel";
 
 import styles from "./Translation.module.scss";
 
 import {
-    ModelSelectorContainer,
     CheckboxContainer,
     AuthKeyContainer,
     EntryWithSaveButtonContainer,
@@ -219,7 +219,6 @@ const OfflineModel_Box = () => {
         serverState: currentLlamaServerState.data, plamoAccepted });
     const desc = [t(`${prefix}.desc`), detail && t(detail.key, detail.values)].filter(Boolean).join(" ・ ");
     const shown = offlineSelectedId(selectedLlama, pending);
-    const hasModels = choices.some(choice => choice.status === "installed");
 
     return (
         <>
@@ -246,10 +245,7 @@ const OfflineModel_Box = () => {
             <TemplatesContainerWrapper setting_id="offline_translation_manage_models" label={t(`${prefix}.manage_models.label`)}>
                 <LabelComponent label={t(`${prefix}.manage_models.label`)} desc={t(`${prefix}.manage_models.desc`)} />
                 <div className={modelSelectorStyles.controls}>
-                    <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
-                        onClick={() => updateSelectedConfigTabId("models")}>
-                        {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
-                    </button>
+                    <OpenModelsTabButton />
                 </div>
             </TemplatesContainerWrapper>
         </>

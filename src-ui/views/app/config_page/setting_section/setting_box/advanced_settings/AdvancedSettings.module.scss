@@ -3,7 +3,8 @@
     gap: 6.4rem;
     flex-direction: column;
 
-    :is([data-setting-id="websocket_host"], [data-setting-id="websocket_port"]) {
+    :is([data-setting-id="osc_ip_address"], [data-setting-id="osc_port"],
+        [data-setting-id="websocket_host"], [data-setting-id="websocket_port"]) {
         flex-wrap: wrap;
         row-gap: 1rem;
 

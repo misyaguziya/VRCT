@@ -3,11 +3,10 @@ import { atom, useAtom } from "jotai";
 import { useI18n } from "@useI18n";
 import styles from "./Transcription.module.scss";
 import { genNumObjArray } from "@utils";
-import { useStore_SelectedConfigTabId } from "@store";
 import {
     speechModelInfo, localModelName, sideModelId, sideModelSelection, localModelChoices, speechModelStatus,
 } from "@logics_configs/config_page_setter/localTranscription";
-import modelSelectorStyles from "../_components/model_selector/ModelSelector.module.scss";
+import { OpenModelsTabButton } from "../_components/model_selector/ModelSelector";
 
 import {
     useTranscription,
@@ -331,14 +330,11 @@ const TranscriptionRoutes_Box = () => {
     );
 };
 
-const ModelsLink = ({ link }) => link;
-
 // Each side using local AI transcription can use the shared Whisper weight or a speech.cpp model.
 const LocalModel_Box = () => {
     const { t } = useI18n();
     const tr = useTranscription();
     const { catalog } = useModels();
-    const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
     useRefreshModelListOnOpen();
     const prefix = "config_page.transcription.local_transcription_model";
     const weight = tr.currentSelectedWhisperWeightType.data;
@@ -353,7 +349,6 @@ const LocalModel_Box = () => {
             : info.trait ? `${info.name} ・ ${t(`config_page.transcription.local_transcription_model.traits.${info.trait}`, { count: info.count })}` : info.name;
         return missing ? t(`${prefix}.not_installed`, { label: base }) : base;
     };
-    const installed = localModelChoices(tr.currentWhisperWeightTypeStatus.data, tr.currentSpeechWeightTypeStatus.data, "");
     const dropdowns = sides.map(({ side, model, setModel }) => {
         const selected = sideModelId(model.data, weight);
         const choices = localModelChoices(tr.currentWhisperWeightTypeStatus.data, tr.currentSpeechWeightTypeStatus.data, selected);
@@ -371,16 +366,9 @@ const LocalModel_Box = () => {
             state: model.state === "pending" || tr.currentSelectedWhisperWeightType.state === "pending" ? "pending" : "ok",
         };
     });
-    const hasModels = installed.length > 0;
-    const link = (
-        <button type="button" className={hasModels ? modelSelectorStyles.link : modelSelectorStyles.primary}
-            onClick={() => updateSelectedConfigTabId("models")}>
-            {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
-        </button>
-    );
     return (
         <MultiDropdownMenuContainer setting_id="local_transcription_model" label={t(`${prefix}.label`)} desc={t(`${prefix}.desc`)}
-            dropdown_settings={[...dropdowns, { insert_component: ModelsLink, insert_component_props: { link }, insert_to: "after" }]} />
+            dropdown_settings={[...dropdowns, { insert_component: OpenModelsTabButton, insert_to: "after" }]} />
     );
 };
 

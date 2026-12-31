@@ -10,16 +10,23 @@
     :focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
 }
 
-.link {
-    color: var(--primary_200_color);
-    text-decoration: underline;
-    text-underline-offset: 0.2rem;
-}
-
-.primary {
-    color: var(--dark_basic_text_color);
-    background: var(--primary_600_color);
-    padding: 0.8rem 1.2rem;
+.open_models_tab {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-content: center;
+    gap: 0.9rem;
+    max-width: 100%;
+    padding: 0.7rem 1.3rem;
+    border: 0.1rem solid var(--primary_300_color);
     border-radius: 0.4rem;
-    &:hover { background: var(--primary_500_color); }
+    background: transparent;
+    color: var(--primary_200_color);
+    font-size: 1.4rem;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+
+    &:hover { border-color: var(--primary_200_color); }
+    &:focus-visible { outline: 0.2rem solid var(--primary_200_color); outline-offset: 0.2rem; }
 }

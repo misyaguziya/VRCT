@@ -46,6 +46,7 @@ const OscIpAddressContainer = () => {
 
     return (
         <EntryWithSaveButtonContainer
+            setting_id="osc_ip_address"
             label={t("config_page.advanced_settings.osc_ip_address.label")}
             variable={variable}
             saveFunction={saveFunction}
@@ -72,6 +73,7 @@ const OscPortContainer = () => {
 
     return (
         <EntryWithSaveButtonContainer
+            setting_id="osc_port"
             label={t("config_page.advanced_settings.osc_port.label")}
             variable={variable}
             saveFunction={saveFunction}

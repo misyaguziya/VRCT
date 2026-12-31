@@ -4,9 +4,19 @@ import { useRefreshModelListOnOpen } from "@logics_configs";
 import { DropdownMenu } from "../dropdown_menu/DropdownMenu";
 import styles from "./ModelSelector.module.scss";
 
-export const ModelSelector = ({ dropdown_id, label, weights, selected, selectFunction }) => {
+export const OpenModelsTabButton = () => {
     const { t } = useI18n();
     const { updateSelectedConfigTabId } = useStore_SelectedConfigTabId();
+    return (
+        <button type="button" className={styles.open_models_tab} onClick={() => updateSelectedConfigTabId("models")}>
+            {t("config_page.models.open_models_tab")}
+            <span aria-hidden="true">→</span>
+        </button>
+    );
+};
+
+export const ModelSelector = ({ dropdown_id, label, weights, selected, selectFunction }) => {
+    const { t } = useI18n();
     useRefreshModelListOnOpen();
     const installed = weights.filter(weight => weight.is_downloaded);
     const list = Object.fromEntries(installed.map(({ id }) => [id, id]));
@@ -29,10 +39,7 @@ export const ModelSelector = ({ dropdown_id, label, weights, selected, selectFun
                     progress: downloading.progress == null ? "" : `${Math.round(downloading.progress)}%`,
                 })}</p>
             )}
-            <button type="button" className={hasModels ? styles.link : styles.primary}
-                onClick={() => updateSelectedConfigTabId("models")}>
-                {t(hasModels ? "config_page.models.download_other" : "config_page.models.download_in_models")}
-            </button>
+            <OpenModelsTabButton />
         </div>
     );
 };
