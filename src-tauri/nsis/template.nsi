@@ -697,14 +697,12 @@ Function .onInit
   IfErrors +2 0
     StrCpy $PassiveMode 1
 
-  ; Pin the downloaded app package to a specific released version instead of
-  ; always fetching the latest from the HF "main" revision (e.g.
-  ; "/VERSION=3.4.2" for rollback).
+  ; An explicit version pins the package to that HF tag (e.g. for rollback).
   ${GetOptions} $CMDLINE "/VERSION=" $0
   IfErrors +2 0
     StrCpy $TargetVersion $0
-  !if "${VERSION}" == "4.1.0-beta.1"
-    ; The 4.1.0-beta.1 fixed release keeps beta main on the older beta.
+  !if "${VERSION}" == "4.1.0"
+    ; Install or repair 4.1.0 from its own tag even after stable main advances.
     ${If} $TargetVersion == ""
       StrCpy $TargetVersion "${VERSION}"
     ${EndIf}
@@ -1053,9 +1051,7 @@ Section Install
     ${EndIf}
   ${EndIf}
 
-  ; Pin to a specific released version's HF tag (e.g. "/VERSION=3.4.2" -> tag
-  ; "v3.4.2", or typed into the release-channel page) when requested for
-  ; rollback; otherwise fetch the latest from the selected channel's "main".
+  ; A pinned version selects its HF tag. Unpinned releases use the selected channel's main.
   ${If} $TargetVersion != ""
     StrCpy $release_revision "v$TargetVersion"
     StrCpy $effective_version $TargetVersion
@@ -1074,8 +1070,7 @@ Section Install
       StrCpy $release_repo "${SOFTWARE_RELEASE_REPO_BETA}"
     ${EndIf}
   ${Else}
-    ; No specific version pinned -- fetch the latest from whichever channel
-    ; the user picked on the release-channel page.
+    ; No specific version pinned: use the selected channel's main.
     StrCpy $release_revision "main"
     ${If} $SelectedChannel == "beta"
       StrCpy $release_repo "${SOFTWARE_RELEASE_REPO_BETA}"
@@ -1109,7 +1104,7 @@ Section Install
   ; New releases publish a SHA-256 sidecar next to each package. Download it
   ; before the large archive so a package can be rejected before extraction.
   ; A missing sidecar is treated as a legacy release for backward-compatible
-  ; rollback support, except when this fixed beta installs its own version.
+  ; rollback support; other sidecar download failures are fatal.
   StrCpy $package_hash_path "$PLUGINSDIR\$file_name.sha256"
   Delete "$package_hash_path"
   StrCpy $package_hash_available "0"
@@ -1123,7 +1118,7 @@ Section Install
     ClearErrors
     FileOpen $0 "$package_hash_path" r
     IfErrors package_hash_file_invalid
-    !if "${VERSION}" == "4.1.0-beta.1"
+    !if "${VERSION}" == "4.1.0"
       ${If} $TargetVersion == "${VERSION}"
         ; The published checksum is exactly 64 ASCII hex bytes with no newline.
         FileSeek $0 0 END $1
@@ -1166,7 +1161,7 @@ Section Install
   NScurl::query /ID $package_hash_id "@ERRORTYPE@|@ERRORCODE@"
   Pop $1
   ${If} $1 == "HTTP|404"
-  !if "${VERSION}" == "4.1.0-beta.1"
+  !if "${VERSION}" == "4.1.0"
   ${AndIf} $TargetVersion != "${VERSION}"
   !endif
     DetailPrint "Package checksum is unavailable; using legacy size-only validation"

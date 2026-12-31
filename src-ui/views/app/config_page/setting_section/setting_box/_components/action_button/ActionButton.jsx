@@ -6,6 +6,7 @@ export const ActionButton = ({
     IconComponent,
     ClickedIconComponent,
     label,
+    button_label,
     disabled = false,
     clicked_duration = 1000,
     onclickFunction,
@@ -34,10 +35,10 @@ export const ActionButton = ({
 
     return (
         <div className={styles.container}>
-            <button type="button" className={clsx(styles.button_wrapper, active_class, { [styles.with_label]: label })}
-                onClick={onClick} disabled={disabled}>
-                {ShownIcon && <ShownIcon className={clsx(styles.button_svg, active_class)} aria-hidden={label ? true : undefined} />}
-                {label}
+            <button type="button" className={clsx(styles.button_wrapper, active_class, { [styles.with_label]: button_label })}
+                aria-label={label} onClick={onClick} disabled={disabled}>
+                {ShownIcon && <ShownIcon className={clsx(styles.button_svg, active_class)} aria-hidden={label || button_label ? true : undefined} />}
+                {button_label}
             </button>
         </div>
     );

@@ -153,7 +153,7 @@ impl std::fmt::Display for GoogleFailure {
 
 fn google_request(http: &Http, flac: &[u8], rate: u32, language: &str, timeout: Duration) -> Result<(String, f64), GoogleFailure> {
     let query = form_urlencode(&[("client", "chromium"), ("lang", language), ("key", GOOGLE_LEGACY_KEY), ("pFilter", "0")]);
-    let url = format!("http://www.google.com/speech-api/v2/recognize?{query}");
+    let url = format!("https://www.google.com/speech-api/v2/recognize?{query}");
     let headers = [("content-type", format!("audio/x-flac; rate={rate}"))];
     let response = http
         .send(Method::POST, &url, &headers, Some(Body::Bytes(flac.to_vec())), Some(timeout))

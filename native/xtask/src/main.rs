@@ -465,6 +465,8 @@ fn vc_runtime(tauri: &Path) -> Result<Vec<(PathBuf, String)>> {
     }).collect()
 }
 
+const LEGACY_SIDECAR: &str = "VRCT-sidecar.exe";
+
 /// Every Visual C++ runtime DLL that an exe or a DLL of the ZIP imports is where Windows looks for it: beside the
 /// exe that loads it. That is the exe in the file's own folder or, without one, in the nearest folder above
 /// (_internal's DLLs: VRCT.exe). A PC that has the runtime, as every build PC, does not show that one is missing.
@@ -476,7 +478,11 @@ fn check_vc_runtime(zip: &Path) -> Result<()> {
     let mut missing = vec![];
     for (index, name) in names.iter().enumerate().filter(|(_, n)| n.ends_with(".exe") || n.ends_with(".dll")) {
         let mut data = vec![];
-        zip.by_index(index)?.read_to_end(&mut data)?;
+        let mut entry = zip.by_index(index)?;
+        entry.read_to_end(&mut data)?;
+        if entry.name() == LEGACY_SIDECAR && entry.is_file() && entry.size() == 0 && data.is_empty() {
+            continue;
+        }
         let file = object::File::parse(&*data).with_context(|| name.clone())?;
         let mut home = &name[..folder(name)];
         while !home.is_empty() && !exe_folders.contains(home) {
@@ -495,7 +501,7 @@ fn check_vc_runtime(zip: &Path) -> Result<()> {
 
 /// The Tauri release executable, the Visual C++ runtime, the current
 /// stage and the app's Rust license.
-fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
+fn write_release_zip(tauri: &Path, out: &Path) -> Result<()> {
     fn collect(dir: &Path, prefix: &str, files: &mut Vec<(PathBuf, String)>) -> Result<()> {
         let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
@@ -534,9 +540,65 @@ fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
             }
         }
     }
-    zip.finish()?;
-    eprintln!("\n{} files -> {}", files.len(), out.display());
+    // The v4.0.0 installer requires this file before it will replace the app.
+    zip.start_file(LEGACY_SIDECAR, zip::write::SimpleFileOptions::default())?;
+    zip.finish()?.flush()?;
+    eprintln!("\n{} files -> {}", files.len() + 1, out.display());
     Ok(())
+}
+
+fn release_zip(tauri: &Path, out: &Path) -> Result<()> {
+    let stem = out.file_stem().context("--out must name a ZIP file")?.to_string_lossy();
+    let names = [
+        out.file_name().context("--out must name a ZIP file")?.to_os_string(),
+        format!("{stem}_cuda.zip").into(),
+        format!("{stem}_amd.zip").into(),
+    ];
+    let checksum = |name: &std::ffi::OsStr| {
+        let mut name = name.to_os_string();
+        name.push(".sha256");
+        name
+    };
+    let parent = out.parent().context("--out must name a ZIP file")?;
+    let stage = parent.join(format!(".{stem}-release-zip"));
+    let artifacts: Vec<_> = names.iter().cloned().chain(names.iter().map(|name| checksum(name))).collect();
+    let removed = |result: std::io::Result<()>, path: &Path| {
+        match result {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result.with_context(|| format!("remove {}", path.display())),
+        }
+    };
+    let clear_outputs = || -> Result<()> {
+        let mut result = Ok(());
+        for name in &artifacts {
+            let path = parent.join(name);
+            result = result.and(removed(fs::remove_file(&path), &path));
+        }
+        result.and(removed(fs::remove_dir_all(&stage), &stage))
+    };
+    clear_outputs()?;
+    let result = (|| -> Result<()> {
+        fs::create_dir(&stage).with_context(|| format!("create {}", stage.display()))?;
+        let primary = stage.join(&names[0]);
+        write_release_zip(tauri, &primary)?;
+        check_vc_runtime(&primary)?;
+        let hash = sha256_file(&primary)?;
+        for name in &names[1..] {
+            fs::copy(&primary, stage.join(name))?;
+        }
+        for name in &names {
+            fs::write(stage.join(checksum(name)), &hash)?;
+        }
+        for name in &artifacts {
+            fs::rename(stage.join(name), parent.join(name))?;
+        }
+        fs::remove_dir(&stage).with_context(|| format!("remove {}", stage.display()))?;
+        Ok(())
+    })();
+    if let Err(error) = &result {
+        clear_outputs().with_context(|| format!("release ZIP failed: {error:#}"))?;
+    }
+    result
 }
 
 #[derive(Deserialize)]
@@ -625,8 +687,7 @@ fn main() -> Result<()> {
         Some("release-zip") => {
             let out = PathBuf::from(arg(&args, "--out").context("--out <zip>")?);
             let tauri = native_dir().parent().context("repo root")?.join("src-tauri");
-            // a zip that stopped half way is not left behind (never shipped with files missing)
-            release_zip(&tauri, &out).and_then(|()| check_vc_runtime(&out)).inspect_err(|_| { let _ = fs::remove_file(&out); })
+            release_zip(&tauri, &out)
         }
         Some("model-catalog-files") => model_catalog_files(
             args.get(1).context("<repo>")?,
@@ -650,33 +711,74 @@ mod tests {
         fs::create_dir_all(release.join("nsis/x64"))?;
         fs::create_dir_all(root.join("VC Redist"))?;
         let mut script = String::from("Section Install\r\n");
-        for name in ["concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+        let pe = fs::read(std::env::current_exe()?)?;
+        let dlls = ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll"];
+        for name in dlls {
             let dll = root.join("VC Redist").join(name);
-            fs::write(&dll, name)?;
+            let mut file = fs::File::create(&dll)?;
+            file.write_all(&pe)?;
+            file.write_all(name.as_bytes())?;
             script += &format!("      File \"/oname={name}\" \"{}\"\r\n", dll.display());
         }
-        for name in ["VRCT.exe", "VRCT-sidecar.exe", "_internal/ctranslate2.dll",
+        for name in ["VRCT-sidecar.exe", "_internal/ctranslate2.dll",
                      "_internal/cublas64_12.dll", "_internal/ct2-rocm/ctranslate2.dll"] {
             fs::write(release.join(name), name)?;
         }
-        fs::write(staged.join("whisper/whisper.dll"), "current stage")?;
+        fs::write(release.join("VRCT.exe"), &pe)?;
+        fs::write(staged.join("whisper/stage.txt"), "current stage")?;
         fs::write(root.join("THIRD_PARTY_LICENSES.txt"), "app license")?;
 
         let out = root.join("VRCT.zip");
+        let staging = root.join(".VRCT-release-zip");
+        let archives = ["VRCT.zip", "VRCT_cuda.zip", "VRCT_amd.zip"];
+        let leave_interrupted_release = || -> Result<()> {
+            fs::create_dir(&staging)?;
+            fs::write(staging.join("VRCT.zip"), "unfinished")?;
+            for name in archives {
+                fs::write(root.join(name), "old archive")?;
+                fs::write(root.join(format!("{name}.sha256")), "old checksum")?;
+            }
+            Ok(())
+        };
+        leave_interrupted_release()?;
         assert!(release_zip(&root, &out).is_err(), "no Visual C++ runtime");
+        assert!(!staging.exists());
+        for name in archives {
+            assert!(!root.join(name).exists());
+            assert!(!root.join(format!("{name}.sha256")).exists());
+        }
+        leave_interrupted_release()?;
         fs::write(release.join("nsis/x64/installer.nsi"), script)?;
         release_zip(&root, &out)?;
+        assert!(!staging.exists());
         let mut zip = zip::ZipArchive::new(fs::File::open(&out)?)?;
         let mut names: Vec<_> = zip.file_names().collect();
         names.sort_unstable();
-        assert_eq!(names, ["VRCT.exe", "_internal/licenses/rust-crates-app.txt",
+        assert_eq!(names, [LEGACY_SIDECAR, "VRCT.exe", "_internal/licenses/rust-crates-app.txt",
             "_internal/llama/msvcp140.dll", "_internal/llama/vcruntime140.dll", "_internal/llama/vcruntime140_1.dll",
-            "_internal/whisper/whisper.dll", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"]);
+            "_internal/whisper/stage.txt", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"]);
         let mut content = String::new();
-        zip.by_name("_internal/whisper/whisper.dll")?.read_to_string(&mut content)?;
-        zip.by_name("msvcp140.dll")?.read_to_string(&mut content)?;
-        assert_eq!(content, "current stagemsvcp140.dll");
+        zip.by_name("_internal/whisper/stage.txt")?.read_to_string(&mut content)?;
+        assert_eq!(content, "current stage");
+        for name in &dlls[..4] {
+            let expected = fs::read(root.join("VC Redist").join(name))?;
+            let mut actual = Vec::new();
+            zip.by_name(name)?.read_to_end(&mut actual)?;
+            assert!(actual == expected, "{name} differs from its installer DLL");
+        }
+        for name in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+            let mut actual = Vec::new();
+            zip.by_name(&format!("_internal/llama/{name}"))?.read_to_end(&mut actual)?;
+            assert!(actual == fs::read(root.join("VC Redist").join(name))?, "llama's {name} differs from its installer DLL");
+        }
+        assert!(zip.by_name("concrt140.dll").is_err());
+        assert_eq!(zip.by_name(LEGACY_SIDECAR)?.size(), 0);
         drop(zip);
+        let hash = sha256_file(&out)?;
+        for name in archives {
+            assert_eq!(sha256_file(&root.join(name))?, hash);
+            assert_eq!(fs::read(root.join(format!("{name}.sha256")))?, hash.as_bytes());
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }
@@ -686,23 +788,36 @@ mod tests {
         // This test's own exe is one that imports vcruntime140.dll
         let needs_it = fs::read(std::env::current_exe()?)?;
         let path = std::env::temp_dir().join(format!("vrct-vc-runtime-{}.zip", std::process::id()));
-        let check = |files: &[&str]| -> Result<()> {
+        let check = |files: &[&str], extra: Option<(&str, &[u8])>| -> Result<()> {
             let mut zip = zip::ZipWriter::new(fs::File::create(&path)?);
             for name in files {
                 zip.start_file(*name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored))?;
                 zip.write_all(&needs_it)?;
             }
+            if let Some((name, bytes)) = extra {
+                zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+                zip.write_all(bytes)?;
+            }
             zip.finish()?;
             check_vc_runtime(&path)
         };
-        let missing = |files: &[&str]| check(files).unwrap_err().to_string();
+        let missing = |files: &[&str]| check(files, None).unwrap_err().to_string();
         assert!(missing(&["VRCT.exe"]).contains(" vcruntime140.dll (for vrct.exe)"));
         // VRCT.exe loads _internal's DLLs: the runtime is looked for beside it, not beside them
         assert!(missing(&["VRCT.exe", "_internal/a.dll", "_internal/VCRUNTIME140.dll"]).contains("for _internal/a.dll"));
         // a server loads its own: beside VRCT.exe is not enough
         let server = ["VRCT.exe", "VCRUNTIME140.dll", "_internal/a.dll", "_internal/llama/llama-server.exe", "_internal/llama/backends/b.dll"];
         assert!(missing(&server).contains("_internal/llama/vcruntime140.dll (for _internal/llama/backends/b.dll)"));
-        check(&[&server[..], &["_internal/llama/vcruntime140.dll"]].concat())?;
+        let complete = [&server[..], &["_internal/llama/vcruntime140.dll"]].concat();
+        check(&complete, Some((LEGACY_SIDECAR, b"")))?;
+        for (name, bytes) in [
+            (LEGACY_SIDECAR, &b"invalid PE"[..]),
+            ("_internal/VRCT-sidecar.exe", &b""[..]),
+            ("empty.exe", &b""[..]),
+            ("broken.exe", &b"invalid PE"[..]),
+        ] {
+            assert_eq!(check(&complete, Some((name, bytes))).unwrap_err().to_string(), name.to_ascii_lowercase());
+        }
         fs::remove_file(&path)?;
         Ok(())
     }

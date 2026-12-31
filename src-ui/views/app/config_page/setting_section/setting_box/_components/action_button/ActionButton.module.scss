@@ -10,6 +10,10 @@
     &.is_clicked {
         cursor: default;
     }
+    &.with_label:focus-visible {
+        outline: 0.2rem solid var(--primary_400_color);
+        outline-offset: 0.2rem;
+    }
 }
 
 .button_svg {
@@ -25,11 +29,6 @@
     padding: 0.6rem 1.2rem;
     background-color: var(--dark_950_color);
     font-size: 1.4rem;
-
-    &:focus-visible {
-        outline: 0.2rem solid var(--primary_400_color);
-        outline-offset: 0.2rem;
-    }
 
     &:disabled {
         color: var(--dark_550_color);

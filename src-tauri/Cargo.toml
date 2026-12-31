@@ -27,7 +27,7 @@ serde_json = "1"
 vrct-backend = { path = "../native/vrct-backend", default-features = false }
 tauri = { version = "=2.13.0", features = ["devtools"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 tauri-plugin-shell = "=2.6.0"
 font-kit = "=0.14.2"
 

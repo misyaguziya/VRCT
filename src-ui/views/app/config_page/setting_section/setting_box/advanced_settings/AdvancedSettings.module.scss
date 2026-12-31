@@ -2,4 +2,26 @@
     display: flex;
     gap: 6.4rem;
     flex-direction: column;
+
+    :is([data-setting-id="osc_ip_address"], [data-setting-id="osc_port"],
+        [data-setting-id="websocket_host"], [data-setting-id="websocket_port"]) {
+        flex-wrap: wrap;
+        row-gap: 1rem;
+
+        // The first child is the row label. Let long translations fit within its line.
+        > :first-child > p {
+            width: auto;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        // Keep the input and save button together, even if the input must shrink.
+        > :last-child {
+            max-width: 100%;
+
+            > :first-child {
+                min-width: 0;
+            }
+        }
+    }
 }

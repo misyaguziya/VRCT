@@ -2188,6 +2188,34 @@ mod tests {
     }
 
     #[test]
+    fn v400_translation_and_transcription_devices_migrate_separately() {
+        let dir = folder("v400-devices", b"");
+        let cpu = crate::compute::transcription_device(true);
+        let auto = crate::compute::transcription_device(false);
+        let saved_gpu = json!({"device":"cuda","device_index":0,"device_name":"NVIDIA GPU","compute_types":["auto","float16","int8"],"vendor":"nvidia"});
+        let saved_cpu = json!({"device":"cpu","device_index":0,"device_name":"cpu","compute_types":["auto","int8"]});
+        let keys = ["SELECTED_TRANSLATION_COMPUTE_DEVICE", "SELECTED_TRANSCRIPTION_COMPUTE_DEVICE"];
+        for [translation, transcription] in [
+            [(&saved_gpu, &auto, &cpu), (&saved_cpu, &cpu, &auto)],
+            [(&saved_cpu, &cpu, &auto), (&saved_gpu, &auto, &cpu)],
+        ] {
+            let path = dir.join("config.json");
+            std::fs::write(&path, json!({(keys[0]): translation.0, (keys[1]): transcription.0}).to_string()).unwrap();
+            let config = Config::new(env(&dir));
+            // The opposite device: a value that load() rejects stays, and does not look like the migrated one.
+            config.put(keys[0], translation.2.clone());
+            config.put(keys[1], transcription.2.clone());
+            config.load();
+            let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            for (key, (saved, expected, _)) in keys.into_iter().zip([translation, transcription]) {
+                assert_eq!(config.get(key), *expected, "loaded {key} from {saved}");
+                assert_eq!(persisted[key], *expected, "saved {key} from {saved}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn checks_like_python() {
         let dir = std::env::temp_dir().join(format!("vrct-config-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

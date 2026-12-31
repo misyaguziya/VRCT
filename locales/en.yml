@@ -226,6 +226,7 @@ config_page:
             label: "UI Language"
 
     translation:
+        section_label_typed_messages: "Typed message translation"
         protect_chat_brackets:
             label: "Keep text in brackets unchanged"
             desc: "In typed messages, use [Moon Garden] to keep the enclosed text unchanged when translating. To display brackets and translate the enclosed text, type \\[sign\\]."
@@ -498,9 +499,8 @@ config_page:
         downloading_model: "Downloading {{model}} {{progress}}"
         assigned_to: "In use: {{sides}}"
         multilingual: "Multilingual ({{count}} languages)"
-        download_other: "Download other models →"
+        open_models_tab: "Open the Models tab"
         no_models: "No models yet."
-        download_in_models: "Download in the Models tab"
         total_size: "Total size of models on this PC: {{size}}"
         select_model: "Select a model"
         non_commercial: "Non-commercial"

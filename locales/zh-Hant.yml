@@ -226,6 +226,7 @@ config_page:
             label: "介面語言"
 
     translation:
+        section_label_typed_messages: "手動輸入訊息翻譯"
         protect_chat_brackets:
             label: "保留方括號內的原文"
             desc: "手動輸入時，用 [Moon Garden] 這樣的方括號括住要保留的原文。如果要顯示方括號並翻譯其中的內容，請輸入 \\[告示\\]。"
@@ -498,9 +499,8 @@ config_page:
         downloading_model: "正在下載 {{model}} {{progress}}"
         assigned_to: "使用中：{{sides}}"
         multilingual: "多語言（{{count}} 種語言）"
-        download_other: "下載其他模型 →"
+        open_models_tab: "開啟模型分頁"
         no_models: "目前還沒有模型。"
-        download_in_models: "前往模型分頁下載"
         total_size: "這台電腦上已安裝模型的總大小：{{size}}"
         select_model: "選擇模型"
         non_commercial: "非商用"
