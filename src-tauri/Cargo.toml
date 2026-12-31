@@ -44,3 +44,7 @@ windows-numerics = "=0.3.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "=2.4.1"
+
+[patch.crates-io]
+# Keep literal apostrophes in Windows resource strings until winres #46 is released.
+tauri-winres = { path = "../third_party/tauri-winres" }
