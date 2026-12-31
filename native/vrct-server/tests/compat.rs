@@ -237,12 +237,18 @@ fn vrct_openai_compatible_translation_accepts_the_server() {
 
 #[test]
 fn malformed_chat_json_returns_400_and_the_next_request_succeeds() {
+    // nested like the RUSTSEC-2026-0650 example: serde_json 1.0.152 overflows the stack here
+    let mut nested = "1".to_string();
+    for _ in 0..150 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120)).replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
     let (child, _) = fake_child(LLAMA_ANSWER);
     let server = start_server(None, Some(("hy-mt3-1.8b", starter(vec![child], Default::default(), Duration::ZERO))), Duration::from_secs(5));
     let client = reqwest::blocking::Client::new();
     let url = format!("{}/mt/v1/chat/completions", server.base);
     let invalid = client.post(&url).bearer_auth(KEY).header("content-type", "application/json")
-        .body(r#"{"messages":["#).send().unwrap();
+        .body(nested).send().unwrap();
     assert_eq!(invalid.status(), 400);
     assert_eq!(invalid.json::<Value>().unwrap()["error"]["code"], "invalid_json");
     let response = client.post(&url).bearer_auth(KEY).json(&chat("hy-mt3-1.8b")).send().unwrap();
