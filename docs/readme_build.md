@@ -123,7 +123,7 @@ npm run release
 
 生成されるファイル:
 - インストーラー: `src-tauri/target/release/bundle/nsis/`
-- ZIPファイル: `VRCT.zip` (releaseコマンド使用時)
+- ZIPファイル: `VRCT.zip`、`VRCT_cuda.zip`、`VRCT_amd.zip` と各 `.sha256` (releaseコマンド使用時)
 
 ## ビルドプロセスの詳細
 
@@ -140,7 +140,7 @@ npm run release
 - **設定箇所**: `package.json` の `version` だけ。
 - **成果物への影響**:
 	- インストーラー（NSIS）は `package.json` の `version` をプロダクトバージョンとして反映。
-	- 配布 ZIP の名前はインストーラーとリリースワークフローで共通です（`VRCT.zip`）。
+	- 統合版のインストーラーは `VRCT.zip` を使用します。旧インストーラー向けの配布名は下記を参照してください。
 
 ### バックエンドが読むファイルの配置
 
@@ -250,7 +250,8 @@ jobs:
           name: VRCT-windows-${{ steps.pkg.outputs.version }}
           path: |
             src-tauri/target/release/bundle/nsis/**/*
-            VRCT.zip
+            VRCT*.zip
+            VRCT*.zip.sha256
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -268,8 +269,10 @@ jobs:
 - バージョンは `package.json` だけを変えます（`tauri.conf.json` とバックエンドはビルド時にそこから読む）。
 - アーティファクトのパスは既定構成に合わせています：
 	- インストーラー: `src-tauri/target/release/bundle/nsis/`
-	- ZIP: ルート直下の `VRCT.zip`
-- 実際の `.github/workflows/release.yml` は `windows-2022` でサイドカーのビルドと配置、アプリとインストーラーのビルド、更新 ZIP の作成を順に行います。Hugging Face には共通 ZIP と `.sha256`、インストーラーを同じリビジョンに公開します。GitHub Release には共通インストーラーとその `.sha256` を添付します。
+	- ZIP: ルート直下の `VRCT.zip`、`VRCT_cuda.zip`、`VRCT_amd.zip` と各 `.sha256`
+- 実際の `Release VRCT` は Hugging Face の `main` に ZIP 3 点と各 `.sha256`、インストーラーを一緒に送り、そのコミットに版別タグを付けます。GitHub Release にはインストーラーとその `.sha256` を添付します。
+- v4.0.0 のセットアップは選択されたエディション別の名前で ZIP を取得するため、v4.1.0 の統合 ZIP を同じバイト列のまま 3 つの名前で配ります。ZIP 直下の 0 バイトの `VRCT-sidecar.exe` は旧セットアップの必須ファイル検査に使われ、統合版のアプリは実行しません。
+- 次の版で CUDA・AMD 用の名前を廃止するときは、公開前に承認を取り、Hugging Face の `main` から `VRCT_cuda.zip`、`VRCT_amd.zip` と各 `.sha256` を同じコミットで削除する案です。公開ワークフローでもその版のアップロード対象から外し、新しい版別タグを付ける前に `main` の一覧を確認します。過去の版別タグと大容量ファイルの実体は保持します。v4.1.0 の公開では削除しません。
 
 ## ユーティリティコマンド
 

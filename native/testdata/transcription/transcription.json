@@ -13,7 +13,7 @@
    "requests": [
     {
      "method": "POST",
-     "url": "http://www.google.com/speech-api/v2/recognize?client=chromium&lang=ja-JP&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
+     "url": "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=ja-JP&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
      "headers": {
       "content-type": "audio/x-flac; rate=16000"
      },
@@ -36,7 +36,7 @@
    "requests": [
     {
      "method": "POST",
-     "url": "http://www.google.com/speech-api/v2/recognize?client=chromium&lang=en-US&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
+     "url": "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=en-US&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
      "headers": {
       "content-type": "audio/x-flac; rate=16000"
      },
@@ -58,7 +58,7 @@
    "requests": [
     {
      "method": "POST",
-     "url": "http://www.google.com/speech-api/v2/recognize?client=chromium&lang=xx-XX&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
+     "url": "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=xx-XX&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
      "headers": {
       "content-type": "audio/x-flac; rate=16000"
      },
@@ -80,7 +80,7 @@
    "requests": [
     {
      "method": "POST",
-     "url": "http://www.google.com/speech-api/v2/recognize?client=chromium&lang=zz-ZZ&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
+     "url": "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=zz-ZZ&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
      "headers": {
       "content-type": "audio/x-flac; rate=16000"
      },
@@ -103,7 +103,7 @@
    "requests": [
     {
      "method": "POST",
-     "url": "http://www.google.com/speech-api/v2/recognize?client=chromium&lang=en-US&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
+     "url": "https://www.google.com/speech-api/v2/recognize?client=chromium&lang=en-US&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw&pFilter=0",
      "headers": {
       "content-type": "audio/x-flac; rate=22050"
      },

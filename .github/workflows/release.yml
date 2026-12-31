@@ -92,11 +92,11 @@ jobs:
           npm run tauri build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package the update ZIP
+      - name: Package the update ZIP and legacy edition aliases
         working-directory: native
         run: cargo run -q --release -p xtask -- release-zip --out ../VRCT.zip
 
-      - name: Compute SHA-256 of the installer and packages
+      - name: Compute SHA-256 of the installer
         id: sha256
         shell: pwsh
         run: |
@@ -104,21 +104,19 @@ jobs:
           $shaPath = "./src-tauri/target/release/bundle/nsis/VRCT_${{ env.VERSION }}_x64-setup.exe.sha256"
           $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path $shaPath -Value $hash -NoNewline -Encoding ascii
-          $cpuZipShaPath = "./VRCT.zip.sha256"
-          $cpuZipHash = (Get-FileHash -Path "./VRCT.zip" -Algorithm SHA256).Hash.ToLower()
-          Set-Content -Path $cpuZipShaPath -Value $cpuZipHash -NoNewline -Encoding ascii
           echo "sha_path=$shaPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          echo "cpu_zip_sha_path=$cpuZipShaPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Upload to Hugging Face Hub
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $UPLOAD_DIR = "./hf_upload_temp"
           New-Item -ItemType Directory -Force -Path $UPLOAD_DIR
-          Copy-Item -Path ./VRCT.zip -Destination "$UPLOAD_DIR/VRCT.zip"
-          Copy-Item -Path ${{ steps.sha256.outputs.cpu_zip_sha_path }} -Destination "$UPLOAD_DIR/VRCT.zip.sha256"
+          foreach ($zip in @("VRCT.zip", "VRCT_cuda.zip", "VRCT_amd.zip")) {
+            Copy-Item -LiteralPath $zip, "$zip.sha256" -Destination $UPLOAD_DIR
+          }
           Copy-Item -Path "./src-tauri/target/release/bundle/nsis/VRCT_${{ env.VERSION }}_x64-setup.exe" -Destination "$UPLOAD_DIR/VRCT_setup.exe"
 
           # reads HF_TOKEN; uploads the folder's files to the repo root as one commit
