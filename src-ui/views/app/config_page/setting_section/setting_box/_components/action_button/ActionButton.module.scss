@@ -10,7 +10,7 @@
     &.is_clicked {
         cursor: default;
     }
-    &:is(.with_label, [aria-label]):focus-visible {
+    &.with_label:focus-visible {
         outline: 0.2rem solid var(--primary_400_color);
         outline-offset: 0.2rem;
     }
