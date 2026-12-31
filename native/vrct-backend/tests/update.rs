@@ -24,6 +24,61 @@ fn make_setup(size: usize) -> Vec<u8> {
 }
 
 #[test]
+fn unpinned_410_repair_downloads_411_when_it_is_latest() {
+    let setup = make_setup(2_000_001);
+    let body = setup.clone();
+    let sha = format!("{:x}", Sha256::digest(&setup));
+    let mock = Mock::start(Box::new(move |request| {
+        let url = request["url"].as_str().unwrap();
+        let response = if url.ends_with("/releases/latest") {
+            serde_json::to_vec(&json!({
+                "name": "4.1.1",
+                "tag_name": "v4.1.1",
+                "assets": [{
+                    "name": "VRCT_4.1.1_x64-setup.exe.sha256",
+                    "browser_download_url": "https://github.com/misyaguziya/VRCT/releases/download/v4.1.1/VRCT_4.1.1_x64-setup.exe.sha256",
+                }],
+            })).unwrap()
+        } else if url.ends_with("/v4.1.1/VRCT_4.1.1_x64-setup.exe.sha256") {
+            sha.as_bytes().to_vec()
+        } else if url == "https://huggingface.co/ms-software/VRCT/resolve/main/VRCT_setup.exe" {
+            body.clone()
+        } else {
+            return (404, vec![], vec![]);
+        };
+        (200, vec![], response)
+    }));
+    let http = Http::redirected(&mock.root).unwrap();
+    let dir = std::env::temp_dir().join(format!("vrct-update-410-repair-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let updater = Updater {
+        http: &http,
+        settings: Settings {
+            channel: "stable".into(),
+            version: "4.1.0".into(),
+            ui_language: "en".into(),
+            path_local: dir.clone(),
+        },
+        log: &|_| {},
+    };
+    let args = RefCell::new(vec![]);
+    assert_eq!(updater.update("cpu", None, &|command, cwd| {
+        assert_eq!(cwd, dir);
+        assert_eq!(std::fs::read(cwd.join("VRCT_setup.exe")).unwrap(), setup);
+        args.replace(command.to_vec());
+    }), "launched");
+    assert_eq!(args.into_inner(), ["VRCT_setup.exe", "/EDITION=cpu", "/UILANG=en", "/CHANNEL=stable"]);
+    let requests = mock.take();
+    let urls: Vec<_> = requests.iter().map(|request| request["url"].as_str().unwrap()).collect();
+    assert_eq!(urls, [
+        "https://api.github.com/repos/misyaguziya/VRCT/releases/latest",
+        "https://github.com/misyaguziya/VRCT/releases/download/v4.1.1/VRCT_4.1.1_x64-setup.exe.sha256",
+        "https://huggingface.co/ms-software/VRCT/resolve/main/VRCT_setup.exe",
+    ]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn update_matches_python() {
     let _guard = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let data: Value = serde_json::from_slice(&std::fs::read(native().join("testdata/update/update.json")).unwrap()).unwrap();
