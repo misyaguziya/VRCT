@@ -145,6 +145,7 @@ const WebsocketHostContainer = () => {
 
     return (
         <EntryWithSaveButtonContainer
+            setting_id="websocket_host"
             label={t("config_page.advanced_settings.websocket_host.label")}
             variable={variable}
             saveFunction={saveFunction}
@@ -171,6 +172,7 @@ const WebsocketPortContainer = () => {
 
     return (
         <EntryWithSaveButtonContainer
+            setting_id="websocket_port"
             label={t("config_page.advanced_settings.websocket_port.label")}
             variable={variable}
             saveFunction={saveFunction}
