@@ -225,7 +225,7 @@ fn set_registry_auth_key(app: &App, spec: &KeySpec, data: Data) -> Result<Reply>
         Ok(Reply::ok(auth_key(app, key)))
     };
     Ok(attempt().unwrap_or_else(|_| {
-        logs::error(&format!("set {key} auth key"), "Unable to save translation key");
+        logs::error(&format!("set {key} auth key"), &"Unable to save translation key");
         errors::error(spec.error_auth_failed, auth_key(app, key))
     }))
 }
@@ -434,7 +434,7 @@ pub fn set_deepl_auth_key(app: &App, data: Data) -> Result<Reply> {
         Ok(Reply::ok(auth_key(app, key)))
     };
     Ok(attempt().unwrap_or_else(|_| {
-        logs::error("set DeepL auth key", "Unable to save translation key");
+        logs::error("set DeepL auth key", &"Unable to save translation key");
         errors::error("AUTH_DEEPL_FAILED", auth_key(app, key))
     }))
 }
@@ -487,7 +487,7 @@ pub fn set_open_ai_compatible_auth_key(app: &App, data: Data) -> Result<Reply> {
         Ok(Reply::ok(auth_key(app, COMPATIBLE)))
     };
     Ok(attempt().unwrap_or_else(|_| {
-        logs::error("set OpenAI compatible auth key", "Unable to save translation key");
+        logs::error("set OpenAI compatible auth key", &"Unable to save translation key");
         errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", auth_key(app, COMPATIBLE))
     }))
 }

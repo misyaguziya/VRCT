@@ -153,7 +153,7 @@ fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
         Ok(Reply::ok(key(app, api)))
     };
     Ok(attempt().unwrap_or_else(|_| {
-        logs::error(&format!("set {} auth key", api.key()), "Unable to save transcription key");
+        logs::error(&format!("set {} auth key", api.key()), &"Unable to save transcription key");
         exception(&anyhow::anyhow!("Unable to save transcription key"), key(app, api))
     }))
 }

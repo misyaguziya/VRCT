@@ -116,11 +116,12 @@ fn good(path: &str) -> Vec<u8> {
     } else if path.ends_with("/auth/key") {
         json!({"data":{"label":"fixture"}})
     } else {
-        json!({
-            "models": ["gemini-a", "gemini-z"].map(|m| json!({"name":format!("models/{m}"),"supportedGenerationMethods":["generateContent"]})),
-            "data": ["gpt-a", "gpt-z", "whisper-a", "whisper-z", "plamo-3.0-translate"].map(|id| json!({"id":id})),
-            "stt": ["nova-a", "nova-z"].map(|name| json!({"name":name,"batch":true,"languages":["en"]})),
-        })
+        let models = ["gemini-a", "gemini-z"].map(|name| json!({
+            "name": format!("models/{name}"), "supportedGenerationMethods": ["generateContent"]
+        }));
+        let data = ["gpt-a", "gpt-z", "whisper-a", "whisper-z", "plamo-3.0-translate"].map(|id| json!({"id": id}));
+        let stt = ["nova-a", "nova-z"].map(|name| json!({"name": name, "batch": true, "languages": ["en"]}));
+        json!({"models": models, "data": data, "stt": stt})
     };
     serde_json::to_vec(&body).unwrap()
 }
