@@ -28,6 +28,16 @@ impl DeepL {
         }
     }
 
+    pub(crate) fn check_key(http: Http, auth_key: &str) -> Result<Self> {
+        let client = Self::new(http, auth_key);
+        client.translate(" ", None, "EN-US")?;
+        Ok(client)
+    }
+
+    pub(crate) fn use_http(&mut self, http: Http) {
+        self.http = http;
+    }
+
     /// translate_text(text, source_lang=..., target_lang=...).text
     pub fn translate(&self, text: &str, source_lang: Option<&str>, target_lang: &str) -> Result<String> {
         if text.is_empty() {
@@ -56,21 +66,22 @@ impl DeepL {
                 Ok(r) => r.status().as_u16() == 429 || r.status().as_u16() >= 500,
                 Err(_) => true,
             };
-            if !retry || retries >= MAX_RETRIES {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            if !retry || retries >= MAX_RETRIES || !self.http.can_retry_after(wait) {
                 let r = result?;
                 let status = r.status();
                 if !status.is_success() {
-                    bail!("DeepL HTTP {}: {}", status.as_u16(), r.text().unwrap_or_default());
+                    return Err(crate::net::http_error(r)?.into());
                 }
                 break r.json()?;
             }
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            std::thread::sleep(wait);
             backoff = (backoff * 1.6).min(120.0);
             let jitter = 1.0 + 0.23 * (2.0 * crate::rand_unit() - 1.0);
             deadline = Instant::now() + Duration::from_secs_f64(backoff * jitter);
             retries += 1;
         };
         let first = response.get("translations").and_then(Value::as_array).and_then(|t| t.first()).context("no translation")?;
-        Ok(first.get("text").and_then(Value::as_str).unwrap_or("").to_string())
+        Ok(first.get("text").and_then(Value::as_str).context("no translation text")?.to_string())
     }
 }

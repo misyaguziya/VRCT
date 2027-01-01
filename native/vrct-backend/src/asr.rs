@@ -4,7 +4,7 @@
 //! They take the audio already encoded (FLAC / 16 kHz WAV, made by vrct-audio as PcmAudio does).
 use crate::net::{Body, Http};
 use crate::openai;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use reqwest::blocking::multipart::{Form, Part};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -332,7 +332,8 @@ pub fn check_whisper_api_key(http: &Http, api_key: &str, base_url: &str) -> bool
 pub fn whisper_api_models(http: &Http, api_key: &str, base_url: &str, keywords: Option<&[&str]>) -> Result<Vec<String>> {
     let base = if base_url.is_empty() { openai::DEFAULT_BASE_URL } else { base_url };
     let models = openai::list_models(http, base, api_key, openai::DEFAULT_TIMEOUT)?;
-    let mut ids: Vec<String> = models.iter().map(|m| m.get("id").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+    let mut ids: Vec<String> = models.iter().filter_map(|m| m.get("id").and_then(Value::as_str))
+        .filter(|id| !id.is_empty()).map(str::to_owned).collect();
     if let Some(keywords) = keywords.filter(|k| !k.is_empty()) {
         ids.retain(|m| keywords.iter().any(|kw| m.to_lowercase().contains(kw)));
     }
@@ -402,17 +403,22 @@ pub fn check_deepgram_key(http: &Http, api_key: &str) -> bool {
     http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT)).is_ok_and(|r| r.status().as_u16() == 200)
 }
 
-/// getAvailableDeepgramModelsDetailed: the batch-capable STT models (name, languages), by name
 pub fn deepgram_models(http: &Http, api_key: &str) -> Vec<(String, Vec<String>)> {
+    fetch_deepgram_models(http, api_key).unwrap_or_default()
+}
+
+/// getAvailableDeepgramModelsDetailed: the batch-capable STT models (name, languages), by name
+pub(crate) fn fetch_deepgram_models(http: &Http, api_key: &str) -> Result<Vec<(String, Vec<String>)>> {
     let headers = [("authorization", format!("Token {api_key}"))];
-    let Ok(response) = http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT)) else { return vec![] };
+    let response = http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT))?;
     if !response.status().is_success() {
-        return vec![];
+        return Err(crate::net::http_error(response)?.into());
     }
-    let Ok(body) = response.json::<Value>() else { return vec![] };
+    let body: Value = response.json()?;
+    let models = body.get("stt").and_then(Value::as_array).context("missing Deepgram model list")?;
     let mut seen = std::collections::HashSet::new();
     let mut result = vec![];
-    for m in body.get("stt").and_then(Value::as_array).into_iter().flatten() {
+    for m in models {
         let name = m.get("name").and_then(Value::as_str).unwrap_or("");
         if name.is_empty() || m.get("batch") != Some(&json!(true)) || !seen.insert(name.to_string()) {
             continue;
@@ -423,7 +429,7 @@ pub fn deepgram_models(http: &Http, api_key: &str) -> Vec<(String, Vec<String>)>
         result.push((name.to_string(), langs));
     }
     result.sort_by(|a, b| a.0.cmp(&b.0));
-    result
+    Ok(result)
 }
 
 /// resolveDeepgramLanguageCode: the model's own code for the language (Google's regional code

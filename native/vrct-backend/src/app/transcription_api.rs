@@ -1,6 +1,5 @@
 //! The transcription APIs (controller.py: Groq / OpenAI Whisper, a custom server, Deepgram): a key
-//! is kept only when it lists models (Groq / OpenAI filtered to transcription models); a failed key
-//! is cleared with its model list. No client is kept: each recording session builds its provider.
+//! replaces the previous key only when it lists models. Each recording session builds its provider.
 use super::engines::{fallback_unsupported_languages_for_transcription_engine, update_transcription_engine, TRANSCRIPTION_ENGINE_KEYS};
 use super::translation_api::exception;
 use super::{current, App};
@@ -20,7 +19,7 @@ const GROQ_WHISPER_BASE_URL: &str = "https://api.groq.com/openai/v1";
 const OPENAI_WHISPER_BASE_URL: &str = "https://api.openai.com/v1";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Api {
+pub(super) enum Api {
     Groq,
     OpenAi,
     Custom,
@@ -28,6 +27,10 @@ enum Api {
 }
 
 impl Api {
+    pub(super) fn for_engine(engine: &str) -> Option<Self> {
+        [Self::Groq, Self::OpenAi, Self::Custom, Self::Deepgram].into_iter().find(|api| api.key() == engine)
+    }
+
     fn key(self) -> &'static str {
         match self {
             Api::Groq => "Groq_Whisper",
@@ -47,7 +50,7 @@ impl Api {
     }
 
     /// The X of SELECTABLE_X_MODEL_LIST / SELECTED_X_MODEL
-    fn x(self) -> &'static str {
+    pub(super) fn x(self) -> &'static str {
         match self {
             Api::Groq => "GROQ_WHISPER",
             Api::OpenAi => "OPENAI_WHISPER",
@@ -73,11 +76,9 @@ fn push_selected(app: &App, api: Api) -> Result<()> {
     app.run(200, &format!("selected_{}_model", api.x().to_lowercase()), app.config.get(&selected_name(api)))
 }
 
-fn set_key(app: &App, api: Api, value: Value) -> Result<()> {
-    let mut keys = app.config.get("TRANSCRIPTION_AUTH_KEYS");
-    keys[api.key()] = value;
-    app.config.set("TRANSCRIPTION_AUTH_KEYS", keys)?;
-    Ok(())
+fn set_key(app: &App, api: Api, value: Value) {
+    app.config.put_item("TRANSCRIPTION_AUTH_KEYS", api.key(), value);
+    app.config.request_save(false);
 }
 
 fn key(app: &App, api: Api) -> Value {
@@ -89,27 +90,16 @@ fn status(app: &App, api: Api, available: bool) {
 }
 
 /// The key checked at `base_url` (Deepgram: its own API) and its models (name, languages)
-fn models(app: &App, api: Api, api_key: &str, base_url: &str) -> Result<Option<Models>> {
-    let http = &app.model.http;
+pub(super) fn fetch_models(http: &crate::net::Http, api: Api, api_key: &str, base_url: &str) -> Result<Models> {
     if api == Api::Deepgram {
-        if !asr::check_deepgram_key(http, api_key) {
-            return Ok(None);
-        }
-        return Ok(Some(asr::deepgram_models(http, api_key)));
+        return asr::fetch_deepgram_models(http, api_key);
     }
-    if api == Api::Custom {
-        // The same response distinguishes a rejected key from an authenticated, empty list.
-        return Ok(asr::whisper_api_models(http, api_key, base_url, None).ok()
-            .map(|names| names.into_iter().map(|name| (name, vec![])).collect()));
-    }
-    if !asr::check_whisper_api_key(http, api_key, base_url) {
-        return Ok(None);
-    }
-    let keywords = Some(&asr::TRANSCRIPTION_MODEL_KEYWORDS[..]);
-    Ok(Some(asr::whisper_api_models(http, api_key, base_url, keywords)?.into_iter().map(|m| (m, vec![])).collect()))
+    let keywords = (api != Api::Custom).then_some(&asr::TRANSCRIPTION_MODEL_KEYWORDS[..]);
+    Ok(asr::whisper_api_models(http, api_key, base_url, keywords)?
+        .into_iter().map(|name| (name, vec![])).collect())
 }
 
-fn base_url(app: &App, api: Api) -> String {
+pub(super) fn base_url(app: &App, api: Api) -> String {
     match api {
         Api::Groq => GROQ_WHISPER_BASE_URL.into(),
         Api::OpenAi => OPENAI_WHISPER_BASE_URL.into(),
@@ -135,37 +125,43 @@ fn take_models(app: &App, api: Api, models: Models) -> Result<()> {
 }
 
 fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(api.key());
     ipc::log(format!("Set {} Auth Key", api.display()));
     let data = crate::pyfmt::strip(&py_str(&data.unwrap_or(Value::Null))).to_string();
     let attempt = || -> Result<Reply> {
+        let failed = || errors::error("TRANSCRIPTION_API_AUTH_FAILED", key(app, api));
         if data.is_empty() {
-            return Ok(errors::error("TRANSCRIPTION_API_AUTH_FAILED", Value::Null));
+            return Ok(failed());
         }
-        let Some(models) = models(app, api, &data, &base_url(app, api))? else {
-            return Ok(errors::error("TRANSCRIPTION_API_AUTH_FAILED", Value::Null));
+        let (revision, url) = {
+            let edit = super::auth_check::begin_edit(&service);
+            (*edit, base_url(app, api))
         };
+        let models = fetch_models(&app.model.http, api, &data, &url);
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(failed());
+        };
+        let Ok(models) = models else { return Ok(failed()) };
         if models.is_empty() {
             let code = if api == Api::Custom { "REMOTE_MODELS_MISSING" } else { "TRANSCRIPTION_API_AUTH_FAILED" };
-            return Ok(errors::error(code, Value::Null));
+            return Ok(errors::error(code, key(app, api)));
         }
-        set_key(app, api, json!(data))?;
+        set_key(app, api, json!(data));
         status(app, api, true);
         take_models(app, api, models)?;
         update_transcription_engine(app, &[])?;
         Ok(Reply::ok(key(app, api)))
     };
-    let reply = attempt().unwrap_or_else(|e| {
-        logs::error(&format!("set {} auth key", api.key()), &format!("{e:#}"));
-        exception(&e, Value::Null)
-    });
-    if reply.status == 400 {
-        del_auth_key(app, api)?;
-    }
-    Ok(reply)
+    Ok(attempt().unwrap_or_else(|_| {
+        logs::error(&format!("set {} auth key", api.key()), &"Unable to save transcription key");
+        exception(&anyhow::anyhow!("Unable to save transcription key"), key(app, api))
+    }))
 }
 
 fn del_auth_key(app: &App, api: Api) -> Result<Reply> {
-    set_key(app, api, Value::Null)?;
+    let service = app.engine_edits.service(api.key());
+    let _edit = super::auth_check::begin_edit(&service);
+    set_key(app, api, Value::Null);
     app.config.set(&list_name(api), json!([]))?;
     if api == Api::Deepgram {
         app.config.set("DEEPGRAM_MODEL_LANGUAGES", json!({}))?;
@@ -180,6 +176,8 @@ fn del_auth_key(app: &App, api: Api) -> Result<Reply> {
 
 /// A model of the saved list, else MODEL_TRANSCRIPTION_INVALID
 fn set_model(app: &App, api: Api, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(api.key());
+    let _edit = super::auth_check::begin_edit(&service);
     let data = data.unwrap_or(Value::Null);
     ipc::print_log(&format!("Set {} Model", api.display()), &data);
     let data = json!(py_str(&data));
@@ -218,6 +216,7 @@ apis! {
 
 /// setCustomWhisperURL: without a key only kept; with one, kept once it lists models
 pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(Api::Custom.key());
     let data = data.unwrap_or(Value::Null);
     ipc::print_log("Set Custom Whisper URL", &data);
     let data = crate::pyfmt::strip(&py_str(&data)).to_string();
@@ -232,21 +231,29 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
         Ok(errors::error(code, app.config.get("TRANSCRIPTION_CUSTOM_URL")))
     };
     let attempt = || -> Result<Reply> {
-        let key = key(app, api);
-        let Some(key) = key.as_str().filter(|k| !k.is_empty()) else {
-            app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
-            return current(app, "TRANSCRIPTION_CUSTOM_URL");
+        let (revision, saved_key) = {
+            let edit = super::auth_check::begin_edit(&service);
+            let saved_key = key(app, api);
+            if saved_key.as_str().is_none_or(str::is_empty) {
+                app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
+                return current(app, "TRANSCRIPTION_CUSTOM_URL");
+            }
+            (*edit, saved_key)
         };
-        match models(app, api, key, &data)? {
-            Some(models) if !models.is_empty() => {
+        let models = fetch_models(&app.model.http, api, saved_key.as_str().unwrap_or_default(), &data);
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(errors::error("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID", app.config.get("TRANSCRIPTION_CUSTOM_URL")));
+        };
+        match models {
+            Ok(models) if !models.is_empty() => {
                 app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
                 status(app, api, true);
                 take_models(app, api, models)?;
                 update_transcription_engine(app, &[])?;
                 current(app, "TRANSCRIPTION_CUSTOM_URL")
             }
-            Some(_) => unavailable("REMOTE_MODELS_MISSING"),
-            None => unavailable("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID"),
+            Ok(_) => unavailable("REMOTE_MODELS_MISSING"),
+            Err(_) => unavailable("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID"),
         }
     };
     Ok(attempt().unwrap_or_else(|e| {

@@ -1,6 +1,6 @@
 //! The translation engines with a key, a server or a model list (controller.py's
 //! TRANSLATION_PROVIDER_REGISTRY / CONNECTION_PROVIDER_REGISTRY handlers, DeepL, OpenAI-compatible):
-//! a key or server is kept only when it works; a failed key is cleared with its model list.
+//! a new key replaces the existing connection after validation.
 use super::engines::update_translation_engine_and_engine_list;
 use super::{current, App};
 use crate::config::Rejected;
@@ -8,7 +8,8 @@ use crate::errors;
 use crate::ipc::{self, Reply};
 use crate::logs;
 use crate::pyjson::py_str;
-use crate::translate::llm::{append_prompt_instructions, select_plamo_model, Engine};
+use crate::translate::deepl::DeepL;
+use crate::translate::llm::{append_prompt_instructions, select_plamo_model, Engine, LlmClient};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
@@ -113,12 +114,10 @@ fn display_name(engine: Engine) -> &'static str {
     key.strip_suffix("_API").unwrap_or(key)
 }
 
-/// AUTH_KEYS[key] = value (through the setting's check)
-fn set_auth_key(app: &App, key: &str, value: Value) -> Result<()> {
-    let mut keys = app.config.get("AUTH_KEYS");
-    keys[key] = value;
-    app.config.set("AUTH_KEYS", keys)?;
-    Ok(())
+/// Save one field without replacing concurrent edits to another service.
+fn set_auth_key(app: &App, key: &str, value: Value) {
+    app.config.put_item("AUTH_KEYS", key, value);
+    app.config.request_save(false);
 }
 
 fn auth_key(app: &App, key: &str) -> Value {
@@ -137,19 +136,42 @@ fn refresh_registry_engine(app: &App, engine: Engine) -> Result<()> {
     Ok(())
 }
 
+fn model_to_keep(app: &App, x: &str, models: &[String]) -> Option<String> {
+    let saved = app.config.get_str(&selected_name(x));
+    if x == PLAMO.list {
+        return select_plamo_model(models, &saved).map(str::to_owned);
+    }
+    models.iter().find(|m| m.as_str() == saved).or_else(|| models.first()).cloned()
+}
+
 /// Save the model list and keep a valid selection, or choose the provider's default.
 fn take_models(app: &App, x: &str, models: Vec<String>) -> Result<()> {
+    let selected = model_to_keep(app, x, &models);
+    store_models(app, x, models, selected)
+}
+
+fn store_models(app: &App, x: &str, models: Vec<String>, selected: Option<String>) -> Result<()> {
     app.config.set(&list_name(x), json!(models))?;
     push_list(app, x)?;
-    let selected = app.config.get(&selected_name(x));
-    if x == PLAMO.list {
-        let model = select_plamo_model(&models, selected.as_str().unwrap_or_default());
-        app.config.set(&selected_name(x), json!(model))?;
-    } else if !models.iter().any(|m| json!(m) == selected) {
-        let first = models.first().ok_or_else(|| anyhow!("IndexError: list index out of range"))?;
-        app.config.set(&selected_name(x), json!(first))?;
+    if x != PLAMO.list && selected.is_none() {
+        return Err(anyhow!("IndexError: list index out of range"));
     }
+    app.config.set(&selected_name(x), json!(selected))?;
     Ok(())
+}
+
+fn key_candidate(app: &App, engine: Engine, base_url: Option<&str>) -> Result<LlmClient> {
+    let settings = app.model.translator.read().unwrap().settings_dir().to_path_buf();
+    LlmClient::new(engine, app.model.http.clone(), &settings, base_url)
+}
+
+fn prepare_key_model(app: &App, client: &mut LlmClient, x: &str, models: &[String]) -> Result<Option<String>> {
+    anyhow::ensure!(!models.is_empty(), "No translation models available");
+    let selected = model_to_keep(app, x, models);
+    if let Some(model) = &selected {
+        anyhow::ensure!(client.set_model(model)?, "Unable to select translation model");
+    }
+    Ok(selected)
 }
 
 /// The selected model on the engine's client (setXModel)
@@ -177,42 +199,45 @@ pub fn exception(error: &anyhow::Error, data: Value) -> Reply {
 // ------------------------------------------------------------------------------------- the key + model list engines
 
 fn set_registry_auth_key(app: &App, spec: &KeySpec, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(spec.engine.key());
     let key = spec.engine.key();
     ipc::log(format!("Set {} Auth Key", display_name(spec.engine)));
     let data = py_str(&data.unwrap_or(Value::Null));
     let attempt = || -> Result<Reply> {
         if !(data.starts_with(spec.prefix) && data.chars().count() >= spec.min_length) {
-            return Ok(errors::error(spec.error_auth_invalid, Value::Null));
+            return Ok(errors::error(spec.error_auth_invalid, auth_key(app, key)));
         }
-        if !app.model.translator.write().unwrap().authenticate_llm(spec.engine, &data, None)? {
-            return Ok(errors::error(spec.error_auth_failed, Value::Null));
-        }
-        set_auth_key(app, key, json!(data))?;
-        let models = app.model.translator.write().unwrap().get_model_list(spec.engine)?;
-        take_models(app, spec.list, models)?;
-        let selected = use_selected_model(app, spec.engine, spec.selected)?;
-        status(app, key, spec.engine != Engine::Plamo || selected);
+        let revision = *super::auth_check::begin_edit(&service);
+        let mut client = key_candidate(app, spec.engine, None)?;
+        client.load_auth_key(&data)?;
+        let models = client.get_model_list()?;
+        let selected = prepare_key_model(app, &mut client, spec.selected, &models)?;
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(errors::error(spec.error_auth_failed, auth_key(app, key)));
+        };
+        let has_selection = selected.is_some();
+        set_auth_key(app, key, json!(data));
+        store_models(app, spec.list, models, selected)?;
+        app.model.translator.write().unwrap().put_client(spec.engine, Some(client));
+        status(app, key, spec.engine != Engine::Plamo || has_selection);
         push_selected(app, spec.selected)?;
         refresh_registry_engine(app, spec.engine)?;
         Ok(Reply::ok(auth_key(app, key)))
     };
-    // the SDK's errors may hold the key: logged only, the UI gets the failure
-    let reply = attempt().unwrap_or_else(|e| {
-        logs::error(&format!("set {key} auth key"), &format!("{e:#}"));
-        errors::error(spec.error_auth_failed, Value::Null)
-    });
-    if reply.status == 400 {
-        del_registry_auth_key(app, spec)?;
-    }
-    Ok(reply)
+    Ok(attempt().unwrap_or_else(|_| {
+        logs::error(&format!("set {key} auth key"), &"Unable to save translation key");
+        errors::error(spec.error_auth_failed, auth_key(app, key))
+    }))
 }
 
 fn del_registry_auth_key(app: &App, spec: &KeySpec) -> Result<Reply> {
+    let service = app.engine_edits.service(spec.engine.key());
+    let _edit = super::auth_check::begin_edit(&service);
     let key = spec.engine.key();
     if spec.engine == Engine::Plamo {
         app.model.translator.write().unwrap().put_client(spec.engine, None);
     }
-    set_auth_key(app, key, Value::Null)?;
+    set_auth_key(app, key, Value::Null);
     app.config.set(&list_name(spec.list), json!([]))?;
     app.config.set(&selected_name(spec.selected), Value::Null)?;
     push_list(app, spec.list)?;
@@ -224,6 +249,8 @@ fn del_registry_auth_key(app: &App, spec: &KeySpec) -> Result<Reply> {
 
 /// _setTranslationEngineModel (the registry and the server engines)
 fn set_engine_model(app: &App, engine: Engine, x: &str, error_model_invalid: &str, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(engine.key());
+    let _edit = super::auth_check::begin_edit(&service);
     let data = data.unwrap_or(Value::Null);
     ipc::print_log(&format!("Set {} Model", display_name(engine)), &data);
     let data = py_str(&data);
@@ -384,6 +411,7 @@ pub fn set_translator_lm_studio_url(app: &App, data: Data) -> Result<Reply> {
 // ------------------------------------------------------------------------------------- DeepL
 
 pub fn set_deepl_auth_key(app: &App, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service("DeepL_API");
     ipc::log("Set DeepL Auth Key");
     let key = "DeepL_API";
     let data = py_str(&data.unwrap_or(Value::Null));
@@ -392,23 +420,30 @@ pub fn set_deepl_auth_key(app: &App, data: Data) -> Result<Reply> {
         if ![36, 39].contains(&data.chars().count()) {
             return Ok(errors::error("AUTH_DEEPL_LENGTH", auth_key(app, key)));
         }
-        if app.model.translator.write().unwrap().authenticate_deepl(&data).is_err() {
+        let revision = *super::auth_check::begin_edit(&service);
+        let Ok(candidate) = DeepL::check_key(app.model.http.clone(), &data) else {
             return Ok(errors::error("AUTH_DEEPL_FAILED", auth_key(app, key)));
-        }
-        set_auth_key(app, key, json!(data))?;
+        };
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(errors::error("AUTH_DEEPL_FAILED", auth_key(app, key)));
+        };
+        set_auth_key(app, key, json!(data));
+        app.model.translator.write().unwrap().put_deepl(Some(candidate));
         status(app, key, true);
         update_translation_engine_and_engine_list(app)?;
         Ok(Reply::ok(auth_key(app, key)))
     };
-    Ok(attempt().unwrap_or_else(|e| {
-        logs::error("set DeepL auth key", &format!("{e:#}"));
-        exception(&e, auth_key(app, key))
+    Ok(attempt().unwrap_or_else(|_| {
+        logs::error("set DeepL auth key", &"Unable to save translation key");
+        errors::error("AUTH_DEEPL_FAILED", auth_key(app, key))
     }))
 }
 
 pub fn del_deepl_auth_key(app: &App, _: Data) -> Result<Reply> {
+    let service = app.engine_edits.service("DeepL_API");
+    let _edit = super::auth_check::begin_edit(&service);
     let key = "DeepL_API";
-    set_auth_key(app, key, Value::Null)?;
+    set_auth_key(app, key, Value::Null);
     status(app, key, false);
     update_translation_engine_and_engine_list(app)?;
     Ok(Reply::ok(auth_key(app, key)))
@@ -420,43 +455,47 @@ const COMPATIBLE: &str = "OpenAI_Compatible";
 const COMPATIBLE_X: &str = "OPENAI_COMPATIBLE";
 
 pub fn set_open_ai_compatible_auth_key(app: &App, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(COMPATIBLE);
     ipc::log("Set OpenAI Compatible Auth Key");
     let data = crate::pyfmt::strip(&py_str(&data.unwrap_or(Value::Null))).to_string();
     let attempt = || -> Result<Reply> {
         if data.is_empty() {
-            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_INVALID", Value::Null));
+            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_INVALID", auth_key(app, COMPATIBLE)));
         }
-        let url = app.config.get("OPENAI_COMPATIBLE_URL");
-        let models = {
-            let mut translator = app.model.translator.write().unwrap();
-            if !translator.authenticate_llm(Engine::OpenAiCompatible, &data, url.as_str())? {
-                return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", Value::Null));
-            }
-            translator.get_model_list(Engine::OpenAiCompatible)?
+        let (revision, url) = {
+            let edit = super::auth_check::begin_edit(&service);
+            (*edit, app.config.get("OPENAI_COMPATIBLE_URL"))
         };
-        if models.is_empty() {
-            return Ok(errors::error("REMOTE_MODELS_MISSING", Value::Null));
+        let mut client = key_candidate(app, Engine::OpenAiCompatible, url.as_str())?;
+        if client.load_auth_key(&data).is_err() {
+            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", auth_key(app, COMPATIBLE)));
         }
-        set_auth_key(app, COMPATIBLE, json!(data))?;
+        let models = client.get_model_list()?;
+        if models.is_empty() {
+            return Ok(errors::error("REMOTE_MODELS_MISSING", auth_key(app, COMPATIBLE)));
+        }
+        let selected = prepare_key_model(app, &mut client, COMPATIBLE_X, &models)?;
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", auth_key(app, COMPATIBLE)));
+        };
+        set_auth_key(app, COMPATIBLE, json!(data));
+        store_models(app, COMPATIBLE_X, models, selected)?;
+        app.model.translator.write().unwrap().put_client(Engine::OpenAiCompatible, Some(client));
         status(app, COMPATIBLE, true);
-        take_models(app, COMPATIBLE_X, models)?;
-        use_selected_model(app, Engine::OpenAiCompatible, COMPATIBLE_X)?;
         push_selected(app, COMPATIBLE_X)?;
         update_translation_engine_and_engine_list(app)?;
         Ok(Reply::ok(auth_key(app, COMPATIBLE)))
     };
-    let reply = attempt().unwrap_or_else(|e| {
-        logs::error("set OpenAI compatible auth key", &format!("{e:#}"));
-        exception(&e, Value::Null)
-    });
-    if reply.status == 400 {
-        del_open_ai_compatible_auth_key(app, None)?;
-    }
-    Ok(reply)
+    Ok(attempt().unwrap_or_else(|_| {
+        logs::error("set OpenAI compatible auth key", &"Unable to save translation key");
+        errors::error("AUTH_OPENAI_COMPATIBLE_FAILED", auth_key(app, COMPATIBLE))
+    }))
 }
 
 pub fn del_open_ai_compatible_auth_key(app: &App, _: Data) -> Result<Reply> {
-    set_auth_key(app, COMPATIBLE, Value::Null)?;
+    let service = app.engine_edits.service(COMPATIBLE);
+    let _edit = super::auth_check::begin_edit(&service);
+    set_auth_key(app, COMPATIBLE, Value::Null);
     app.config.set(&list_name(COMPATIBLE_X), json!([]))?;
     app.config.set(&selected_name(COMPATIBLE_X), Value::Null)?;
     push_list(app, COMPATIBLE_X)?;
@@ -468,6 +507,8 @@ pub fn del_open_ai_compatible_auth_key(app: &App, _: Data) -> Result<Reply> {
 
 /// setOpenAICompatibleURL: without a key only kept; with one, kept once it answers with models
 pub fn set_open_ai_compatible_url(app: &App, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(COMPATIBLE);
+    let _edit = super::auth_check::begin_edit(&service);
     let data = data.unwrap_or(Value::Null);
     ipc::print_log("Set OpenAI Compatible URL", &data);
     let data = crate::pyfmt::strip(&py_str(&data)).to_string();
@@ -520,6 +561,8 @@ pub fn set_open_ai_compatible_url(app: &App, data: Data) -> Result<Reply> {
 }
 
 pub fn set_open_ai_compatible_model(app: &App, data: Data) -> Result<Reply> {
+    let service = app.engine_edits.service(COMPATIBLE);
+    let _edit = super::auth_check::begin_edit(&service);
     let data = data.unwrap_or(Value::Null);
     ipc::print_log("Set OpenAI Compatible Model", &data);
     let data = py_str(&data);

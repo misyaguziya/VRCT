@@ -1,20 +1,24 @@
 //! Start-up and shutdown (Controller.init / shutdown / updateConfigSettings): the weights, every
 //! engine's status, the services the settings turn on, then all /get/data/* values to the UI.
+use super::auth_check::KeyCheck;
 use super::engines::{translation_engines, update_transcription_engine, update_translation_engine_and_engine_list};
 use super::features::{self, add_keywords, speech_weight_ok, whisper_weight_ok};
 use super::{audio, routes, App};
-use crate::asr;
 use crate::ipc;
 use crate::logs;
 use crate::platform;
+use crate::net::Http;
+use crate::translate::deepl::DeepL;
 use crate::translate::WEB_TRANSLATOR_TIMEOUT_SECONDS;
 use crate::translate::llm::{select_plamo_model, Engine, LlmClient};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::path::Path;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
+const ENGINE_CHECK_BUDGET: Duration = Duration::from_secs(10);
 const WEB_TRANSLATORS: [&str; 3] = ["Google", "Bing", "Papago"];
 const WEB_TRANSLATOR_RETRY_DELAY: Duration = Duration::from_secs(30);
 const WEB_TRANSLATOR_MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
@@ -30,14 +34,11 @@ fn connected_network(app: &App) -> bool {
 
 // ------------------------------------------------------------------------------ engine checks
 
-/// What a check found (status, the key failed, the model list, the model to select)
-/// keeps a check's model list in `Found` (the engine's "take" step)
-type Take<'a> = dyn FnMut(&mut Found, &str, Vec<String>) -> Result<()> + 'a;
-
 #[derive(Default)]
 struct Found {
     status: bool,
-    key_invalid: bool,
+    key_check: KeyCheck,
+    deepl: Option<DeepL>,
     models: Option<Vec<String>>,
     selected: Option<String>,
     /// Deepgram: model -> its languages
@@ -62,15 +63,12 @@ fn key_of(app: &App, setting: &str, engine: &str) -> Option<String> {
 const REGISTRY: [(Engine, &str); 5] = [(Engine::Plamo, "PLAMO"), (Engine::Gemini, "GEMINI"), (Engine::OpenAi, "OPENAI"),
                                        (Engine::Groq, "GROQ"), (Engine::OpenRouter, "OPENROUTER")];
 
-fn check_translation_engine(app: &App, engine: &str, online: bool) -> Result<Found> {
+fn check_translation_engine(app: &App, engine: &str, online: bool, http: Http, settings: &Path) -> Result<Found> {
     let mut f = Found::default();
-    let settings = app.model.translator.write().unwrap().settings_dir().to_path_buf();
-    let http = app.model.http.clone();
     // a client with the models listed and the selected one set (models empty: no selection)
-    let with_models = |f: &mut Found, engine: Engine, x: &str, mut client: LlmClient, need_models: bool| -> Result<()> {
+    let with_models = |f: &mut Found, engine: Engine, x: &str, mut client: LlmClient| -> Result<()> {
         let models = client.get_model_list()?;
-        if need_models && models.is_empty() {
-            f.models = Some(models);
+        if models.is_empty() {
             return Ok(());
         }
         let selected = if engine == Engine::Plamo {
@@ -83,54 +81,67 @@ fn check_translation_engine(app: &App, engine: &str, online: bool) -> Result<Fou
         }
         f.models = Some(models);
         f.selected = selected;
+        client.use_http(app.model.http.clone());
         f.client = Some((engine, client));
         Ok(())
     };
     match engine {
         "CTranslate2" => f.status = !app.config.get_str("SELECTED_LLAMA_MODEL").is_empty(),
         "DeepL_API" => {
-            if let Some(key) = key_of(app, "AUTH_KEYS", engine) {
-                // ponytail: under the translator's lock (one request), a client outside it if this slows the start
-                match app.model.translator.write().unwrap().authenticate_deepl(&key) {
-                    Ok(true) => f.status = true,
-                    _ => f.key_invalid = true,
+            if let Some(key) = key_of(app, "AUTH_KEYS", engine).filter(|k| !k.is_empty()) {
+                match DeepL::check_key(http, &key) {
+                    Ok(mut client) => {
+                        client.use_http(app.model.http.clone());
+                        f.deepl = Some(client);
+                        f.status = true;
+                        f.key_check = KeyCheck::Usable;
+                    }
+                    Err(error) => f.key_check = KeyCheck::from_error(engine, &error),
                 }
             }
         }
         "LMStudio" => {
             let url = app.config.get("LMSTUDIO_URL");
             if let Some(url) = url.as_str() {
-                let mut client = LlmClient::new(Engine::LmStudio, http, &settings, Some(url))?;
+                let mut client = LlmClient::new(Engine::LmStudio, http, settings, Some(url))?;
                 if client.set_base_url(Some(url)) {
-                    with_models(&mut f, Engine::LmStudio, "LMSTUDIO", client, true)?;
+                    with_models(&mut f, Engine::LmStudio, "LMSTUDIO", client)?;
                 }
             }
         }
         "OpenAI_Compatible" => {
             let url = app.config.get_str("OPENAI_COMPATIBLE_URL");
             if let Some(key) = key_of(app, "AUTH_KEYS", engine).filter(|k| !k.is_empty()).filter(|_| !url.is_empty()) {
-                let mut client = LlmClient::new(Engine::OpenAiCompatible, http, &settings, Some(&url))?;
-                if client.set_auth_key(&key)? {
-                    with_models(&mut f, Engine::OpenAiCompatible, "OPENAI_COMPATIBLE", client, true)?;
-                } else {
-                    f.key_invalid = true;
+                let mut client = LlmClient::new(Engine::OpenAiCompatible, http, settings, Some(&url))?;
+                match client.load_auth_key(&key) {
+                    Ok(()) => {
+                        with_models(&mut f, Engine::OpenAiCompatible, "OPENAI_COMPATIBLE", client)?;
+                        if f.status {
+                            f.key_check = KeyCheck::Usable;
+                        }
+                    }
+                    Err(error) => f.key_check = KeyCheck::from_error(engine, &error),
                 }
             }
         }
         "Ollama" => {
-            let client = LlmClient::new(Engine::Ollama, http, &settings, None)?;
+            let client = LlmClient::new(Engine::Ollama, http, settings, None)?;
             if client.authentication_check() {
-                with_models(&mut f, Engine::Ollama, "OLLAMA", client, true)?;
+                with_models(&mut f, Engine::Ollama, "OLLAMA", client)?;
             }
         }
         _ => match REGISTRY.iter().find(|(e, _)| e.key() == engine) {
             Some(&(e, x)) => {
-                if let Some(key) = key_of(app, "AUTH_KEYS", engine) {
-                    let mut client = LlmClient::new(e, http, &settings, None)?;
-                    if client.set_auth_key(&key)? {
-                        with_models(&mut f, e, x, client, false)?;
-                    } else {
-                        f.key_invalid = true;
+                if let Some(key) = key_of(app, "AUTH_KEYS", engine).filter(|k| !k.is_empty()) {
+                    let mut client = LlmClient::new(e, http, settings, None)?;
+                    match client.load_auth_key(&key) {
+                        Ok(()) => {
+                            with_models(&mut f, e, x, client)?;
+                            if f.models.is_some() {
+                                f.key_check = KeyCheck::Usable;
+                            }
+                        }
+                        Err(error) => f.key_check = KeyCheck::from_error(engine, &error),
                     }
                 }
             }
@@ -140,79 +151,101 @@ fn check_translation_engine(app: &App, engine: &str, online: bool) -> Result<Fou
     Ok(f)
 }
 
-fn check_transcription_engine(app: &App, engine: &str, whisper: bool, online: bool) -> Result<Found> {
+fn check_transcription_engine(app: &App, engine: &str, whisper: bool, online: bool, http: &Http) -> Result<Found> {
     let mut f = Found::default();
-    let http = &app.model.http;
-    let key = key_of(app, "TRANSCRIPTION_AUTH_KEYS", engine).filter(|k| !k.is_empty());
-    let mut take = |f: &mut Found, x: &str, models: Vec<String>| -> Result<()> {
-        if !models.is_empty() {
-            f.selected = Some(pick(app, x, &models)?);
-            f.status = true;
-        }
-        f.models = Some(models);
-        Ok(())
+    let Some(api) = super::transcription_api::Api::for_engine(engine) else {
+        f.status = if engine == "Whisper" { whisper } else { online };
+        return Ok(f);
     };
-    let whisper_api = |f: &mut Found, take: &mut Take, key: &str, url: &str,
-                       x: &str, filter: bool| -> Result<()> {
-        if asr::check_whisper_api_key(http, key, url) {
-            let keywords = filter.then_some(&asr::TRANSCRIPTION_MODEL_KEYWORDS[..]);
-            take(f, x, asr::whisper_api_models(http, key, url, keywords)?)
-        } else {
-            f.key_invalid = true;
-            Ok(())
+    let url = super::transcription_api::base_url(app, api);
+    if let Some(key) = key_of(app, "TRANSCRIPTION_AUTH_KEYS", engine).filter(|k| !k.is_empty()) {
+        if api == super::transcription_api::Api::Custom && url.is_empty() {
+            return Ok(f);
         }
-    };
-    match engine {
-        "Whisper" => f.status = whisper,
-        "Groq_Whisper" | "OpenAI_Whisper" => {
-            if let Some(key) = key {
-                let (url, x) = if engine == "Groq_Whisper" {
-                    ("https://api.groq.com/openai/v1", "GROQ_WHISPER")
-                } else {
-                    ("https://api.openai.com/v1", "OPENAI_WHISPER")
-                };
-                whisper_api(&mut f, &mut take, &key, url, x, true)?;
-            }
-        }
-        "Custom_Whisper" => {
-            let url = app.config.get_str("TRANSCRIPTION_CUSTOM_URL");
-            if let Some(key) = key.filter(|_| !url.is_empty()) {
-                whisper_api(&mut f, &mut take, &key, &url, "CUSTOM_WHISPER", false)?;
-            }
-        }
-        "Deepgram" => {
-            if let Some(key) = key {
-                if asr::check_deepgram_key(http, &key) {
-                    let detailed = asr::deepgram_models(http, &key);
-                    f.languages = detailed.iter().map(|(n, l)| (n.clone(), json!(l))).collect();
-                    take(&mut f, "DEEPGRAM", detailed.into_iter().map(|(n, _)| n).collect())?;
-                } else {
-                    f.key_invalid = true;
+        match super::transcription_api::fetch_models(http, api, &key, &url) {
+            Ok(models) if !models.is_empty() => {
+                if api == super::transcription_api::Api::Deepgram {
+                    f.languages = models.iter().map(|(name, languages)| (name.clone(), json!(languages))).collect();
                 }
+                let names: Vec<_> = models.into_iter().map(|(name, _)| name).collect();
+                f.selected = Some(pick(app, api.x(), &names)?);
+                f.models = Some(names);
+                f.status = true;
+                f.key_check = KeyCheck::Usable;
             }
+            Ok(_) => {}
+            Err(error) => f.key_check = KeyCheck::from_error(engine, &error),
         }
-        _ => f.status = online,
     }
     Ok(f)
 }
 
-/// Every engine of `list` checked at the same time (each waits on the network); a failed check
-/// is an unavailable engine
-fn check_all(app: &App, list: &str, check: &(dyn Fn(&str) -> Result<Found> + Sync), what: &str) -> (Vec<String>, HashMap<String, (Found, f64)>) {
-    let engines: Vec<String> = app.config.get(list).as_array().into_iter().flatten().filter_map(|e| e.as_str().map(String::from)).collect();
-    let results = std::thread::scope(|s| {
-        let handles: Vec<_> = engines.iter().map(|engine| (engine.clone(), s.spawn(move || {
-            let started = Instant::now();
-            let found = check(engine).unwrap_or_else(|e| {
-                ipc::log(format!("Error checking {what}{engine}: {e:#}"));
-                logs::error(&format!("check {engine}"), &format!("{e:#}"));
+type FinishedProbe = (String, bool, Found, f64, Instant);
+
+struct CheckedEngines {
+    // A busy service has no entry and is left to the edit in progress.
+    revisions: HashMap<String, u64>,
+    results: HashMap<String, (Found, f64)>,
+}
+
+impl CheckedEngines {
+    fn new() -> Self {
+        Self { revisions: HashMap::new(), results: HashMap::new() }
+    }
+}
+
+fn engine_names(app: &App, list: &str) -> Vec<String> {
+    app.config.get(list).as_array().into_iter().flatten()
+        .filter_map(|e| e.as_str().map(String::from)).collect()
+}
+
+/// Only the caller applies results. A worker can neither change settings nor hold the translator
+/// lock. Dropping the receiver discards late replies even if a request finishes during shutdown.
+fn check_all(app: &App, translation: &[String], transcription: &[String], online: bool, whisper: bool,
+             budget: Duration) -> (CheckedEngines, CheckedEngines) {
+    let settings = app.model.translator.read().unwrap().settings_dir().to_path_buf();
+    let app = app.me().upgrade().expect("startup owns the app");
+    let started = Instant::now();
+    let deadline = started + budget;
+    let (send, receive) = mpsc::channel();
+    let (mut translations, mut transcriptions) = (CheckedEngines::new(), CheckedEngines::new());
+    for (engine, is_translation) in translation.iter().map(|e| (e, true)).chain(transcription.iter().map(|e| (e, false))) {
+        let service = app.engine_edits.service(engine);
+        let Ok(revision) = service.try_lock() else { continue };
+        let revisions = if is_translation { &mut translations.revisions } else { &mut transcriptions.revisions };
+        revisions.insert(engine.clone(), *revision);
+        let (send, app, engine, settings) = (send.clone(), Arc::clone(&app), engine.clone(), settings.clone());
+        std::thread::spawn(move || {
+            let now = Instant::now();
+            let http = app.model.http.until(deadline);
+            let result = if is_translation {
+                check_translation_engine(&app, &engine, online, http, &settings)
+            } else {
+                check_transcription_engine(&app, &engine, whisper, online, &http)
+            };
+            let found = result.unwrap_or_else(|_| {
+                ipc::log(format!("Unable to check {engine}"));
                 Found::default()
             });
-            (found, started.elapsed().as_secs_f64())
-        }))).collect();
-        handles.into_iter().filter_map(|(e, h)| h.join().ok().map(|r| (e, r))).collect::<HashMap<_, _>>()
-    });
-    (engines, results)
+            let _ = send.send((engine, is_translation, found, now.elapsed().as_secs_f64(), Instant::now()));
+        });
+    }
+    drop(send);
+    collect_probes(receive, deadline, &mut translations, &mut transcriptions);
+    (translations, transcriptions)
+}
+
+fn collect_probes(receive: mpsc::Receiver<FinishedProbe>, deadline: Instant,
+                  translations: &mut CheckedEngines, transcriptions: &mut CheckedEngines) {
+    while let Ok((engine, is_translation, found, elapsed, finished)) =
+        receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
+        if finished > deadline {
+            continue;
+        }
+        let results = if is_translation { &mut translations.results } else { &mut transcriptions.results };
+        results.insert(engine, (found, elapsed));
+    }
 }
 
 fn set_or_log(app: &App, name: &str, value: Value) {
@@ -231,24 +264,29 @@ fn apply_models(app: &App, x: &str, f: &Found) {
     set_or_log(app, &format!("SELECTED_{x}_MODEL"), json!(f.selected));
 }
 
-fn init_translation_engines(app: &App, online: bool) {
-    ipc::log("Init Translation Engine Status");
-    let started = Instant::now();
-    let check = |engine: &str| check_translation_engine(app, engine, online);
-    let (engines, mut results) = check_all(app, "SELECTABLE_TRANSLATION_ENGINE_LIST", &check, "engine ");
-    for engine in &engines {
-        let Some((mut f, elapsed)) = results.remove(engine) else { continue };
+fn apply_translation_engines(app: &App, engines: &[String], mut checks: CheckedEngines) {
+    for engine in engines {
+        let service = app.engine_edits.service(engine);
+        let Ok(revision) = service.try_lock() else { continue };
+        if checks.revisions.get(engine) != Some(&*revision) {
+            continue;
+        }
+        let (mut f, elapsed) = checks.results.remove(engine).unwrap_or_default();
         let applying = Instant::now();
         ipc::log(format!("Start check {engine}"));
+        if let Some(client) = f.deepl.take() {
+            app.model.translator.write().unwrap().put_deepl(Some(client));
+        } else if engine == "DeepL_API" && f.key_check == KeyCheck::Invalid {
+            app.model.translator.write().unwrap().put_deepl(None);
+        }
         if let Some((e, client)) = f.client.take() {
             let keep_client = f.status || e == Engine::Plamo;
             app.model.translator.write().unwrap().put_client(e, keep_client.then_some(client));
         }
         app.config.put_item("SELECTABLE_TRANSLATION_ENGINE_STATUS", engine, json!(f.status));
-        if f.key_invalid {
-            let mut keys = app.config.get("AUTH_KEYS");
-            keys[engine.as_str()] = Value::Null;
-            set_or_log(app, "AUTH_KEYS", keys);
+        if f.key_check == KeyCheck::Invalid {
+            app.config.put_item("AUTH_KEYS", engine, Value::Null);
+            app.config.request_save(false);
             ipc::log(format!("{engine} auth key is invalid"));
         } else if f.status {
             ipc::log(format!("{engine} is valid/available"));
@@ -260,7 +298,11 @@ fn init_translation_engines(app: &App, online: bool) {
             _ => None,
         };
         if let (Some(x), false) = (x, f.status) {
-            clear_models(app, x);
+            if engine != "OpenAI_Compatible" || f.key_check == KeyCheck::Invalid
+                || key_of(app, "AUTH_KEYS", engine).is_none_or(|k| k.is_empty())
+            {
+                clear_models(app, x);
+            }
         }
         let x = x.or_else(|| REGISTRY.iter().find(|(e, _)| e.key() == engine).map(|(_, x)| *x));
         if let (Some(x), true, true) = (x, f.models.is_some(), f.status || engine == "Plamo_API") {
@@ -268,7 +310,6 @@ fn init_translation_engines(app: &App, online: bool) {
         }
         ipc::log(format!("{engine} check completed (check {elapsed:.2}s, apply {:.2}s)", applying.elapsed().as_secs_f64()));
     }
-    ipc::log(format!("Translation Engine Status Init completed ({:.2}s)", started.elapsed().as_secs_f64()));
 }
 
 /// A failed startup check disables the web translators together. Recover them independently and
@@ -315,30 +356,27 @@ fn recover_web_translators(app: &App) {
     });
 }
 
-fn init_transcription_engines(app: &App, whisper: bool, online: bool) {
-    ipc::log("Init Transcription Engine Status");
-    let started = Instant::now();
-    let check = |engine: &str| check_transcription_engine(app, engine, whisper, online);
-    let (engines, mut results) = check_all(app, "SELECTABLE_TRANSCRIPTION_ENGINE_LIST", &check, "transcription engine ");
-    for engine in &engines {
-        let Some((f, elapsed)) = results.remove(engine) else { continue };
+fn apply_transcription_engines(app: &App, engines: &[String], mut checks: CheckedEngines) {
+    for engine in engines {
+        let service = app.engine_edits.service(engine);
+        let Ok(revision) = service.try_lock() else { continue };
+        if checks.revisions.get(engine) != Some(&*revision) {
+            continue;
+        }
+        let (f, elapsed) = checks.results.remove(engine).unwrap_or_default();
         app.config.put_item("SELECTABLE_TRANSCRIPTION_ENGINE_STATUS", engine, json!(f.status));
-        if f.key_invalid {
-            let mut keys = app.config.get("TRANSCRIPTION_AUTH_KEYS");
-            keys[engine.as_str()] = Value::Null;
-            set_or_log(app, "TRANSCRIPTION_AUTH_KEYS", keys);
+        if f.key_check == KeyCheck::Invalid {
+            app.config.put_item("TRANSCRIPTION_AUTH_KEYS", engine, Value::Null);
+            app.config.request_save(false);
             ipc::log(format!("{engine} transcription auth key is invalid"));
         } else if f.status {
             ipc::log(format!("{engine} transcription engine is valid/available (check {elapsed:.2}s)"));
         }
-        let x = match engine.as_str() {
-            "Groq_Whisper" => "GROQ_WHISPER",
-            "OpenAI_Whisper" => "OPENAI_WHISPER",
-            "Custom_Whisper" => "CUSTOM_WHISPER",
-            "Deepgram" => "DEEPGRAM",
-            _ => continue,
-        };
-        if !f.status {
+        let Some(api) = super::transcription_api::Api::for_engine(engine) else { continue };
+        let x = api.x();
+        if !f.status && (f.key_check == KeyCheck::Invalid
+            || key_of(app, "TRANSCRIPTION_AUTH_KEYS", engine).is_none_or(|k| k.is_empty()))
+        {
             set_or_log(app, &format!("SELECTABLE_{x}_MODEL_LIST"), json!([]));
             if x == "DEEPGRAM" {
                 set_or_log(app, "DEEPGRAM_MODEL_LANGUAGES", json!({}));
@@ -352,7 +390,16 @@ fn init_transcription_engines(app: &App, whisper: bool, online: bool) {
             set_or_log(app, &format!("SELECTED_{x}_MODEL"), json!(f.selected));
         }
     }
-    ipc::log(format!("Transcription Engine Status Init completed ({:.2}s)", started.elapsed().as_secs_f64()));
+}
+
+fn init_engines(app: &App, whisper: bool, online: bool, budget: Duration) {
+    let started = Instant::now();
+    let translation = engine_names(app, "SELECTABLE_TRANSLATION_ENGINE_LIST");
+    let transcription = engine_names(app, "SELECTABLE_TRANSCRIPTION_ENGINE_LIST");
+    let (translation_results, transcription_results) = check_all(app, &translation, &transcription, online, whisper, budget);
+    apply_translation_engines(app, &translation, translation_results);
+    apply_transcription_engines(app, &transcription, transcription_results);
+    ipc::log(format!("Engine Status Init completed ({:.2}s)", started.elapsed().as_secs_f64()));
 }
 
 /// updateDownloadedXModelWeight: the selected weight from the start-up check, the others loaded
@@ -430,8 +477,7 @@ pub(super) fn init(app: &App) -> Result<()> {
     update_weight_dict(app, "SELECTABLE_LLAMA_WEIGHT_TYPE_DICT", "", false, &|id| {
         crate::weights::model(id).is_some_and(|m| features::gguf_model_ok(app, m))
     });
-    init_translation_engines(app, online);
-    init_transcription_engines(app, whisper, online);
+    init_engines(app, whisper, online, ENGINE_CHECK_BUDGET);
     progress(app, 2)?;
 
     ipc::log("Set Translation Engine");
@@ -664,6 +710,14 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 }
 
 #[cfg(test)]
+#[path = "key_keep_tests.rs"]
+mod key_keep_tests;
+
+#[cfg(test)]
+#[path = "key_keep_review_tests.rs"]
+mod key_keep_review_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -727,13 +781,13 @@ mod tests {
         assert!(available());
         assert!(app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Bengali"));
         assert!(!app.model.is_language_supported_by_engine(&app.config, "Plamo_API", "Portuguese"));
-        init_translation_engines(&app, false);
+        init_engines(&app, false, false, ENGINE_CHECK_BUDGET);
         assert!(available());
         assert_eq!(selected(), trial);
 
         expired.store(true, Ordering::Relaxed);
         for _ in 0..2 {
-            init_translation_engines(&app, false);
+            init_engines(&app, false, false, ENGINE_CHECK_BUDGET);
             assert!(!available());
             assert_eq!(selected(), Value::Null);
             assert_eq!(app.config.get("SELECTABLE_PLAMO_MODEL_LIST"), json!([paid]));
