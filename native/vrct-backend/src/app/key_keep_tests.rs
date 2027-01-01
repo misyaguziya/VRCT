@@ -423,28 +423,56 @@ fn key_keep_late_rejection_cannot_clear_edited_settings() {
     }
 }
 
-/// Stage 2 runs this for both revisions. The stalled server eventually answers so the old code can
-/// finish, even though it has no aggregate deadline.
+/// Each configured provider can stall independently. Delay its first reply, so the
+/// baseline can finish if DeepL times out and retries the request.
+fn timing_server(stall: bool) -> String {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let root = format!("http://{}", server.server_addr().to_ip().unwrap());
+    std::thread::spawn(move || {
+        let mut seen = std::collections::HashSet::new();
+        for request in server.incoming_requests() {
+            let path = request.url().to_owned();
+            let delay = stall && matches!(path.as_str(), "/compatible/models" | "/v2/translate")
+                && seen.insert(path.clone());
+            std::thread::spawn(move || {
+                if delay {
+                    std::thread::sleep(Duration::from_secs(12));
+                }
+                let _ = request.respond(tiny_http::Response::from_data(good(&path)));
+            });
+        }
+    });
+    root
+}
+
 #[test]
 #[ignore = "manual before/after timing"]
 fn key_keep_timing() {
-    for (label, delay) in [("ready", Duration::ZERO), ("refused", Duration::ZERO), ("stalled", Duration::from_secs(12))] {
-        let root = if label == "refused" {
-            let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", reserved.local_addr().unwrap())
-        } else {
-            crate::app::test_server(move |path| {
-                if path.ends_with("/compatible/models") {
-                    std::thread::sleep(delay);
+    for label in ["ready", "refused", "stalled"] {
+        for with_deepl in [false, true] {
+            let root = if label == "refused" {
+                let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                format!("http://{}", reserved.local_addr().unwrap())
+            } else {
+                timing_server(label == "stalled")
+            };
+            let app = app_at(&root);
+            let compatible = &PROVIDERS[6];
+            compatible.seed(&app, 'o', compatible.model);
+            let deepl = &PROVIDERS[0];
+            if with_deepl {
+                deepl.seed(&app, 'o', deepl.model);
+            }
+            let started = Instant::now();
+            init_engines(&app, false, false, BUDGET);
+            let elapsed = started.elapsed();
+            if label == "ready" {
+                assert!(compatible.available(&app), "ready translation fixture did not connect");
+                if with_deepl {
+                    assert!(deepl.available(&app), "ready DeepL fixture did not connect");
                 }
-                (200, good(path))
-            })
-        };
-        let app = app_at(&root);
-        let p = &PROVIDERS[6];
-        p.seed(&app, 'o', p.model);
-        let started = Instant::now();
-        init_engines(&app, false, false, BUDGET);
-        println!("{label} {:.3}s", started.elapsed().as_secs_f64());
+            }
+            println!("{label} deepl={with_deepl} {:.3}s", elapsed.as_secs_f64());
+        }
     }
 }
