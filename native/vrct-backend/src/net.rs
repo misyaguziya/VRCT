@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 use reqwest::blocking::{Client, Response};
 use reqwest::Method;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const ORIGINAL_ORIGIN_HEADER: &str = "x-vrct-original-origin";
 
@@ -19,6 +19,31 @@ pub struct Http {
     /// client has (a total timeout would cut a large weight file)
     download_client: reqwest::Client,
     redirect: Option<String>,
+    deadline: Option<Instant>,
+}
+
+/// A provider's HTTP error. The body is for classification and is omitted from formatting.
+pub(crate) struct HttpError {
+    pub(crate) status: u16,
+    pub(crate) body: String,
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HTTP {}", self.status)
+    }
+}
+
+impl std::fmt::Debug for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for HttpError {}
+
+pub(crate) fn http_error(response: Response) -> reqwest::Result<HttpError> {
+    Ok(HttpError { status: response.status().as_u16(), body: response.text()? })
 }
 
 /// gets each chunk of a download with the Content-Length
@@ -67,12 +92,21 @@ impl Http {
             client = client.no_proxy();
             download_client = download_client.no_proxy();
         }
-        Ok(Self { client: client.build()?, download_client: download_client.build()?, redirect: None })
+        Ok(Self { client: client.build()?, download_client: download_client.build()?, redirect: None, deadline: None })
     }
 
     /// Every request goes to `root` (e.g. "http://127.0.0.1:1234") instead.
     pub fn redirected(root: &str) -> Result<Self> {
-        Ok(Self { redirect: Some(root.trim_end_matches('/').to_string()), ..Self::new()? })
+        Ok(Self { redirect: Some(root.trim_end_matches('/').to_string()), ..Self::local()? })
+    }
+
+    /// A startup probe uses the remaining budget for every request, including body reads.
+    pub(crate) fn until(&self, deadline: Instant) -> Self {
+        Self { deadline: Some(deadline), ..self.clone() }
+    }
+
+    pub(crate) fn is_probe(&self) -> bool {
+        self.deadline.is_some()
     }
 
     /// The URL to request, and the original origin when redirected
@@ -89,6 +123,13 @@ impl Http {
 
     pub fn send(&self, method: Method, url: &str, headers: &[(&str, String)], body: Option<Body>,
                 timeout: Option<Duration>) -> Result<Response> {
+        let timeout = if let Some(deadline) = self.deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            anyhow::ensure!(!remaining.is_zero(), "startup check timed out");
+            Some(timeout.map_or(remaining, |t| t.min(remaining)))
+        } else {
+            timeout
+        };
         let (target, origin) = self.target(url)?;
         let mut request = self.client.request(method, target);
         if let Some(origin) = origin {

@@ -218,13 +218,13 @@ fn filter_excluding(models: &[Value], exclude: &[&str]) -> Vec<String> {
     sorted(models
         .iter()
         .map(|m| str_field(m, "id"))
-        .filter(|id| !exclude.iter().any(|kw| id.to_lowercase().contains(kw)))
+        .filter(|id| !id.is_empty() && !exclude.iter().any(|kw| id.to_lowercase().contains(kw)))
         .map(String::from)
         .collect())
 }
 
 fn ids(models: &[Value], key: &str) -> Vec<String> {
-    sorted(models.iter().map(|m| str_field(m, key).to_string()).collect())
+    sorted(models.iter().map(|m| str_field(m, key)).filter(|id| !id.is_empty()).map(str::to_owned).collect())
 }
 
 /// translation_gemini._text_models over every page
@@ -251,9 +251,11 @@ fn gemini_page(http: &Http, api_key: &str, page_token: Option<&str>) -> Result<V
     let headers = [("content-type", "application/json".to_string()), ("x-goog-api-key", api_key.to_string())];
     let response = http.get(&url, &headers, None)?;
     if !response.status().is_success() {
-        bail!("HTTP {}: {}", response.status(), response.text().unwrap_or_default());
+        return Err(crate::net::http_error(response)?);
     }
-    Ok(response.json()?)
+    let page: Value = response.json()?;
+    anyhow::ensure!(page.get("models").is_some_and(Value::is_array), "missing Gemini model list");
+    Ok(page)
 }
 
 fn urlencoding(s: &str) -> String {
@@ -386,32 +388,39 @@ impl LlmClient {
 
     /// setAuthKey (OpenAI / Groq / Plamo / OpenAI_Compatible / OpenRouter / Gemini)
     pub fn set_auth_key(&mut self, api_key: &str) -> Result<bool> {
-        match self.engine {
+        Ok(self.load_auth_key(api_key).is_ok())
+    }
+
+    /// Authenticate a candidate and keep the failure information for the startup probe.
+    pub(crate) fn load_auth_key(&mut self, api_key: &str) -> Result<()> {
+        let models = match self.engine {
             Engine::OpenRouter => {
                 let headers = [("authorization", format!("Bearer {api_key}"))];
                 let response = self.http.get("https://openrouter.ai/api/v1/auth/key", &headers, Some(Duration::from_secs(10)))?;
-                let ok = response.status().as_u16() == 200;
-                if ok {
-                    self.api_key = Some(api_key.to_string());
+                if response.status().as_u16() != 200 {
+                    return Err(crate::net::http_error(response)?);
                 }
-                Ok(ok)
+                let body: Value = response.json()?;
+                anyhow::ensure!(body.pointer("/data/label").is_some_and(Value::is_string), "missing OpenRouter key data");
+                None
             }
             Engine::Gemini => {
-                let Ok(first) = gemini_page(&self.http, api_key, None) else { return Ok(false) };
-                self.api_key = Some(api_key.to_string());
-                let models = gemini_rest_of_pages(&self.http, api_key, &first).map(|m| filter_gemini(&m));
-                self.remember_from_auth(models);
-                Ok(true)
+                let first = gemini_page(&self.http, api_key, None)?;
+                let models = gemini_rest_of_pages(&self.http, api_key, &first)?;
+                Some(filter_gemini(&models))
             }
             Engine::LmStudio | Engine::Ollama => bail!("{} has no auth key", self.engine.key()),
-            _ => {
-                let Ok(models) = fetch_openai_models(&self.http, self.openai_base(), api_key) else { return Ok(false) };
-                self.api_key = Some(api_key.to_string());
-                let filtered = self.filter(&models);
-                self.remember_from_auth(Ok(filtered));
-                Ok(true)
-            }
+            _ => Some(self.filter(&fetch_openai_models(&self.http, self.openai_base(), api_key)?)),
+        };
+        self.api_key = Some(api_key.to_owned());
+        if let Some(models) = models {
+            self.remember_from_auth(Ok(models));
         }
+        Ok(())
+    }
+
+    pub(crate) fn use_http(&mut self, http: Http) {
+        self.http = http;
     }
 
     /// getModelList

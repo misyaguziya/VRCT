@@ -50,13 +50,14 @@ fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
 pub fn send(http: &Http, method: Method, url: &str, headers: &[(&str, String)], body: &dyn Fn() -> Option<Body>,
             timeout: Duration) -> Result<Value, Error> {
     let mut retries = 0u32;
+    let max_retries = if http.is_probe() { 0 } else { 2 };
     loop {
         let wait = match http.send(method.clone(), url, headers, body(), Some(timeout)) {
             // response.json() in two steps: a body cut off while it is read is the connection's
             // failure (retried as the SDK does), a body that is not JSON is not
             Ok(response) if response.status().is_success() => match response.bytes() {
                 Ok(body) => return serde_json::from_slice(&body).map_err(|e| Error::Other(e.to_string())),
-                Err(e) if retries >= 2 => {
+                Err(e) if retries >= max_retries => {
                     return Err(if e.is_timeout() { Error::Timeout } else { Error::Connection(format!("{e:#}")) });
                 }
                 Err(_) => None,
@@ -69,14 +70,20 @@ pub fn send(http: &Http, method: Method, url: &str, headers: &[(&str, String)], 
                     _ => matches!(status, 408 | 409 | 429) || status >= 500,
                 };
                 let wait = retry_after(response.headers());
-                if !should_retry || retries >= 2 {
-                    return Err(Error::Status(status, response.text().unwrap_or_default()));
+                if !should_retry || retries >= max_retries {
+                    let body = match response.text() {
+                        Err(error) if http.is_probe() => {
+                            return Err(if error.is_timeout() { Error::Timeout } else { Error::Connection(String::new()) });
+                        }
+                        result => result.unwrap_or_default(),
+                    };
+                    return Err(Error::Status(status, body));
                 }
                 wait
             }
             Err(e) => {
                 let timed_out = e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_timeout());
-                if retries >= 2 {
+                if retries >= max_retries {
                     // a request that could not be made (a bad URL or header) is not a connection failure
                     return Err(if timed_out {
                         Error::Timeout

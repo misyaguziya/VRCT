@@ -28,6 +28,16 @@ impl DeepL {
         }
     }
 
+    pub(crate) fn check_key(http: Http, auth_key: &str) -> Result<Self> {
+        let client = Self::new(http, auth_key);
+        client.translate(" ", None, "EN-US")?;
+        Ok(client)
+    }
+
+    pub(crate) fn use_http(&mut self, http: Http) {
+        self.http = http;
+    }
+
     /// translate_text(text, source_lang=..., target_lang=...).text
     pub fn translate(&self, text: &str, source_lang: Option<&str>, target_lang: &str) -> Result<String> {
         if text.is_empty() {
@@ -56,11 +66,11 @@ impl DeepL {
                 Ok(r) => r.status().as_u16() == 429 || r.status().as_u16() >= 500,
                 Err(_) => true,
             };
-            if !retry || retries >= MAX_RETRIES {
+            if !retry || retries >= MAX_RETRIES || self.http.is_probe() {
                 let r = result?;
                 let status = r.status();
                 if !status.is_success() {
-                    bail!("DeepL HTTP {}: {}", status.as_u16(), r.text().unwrap_or_default());
+                    return Err(crate::net::http_error(r)?);
                 }
                 break r.json()?;
             }
@@ -71,6 +81,6 @@ impl DeepL {
             retries += 1;
         };
         let first = response.get("translations").and_then(Value::as_array).and_then(|t| t.first()).context("no translation")?;
-        Ok(first.get("text").and_then(Value::as_str).unwrap_or("").to_string())
+        Ok(first.get("text").and_then(Value::as_str).context("no translation text")?.to_string())
     }
 }
