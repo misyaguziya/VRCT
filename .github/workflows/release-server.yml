@@ -65,6 +65,8 @@ jobs:
       # speech.cpp, llama.cpp, CTranslate2 (CPU) and OpenBLAS: the installer's DLLs (tauri.conf.json's
       # resources), SHA-256 checked against native/third_party.toml
       - name: Fetch the DLLs
+        env:
+          VRCT_7Z: 'C:\Program Files\7-Zip\7z.exe'
         working-directory: native
         run: cargo xtask fetch-native
 
