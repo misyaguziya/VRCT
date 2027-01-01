@@ -251,10 +251,12 @@ fn gemini_page(http: &Http, api_key: &str, page_token: Option<&str>) -> Result<V
     let headers = [("content-type", "application/json".to_string()), ("x-goog-api-key", api_key.to_string())];
     let response = http.get(&url, &headers, None)?;
     if !response.status().is_success() {
-        return Err(crate::net::http_error(response)?);
+        return Err(crate::net::http_error(response)?.into());
     }
     let page: Value = response.json()?;
-    anyhow::ensure!(page.get("models").is_some_and(Value::is_array), "missing Gemini model list");
+    let models = page.get("models");
+    anyhow::ensure!(models.is_some_and(Value::is_array) || (page_token.is_some() && page.is_object() && models.is_none()),
+                    "missing Gemini model list");
     Ok(page)
 }
 
@@ -398,7 +400,7 @@ impl LlmClient {
                 let headers = [("authorization", format!("Bearer {api_key}"))];
                 let response = self.http.get("https://openrouter.ai/api/v1/auth/key", &headers, Some(Duration::from_secs(10)))?;
                 if response.status().as_u16() != 200 {
-                    return Err(crate::net::http_error(response)?);
+                    return Err(crate::net::http_error(response)?.into());
                 }
                 let body: Value = response.json()?;
                 anyhow::ensure!(body.pointer("/data/label").is_some_and(Value::is_string), "missing OpenRouter key data");

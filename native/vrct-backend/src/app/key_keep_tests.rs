@@ -140,7 +140,7 @@ fn key_keep_baseline_startup_500_keeps_keys_and_models() {
     init_engines(&app, false, false, BUDGET);
     let saved = disk(&app);
     for p in &PROVIDERS {
-        assert_key(&saved, p, Some(&p.key('o')));
+        assert!(saved[p.key_setting()][p.name] == json!(p.key('o')), "baseline startup removed a saved key for {}", p.name);
         assert_model(&app, &saved, p, Some(p.model));
         assert!(!p.available(&app), "{}", p.name);
     }
@@ -238,7 +238,7 @@ fn candidate_server(status: Option<u16>) -> String {
             let mut len = 0;
             loop {
                 line.clear();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\\r\\n" {
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
                     break;
                 }
                 if let Some((name, value)) = line.split_once(':') {
@@ -257,7 +257,7 @@ fn candidate_server(status: Option<u16>) -> String {
             }
             let code = if new { status.unwrap() } else if old { 200 } else { 401 };
             let body = if code == 200 { good(&path) } else { INVALID_401.as_bytes().to_vec() };
-            let _ = write!(stream, "HTTP/1.1 {code} Fixture\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nx-should-retry: false\\r\\n\\r\\n", body.len());
+            let _ = write!(stream, "HTTP/1.1 {code} Fixture\r\nContent-Length: {}\r\nConnection: close\r\nx-should-retry: false\r\n\r\n", body.len());
             let _ = stream.write_all(&body);
         }
     });
@@ -298,14 +298,25 @@ fn key_keep_baseline_save_401_keeps_previous_connection() {
         p.seed(&app, 'o', p.model);
     }
     init_engines(&app, false, false, BUDGET);
-    // Take the results before asserting so the older build is exercised for every service.
-    let failures: Vec<_> = PROVIDERS.iter().filter_map(|p| {
+    for p in &PROVIDERS {
+        assert!(p.available(&app), "fixture did not initialize {}", p.name);
+    }
+    // Verify the rejected response and capture on-disk changes before asserting.
+    let mut changed = Vec::new();
+    let mut replies = Vec::new();
+    for p in &PROVIDERS {
         let reply = (p.save)(&app, Some(json!(p.key('n')))).unwrap();
         let saved = disk(&app);
-        (reply.status != 400 || reply.result["data"] != json!(p.key('o'))
-            || saved[p.key_setting()][p.name] != json!(p.key('o'))).then_some(p.name)
-    }).collect();
-    assert!(failures.is_empty(), "settings changed for {failures:?}");
+        assert_eq!(reply.status, 400, "{}", p.name);
+        if saved[p.key_setting()][p.name] != json!(p.key('o')) {
+            changed.push(p.name);
+        }
+        if reply.result["data"] != json!(p.key('o')) {
+            replies.push(p.name);
+        }
+    }
+    assert!(changed.is_empty(), "baseline rejected save changed saved settings for {changed:?}");
+    assert!(replies.is_empty(), "previous key reply differs for {replies:?}");
     for p in &PROVIDERS {
         verify_previous_connection(&app, p);
     }
@@ -319,6 +330,9 @@ fn key_keep_save_failures_and_explicit_delete() {
             p.seed(&app, 'o', p.model);
         }
         init_engines(&app, false, false, BUDGET);
+        for p in &PROVIDERS {
+            assert!(p.available(&app), "fixture did not initialize {}", p.name);
+        }
         for p in &PROVIDERS {
             let candidate = p.key('n');
             for failed_key in [" ", &candidate] {

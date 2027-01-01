@@ -126,7 +126,6 @@ fn take_models(app: &App, api: Api, models: Models) -> Result<()> {
 
 fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
     let service = app.engine_edits.service(api.key());
-    let _edit = super::auth_check::begin_edit(&service);
     ipc::log(format!("Set {} Auth Key", api.display()));
     let data = crate::pyfmt::strip(&py_str(&data.unwrap_or(Value::Null))).to_string();
     let attempt = || -> Result<Reply> {
@@ -134,9 +133,15 @@ fn set_auth_key(app: &App, api: Api, data: Data) -> Result<Reply> {
         if data.is_empty() {
             return Ok(failed());
         }
-        let Ok(models) = fetch_models(&app.model.http, api, &data, &base_url(app, api)) else {
+        let (revision, url) = {
+            let edit = super::auth_check::begin_edit(&service);
+            (*edit, base_url(app, api))
+        };
+        let models = fetch_models(&app.model.http, api, &data, &url);
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
             return Ok(failed());
         };
+        let Ok(models) = models else { return Ok(failed()) };
         if models.is_empty() {
             let code = if api == Api::Custom { "REMOTE_MODELS_MISSING" } else { "TRANSCRIPTION_API_AUTH_FAILED" };
             return Ok(errors::error(code, key(app, api)));
@@ -212,7 +217,6 @@ apis! {
 /// setCustomWhisperURL: without a key only kept; with one, kept once it lists models
 pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
     let service = app.engine_edits.service(Api::Custom.key());
-    let _edit = super::auth_check::begin_edit(&service);
     let data = data.unwrap_or(Value::Null);
     ipc::print_log("Set Custom Whisper URL", &data);
     let data = crate::pyfmt::strip(&py_str(&data)).to_string();
@@ -227,12 +231,20 @@ pub fn set_custom_whisper_url(app: &App, data: Data) -> Result<Reply> {
         Ok(errors::error(code, app.config.get("TRANSCRIPTION_CUSTOM_URL")))
     };
     let attempt = || -> Result<Reply> {
-        let key = key(app, api);
-        let Some(key) = key.as_str().filter(|k| !k.is_empty()) else {
-            app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
-            return current(app, "TRANSCRIPTION_CUSTOM_URL");
+        let (revision, saved_key) = {
+            let edit = super::auth_check::begin_edit(&service);
+            let saved_key = key(app, api);
+            if saved_key.as_str().is_none_or(str::is_empty) {
+                app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
+                return current(app, "TRANSCRIPTION_CUSTOM_URL");
+            }
+            (*edit, saved_key)
         };
-        match fetch_models(&app.model.http, api, key, &data) {
+        let models = fetch_models(&app.model.http, api, saved_key.as_str().unwrap_or_default(), &data);
+        let Some(_edit) = super::auth_check::finish_edit(&service, revision) else {
+            return Ok(errors::error("CONNECTION_TRANSCRIPTION_CUSTOM_URL_INVALID", app.config.get("TRANSCRIPTION_CUSTOM_URL")));
+        };
+        match models {
             Ok(models) if !models.is_empty() => {
                 app.config.set("TRANSCRIPTION_CUSTOM_URL", json!(data))?;
                 status(app, api, true);

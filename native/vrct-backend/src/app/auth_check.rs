@@ -21,6 +21,17 @@ pub(super) fn begin_edit(service: &Mutex<u64>) -> MutexGuard<'_, u64> {
     revision
 }
 
+/// Serialize the commit with startup and other settings operations, advancing the revision so
+/// startup checks begun during the HTTP request cannot later overwrite the committed changes.
+pub(super) fn finish_edit(service: &Mutex<u64>, pending: u64) -> Option<MutexGuard<'_, u64>> {
+    let mut revision = service.lock().unwrap();
+    if *revision != pending {
+        return None;
+    }
+    *revision += 1;
+    Some(revision)
+}
+
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) enum KeyCheck {

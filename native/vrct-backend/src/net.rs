@@ -105,6 +105,10 @@ impl Http {
         Self { deadline: Some(deadline), ..self.clone() }
     }
 
+    pub(crate) fn can_retry_after(&self, delay: Duration) -> bool {
+        self.deadline.is_none_or(|deadline| delay < deadline.saturating_duration_since(Instant::now()))
+    }
+
     pub(crate) fn is_probe(&self) -> bool {
         self.deadline.is_some()
     }

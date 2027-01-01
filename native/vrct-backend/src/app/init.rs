@@ -180,6 +180,8 @@ fn check_transcription_engine(app: &App, engine: &str, whisper: bool, online: bo
     Ok(f)
 }
 
+type FinishedProbe = (String, bool, Found, f64, Instant);
+
 struct CheckedEngines {
     // A busy service has no entry and is left to the edit in progress.
     revisions: HashMap<String, u64>,
@@ -229,6 +231,12 @@ fn check_all(app: &App, translation: &[String], transcription: &[String], online
         });
     }
     drop(send);
+    collect_probes(receive, deadline, &mut translations, &mut transcriptions);
+    (translations, transcriptions)
+}
+
+fn collect_probes(receive: mpsc::Receiver<FinishedProbe>, deadline: Instant,
+                  translations: &mut CheckedEngines, transcriptions: &mut CheckedEngines) {
     while let Ok((engine, is_translation, found, elapsed, finished)) =
         receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
     {
@@ -238,7 +246,6 @@ fn check_all(app: &App, translation: &[String], transcription: &[String], online
         let results = if is_translation { &mut translations.results } else { &mut transcriptions.results };
         results.insert(engine, (found, elapsed));
     }
-    (translations, transcriptions)
 }
 
 fn set_or_log(app: &App, name: &str, value: Value) {
@@ -705,6 +712,10 @@ pub fn shutdown(app: &App, _: Option<Value>) -> Result<ipc::Reply> {
 #[cfg(test)]
 #[path = "key_keep_tests.rs"]
 mod key_keep_tests;
+
+#[cfg(test)]
+#[path = "key_keep_review_tests.rs"]
+mod key_keep_review_tests;
 
 #[cfg(test)]
 mod tests {

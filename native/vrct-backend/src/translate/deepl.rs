@@ -66,15 +66,16 @@ impl DeepL {
                 Ok(r) => r.status().as_u16() == 429 || r.status().as_u16() >= 500,
                 Err(_) => true,
             };
-            if !retry || retries >= MAX_RETRIES || self.http.is_probe() {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            if !retry || retries >= MAX_RETRIES || !self.http.can_retry_after(wait) {
                 let r = result?;
                 let status = r.status();
                 if !status.is_success() {
-                    return Err(crate::net::http_error(r)?);
+                    return Err(crate::net::http_error(r)?.into());
                 }
                 break r.json()?;
             }
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            std::thread::sleep(wait);
             backoff = (backoff * 1.6).min(120.0);
             let jitter = 1.0 + 0.23 * (2.0 * crate::rand_unit() - 1.0);
             deadline = Instant::now() + Duration::from_secs_f64(backoff * jitter);

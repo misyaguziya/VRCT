@@ -412,7 +412,7 @@ pub(crate) fn fetch_deepgram_models(http: &Http, api_key: &str) -> Result<Vec<(S
     let headers = [("authorization", format!("Token {api_key}"))];
     let response = http.get(&format!("{DEEPGRAM_BASE_URL}/models"), &headers, Some(HTTP_TIMEOUT))?;
     if !response.status().is_success() {
-        return Err(crate::net::http_error(response)?);
+        return Err(crate::net::http_error(response)?.into());
     }
     let body: Value = response.json()?;
     let models = body.get("stt").and_then(Value::as_array).context("missing Deepgram model list")?;
