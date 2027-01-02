@@ -701,8 +701,8 @@ Function .onInit
   ${GetOptions} $CMDLINE "/VERSION=" $0
   IfErrors +2 0
     StrCpy $TargetVersion $0
-  !if "${VERSION}" == "4.1.0-beta.2"
-    ; Install or repair 4.1.0-beta.2 from its own tag even after beta main advances.
+  !if "${VERSION}" == "4.1.0-beta.3"
+    ; Install or repair 4.1.0-beta.3 from its own tag even after beta main advances.
     ${If} $TargetVersion == ""
       StrCpy $TargetVersion "${VERSION}"
     ${EndIf}
@@ -1118,7 +1118,7 @@ Section Install
     ClearErrors
     FileOpen $0 "$package_hash_path" r
     IfErrors package_hash_file_invalid
-    !if "${VERSION}" == "4.1.0-beta.2"
+    !if "${VERSION}" == "4.1.0-beta.3"
       ${If} $TargetVersion == "${VERSION}"
         ; The published checksum is exactly 64 ASCII hex bytes with no newline.
         FileSeek $0 0 END $1
@@ -1161,7 +1161,7 @@ Section Install
   NScurl::query /ID $package_hash_id "@ERRORTYPE@|@ERRORCODE@"
   Pop $1
   ${If} $1 == "HTTP|404"
-  !if "${VERSION}" == "4.1.0-beta.2"
+  !if "${VERSION}" == "4.1.0-beta.3"
   ${AndIf} $TargetVersion != "${VERSION}"
   !endif
     DetailPrint "Package checksum is unavailable; using legacy size-only validation"
