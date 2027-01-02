@@ -669,7 +669,7 @@ impl Gpu {
 
 #[cfg(test)]
 mod tests {
-    use super::copy_box;
+    use super::{copy_box, CreateDXGIFactory1, Gpu, IDXGIFactory1};
 
     #[test]
     fn copy_box_clips_to_frame_and_owned_texture() {
@@ -679,5 +679,33 @@ mod tests {
         assert_eq!((b.right, b.bottom), (1008, 531));
         assert!(copy_box((10, 10, 10, 20), (100, 100), (100, 100)).is_none());
         assert!(copy_box((200, 0, 300, 10), (100, 100), (100, 100)).is_none());
+    }
+
+    #[test]
+    fn compose_clears_rgb_only_where_mask_is_zero() {
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().unwrap() };
+        let warp = (0..)
+            .find(|&index| {
+                let adapter =
+                    unsafe { factory.EnumAdapters1(index) }.expect("WARP adapter missing");
+                let desc = unsafe { adapter.GetDesc1().unwrap() };
+                // Microsoft Basic Render Driver (WARP).
+                desc.VendorId == 0x1414 && desc.DeviceId == 0x008c
+            })
+            .unwrap();
+        let mut gpu = Gpu::new(warp, 3, 1).unwrap();
+        gpu.upload(
+            &[255, 255, 255, 255, 19, 83, 147, 255, 171, 65, 11, 255],
+            (3, 1),
+            (0, 0, 3, 1),
+        )
+        .unwrap();
+        gpu.set_mask(&[0, 127, 255], 3, 1).unwrap();
+        gpu.render(0, (0, 0, 0, 0)).unwrap();
+
+        assert_eq!(
+            gpu.read_back().unwrap(),
+            [0, 0, 0, 0, 19, 83, 147, 127, 171, 65, 11, 255]
+        );
     }
 }
