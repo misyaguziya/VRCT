@@ -1,6 +1,6 @@
 // VR UI compose pass: captured BGRA x CPU-built mask -> overlay texture.
-// Bit-exact port of overlay.py transferCapture: pixels[..., 3] = mask, then the
-// launcher intro (pending: launcher fully transparent; playing: introKeyAlpha).
+// Alpha comes from the mask and the launcher intro (pending: fully transparent;
+// playing: introKeyAlpha). Clear RGB at zero alpha to avoid fringes when filtered.
 // Rebuild the .cso files with build_shaders.cmd after editing (fxc, Windows SDK).
 
 Texture2D<float4> captured : register(t0);
@@ -40,8 +40,8 @@ float4 ps_main(float4 pos : SV_Position) : SV_Target
         // _INTRO_ALPHA_LUT: clip((d - 4) * 255 // 16, 0, 255) in unsigned arithmetic.
         uint keyed = d > 4 ? min((d - 4) * 255 / 16, 255) : 0;
         a = min(a, keyed);
-        if (a == 0)
-            return float4(0, 0, 0, 0);  // cv2.copyTo: transparent pixels get colour 0 too
     }
+    if (a == 0)
+        return float4(0, 0, 0, 0);
     return float4(c.rgb, a / 255.0);
 }

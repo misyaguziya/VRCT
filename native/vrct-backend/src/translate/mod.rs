@@ -60,19 +60,22 @@ impl Translator {
         })
     }
 
-    /// authenticationDeepLAuthKey: a one-space translation to EN-US checks the key
-    pub fn authenticate_deepl(&mut self, auth_key: &str) -> Result<bool, String> {
-        let client = deepl::DeepL::new(self.http.clone(), auth_key);
-        match client.translate(" ", None, "EN-US") {
-            Ok(_) => {
-                self.deepl = Some(client);
+    /// The legacy client authentication helper used by the Python parity fixture.
+    pub fn authenticate_deepl(&mut self, key: &str) -> Result<bool, String> {
+        match deepl::DeepL::check_key(self.http.clone(), key) {
+            Ok(client) => {
+                self.put_deepl(Some(client));
                 Ok(true)
             }
-            Err(e) => {
-                self.deepl = None;
-                Err(format!("{e:#}"))
+            Err(_) => {
+                self.put_deepl(None);
+                Err("DeepL authentication failed".into())
             }
         }
+    }
+
+    pub(crate) fn put_deepl(&mut self, client: Option<deepl::DeepL>) {
+        self.deepl = client;
     }
 
     /// authenticationRegistryAuthKey / authenticationOpenAICompatibleAuthKey: a new client; kept

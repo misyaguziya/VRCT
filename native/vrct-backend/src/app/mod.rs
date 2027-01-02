@@ -8,6 +8,7 @@ mod engines;
 mod features;
 mod dictionary;
 pub mod init;
+mod auth_check;
 mod keyboard;
 mod llama;
 mod local_chat_send_sound;
@@ -112,6 +113,7 @@ pub struct App {
     pub model: Model,
     /// Serializes language settings with translation candidate updates sent to the UI.
     translation_selection: Mutex<()>,
+    engine_edits: auth_check::EngineEdits,
     /// The microphone and the speaker (their sessions are the lifecycle locks)
     pub audio: audio::Audio,
     /// The speech.cpp server for Japanese speech
@@ -129,6 +131,7 @@ impl App {
                 config,
                 model,
                 translation_selection: Mutex::new(()),
+                engine_edits: auth_check::EngineEdits::default(),
                 audio: audio::Audio::default(),
                 speech: speech::SpeechCpp::default(),
                 llama: llama::LlamaCpp::default(),

@@ -210,13 +210,13 @@ Function MatchMsiProduct
 FunctionEnd
 
 Function CompareMaintenanceVersion
-  StrCpy $ExistingVersionKind "$(older)"
+  StrCpy $ExistingVersionKind "$(VrctOlderVersionInstalled)"
   ${If} $R7 == "wix"
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R6" "DisplayVersion"
   ${Else}
     ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${EndIf}
-  ${IfThen} $R0 == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
+  ${IfThen} $R0 == "" ${|} StrCpy $ExistingVersionKind "$(VrctUnknownVersionInstalled)" ${|}
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $R0
   Pop $R0
@@ -235,7 +235,7 @@ Function PageReinstall
     StrCpy $R5 "2"
   ; Upgrading
   ${ElseIf} $R0 == 1
-    StrCpy $R1 "$(olderOrUnknownVersionInstalled)"
+    StrCpy $R1 "$ExistingVersionKind$(VrctMaintenanceInstructions)"
     StrCpy $R2 "$(uninstallBeforeInstalling)"
     StrCpy $R3 "$(dontUninstall)"
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseHowToInstall)"
